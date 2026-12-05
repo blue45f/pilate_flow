@@ -101,6 +101,7 @@ import {
   computeBilateralStageProgress,
   summarizeStageSections,
 } from '../utils/liveStageBilateralTracker';
+import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 
 export const LIVE_STAGE_CHECKPOINT_KEY = 'pf_live_stage_checkpoint_v1';
 
@@ -3459,6 +3460,39 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 <strong>{LAYER_LABELS[current.selectedLayer]}</strong>
                 <span>{exercise.layers[current.selectedLayer]}</span>
               </div>
+              {(() => {
+                const kin = analyzeExerciseKinesiology(exercise);
+                return (
+                  <div
+                    className="teaching-kinesiology-cue"
+                    data-testid="live-stage-kinesiology-cue"
+                    style={{
+                      marginTop: '10px',
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      background: '#F3F5EE',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                      fontSize: '0.84rem',
+                      lineHeight: 1.5,
+                      wordBreak: 'keep-all',
+                      overflowWrap: 'break-word',
+                    }}
+                  >
+                    <span>
+                      <strong style={{ color: '#355441' }}>심부 안정화</strong> ·{' '}
+                      {kin.stabilizersKo.slice(0, 2).join(' · ')}
+                    </span>
+                    <span>
+                      <strong style={{ color: '#9C4A32' }}>주의 보상</strong> · {kin.commonFaultKo}
+                    </span>
+                    <span>
+                      <strong style={{ color: '#1F2420' }}>즉각 교정 큐</strong> · {kin.correctionCueKo}
+                    </span>
+                  </div>
+                );
+              })()}
               {current.instructorNote && (
                 <p className="teaching-instructor-note">
                   <strong>내 메모</strong> {current.instructorNote}

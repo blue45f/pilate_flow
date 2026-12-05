@@ -441,6 +441,26 @@ export type PersistedMemberSlotDecision = {
 export interface PersistedMemberBookingState {
   readonly pass: MemberPassSummary;
   readonly slotDecisions: Record<string, PersistedMemberSlotDecision>;
+  readonly lastMutationKey?: string;
+}
+
+export function buildMemberMutationIdempotencyKey(params: {
+  readonly participantAlias: string;
+  readonly slotId: string;
+  readonly intent: string;
+  readonly spotId?: string;
+  readonly dialogSeq: number;
+}): string {
+  const alias = params.participantAlias.trim() || 'member';
+  const spotPart = params.spotId ? `:${params.spotId}` : '';
+  return `${alias}:${params.slotId}:${params.intent}${spotPart}#${params.dialogSeq}`;
+}
+
+export function isDuplicateMemberBookingMutation(
+  state: PersistedMemberBookingState,
+  mutationKey: string,
+): boolean {
+  return Boolean(mutationKey && state.lastMutationKey && state.lastMutationKey === mutationKey);
 }
 
 export const MEMBER_BOOKING_STORAGE_KEY = 'pf_member_booking_portal_v1';
@@ -622,6 +642,9 @@ export function readPersistedMemberBookingState(
         expiresAtIso,
       },
       slotDecisions,
+      ...(typeof parsed.lastMutationKey === 'string' && parsed.lastMutationKey.length <= 200
+        ? { lastMutationKey: parsed.lastMutationKey }
+        : {}),
     };
   } catch {
     return fallback;

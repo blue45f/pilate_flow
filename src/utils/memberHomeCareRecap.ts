@@ -2,15 +2,26 @@ import type { MemberBookableSlot } from './memberBookingBridge';
 
 export const MEMBER_COMPANION_STORAGE_KEY = 'pf_member_companion_v1';
 
+export interface OfflineBookmarkedSlotMeta {
+  readonly slotDate: string;
+  readonly slotTitle: string;
+  readonly startTime: string;
+  readonly preferredSpotId?: string;
+}
+
 export interface MemberCompanionState {
   readonly preferredSpotByApparatus: Readonly<Record<string, string>>;
   readonly checkedInSlotIds: Readonly<Record<string, string>>;
+  readonly offlineBookmarkedSlots?: Readonly<Record<string, OfflineBookmarkedSlotMeta>>;
 }
 
 const INITIAL_COMPANION_STATE: MemberCompanionState = {
   preferredSpotByApparatus: {},
   checkedInSlotIds: {},
+  offlineBookmarkedSlots: {},
 };
+
+const ISO_DAY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
 
 export function readMemberCompanionState(): MemberCompanionState {
   if (typeof window === 'undefined' || !window.localStorage) {
@@ -33,9 +44,34 @@ export function readMemberCompanionState(): MemberCompanionState {
         if (typeof v === 'string' && v.length <= 64) checkedIn[k] = v;
       }
     }
+    const offlineBookmarked: Record<string, OfflineBookmarkedSlotMeta> = {};
+    if (parsed.offlineBookmarkedSlots && typeof parsed.offlineBookmarkedSlots === 'object') {
+      for (const [slotId, meta] of Object.entries(parsed.offlineBookmarkedSlots)) {
+        if (!slotId || !meta || typeof meta !== 'object') continue;
+        const item = meta as Partial<OfflineBookmarkedSlotMeta>;
+        if (
+          typeof item.slotDate === 'string' &&
+          ISO_DAY_REGEX.test(item.slotDate) &&
+          typeof item.slotTitle === 'string' &&
+          item.slotTitle.length <= 120 &&
+          typeof item.startTime === 'string' &&
+          item.startTime.length <= 16
+        ) {
+          offlineBookmarked[slotId] = {
+            slotDate: item.slotDate,
+            slotTitle: item.slotTitle,
+            startTime: item.startTime,
+            ...(typeof item.preferredSpotId === 'string' && item.preferredSpotId.length <= 16
+              ? { preferredSpotId: item.preferredSpotId }
+              : {}),
+          };
+        }
+      }
+    }
     return {
       preferredSpotByApparatus: preferred,
       checkedInSlotIds: checkedIn,
+      offlineBookmarkedSlots: offlineBookmarked,
     };
   } catch {
     return INITIAL_COMPANION_STATE;

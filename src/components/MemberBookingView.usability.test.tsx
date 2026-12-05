@@ -7,7 +7,10 @@ import { addScheduleDays, localScheduleDate } from '../utils/instructorSchedule'
 import {
   MEMBER_BOOKING_STORAGE_KEY,
   type PersistedMemberBookingState,
+  buildMemberMutationIdempotencyKey,
+  isDuplicateMemberBookingMutation,
 } from '../utils/memberBookingBridge';
+import { MEMBER_COMPANION_STORAGE_KEY } from '../utils/memberHomeCareRecap';
 import { MemberBookingView } from './MemberBookingView';
 
 describe('MemberBookingView usability improvements (discovery, quick-spot, change-spot, direct cancel, keyboard & mobile)', () => {
@@ -17,6 +20,7 @@ describe('MemberBookingView usability improvements (discovery, quick-spot, chang
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(2026, 10, 26, 8));
     window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
+    window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
     usePilatesStore.setState({
       instructorSchedule: {
         ...structuredClone(initialSchedule),
@@ -30,6 +34,7 @@ describe('MemberBookingView usability improvements (discovery, quick-spot, chang
     cleanup();
     vi.useRealTimers();
     window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
+    window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
     usePilatesStore.setState({
       instructorSchedule: structuredClone(initialSchedule),
     });
@@ -259,6 +264,54 @@ describe('MemberBookingView usability improvements (discovery, quick-spot, chang
       "이미 예약한 수업('B룸 체어 동시간 수업')이 있습니다",
     );
     expect(screen.queryByTestId('member-spot-map')).toBeNull();
+  });
+
+  it('saves offline slot bookmarks without mutating pass ledger, recovers 1-tap booking on reconnect, and enforces idempotency keys', async () => {
+    const todayIso = localScheduleDate();
+    const slotId = `sample-slot-${todayIso}-am-reformer`;
+
+    render(<MemberBookingView />);
+
+    // Toggle simulated offline mode
+    fireEvent.click(screen.getByRole('button', { name: '오프라인 읽기 전용 미리보기' }));
+    expect(screen.getByTestId('member-offline-banner')).toBeVisible();
+
+    const bookmarkBtn = screen.getByTestId(`offline-bookmark-slot-${slotId}`);
+    fireEvent.click(bookmarkBtn);
+    expect(bookmarkBtn).toHaveAttribute('aria-pressed', 'true');
+    // Saving offline bookmark never touches the booking ledger
+    expect(window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY)).toBeNull();
+
+    // Switch to another date while offline, then reconnect
+    fireEvent.click(screen.getByRole('button', { name: '다음 주 보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '오프라인 미리보기 해제' }));
+
+    const recoveryStrip = await screen.findByTestId('member-offline-bookmark-recovery');
+    expect(recoveryStrip).toHaveTextContent('리포머 호흡 & 골반 정렬');
+
+    fireEvent.click(screen.getByTestId(`recover-offline-bookmark-${slotId}`));
+    const spotMap = await screen.findByTestId('member-spot-map');
+    expect(within(spotMap).getByTestId('spot-btn-R2')).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByTestId('confirm-member-booking-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('member-pass-metrics')).toHaveTextContent('6 / 20회');
+      expect(screen.queryByTestId('member-offline-bookmark-recovery')).toBeNull();
+    });
+
+    const persisted = JSON.parse(
+      window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY) ?? '{}',
+    ) as PersistedMemberBookingState;
+    const expectedKey = buildMemberMutationIdempotencyKey({
+      participantAlias: '저녁A-04 (별칭)',
+      slotId,
+      intent: 'BOOK',
+      spotId: 'R2',
+      dialogSeq: 1,
+    });
+    expect(persisted.lastMutationKey).toBe(expectedKey);
+    expect(isDuplicateMemberBookingMutation(persisted, expectedKey)).toBe(true);
+    expect(isDuplicateMemberBookingMutation(persisted, `${expectedKey}-other`)).toBe(false);
   });
 
   it('maintains >= 44px / 48px touch targets, mobile responsive layout rules, and prefers-reduced-motion in member-booking.css', () => {

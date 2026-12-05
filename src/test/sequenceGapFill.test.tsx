@@ -1,11 +1,16 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LiveStageView } from '../components/LiveStageView';
 import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
 import { SequenceWorkbench } from '../components/SequenceWorkbench';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { PilatesExercise } from '../types/pilates';
 import { getSequenceDurations } from '../utils/sequenceEngine';
-import { applySequenceGapFill, planSequenceGapFill } from '../utils/sequenceGapFill';
+import {
+  applySequenceGapFill,
+  planSequenceGapFill,
+  summarizeGapFillHarmony,
+} from '../utils/sequenceGapFill';
 import { syntheticPlanningExercise } from './planningFixtures';
 
 const original = usePilatesStore.getState();
@@ -140,10 +145,131 @@ describe('부족한 시간 채우기', () => {
     expect(usePilatesStore.getState().activeSteps).toEqual(state.activeSteps);
     expect(usePilatesStore.getState().undoStack).toHaveLength(0);
   });
+
   it('단일 동작으로 정확히 채울 수 있으면 같은 합계의 두 동작 대신 그 동작을 제시한다', () => {
     const exact = movement('정확한 한 동작', 329);
     const state = draft(329, [four, short, exact]);
     expect(planSequenceGapFill(state).candidates).toEqual([exact]);
     expect(planSequenceGapFill({ ...state, ownedEquipment: [] }).candidates).toEqual([]);
+  });
+
+  it('동일 시간 후보 중 미포함 척추면(회전·측굴)과 직전 스프링·박스 세팅을 유지하는 동작을 우선 추천한다', () => {
+    const reformerBase = {
+      ...syntheticPlanningExercise('reformer', 'core'),
+      id: 'reformer-flex-base',
+      nameKo: '리포머 헌드레드',
+      movementFamily: 'reformer-flex-base',
+      springs: '2R',
+      box: 'none' as const,
+      spinalPlanes: ['flexion' as const],
+    };
+    const candSwap1 = movement('굴곡 스프링 변경 A', 180, {
+      apparatus: 'reformer',
+      requiredEquipment: ['reformer'],
+      springs: '1B',
+      box: 'long-box',
+      spinalPlanes: ['flexion'],
+    });
+    const candSwap2 = movement('굴곡 스프링 변경 B', 180, {
+      apparatus: 'reformer',
+      requiredEquipment: ['reformer'],
+      springs: '1Y',
+      box: 'short-box',
+      spinalPlanes: ['flexion'],
+    });
+    const candSwap3 = movement('굴곡 스프링 변경 C', 180, {
+      apparatus: 'reformer',
+      requiredEquipment: ['reformer'],
+      springs: '1R 1B',
+      box: 'none',
+      spinalPlanes: ['flexion'],
+    });
+    const candOptimal = movement('리포머 트위스트 & 머메이드', 180, {
+      apparatus: 'reformer',
+      requiredEquipment: ['reformer'],
+      springs: '2R',
+      box: 'none',
+      isUnilateral: true,
+      spinalPlanes: ['rotation', 'lateral'],
+    });
+
+    usePilatesStore.setState(
+      {
+        ...original,
+        activeSequenceId: 'gap-harmony-test',
+        activeApparatus: 'reformer',
+        activeLevel: '1.5',
+        activeTargetMinutes: 10,
+        exercises: [reformerBase, candSwap1, candSwap2, candSwap3, candOptimal],
+        ownedEquipment: ['reformer'],
+        ownedProps: [],
+        lastCriteria: null,
+        draftCriteria: {
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 10,
+          availableEquipment: ['reformer'],
+          preferredProps: ['none'],
+          excludeDaysWindow: 0,
+          defaultLayer: 'standard',
+          focusPreset: 'full-body',
+        },
+        activeSteps: [
+          {
+            stepId: 'reformer-step-1',
+            order: 1,
+            exerciseId: reformerBase.id,
+            blockCategory: 'core',
+            durationMin: 7,
+            selectedLayer: 'standard',
+            locked: true,
+          },
+        ],
+        undoStack: [],
+        redoStack: [],
+      },
+      true,
+    );
+
+    const state = usePilatesStore.getState();
+    const plan = planSequenceGapFill(state);
+    expect(plan).toEqual({
+      candidates: [candOptimal],
+      addedSec: 180,
+      remainingSec: 0,
+    });
+
+    const harmony = summarizeGapFillHarmony(state, plan);
+    expect(harmony.coveredMissingPlanesKo).toEqual(['측굴', '회전']);
+    expect(harmony.preservesTrailingSpring).toBe(true);
+    expect(harmony.unilateralCount).toBe(1);
+    expect(harmony.harmonyBadgesKo).toEqual([
+      '미포함 측굴·회전 방향 보강',
+      '직전 스프링(2R) 유지',
+      '양측 수행 1동작 포함',
+    ]);
+
+    render(
+      <SequenceStudioWorkbench
+        onOpenYouTubePreview={vi.fn()}
+        onOpenClipper={vi.fn()}
+        onOpenLogModal={vi.fn()}
+        onOpenInventory={vi.fn()}
+        onStartClass={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('smart-gap-fill-toggle'));
+    expect(screen.getByTestId('smart-gap-fill-harmony')).toHaveTextContent(
+      '미포함 측굴·회전 방향 보강',
+    );
+    expect(screen.getByTestId('smart-gap-fill-harmony')).toHaveTextContent(
+      '직전 스프링(2R) 유지',
+    );
+    cleanup();
+
+    render(<LiveStageView onOpenLogModal={vi.fn()} />);
+    expect(screen.getByTestId('live-stage-kinesiology-cue')).toHaveTextContent('심부 안정화');
+    expect(screen.getByTestId('live-stage-kinesiology-cue')).toHaveTextContent('주의 보상');
+    expect(screen.getByTestId('live-stage-kinesiology-cue')).toHaveTextContent('즉각 교정 큐');
   });
 });

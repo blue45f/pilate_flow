@@ -38,6 +38,7 @@ import {
   type MemberSlotBookingStatus,
   type PersistedMemberBookingState,
   type PersistedMemberSlotDecision,
+  buildMemberMutationIdempotencyKey,
   buildMemberSlotsForDate,
   computeStudioSpotStates,
   deriveMemberSlotStatus,
@@ -46,6 +47,7 @@ import {
   getApparatusSpotLabelKo,
   getApparatusStudio3dImage,
   getDefaultApparatusSpringsHint,
+  isDuplicateMemberBookingMutation,
   isSlotPastFreeCancelDeadline,
   memberSlotHasStarted,
   pickDefaultOpenSpotId,
@@ -744,6 +746,17 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       return;
     }
     const activeSpotId = selectedSpotIdRef.current;
+    const mutationKey = buildMemberMutationIdempotencyKey({
+      participantAlias: currentPortal.pass.participantAlias,
+      slotId: slot.id,
+      intent,
+      spotId: intent === 'BOOK' || intent === 'CHANGE_SPOT' ? activeSpotId : undefined,
+      dialogSeq,
+    });
+    if (isDuplicateMemberBookingMutation(currentPortal, mutationKey)) {
+      setPendingAction(null);
+      return;
+    }
     const existingDecision = currentPortal.slotDecisions[slot.id];
     const nowIso = new Date().toISOString();
     const nextDecisions = { ...currentPortal.slotDecisions };
@@ -921,13 +934,14 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       (item) => item?.state === 'BOOKED',
     ).length;
 
-    const next = {
+    const next: PersistedMemberBookingState = {
       pass: {
         ...currentPortal.pass,
         remainingCount: nextRemaining,
         pendingReservedCount: nextPendingReserved,
       },
       slotDecisions: nextDecisions,
+      lastMutationKey: mutationKey,
     };
     if (!writePersistedMemberBookingState(next)) {
       setErrorAlert('예약 변경을 이 기기에 저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인한 뒤 다시 시도해 주세요.');
@@ -940,13 +954,22 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     setLateCancelAgreed(false);
     setErrorAlert(null);
     setFeedbackBanner(message);
-    if (intent === 'BOOK' || intent === 'CHANGE_SPOT') {
+    if (intent === 'BOOK' || intent === 'CHANGE_SPOT' || intent === 'WAITLIST') {
+      const nextOfflineBookmarks = { ...(companionState.offlineBookmarkedSlots ?? {}) };
+      if (intent === 'BOOK' || intent === 'WAITLIST') {
+        delete nextOfflineBookmarks[slot.id];
+      }
       updateCompanionState({
         ...companionState,
-        preferredSpotByApparatus: {
-          ...companionState.preferredSpotByApparatus,
-          [slot.apparatus]: activeSpotId,
-        },
+        ...(intent === 'BOOK' || intent === 'CHANGE_SPOT'
+          ? {
+              preferredSpotByApparatus: {
+                ...companionState.preferredSpotByApparatus,
+                [slot.apparatus]: activeSpotId,
+              },
+            }
+          : {}),
+        offlineBookmarkedSlots: nextOfflineBookmarks,
       });
     }
     if (intent === 'BOOK') {
@@ -1179,10 +1202,88 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         >
           <WifiOff size={16} strokeWidth={1.5} aria-hidden="true" />
           <span>
-            지금은 인터넷 연결이 끊겨 있어요. 시간표와 남은 수강권은 볼 수 있어요. 예약하거나 취소하려면 인터넷에 다시 연결해 주세요.
+            지금은 인터넷 연결이 끊겨 있어요. 시간표와 남은 수강권은 볼 수 있어요. 원하는 수업을 ‘오프라인 관심 수업’으로 저장해 두면 연결 복구 즉시 바로 예약할 수 있어요.
           </span>
         </div>
       )}
+
+      {!isOfflineReadOnly &&
+        Object.keys(companionState.offlineBookmarkedSlots ?? {}).length > 0 && (
+          <section
+            className="pf-member-pass-card"
+            role="status"
+            data-testid="member-offline-bookmark-recovery"
+            style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+          >
+            <strong style={{ color: '#355441', fontSize: '0.9rem', wordBreak: 'keep-all' }}>
+              연결 복구됨 · 오프라인 중 찜한 수업 ({Object.keys(companionState.offlineBookmarkedSlots ?? {}).length}건)
+            </strong>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {Object.entries(companionState.offlineBookmarkedSlots ?? {}).map(
+                ([savedSlotId, savedMeta]) => (
+                  <div
+                    key={savedSlotId}
+                    style={{
+                      display: 'inline-flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '6px 10px',
+                      borderRadius: '10px',
+                      background: '#F3F5EE',
+                      wordBreak: 'keep-all',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.84rem', fontWeight: 500 }}>
+                      {savedMeta.slotDate} {formatScheduleTime(savedMeta.startTime)} ·{' '}
+                      {savedMeta.slotTitle}
+                    </span>
+                    <button
+                      type="button"
+                      className="pf-member-chip"
+                      data-testid={`recover-offline-bookmark-${savedSlotId}`}
+                      onClick={() => {
+                        setHasInteractedSchedule(true);
+                        setSelectedDate(savedMeta.slotDate);
+                        const targetSlots = buildMemberSlotsForDate({
+                          selectedDate: savedMeta.slotDate,
+                          schedule,
+                          savedSequences,
+                          decisions: livePortalRef.current.slotDecisions,
+                          exercises,
+                          datedAssignments: datedSequencePlanning?.assignments ?? [],
+                        }).slots;
+                        const found = targetSlots.find((item) => item.id === savedSlotId);
+                        if (found) {
+                          handleSlotActionClick(found, savedMeta.preferredSpotId);
+                        }
+                      }}
+                    >
+                      바로 자리 확인
+                    </button>
+                    <button
+                      type="button"
+                      className="pf-member-chip"
+                      data-testid={`dismiss-offline-bookmark-${savedSlotId}`}
+                      aria-label={`${savedMeta.slotTitle} 관심 수업 지우기`}
+                      onClick={() => {
+                        const nextBookmarks = { ...(companionState.offlineBookmarkedSlots ?? {}) };
+                        delete nextBookmarks[savedSlotId];
+                        updateCompanionState({
+                          ...companionState,
+                          offlineBookmarkedSlots: nextBookmarks,
+                        });
+                      }}
+                    >
+                      지우기
+                    </button>
+                  </div>
+                ),
+              )}
+            </div>
+          </section>
+        )}
 
       {isPassExpired && (
         <p className="pf-member-wallet-hero__expired">
@@ -1834,6 +1935,41 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                   >
                     {ctaLabel}
                   </button>
+                  {isOfflineReadOnly && (intent === 'BOOK' || intent === 'WAITLIST') && (
+                    <button
+                      type="button"
+                      className="pf-member-chip"
+                      data-testid={`offline-bookmark-slot-${slot.id}`}
+                      aria-pressed={Boolean(companionState.offlineBookmarkedSlots?.[slot.id])}
+                      onClick={() => {
+                        const currentBookmarks = { ...(companionState.offlineBookmarkedSlots ?? {}) };
+                        const alreadySaved = Boolean(currentBookmarks[slot.id]);
+                        if (alreadySaved) {
+                          delete currentBookmarks[slot.id];
+                        } else {
+                          currentBookmarks[slot.id] = {
+                            slotDate: slot.date,
+                            slotTitle: slot.title,
+                            startTime: slot.startTime,
+                            ...(openSpots[0]?.spotId ? { preferredSpotId: openSpots[0].spotId } : {}),
+                          };
+                        }
+                        updateCompanionState({
+                          ...companionState,
+                          offlineBookmarkedSlots: currentBookmarks,
+                        });
+                        setFeedbackBanner(
+                          alreadySaved
+                            ? `'${slot.title}' 오프라인 관심 수업 표시를 해제했습니다.`
+                            : `'${slot.title}' 수업을 오프라인 관심 수업으로 저장했습니다. 연결 복구 시 바로 예약할 수 있어요.`,
+                        );
+                      }}
+                    >
+                      {companionState.offlineBookmarkedSlots?.[slot.id]
+                        ? '✓ 관심 수업 저장됨'
+                        : '오프라인 관심 수업 저장'}
+                    </button>
+                  )}
                   {canChangeThisSlotSpot && (
                     <button
                       type="button"

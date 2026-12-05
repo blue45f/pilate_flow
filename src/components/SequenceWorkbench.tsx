@@ -69,7 +69,11 @@ import {
   isRestStep,
 } from '../utils/sequenceEngine';
 import { isExerciseAutoEligible } from '../utils/exerciseReview';
-import { applySequenceGapFill, planSequenceGapFill } from '../utils/sequenceGapFill';
+import {
+  applySequenceGapFill,
+  planSequenceGapFill,
+  summarizeGapFillHarmony,
+} from '../utils/sequenceGapFill';
 import { isExerciseAuthoringEligible } from '../utils/exerciseAuthoring';
 import { useSequenceInsertionPlacement } from '../hooks/useSequenceInsertionPlacement';
 import { SequenceOrderCard } from './SequenceOrderCard';
@@ -1118,6 +1122,7 @@ export function SequenceWorkbench({
         })
     : [];
   const gapFill = useMemo(() => planSequenceGapFill(s), [s]);
+  const gapFillHarmony = useMemo(() => summarizeGapFillHarmony(s, gapFill), [s, gapFill]);
   const setDuration = (minutes: number) => {
     setCriteria((previous) => ({ ...previous, targetMinutes: minutes }));
     setCustomTime(String(minutes));
@@ -2946,13 +2951,37 @@ export function SequenceWorkbench({
                             <Sparkles size={15} aria-hidden="true" /> 부족한{' '}
                             {formatSecondsToMMSS(-delta)} 채우기 후보
                           </strong>
-                          <span style={{ fontSize: '0.78rem', color: '#355441', fontWeight: 600 }}>
+                          <span style={{ fontSize: '0.78rem', color: '#355441', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
                             {formatSecondsToMMSS(gapFill.addedSec)} 추가 ·{' '}
                             {gapFill.remainingSec
                               ? `목표까지 ${formatSecondsToMMSS(gapFill.remainingSec)} 남음`
                               : '목표 시간과 일치'}
                           </span>
                         </div>
+                        {gapFillHarmony.harmonyBadgesKo.length > 0 && (
+                          <div
+                            data-testid="smart-gap-fill-harmony"
+                            style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
+                          >
+                            {gapFillHarmony.harmonyBadgesKo.map((badge) => (
+                              <span
+                                key={badge}
+                                style={{
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  background: '#e3ebe5',
+                                  color: '#2e4a3a',
+                                  fontSize: '0.76rem',
+                                  fontWeight: 600,
+                                  wordBreak: 'keep-all',
+                                  fontVariantNumeric: 'tabular-nums',
+                                }}
+                              >
+                                {badge}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <div className="pf-gap-fill-drawer__items">
                           {gapFill.candidates.map((cand) => (
                             <div key={cand.id} className="pf-gap-fill-card">
