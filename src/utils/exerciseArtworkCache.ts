@@ -1,6 +1,7 @@
 import manifest from '../data/exerciseArtworkManifest.json';
 import type { VisualPhaseId } from '../data/movementVisualRigCatalog';
 import { WORLD_PILATES_BY_ID } from '../data/worldPilatesRepertoire1000';
+import { SPECIALTY_PILATES_BY_ID } from '../data/completePilatesSpecialtyRepertoire';
 import type { PilatesExercise } from '../types/pilates';
 
 interface CachedArtworkEntry {
@@ -37,6 +38,10 @@ function resolveCanonicalArtworkEntry(
   ) {
     return entries[world.parentArchetypeId];
   }
+  const specialty = SPECIALTY_PILATES_BY_ID.get(exercise.id);
+  if (specialty && specialty.parentArchetypeId && Object.hasOwn(entries, specialty.parentArchetypeId)) {
+    return entries[specialty.parentArchetypeId];
+  }
   return undefined;
 }
 
@@ -62,7 +67,7 @@ export function hasExerciseArtworkIdentityMismatch(
 /**
  * Resolves unified high-resolution Blender 5.3 Cycles 3D WebP frames:
  * - All 524 atomic representative movements (218 core + 306 world/fusion atomics) resolve directly.
- * - All 1,228 catalog variations resolve via their apparatus/posture-matched parent archetype.
+ * - All catalog & specialty variations resolve via their apparatus/posture-matched parent archetype.
  * - A changed apparatus/posture or an unmodeled custom movement never reuses an unrelated cached pose.
  */
 export function getExerciseArtworkFrame(

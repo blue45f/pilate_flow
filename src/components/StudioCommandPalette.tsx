@@ -1,6 +1,7 @@
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowRight,
   Bookmark,
   CalendarDays,
@@ -19,15 +20,25 @@ import {
 } from 'lucide-react';
 import { LightDismissDialog } from './LightDismissDialog';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
+import {
+  inferMovementCareTags,
+  MOVEMENT_CARE_TAG_LABELS,
+  resolveFullUnifiedExercisePool,
+} from '../data/completePilatesSpecialtyRepertoire';
 import { BRAND_SPRING_OPTIONS, formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { isImeComposing } from '../utils/imeGuard';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
+import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { isRestStep } from '../utils/sequenceEngine';
 import { getRoutineTagsForId, useStudioRoutineTags } from '../utils/studioRoutineTags';
 import type { ActiveWorkspaceTab } from '../store/usePilatesStore';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { PilatesExercise } from '../types/pilates';
+
+const LazyRealTimeAiCoachDialog = lazy(() =>
+  import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
 
 export interface StudioCommandPaletteProps {
   readonly open: boolean;
@@ -62,6 +73,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
+  const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -71,6 +83,11 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     });
     return () => cancelAnimationFrame(frame);
   }, [open]);
+
+  const unifiedPool = useMemo(
+    () => (exercises.length >= 100 ? resolveFullUnifiedExercisePool(exercises) : exercises),
+    [exercises],
+  );
 
   const activeExerciseIds = useMemo(
     () => new Set(activeSteps.filter((st) => !isRestStep(st)).map((st) => st.exerciseId)),
@@ -82,9 +99,10 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     if (!trimmed) {
       return exercises.slice(0, 6);
     }
-    return exercises
+    return unifiedPool
       .filter((ex) => {
         const kin = analyzeExerciseKinesiology(ex);
+        const careLabels = inferMovementCareTags(ex).map((tag) => MOVEMENT_CARE_TAG_LABELS[tag]);
         return matchesDiscoverySearch(
           [
             ex.nameKo,
@@ -92,19 +110,20 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
             APPARATUS_LABELS[ex.apparatus].ko,
             ex.springs ?? '',
             ex.isUnilateral ? '단측 편측 좌우대칭' : '양측 동시',
+            ...careLabels,
             ...ex.targetMuscles,
             ...kin.stabilizersKo,
+            ...ex.cues,
             kin.commonFaultKo,
             kin.correctionCueKo,
             ex.layers.easy,
             ex.layers.hard,
-            ...ex.cues,
           ],
           trimmed,
         );
       })
-      .slice(0, 8);
-  }, [exercises, query]);
+      .slice(0, 10);
+  }, [exercises, unifiedPool, query]);
 
   const matchedSequences = useMemo(() => {
     const trimmed = query.trim();
@@ -204,6 +223,15 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
       },
     },
     {
+      id: 'ai-coach',
+      label: '실시간 AI 동작·호흡 코치',
+      detail: '온디바이스 60fps 정렬·템포·횟수 코칭',
+      icon: <Activity size={16} strokeWidth={1.5} aria-hidden="true" />,
+      onSelect: () => {
+        setAiCoachTarget(exercises[0] ?? null);
+      },
+    },
+    {
       id: 'idea',
       label: '새 동작 아이디어 메모 작성',
       detail: '나만의 변형 동작 빠른 기록',
@@ -221,6 +249,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     : quickTabs;
 
   const handleQuickAddExercise = (exercise: PilatesExercise) => {
+    ensureWorldExercisesInStore([exercise]);
     const beforeCount = usePilatesStore.getState().activeSteps.length;
     appendExerciseToSequence(exercise.id, exercise.blockCategory);
     const afterState = usePilatesStore.getState();
@@ -391,6 +420,16 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                       <button
                         type="button"
                         className="pf-cmdk-btn-ghost"
+                        data-testid={`cmdk-ai-coach-${ex.id}`}
+                        aria-label={`${ex.nameKo} 실시간 AI 코치 열기`}
+                        onClick={() => setAiCoachTarget(ex)}
+                      >
+                        <Activity size={14} strokeWidth={1.5} aria-hidden="true" />
+                        <span>AI 코치</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="pf-cmdk-btn-ghost"
                         aria-label={`${ex.nameKo} 3D 및 360도 상세 열기`}
                         onClick={() => {
                           onClose();
@@ -519,6 +558,15 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
           </div>
         </details>
       </div>
+      {aiCoachTarget && (
+        <Suspense fallback={null}>
+          <LazyRealTimeAiCoachDialog
+            open={Boolean(aiCoachTarget)}
+            onClose={() => setAiCoachTarget(null)}
+            initialExercise={aiCoachTarget}
+          />
+        </Suspense>
+      )}
     </LightDismissDialog>
   );
 };

@@ -11,8 +11,9 @@ import {
   writeTeachingRecovery,
 } from '../utils/teachingSessionRecovery';
 import { stepSchema } from '../schemas/cloudBackupSchema';
-import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -102,6 +103,10 @@ import {
   summarizeStageSections,
 } from '../utils/liveStageBilateralTracker';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
+
+const LazyRealTimeAiCoachDialog = lazy(() =>
+  import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
 
 export const LIVE_STAGE_CHECKPOINT_KEY = 'pf_live_stage_checkpoint_v1';
 
@@ -610,6 +615,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const [tvWidescreenMode, setTvWidescreenMode] = useState(false);
   const [standMode, setStandMode] = useState(false);
   const [poseMirrorOpen, setPoseMirrorOpen] = useState(false);
+  const [aiCoachOpen, setAiCoachOpen] = useState(false);
   const [dualScreenOpen, setDualScreenOpen] = useState(false);
   const [voiceCoachOpen, setVoiceCoachOpen] = useState(false);
   const [feedbackCardOpen, setFeedbackCardOpen] = useState(false);
@@ -2088,6 +2094,14 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           }}
         >
           거치대 뷰
+        </button>
+        <button
+          type="button"
+          data-testid="live-stage-ai-coach-toggle"
+          aria-pressed={aiCoachOpen}
+          onClick={() => setAiCoachOpen(true)}
+        >
+          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치
         </button>
         <button
           type="button"
@@ -3932,6 +3946,44 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             currentExerciseNameKo={exercise?.nameKo}
           />
         </LightDismissDialog>
+      )}
+      {aiCoachOpen && (
+        <Suspense fallback={null}>
+          <LazyRealTimeAiCoachDialog
+            open={aiCoachOpen}
+            onClose={() => setAiCoachOpen(false)}
+            initialExercise={exercise ?? exercises[0] ?? null}
+            activeStepIndex={clock.index}
+            onApplyLayerToStep={(stepIdx, layer) => {
+              applySteps((prev) =>
+                prev.map((item, idx) =>
+                  idx === stepIdx ? { ...item, selectedLayer: layer } : item,
+                ),
+              );
+              setPlanBNotice(
+                layer === 'easy'
+                  ? '실시간 AI 코치 제안: 완화 레이어를 현재 순서에 적용했습니다.'
+                  : layer === 'hard'
+                    ? '실시간 AI 코치 제안: 심화 레이어를 현재 순서에 적용했습니다.'
+                    : '실시간 AI 코치 제안: 표준 레이어를 현재 순서에 적용했습니다.',
+              );
+            }}
+            onAppendNoteToStep={(stepIdx, noteLine) => {
+              applySteps((prev) =>
+                prev.map((item, idx) =>
+                  idx === stepIdx
+                    ? {
+                        ...item,
+                        instructorNote: item.instructorNote
+                          ? `${item.instructorNote} · ${noteLine}`
+                          : noteLine,
+                      }
+                    : item,
+                ),
+              );
+            }}
+          />
+        </Suspense>
       )}
       {feedbackCardOpen && (
         <MemberFeedbackCardModal

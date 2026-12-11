@@ -9,8 +9,9 @@ import {
 } from '../data/motionPatternReferences';
 import type { MotionPatternReference } from '../data/motionPatternReferences';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -138,6 +139,15 @@ import { PilatesFundamentalsDrawer } from './IntuitiveAnatomyGuideCard';
 import { LightDismissDialog } from './LightDismissDialog';
 import { DualScreenNfcPanel } from './DualScreenNfcPanel';
 import { MovementMasteryStudioPanel } from './MovementMasteryStudioPanel';
+
+const LazyRealTimeAiCoachDialog = lazy(() =>
+  import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
+const LazySpecialtyExplorerModal = lazy(() =>
+  import('./SpecialtyRepertoireExplorerModal').then((m) => ({
+    default: m.SpecialtyRepertoireExplorerModal,
+  })),
+);
 
 export { ATLAS_DISCOVERY_RECOVERY_KEY };
 
@@ -1699,7 +1709,10 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
   getCardState,
 }) => {
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [quickModal, setQuickModal] = useState<null | 'mastery' | 'fundamentals' | 'nfc'>(null);
+  const [quickModal, setQuickModal] = useState<
+    null | 'mastery' | 'fundamentals' | 'nfc' | 'ai-coach' | 'specialty'
+  >(null);
+  const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const selectedApparatus = CATALOG_APPARATUS_FILTERS.find(
     ({ ids }) => ids.length === equipment.length && ids.every((id) => equipment.includes(id)),
@@ -1774,6 +1787,25 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
         description="어디에 좋은 동작인지 살펴보고, 그림과 설명을 따라 해 보세요."
         apparatus={selectedApparatus?.apparatus ?? 'mat'}
       >
+        <button
+          className="flow-atlas__button flow-atlas__button--quiet"
+          type="button"
+          data-testid="atlas-open-ai-coach-btn"
+          onClick={() => {
+            setAiCoachTarget(exercises[0] ?? allUnifiedExercises[0] ?? null);
+            setQuickModal('ai-coach');
+          }}
+        >
+          <Activity size={16} strokeWidth={1.5} aria-hidden="true" /> 실시간 AI 코치
+        </button>
+        <button
+          className="flow-atlas__button flow-atlas__button--quiet"
+          type="button"
+          data-testid="atlas-open-specialty-btn"
+          onClick={() => setQuickModal('specialty')}
+        >
+          <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> 전문·클래식 확장 도감 (+423)
+        </button>
         <button
           className="flow-atlas__button flow-atlas__button--quiet"
           type="button"
@@ -2419,6 +2451,33 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
             }}
           />
         </LightDismissDialog>
+      )}
+
+      {quickModal === 'ai-coach' && (
+        <Suspense fallback={null}>
+          <LazyRealTimeAiCoachDialog
+            open
+            onClose={() => setQuickModal(null)}
+            initialExercise={aiCoachTarget ?? exercises[0] ?? allUnifiedExercises[0] ?? null}
+          />
+        </Suspense>
+      )}
+
+      {quickModal === 'specialty' && (
+        <Suspense fallback={null}>
+          <LazySpecialtyExplorerModal
+            open
+            onClose={() => setQuickModal(null)}
+            onOpenExerciseDetail={(ex) => {
+              setQuickModal(null);
+              onOpenDetails(ex);
+            }}
+            onOpenAiCoachForExercise={(ex) => {
+              setAiCoachTarget(ex);
+              setQuickModal('ai-coach');
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );

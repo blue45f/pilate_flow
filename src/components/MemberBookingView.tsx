@@ -1,9 +1,10 @@
 import { ClassMotionArtwork } from './ClassMotionArtwork';
 import { MovementWorkspaceCover } from './EditorialApparatusCard';
 import { getAccessibleScrollBehavior } from '../utils/scrollBehavior';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { burstFrom } from '../motion';
 import {
+  Activity,
   ArrowLeftRight,
   CalendarDays,
   CheckCircle2,
@@ -23,7 +24,11 @@ import { ACTIVE_OWNER_KEY, getActiveWorkspaceOwner } from '../lib/accountStorage
 import { RECOVERY_STORAGE_KEY } from '../lib/recoveryStorageGuard';
 import { instructorScheduleSchema } from '../schemas/instructorScheduleSchema';
 import { createEmptyInstructorSchedule, type InstructorScheduleData } from '../types/instructorSchedule';
-import type { ApparatusType } from '../types/pilates';
+import type { ApparatusType, PilatesExercise } from '../types/pilates';
+
+const LazyRealTimeAiCoachDialog = lazy(() =>
+  import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
 import {
   addScheduleDays,
   formatScheduleTime,
@@ -343,6 +348,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   const [focusFilter, setFocusFilter] = useState<MemberFocusFilter>('all');
   const [availableOnly, setAvailableOnly] = useState<boolean>(false);
   const [hasInteractedSchedule, setHasInteractedSchedule] = useState<boolean>(false);
+  const [memberAiCoachOpen, setMemberAiCoachOpen] = useState<boolean>(false);
+  const [memberAiCoachExercise, setMemberAiCoachExercise] = useState<PilatesExercise | null>(null);
   const [portalState, setPortalState] = useState<PersistedMemberBookingState>(() =>
     readPersistedMemberBookingState(todayIso),
   );
@@ -1146,6 +1153,17 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             ? '몇 번 더 들을 수 있는지, 언제까지 쓸 수 있는지 확인하세요.'
             : '원하는 날을 고르고, 수업에서 사용할 자리를 선택하세요.'}
       >
+        <button
+          type="button"
+          className="pf-member-chip"
+          data-testid="member-open-ai-coach-btn"
+          onClick={() => {
+            setMemberAiCoachExercise(exercises[0] ?? null);
+            setMemberAiCoachOpen(true);
+          }}
+        >
+          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 홈케어 코치
+        </button>
         {onSwitchToInstructor && (
           <button type="button" className="pf-member-chip" onClick={onSwitchToInstructor}>
             강사 작업실로 돌아가기
@@ -1545,6 +1563,21 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                             </div>
                           ))}
                         </div>
+                        <button
+                          type="button"
+                          className="pf-member-chip"
+                          data-testid={`member-homecare-ai-coach-${slotId}`}
+                          onClick={() => {
+                            const matched =
+                              exercises.find((ex) => ex.apparatus === 'mat') ??
+                              exercises[0] ??
+                              null;
+                            setMemberAiCoachExercise(matched);
+                            setMemberAiCoachOpen(true);
+                          }}
+                        >
+                          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치와 홈케어 복습하기
+                        </button>
                       </details>
                     );
                   })()}
@@ -2387,6 +2420,16 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             </div>
           </div>
         </LightDismissDialog>
+      )}
+      {memberAiCoachOpen && (
+        <Suspense fallback={null}>
+          <LazyRealTimeAiCoachDialog
+            open={memberAiCoachOpen}
+            onClose={() => setMemberAiCoachOpen(false)}
+            initialExercise={memberAiCoachExercise ?? exercises[0] ?? null}
+            audienceMode="member"
+          />
+        </Suspense>
       )}
     </section>
   );

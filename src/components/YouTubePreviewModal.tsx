@@ -8,8 +8,9 @@ import { IntuitiveAnatomyGuideCard } from './IntuitiveAnatomyGuideCard';
 import { ProgressionTreeCard } from './ProgressionTreeCard';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { SpringVisualPills } from './SpringVisualPills';
-import React, { useRef, useState } from 'react';
+import React, { Suspense, lazy, useRef, useState } from 'react';
 import {
+  Activity,
   CheckCircle2,
   Clock3,
   ChevronDown,
@@ -19,6 +20,10 @@ import {
   ListPlus,
   Plus,
 } from 'lucide-react';
+
+const LazyRealTimeAiCoachDialog = lazy(() =>
+  import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
 import { APPARATUS_LABELS, CANONICAL_BLOCKS, POSITION_LABELS } from '../data/pilatesCatalog';
 import { getMovementProvenance, getMovementVideoLink } from '../data/movementProvenance';
 import { normalizeReferenceUrlPolicy } from '../features/referenceLinkPolicyCandidate';
@@ -871,6 +876,7 @@ const MovementDetails: React.FC<{
   );
   const [draftResetVersion, setDraftResetVersion] = useState(0);
   const [previewStep, setPreviewStep] = useState<1 | 2>(() => (restoredDraft ? 2 : 1));
+  const [aiCoachOpen, setAiCoachOpen] = useState(false);
   const [motionLabOpen, setMotionLabOpen] = useState(false);
   const [voiceGuideOpen, setVoiceGuideOpen] = useState(false);
   const [reviewerAlias, setReviewerAlias] = useState('');
@@ -974,7 +980,26 @@ const MovementDetails: React.FC<{
           <ExercisePracticeGuide exercise={exercise}>
             <Studio3DMotionHeroCard exercise={exercise} practiceView />
           </ExercisePracticeGuide>
+          <div className="button-row">
+            <button
+              type="button"
+              className="btn-secondary"
+              data-testid="detail-open-realtime-ai-coach-btn"
+              onClick={() => setAiCoachOpen(true)}
+            >
+              <Activity size={16} strokeWidth={1.5} aria-hidden="true" /> 실시간 AI 코치로 자세·호흡·템포 따라 하기
+            </button>
+          </div>
         </div>
+      )}
+      {aiCoachOpen && (
+        <Suspense fallback={null}>
+          <LazyRealTimeAiCoachDialog
+            open={aiCoachOpen}
+            onClose={() => setAiCoachOpen(false)}
+            initialExercise={exercise}
+          />
+        </Suspense>
       )}
       <details
         ref={step2Ref}

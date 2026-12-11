@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Activity,
   Briefcase,
   Camera,
   Compass,
@@ -12,8 +13,10 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Users,
 } from 'lucide-react';
 import { WORLD_PILATES_BY_ID } from '../data/worldPilatesRepertoire1000';
+import { ALL_INTERNALIZED_BY_ID } from '../data/completePilatesSpecialtyRepertoire';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { ApparatusType, PilatesExercise, SequenceStep } from '../types/pilates';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
@@ -25,15 +28,19 @@ import { LightDismissDialog } from './LightDismissDialog';
 import { MemberFeedbackCardModal } from './MemberFeedbackCardModal';
 import { MobilePoseCameraGuide } from './MobilePoseCameraGuide';
 import { MovementMasteryStudioPanel } from './MovementMasteryStudioPanel';
+import { RealTimeAiCoachStudio } from './RealTimeAiCoachStudio';
 import { SequenceAudioRehearsalModal } from './SequenceAudioRehearsalModal';
 import { SequenceAutoPilotDrawer } from './SequenceAutoPilotDrawer';
 import { SmartClassPrepCoachPanel } from './SmartClassPrepCoachPanel';
 import { StudioPropAllocatorPanel } from './StudioPropAllocatorPanel';
+import { StudioStrategyAndAnalyticsPanel } from './StudioStrategyAndAnalyticsPanel';
 import { TeachingVoiceCoachPanel } from './TeachingVoiceCoachPanel';
 import '../styles/studio-smart-tools-rail.css';
 
 type ActiveToolModalId =
   | null
+  | 'realtime-ai-coach'
+  | 'strategy-intel'
   | 'smart-coach'
   | 'client-tuner'
   | 'daily-briefing'
@@ -76,7 +83,7 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
     if (!openModal) return exercises;
     const seen = new Set(exercises.map((e) => e.id));
     const extras: PilatesExercise[] = [];
-    for (const ex of WORLD_PILATES_BY_ID.values()) {
+    for (const ex of ALL_INTERNALIZED_BY_ID.values()) {
       if (!seen.has(ex.id)) extras.push(ex);
     }
     return [...exercises, ...extras];
@@ -85,7 +92,7 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
   const exercisesById = useMemo(() => {
     const map = new Map<string, PilatesExercise>();
     if (!openModal) return map;
-    for (const ex of WORLD_PILATES_BY_ID.values()) map.set(ex.id, ex);
+    for (const ex of ALL_INTERNALIZED_BY_ID.values()) map.set(ex.id, ex);
     for (const ex of exercises) map.set(ex.id, ex);
     return map;
   }, [exercises, openModal]);
@@ -123,8 +130,8 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
     const missing: PilatesExercise[] = [];
     for (const step of targetSteps) {
       if (!step.exerciseId) continue;
-      const world = WORLD_PILATES_BY_ID.get(step.exerciseId);
-      if (world) missing.push(world);
+      const found = ALL_INTERNALIZED_BY_ID.get(step.exerciseId) ?? WORLD_PILATES_BY_ID.get(step.exerciseId);
+      if (found) missing.push(found);
     }
     if (missing.length > 0) ensureWorldExercisesInStore(missing);
   };
@@ -180,6 +187,26 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
         >
           <Compass size={15} strokeWidth={1.6} aria-hidden="true" />
           <span>스마트 추천 코치</span>
+        </button>
+
+        <button
+          type="button"
+          className="pf-smart-tool-pill is-accent"
+          data-testid="rail-btn-realtime-ai-coach"
+          onClick={() => setOpenModal('realtime-ai-coach')}
+        >
+          <Activity size={15} strokeWidth={1.6} aria-hidden="true" />
+          <span>실시간 AI 동작·호흡 코치</span>
+        </button>
+
+        <button
+          type="button"
+          className="pf-smart-tool-pill"
+          data-testid="rail-btn-strategy-intel"
+          onClick={() => setOpenModal('strategy-intel')}
+        >
+          <Users size={15} strokeWidth={1.6} aria-hidden="true" />
+          <span>5각도 리믹스 · 5인 자문단</span>
         </button>
 
         <button
@@ -293,6 +320,33 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
           <span>AI 정렬 거울</span>
         </button>
       </nav>
+
+      {openModal === 'realtime-ai-coach' && (
+        <LightDismissDialog
+          open
+          onClose={() => setOpenModal(null)}
+          title="실시간 AI 동작 · 호흡 · 템포 코치"
+          subtitle="온디바이스 자세 정렬 관찰, 편심성 복귀 속도 체크, 자동 횟수 카운트, 한국어 음성 큐를 한 화면에서 지원합니다"
+          maxWidth="1040px"
+        >
+          <RealTimeAiCoachStudio
+            initialExercise={focusExercise}
+            audienceMode="instructor"
+          />
+        </LightDismissDialog>
+      )}
+
+      {openModal === 'strategy-intel' && (
+        <LightDismissDialog
+          open
+          onClose={() => setOpenModal(null)}
+          title="시퀀스 생체역학 통계 · 5각도 리믹스 · 5인 전문 자문단"
+          subtitle="6대 근육 비중, 편측 좌우 자동 대칭, 타임스탬프 자막(.srt) 내보내기, 5인 자문단 검증을 한곳에서 실행합니다"
+          maxWidth="960px"
+        >
+          <StudioStrategyAndAnalyticsPanel />
+        </LightDismissDialog>
+      )}
 
       {openModal === 'smart-coach' && (
         <LightDismissDialog
@@ -448,8 +502,10 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
             }}
             onReplaceStepExercise={(stepId, nextExerciseId) => {
               const store = usePilatesStore.getState();
-              const world = WORLD_PILATES_BY_ID.get(nextExerciseId);
-              if (world) ensureWorldExercisesInStore([world]);
+              const found =
+                ALL_INTERNALIZED_BY_ID.get(nextExerciseId) ??
+                WORLD_PILATES_BY_ID.get(nextExerciseId);
+              if (found) ensureWorldExercisesInStore([found]);
               const idx = store.activeSteps.findIndex((s) => s.stepId === stepId);
               if (idx >= 0) store.replaceStepExercise(idx, nextExerciseId);
             }}

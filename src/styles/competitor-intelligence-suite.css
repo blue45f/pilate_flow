@@ -1,0 +1,405 @@
+/* ==========================================================================
+   Competitor Intelligence, 5-Angle Remix & 5-Advisor Panel — Calm Atelier
+   Follows DESIGN.md + unslop + hallmark-taste-anti-slop + korean-typography
+   ========================================================================== */
+
+.pf-intel-suite {
+  display: grid;
+  gap: 14px;
+  color: #1F1B16;
+  font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.pf-intel-suite__tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #EFE9DF;
+}
+
+.pf-intel-suite__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5C554C;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 170ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 170ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pf-intel-suite__tab.is-active {
+  background: #FFFFFF;
+  color: #1F1B16;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(31, 27, 22, 0.06);
+}
+
+.pf-intel-suite__feedback {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #F3F5EE;
+  color: #355441;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+/* Telemetry Summary Strip */
+.pf-intel-suite__summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #FAF8F4;
+}
+
+.pf-intel-suite__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf-intel-suite__stat span {
+  font-size: 0.8125rem;
+  color: #5C554C;
+}
+
+.pf-intel-suite__stat strong {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: #1F1B16;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-intel-suite__stat strong.is-warn {
+  color: #9C4A32;
+}
+
+.pf-intel-suite__stat strong.is-sage {
+  color: #355441;
+}
+
+/* Forme-inspired Proportional Spring & Posture Ribbon */
+.pf-intel-suite__ribbon-wrap {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid rgba(31, 27, 22, 0.08);
+}
+
+.pf-intel-suite__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-intel-suite__section-head strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.pf-intel-suite__section-head small {
+  font-size: 0.8125rem;
+  color: #5C554C;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-intel-suite__ribbon-bar {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #EFE9DF;
+  gap: 2px;
+}
+
+.pf-intel-suite__ribbon-seg {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 4px 6px;
+  min-width: 28px;
+  background: #F3F5EE;
+  color: #1F1B16;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pf-intel-suite__ribbon-seg:nth-child(even) {
+  background: #E7EDE2;
+}
+
+.pf-intel-suite__ribbon-seg.is-unpaired {
+  background: #FDF1EC;
+  color: #9C4A32;
+}
+
+/* 6-Zone Muscle Activation Bars */
+.pf-intel-suite__muscle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.pf-intel-suite__muscle-row {
+  display: grid;
+  gap: 4px;
+}
+
+.pf-intel-suite__muscle-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-intel-suite__muscle-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 6px;
+  background: #EFE9DF;
+  overflow: hidden;
+}
+
+.pf-intel-suite__muscle-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: #355441;
+  transform-origin: left center;
+}
+
+/* Action Row */
+.pf-intel-suite__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pf-intel-suite__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(31, 27, 22, 0.14);
+  background: #FFFFFF;
+  color: #1F1B16;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pf-intel-suite__btn:hover {
+  background: #FAF8F4;
+  border-color: #355441;
+}
+
+.pf-intel-suite__btn.is-primary {
+  background: #355441;
+  border-color: #355441;
+  color: #FFFFFF;
+}
+
+.pf-intel-suite__btn.is-primary:hover {
+  background: #2E4A3A;
+}
+
+/* 5-Angle Remix List */
+.pf-intel-suite__angle-list {
+  display: grid;
+  gap: 10px;
+}
+
+.pf-intel-suite__angle-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #FAF8F4;
+}
+
+.pf-intel-suite__angle-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-intel-suite__angle-badge {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #F3F5EE;
+  color: #355441;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.pf-intel-suite__angle-card h4 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: #1F1B16;
+}
+
+.pf-intel-suite__angle-card p {
+  margin: 0;
+  font-size: 0.83rem;
+  color: #464039;
+  line-height: 1.5;
+}
+
+.pf-intel-suite__angle-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.pf-intel-suite__angle-foot small {
+  font-size: 0.8125rem;
+  color: #5C554C;
+}
+
+/* 5-Advisor Decision Stress-Test */
+.pf-intel-suite__verdict-box {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #F3F5EE;
+}
+
+.pf-intel-suite__verdict-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-intel-suite__vote-pill {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #355441;
+  color: #FFFFFF;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-intel-suite__verdict-box p {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.52;
+  color: #1F1B16;
+}
+
+.pf-intel-suite__threshold-note {
+  padding-top: 8px;
+  border-top: 1px solid rgba(53, 84, 65, 0.16);
+  font-size: 0.8125rem !important;
+  color: #355441 !important;
+}
+
+.pf-intel-suite__advisor-list {
+  display: grid;
+  gap: 0;
+  padding: 2px 14px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid rgba(31, 27, 22, 0.08);
+}
+
+.pf-intel-suite__advisor-row {
+  display: grid;
+  gap: 4px;
+  padding: 12px 0;
+}
+
+.pf-intel-suite__advisor-row + .pf-intel-suite__advisor-row {
+  border-top: 1px solid rgba(31, 27, 22, 0.07);
+}
+
+.pf-intel-suite__advisor-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pf-intel-suite__advisor-role {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #355441;
+}
+
+.pf-intel-suite__advisor-vote {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #F3F5EE;
+  color: #355441;
+}
+
+.pf-intel-suite__advisor-vote.is-caution {
+  background: #FDF1EC;
+  color: #9C4A32;
+}
+
+.pf-intel-suite__advisor-row strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1F1B16;
+}
+
+.pf-intel-suite__advisor-row p {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #5C554C;
+  line-height: 1.48;
+}
+
+.pf-intel-suite__advisor-row small {
+  font-size: 0.8125rem;
+  color: #6E665C;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-intel-suite__tab,
+  .pf-intel-suite__btn {
+    transition: none !important;
+  }
+}

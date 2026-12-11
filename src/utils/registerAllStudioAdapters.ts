@@ -2,9 +2,12 @@ import React from 'react';
 import type { PilatesExercise } from '../types/pilates';
 import {
   WORLD_PILATES_BY_ID,
-  WORLD_PILATES_EXERCISES,
   getExerciseAnatomyInsight,
 } from '../data/worldPilatesRepertoire1000';
+import {
+  ALL_INTERNALIZED_BY_ID,
+  ALL_INTERNALIZED_PILATES_EXERCISES,
+} from '../data/completePilatesSpecialtyRepertoire';
 import {
   GOLDEN_MICRO_FLOW_COMBOS,
   findPlanBAlternative,
@@ -27,7 +30,7 @@ import { usePilatesStore } from '../store/usePilatesStore';
 let initialized = false;
 
 /**
- * Ensures any referenced world-repertoire exercises exist in the Zustand store
+ * Ensures any referenced world-repertoire or specialty exercises exist in the Zustand store
  * before inserting combos/recommendations into the active sequence.
  */
 export function ensureWorldExercisesInStore(exercises: readonly PilatesExercise[]): void {
@@ -65,7 +68,7 @@ function mapQuickRemixModifier(modifier?: QuickRemixModifier): RemixModifier | u
 function buildCombinedPool(pool: readonly PilatesExercise[]): readonly PilatesExercise[] {
   const seen = new Set(pool.map((item) => item.id));
   const merged: PilatesExercise[] = [...pool];
-  for (const worldEx of WORLD_PILATES_EXERCISES) {
+  for (const worldEx of ALL_INTERNALIZED_PILATES_EXERCISES) {
     if (!seen.has(worldEx.id)) {
       merged.push(worldEx);
       seen.add(worldEx.id);
@@ -75,7 +78,7 @@ function buildCombinedPool(pool: readonly PilatesExercise[]): readonly PilatesEx
 }
 
 /**
- * Registers all parallel swarm engines (1,752+ repertoire, neural voice & audio rehearsal,
+ * Registers all parallel swarm engines (2,100+ internalized repertoire, neural voice & audio rehearsal,
  * 1:1/group lesson modes, smart auto-pilot & on-device alignment mirror) into the unified UI slots.
  */
 export function initAllStudioTrackAdapters(): void {
@@ -127,7 +130,7 @@ export function initAllStudioTrackAdapters(): void {
       for (const combo of ordered) {
         const resolvedExercises: PilatesExercise[] = [];
         for (const id of combo.exerciseIds) {
-          const found = localMap.get(id) ?? WORLD_PILATES_BY_ID.get(id);
+          const found = localMap.get(id) ?? ALL_INTERNALIZED_BY_ID.get(id) ?? WORLD_PILATES_BY_ID.get(id);
           if (found) resolvedExercises.push(found);
         }
         if (resolvedExercises.length >= 2) {

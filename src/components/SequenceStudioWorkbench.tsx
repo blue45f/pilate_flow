@@ -13,6 +13,7 @@ import {
   type DragEvent,
 } from 'react';
 import {
+  Activity,
   ArrowDown,
   ArrowDownUp,
   ArrowLeft,
@@ -131,6 +132,10 @@ import {
   DIFFICULTY_META,
   formatDifficultyMeta,
 } from '../utils/instructorUxHelpers';
+import {
+  inferMovementCareTags,
+  resolveFullUnifiedExercisePool,
+} from '../data/completePilatesSpecialtyRepertoire';
 import { getStudioTrackAdapters } from '../utils/studioTrackSlots';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import '../styles/sequence-studio.css';
@@ -152,6 +157,19 @@ const LazyStep3DViewport = lazy(() =>
 const LazyQuickPlanRehearsal = lazy(() =>
   import('./SequencePlanPreview').then((m) => ({
     default: m.SequencePlanPreview,
+  })),
+);
+const LazyRealTimeAiCoachDialog = lazy(() =>
+  import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
+const LazyStrategyAnalyticsPanel = lazy(() =>
+  import('./StudioStrategyAndAnalyticsPanel').then((m) => ({
+    default: m.StudioStrategyAndAnalyticsPanel,
+  })),
+);
+const LazySpecialtyExplorerModal = lazy(() =>
+  import('./SpecialtyRepertoireExplorerModal').then((m) => ({
+    default: m.SpecialtyRepertoireExplorerModal,
   })),
 );
 
@@ -814,6 +832,13 @@ export function SequenceStudioWorkbench(props: Props) {
   const [transitionDiffPlan, setTransitionDiffPlan] =
     useState<SafeTransitionOptimizationPlan | null>(null);
   const [quickRehearsalOpen, setQuickRehearsalOpen] = useState(false);
+  const [repertoireScope, setRepertoireScope] = useState<'studio' | 'all-2130' | 'care-gentle'>(
+    'studio',
+  );
+  const [aiCoachOpen, setAiCoachOpen] = useState(false);
+  const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
+  const [specialtyExplorerOpen, setSpecialtyExplorerOpen] = useState(false);
+  const [strategyDrawerOpen, setStrategyDrawerOpen] = useState(false);
   const [replacingStepIndex, setReplacingStepIndex] = useState<number | null>(null);
   const [selectedLocationCopyId, setSelectedLocationCopyId] = useState<string>('');
   const [tagSheetTarget, setTagSheetTarget] = useState<{ id: string; title: string } | null>(null);
@@ -833,10 +858,16 @@ export function SequenceStudioWorkbench(props: Props) {
   // Share the insertion policy. Unapplied advanced-generator drafts must not
   // replace the conditions of the class currently being edited.
   const criteria = getActiveSequencePlanningCriteria(s);
-  const byId = useMemo(
-    () => new Map(s.exercises.map((exercise) => [exercise.id, exercise])),
+  const unifiedExercisePool = useMemo(
+    () => (s.exercises.length >= 100 ? resolveFullUnifiedExercisePool(s.exercises) : s.exercises),
     [s.exercises],
   );
+  const byId = useMemo(() => {
+    const map = new Map<string, PilatesExercise>();
+    for (const exercise of unifiedExercisePool) map.set(exercise.id, exercise);
+    for (const exercise of s.exercises) map.set(exercise.id, exercise);
+    return map;
+  }, [unifiedExercisePool, s.exercises]);
   const included = useMemo(
     () => new Set(s.activeSteps.map((step) => step.exerciseId)),
     [s.activeSteps],
@@ -888,7 +919,14 @@ export function SequenceStudioWorkbench(props: Props) {
       needs.requiredProps.every((prop) => s.ownedProps.includes(prop))
     );
   };
-  const results = s.exercises.filter(
+  const scopedPickerPool = useMemo(() => {
+    if (repertoireScope === 'all-2130') return unifiedExercisePool;
+    if (repertoireScope === 'care-gentle') {
+      return unifiedExercisePool.filter((ex) => inferMovementCareTags(ex).length > 0);
+    }
+    return s.exercises;
+  }, [repertoireScope, unifiedExercisePool, s.exercises]);
+  const filteredPickerResults = scopedPickerPool.filter(
     (exercise) =>
       (criteria.apparatus === 'mixed' || exercise.apparatus === criteria.apparatus) &&
       (difficultyFilter === 'all' || exercise.level === difficultyFilter) &&
@@ -909,6 +947,10 @@ export function SequenceStudioWorkbench(props: Props) {
         query,
       ),
   );
+  const results =
+    repertoireScope === 'studio' || query.trim()
+      ? filteredPickerResults.slice(0, 240)
+      : filteredPickerResults.slice(0, 180);
   const lastExerciseInPlan = useMemo(() => {
     for (let idx = s.activeSteps.length - 1; idx >= 0; idx -= 1) {
       const candidateStep = s.activeSteps[idx];
@@ -1691,6 +1733,25 @@ export function SequenceStudioWorkbench(props: Props) {
         onError={(msg) => setNotice(msg)}
       />
 
+      <details
+        className="pf-detail-progressive-drawer"
+        data-testid="workbench-strategy-intel-drawer"
+        open={strategyDrawerOpen || undefined}
+        onToggle={(event) => setStrategyDrawerOpen(event.currentTarget.open)}
+      >
+        <summary>
+          <span>
+            수업 흐름 통계 · 5각도 리믹스(SRT/큐시트) · 5인 자문단 검증
+          </span>
+          <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
+        </summary>
+        {strategyDrawerOpen && (
+          <Suspense fallback={<p role="status">수업 흐름 인텔리전스를 준비하는 중…</p>}>
+            <LazyStrategyAnalyticsPanel />
+          </Suspense>
+        )}
+      </details>
+
       <div className="flow-mobile-panes" role="group" aria-label="작성 화면 선택">
         <button aria-pressed={mobilePane === 'plan'} onClick={showPlan}>
           내 수업 순서 <span>{exerciseCount}</span>
@@ -1710,7 +1771,7 @@ export function SequenceStudioWorkbench(props: Props) {
                   : `${APPARATUS_LABELS[criteria.apparatus].short} 동작`}
               </h2>
             </div>
-            <span className="flow-count">{results.length}개</span>
+            <span className="flow-count">{filteredPickerResults.length}개</span>
           </div>
           <label className="flow-search">
             <Search size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -1734,6 +1795,61 @@ export function SequenceStudioWorkbench(props: Props) {
               </button>
             )}
           </label>
+          {s.exercises.length >= 100 && (
+            <div
+              className="pf-difficulty-filter-row"
+              role="group"
+              aria-label="통합 레퍼토리 범위 선택"
+              data-testid="workbench-repertoire-scope-row"
+            >
+              <button
+                type="button"
+                className={`pf-difficulty-filter-chip ${repertoireScope === 'studio' ? 'is-active' : ''}`}
+                data-testid="workbench-scope-studio"
+                aria-pressed={repertoireScope === 'studio'}
+                onClick={() => setRepertoireScope('studio')}
+              >
+                기본 {s.exercises.length.toLocaleString('ko-KR')}
+              </button>
+              <button
+                type="button"
+                className={`pf-difficulty-filter-chip ${repertoireScope === 'all-2130' ? 'is-active' : ''}`}
+                data-testid="workbench-scope-all-2130"
+                aria-pressed={repertoireScope === 'all-2130'}
+                onClick={() => setRepertoireScope('all-2130')}
+              >
+                전 동작 {unifiedExercisePool.length.toLocaleString('ko-KR')}
+              </button>
+              <button
+                type="button"
+                className={`pf-difficulty-filter-chip ${repertoireScope === 'care-gentle' ? 'is-active' : ''}`}
+                data-testid="workbench-scope-care"
+                aria-pressed={repertoireScope === 'care-gentle'}
+                onClick={() => setRepertoireScope('care-gentle')}
+              >
+                관절·산전 배려
+              </button>
+              <button
+                type="button"
+                className="pf-difficulty-filter-chip"
+                data-testid="workbench-open-specialty-btn"
+                onClick={() => setSpecialtyExplorerOpen(true)}
+              >
+                <Sparkles size={13} strokeWidth={1.6} aria-hidden="true" /> 9영역 도감
+              </button>
+              <button
+                type="button"
+                className="pf-difficulty-filter-chip"
+                data-testid="workbench-open-ai-coach-btn"
+                onClick={() => {
+                  setAiCoachTarget(lastExerciseInPlan ?? s.exercises[0] ?? null);
+                  setAiCoachOpen(true);
+                }}
+              >
+                <Activity size={13} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치
+              </button>
+            </div>
+          )}
           <div className="flow-chips" aria-label="동작 부위와 구간">
             {CATEGORY_FILTERS.map((item) => (
               <button
@@ -3446,6 +3562,32 @@ export function SequenceStudioWorkbench(props: Props) {
         onClose={() => setRemixTarget(null)}
         onCreateAndAdd={handleCreateAndAddRemix}
       />
+      {aiCoachOpen && (
+        <Suspense fallback={null}>
+          <LazyRealTimeAiCoachDialog
+            open={aiCoachOpen}
+            onClose={() => setAiCoachOpen(false)}
+            initialExercise={aiCoachTarget ?? lastExerciseInPlan ?? s.exercises[0] ?? null}
+          />
+        </Suspense>
+      )}
+      {specialtyExplorerOpen && (
+        <Suspense fallback={null}>
+          <LazySpecialtyExplorerModal
+            open={specialtyExplorerOpen}
+            onClose={() => setSpecialtyExplorerOpen(false)}
+            onOpenExerciseDetail={(ex) => {
+              setSpecialtyExplorerOpen(false);
+              props.onOpenYouTubePreview(ex);
+            }}
+            onOpenAiCoachForExercise={(ex) => {
+              setSpecialtyExplorerOpen(false);
+              setAiCoachTarget(ex);
+              setAiCoachOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
       {s.activeSteps.length > 0 && (
         <MobileSimpleSequenceBar
           exerciseCount={exerciseCount}
