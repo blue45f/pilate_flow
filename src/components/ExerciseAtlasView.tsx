@@ -8,6 +8,7 @@ import {
   getMotionPatternReferences,
 } from '../data/motionPatternReferences';
 import type { MotionPatternReference } from '../data/motionPatternReferences';
+import { SPECIALTY_PILATES_EXERCISES } from '../data/completePilatesSpecialtyRepertoire';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -1804,7 +1805,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           data-testid="atlas-open-specialty-btn"
           onClick={() => setQuickModal('specialty')}
         >
-          <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> 전문·클래식 확장 도감 (+423)
+          <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> 전문·클래식 확장 도감 (+{SPECIALTY_PILATES_EXERCISES.length})
         </button>
         <button
           className="flow-atlas__button flow-atlas__button--quiet"

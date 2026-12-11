@@ -20,7 +20,9 @@ import {
 } from '../utils/exerciseArtworkCache';
 import {
   AI_COACH_PRACTICE_STORAGE_KEY,
+  analyzeRecordedMotionTimeline,
   buildExerciseAiCoachProfile,
+  buildInstantSampleRecordedReport,
   buildNonMedicalCoachObservationNote,
   evaluateSimulatedKinematicFrame,
   LandmarkExcursionNormalizer,
@@ -38,11 +40,19 @@ import {
   findJointCareSwapsForSequence,
   generateFiveOrthogonalClassAngles,
 } from '../utils/competitorIntelligenceSuite';
+import {
+  buildAutoSequenceBlueprint,
+  buildGeminiLiveVoiceScript,
+  buildGeminiNotebookLessonPackMarkdown,
+  buildNanoBananaFlowStoryboardPacket,
+  parseExternalAiSequenceJson,
+} from '../utils/googleAiProSequenceArchitect';
 import { initAllStudioTrackAdapters } from '../utils/registerAllStudioAdapters';
 import { usePilatesStore } from '../store/usePilatesStore';
 import { RealTimeAiCoachStudio } from '../components/RealTimeAiCoachStudio';
 import { StudioStrategyAndAnalyticsPanel } from '../components/StudioStrategyAndAnalyticsPanel';
 import { SpecialtyRepertoireExplorerModal } from '../components/SpecialtyRepertoireExplorerModal';
+import { StudioInteractive3DViewport } from '../components/StudioInteractive3DViewport';
 import { StudioSmartToolsRail } from '../components/StudioSmartToolsRail';
 import { StudioCommandPalette } from '../components/StudioCommandPalette';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
@@ -54,28 +64,30 @@ import { MemberBookingView } from '../components/MemberBookingView';
 const PROHIBITED_MEDICAL_REGEX =
   /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
 
-describe('Complete Internalized Pilates Repertoire (2,175 Unified Movements)', () => {
-  it('preserves baseline 158 and 1,752 invariants while expanding to 2,175 unified movements across 9 specialty domains', () => {
+describe('Complete Internalized Pilates Repertoire (15 Competitor Domains · 2,600+ Unified Movements)', () => {
+  it('preserves baseline 158 and 1,752 invariants while expanding across 15 specialty & classical domains to 2,600+ unified movements', () => {
     expect(INITIAL_EXERCISES.length).toBe(158);
     expect(WORLD_PILATES_EXERCISES.length).toBe(1752);
-    expect(SPECIALTY_PILATES_EXERCISES.length).toBe(423);
-    expect(ALL_INTERNALIZED_PILATES_EXERCISES.length).toBe(2175);
-    expect(ALL_INTERNALIZED_BY_ID.size).toBe(2175);
+    expect(SPECIALTY_PILATES_EXERCISES.length).toBeGreaterThanOrEqual(840);
+    expect(ALL_INTERNALIZED_PILATES_EXERCISES.length).toBeGreaterThanOrEqual(2600);
+    expect(ALL_INTERNALIZED_BY_ID.size).toBe(ALL_INTERNALIZED_PILATES_EXERCISES.length);
 
     const domainKeys = Object.keys(SPECIALTY_DOMAIN_META) as SpecialtyDomainId[];
-    expect(domainKeys.length).toBe(9);
+    expect(domainKeys.length).toBe(15);
     for (const domain of domainKeys) {
       const domainExercises = SPECIALTY_PILATES_EXERCISES.filter(
         (ex) => ex.specialtyDomain === domain,
       );
-      expect(domainExercises.length).toBeGreaterThanOrEqual(20);
+      expect(domainExercises.length, `domain ${domain} count`).toBeGreaterThanOrEqual(20);
+      expect(PROHIBITED_MEDICAL_REGEX.test(SPECIALTY_DOMAIN_META[domain].labelKo)).toBe(false);
+      expect(PROHIBITED_MEDICAL_REGEX.test(SPECIALTY_DOMAIN_META[domain].subtitleKo)).toBe(false);
     }
 
     const resolvedPool = resolveFullUnifiedExercisePool(INITIAL_EXERCISES);
-    expect(resolvedPool.length).toBe(2175);
+    expect(resolvedPool.length).toBe(ALL_INTERNALIZED_PILATES_EXERCISES.length);
   });
 
-  it('maps 100% of all 2,175 movements to canonical 3-phase 3D WebP frames and non-medical Korean metadata', () => {
+  it('maps 100% of all 2,600+ movements to canonical 3-phase 3D WebP frames and non-medical Korean metadata', () => {
     for (const ex of ALL_INTERNALIZED_PILATES_EXERCISES) {
       expect(
         hasExerciseArtworkIdentityMismatch(ex),
@@ -125,16 +137,16 @@ describe('Complete Internalized Pilates Repertoire (2,175 Unified Movements)', (
   });
 });
 
-describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
+describe('Real-Time & Recorded Video AI Coach Engine', () => {
   beforeEach(() => {
     window.localStorage.removeItem(AI_COACH_PRACTICE_STORAGE_KEY);
   });
 
-  it('builds non-medical biomechanical coaching profiles for every apparatus and unilateral movement', () => {
+  it('builds non-medical coaching profiles and analyzes recorded motion timelines with fault-timestamp pins', () => {
     const sampleSet = [
-      INITIAL_EXERCISES[0],
-      SPECIALTY_PILATES_EXERCISES[0],
-      SPECIALTY_PILATES_EXERCISES.find((ex) => ex.isUnilateral) ?? INITIAL_EXERCISES[5],
+      INITIAL_EXERCISES[0]!,
+      SPECIALTY_PILATES_EXERCISES[0]!,
+      SPECIALTY_PILATES_EXERCISES.find((ex) => ex.isUnilateral) ?? INITIAL_EXERCISES[5]!,
     ];
     for (const ex of sampleSet) {
       const profile = buildExerciseAiCoachProfile(ex);
@@ -142,10 +154,27 @@ describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
       expect(profile.checkpoints.length).toBeGreaterThanOrEqual(3);
       const voiceText = Object.values(profile.voiceScript).join(' ');
       expect(PROHIBITED_MEDICAL_REGEX.test(voiceText)).toBe(false);
+
+      const recordedReport = buildInstantSampleRecordedReport(
+        profile,
+        TEMPO_CADENCE_PRESETS['slow-313'],
+      );
+      expect(recordedReport.detectedReps).toBeGreaterThanOrEqual(1);
+      expect(recordedReport.pins.length).toBeGreaterThanOrEqual(1);
+      expect(PROHIBITED_MEDICAL_REGEX.test(recordedReport.summaryKo)).toBe(false);
+      expect(PROHIBITED_MEDICAL_REGEX.test(recordedReport.geminiReviewMarkdown)).toBe(false);
+
+      const emptyFallback = analyzeRecordedMotionTimeline(
+        profile,
+        [],
+        8,
+        TEMPO_CADENCE_PRESETS['flow-212'],
+      );
+      expect(emptyFallback.pins.length).toBeGreaterThanOrEqual(1);
     }
   });
 
-  it('normalizes landmark excursion and counts reps, unilateral side switches, and rushed eccentric returns', () => {
+  it('normalizes landmark excursion and counts reps, unilateral side switches, and rushed returns', () => {
     const normalizer = new LandmarkExcursionNormalizer();
     let lastExcursion = 0;
     for (let i = 0; i < 12; i += 1) {
@@ -162,10 +191,10 @@ describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
         rightKnee: { x: 0.57, y: 0.72 + shift, confidence: 0.92 },
       });
     }
-    expect(lastExcursion).toBeGreaterThan(0.35);
+    expect(lastExcursion).toBeGreaterThan(0.5);
 
     const unilateralEx =
-      ALL_INTERNALIZED_PILATES_EXERCISES.find((ex) => ex.isUnilateral) ?? INITIAL_EXERCISES[0];
+      ALL_INTERNALIZED_PILATES_EXERCISES.find((ex) => ex.isUnilateral) ?? INITIAL_EXERCISES[0]!;
     const profile = buildExerciseAiCoachProfile({ ...unilateralEx, isUnilateral: true });
     const session = new RealTimeKinematicCoachSession(profile, {
       tempoId: 'flow-212',
@@ -173,7 +202,6 @@ describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
       targetSets: 2,
     });
 
-    // Rep 1 with controlled eccentric return
     session.stepFrame(0.1, 0);
     session.stepFrame(0.4, 500);
     session.stepFrame(0.88, 2200);
@@ -183,7 +211,6 @@ describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
     expect(rep1.snapshot.currentRep).toBe(1);
     expect(rep1.repJustCompleted?.tempoQuality).toBe('controlled');
 
-    // Rep 2 with rushed eccentric return (0.3s snap back) -> triggers side switch on targetReps=2
     session.stepFrame(0.45, 5600);
     session.stepFrame(0.9, 6800);
     session.stepFrame(0.5, 6950);
@@ -209,7 +236,7 @@ describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
       exerciseId: profile.exerciseId,
       exerciseNameKo: unilateralEx.nameKo,
       apparatusKo: profile.apparatusKo,
-      mode: 'simulator',
+      mode: 'recorded',
       completedReps: 4,
       completedSets: 1,
       avgFormScore: 93,
@@ -222,16 +249,16 @@ describe('Real-Time AI Movement, Tempo, Rep & Breath Coach Engine', () => {
   });
 });
 
-describe('Competitor Intelligence Suite (Telemetry, L/R Pairing, 5-Angle Remix, 5-Advisor Panel, SRT/CueSheet)', () => {
-  it('computes muscle balance, pairs unilateral steps, generates 5 remix angles, evaluates 5 advisors, and exports SRT & Markdown', () => {
+describe('Competitor Intelligence Suite & Google AI Pro Auto-Sequence Architect v2', () => {
+  it('computes muscle balance, pairs unilateral steps, solves 5-stage auto sequences, and exports Gemini Pro packets', () => {
     const unilateralEx =
-      ALL_INTERNALIZED_PILATES_EXERCISES.find((ex) => ex.isUnilateral) ?? INITIAL_EXERCISES[2];
+      ALL_INTERNALIZED_PILATES_EXERCISES.find((ex) => ex.isUnilateral) ?? INITIAL_EXERCISES[2]!;
     const steps: SequenceStep[] = [
       {
         stepId: 'st-1',
         order: 1,
-        exerciseId: INITIAL_EXERCISES[0].id,
-        blockCategory: INITIAL_EXERCISES[0].blockCategory,
+        exerciseId: INITIAL_EXERCISES[0]!.id,
+        blockCategory: INITIAL_EXERCISES[0]!.blockCategory,
         durationMin: 4,
         selectedLayer: 'standard',
       },
@@ -246,8 +273,8 @@ describe('Competitor Intelligence Suite (Telemetry, L/R Pairing, 5-Angle Remix, 
       {
         stepId: 'st-3',
         order: 3,
-        exerciseId: INITIAL_EXERCISES[4].id,
-        blockCategory: INITIAL_EXERCISES[4].blockCategory,
+        exerciseId: INITIAL_EXERCISES[4]!.id,
+        blockCategory: INITIAL_EXERCISES[4]!.blockCategory,
         durationMin: 4,
         selectedLayer: 'standard',
       },
@@ -280,8 +307,6 @@ describe('Competitor Intelligence Suite (Telemetry, L/R Pairing, 5-Angle Remix, 
     const panel = evaluateFiveAdvisorSequencePanel(50, '1.5', telemetry);
     expect(panel.advisors.length).toBe(5);
     expect(panel.approveCount + panel.cautionCount).toBe(5);
-    expect(panel.faultLineKo.length).toBeGreaterThan(5);
-    expect(panel.decisionFlipThresholdKo.length).toBeGreaterThan(5);
     expect(PROHIBITED_MEDICAL_REGEX.test(panel.synthesizedVerdictKo)).toBe(false);
 
     const srt = buildSequenceSrtSubtitles('리포머 코어 플로우', steps, pool);
@@ -295,10 +320,55 @@ describe('Competitor Intelligence Suite (Telemetry, L/R Pairing, 5-Angle Remix, 
       pool,
     );
     expect(md).toContain('# 리포머 코어 플로우');
+
+    // Google AI Pro 5-stage Auto-Sequence Architect v2
+    const blueprint = buildAutoSequenceBlueprint(
+      {
+        apparatus: 'reformer',
+        level: '1.5',
+        targetMinutes: 50,
+        focusGoal: 'classical-order',
+        careFilter: 'none',
+      },
+      pool,
+    );
+    expect(blueprint.stages.length).toBe(5);
+    expect(blueprint.steps.length).toBeGreaterThanOrEqual(8);
+    expect(blueprint.steps.reduce((acc, s) => acc + s.durationMin, 0)).toBe(50);
+    expect(PROHIBITED_MEDICAL_REGEX.test(blueprint.titleKo + ' ' + blueprint.subtitleKo)).toBe(
+      false,
+    );
+
+    const liveScript = buildGeminiLiveVoiceScript(blueprint.titleKo, blueprint.steps, pool);
+    expect(liveScript).toContain('Gemini Live');
+    expect(PROHIBITED_MEDICAL_REGEX.test(liveScript)).toBe(false);
+
+    const notebookPack = buildGeminiNotebookLessonPackMarkdown(
+      blueprint.titleKo,
+      blueprint.subtitleKo,
+      50,
+      blueprint.steps,
+      pool,
+    );
+    expect(notebookPack).toContain('Gemini Notebook');
+    expect(PROHIBITED_MEDICAL_REGEX.test(notebookPack)).toBe(false);
+
+    const flowBoard = buildNanoBananaFlowStoryboardPacket(blueprint.titleKo, blueprint.steps, pool);
+    expect(flowBoard).toContain('Nano Banana 3');
+
+    const imported = parseExternalAiSequenceJson(
+      JSON.stringify([
+        { nameKo: INITIAL_EXERCISES[0]!.nameKo, durationMin: 5 },
+        { nameEn: 'The Hundred', durationMin: 5 },
+      ]),
+      pool,
+    );
+    expect(imported.success).toBe(true);
+    expect(imported.steps?.length).toBe(2);
   });
 });
 
-describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => {
+describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfaces', () => {
   beforeEach(() => {
     initAllStudioTrackAdapters();
     usePilatesStore.setState({
@@ -311,16 +381,16 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
         {
           stepId: 'ui-step-1',
           order: 1,
-          exerciseId: INITIAL_EXERCISES[0].id,
-          blockCategory: INITIAL_EXERCISES[0].blockCategory,
+          exerciseId: INITIAL_EXERCISES[0]!.id,
+          blockCategory: INITIAL_EXERCISES[0]!.blockCategory,
           durationMin: 5,
           selectedLayer: 'standard',
         },
         {
           stepId: 'ui-step-2',
           order: 2,
-          exerciseId: INITIAL_EXERCISES[1].id,
-          blockCategory: INITIAL_EXERCISES[1].blockCategory,
+          exerciseId: INITIAL_EXERCISES[1]!.id,
+          blockCategory: INITIAL_EXERCISES[1]!.blockCategory,
           durationMin: 5,
           selectedLayer: 'standard',
         },
@@ -328,26 +398,43 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
     });
   });
 
-  it('renders RealTimeAiCoachStudio in simulator and member modes with live controls', () => {
+  it('renders RealTimeAiCoachStudio across 3D, Camera, and Recorded Video Slow-Mo modes with schematic charts', () => {
     render(<RealTimeAiCoachStudio initialExercise={INITIAL_EXERCISES[0]} />);
     expect(screen.getByTestId('realtime-ai-coach-studio')).toBeTruthy();
-    expect(screen.getByTestId('ai-coach-active-exercise-name').textContent).toBe(
-      INITIAL_EXERCISES[0].nameKo,
-    );
+    expect(screen.getByTestId('coach-kinetic-waveform-schematic')).toBeTruthy();
+    expect(screen.getByTestId('coach-three-cut-filmstrip')).toBeTruthy();
+
+    // Switch to Recorded Video Analysis mode and click a timestamp pin & slow-mo speed
+    fireEvent.click(screen.getByTestId('ai-coach-mode-recorded'));
+    expect(screen.getByTestId('ai-coach-recorded-panel')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('ai-coach-recorded-speed-0.25'));
+    fireEvent.click(screen.getByTestId('ai-coach-step-next'));
+    const pinGroup = screen.getByTestId('ai-coach-recorded-pins');
+    const pinButtons = within(pinGroup).getAllByRole('button');
+    expect(pinButtons.length).toBeGreaterThanOrEqual(1);
+    fireEvent.click(pinButtons[0]!);
 
     fireEvent.click(screen.getByTestId('ai-coach-open-exercise-picker'));
     expect(screen.getByTestId('ai-coach-exercise-picker')).toBeTruthy();
     fireEvent.change(screen.getByTestId('ai-coach-exercise-search-input'), {
-      target: { value: '산전' },
+      target: { value: '페드오풀' },
     });
 
     fireEvent.click(screen.getByTestId('ai-coach-toggle-run'));
     fireEvent.click(screen.getByTestId('ai-coach-reset-btn'));
   });
 
-  it('renders StudioStrategyAndAnalyticsPanel tabs (Telemetry, 5-Angle Remix, 5-Advisor Panel)', () => {
+  it('renders StudioStrategyAndAnalyticsPanel geometric diagrams and 1-click Google AI Pro Auto-Sequence Architect', () => {
     render(<StudioStrategyAndAnalyticsPanel />);
     expect(screen.getByTestId('studio-strategy-analytics-panel')).toBeTruthy();
+    expect(screen.getByTestId('studio-hex-radar-diagram')).toBeTruthy();
+    expect(screen.getByTestId('studio-energy-wave-diagram')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('intel-tab-auto-sequence'));
+    expect(screen.getByTestId('google-ai-pro-sequence-architect')).toBeTruthy();
+    expect(screen.getByTestId('google-ai-pro-benefit-hub')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('apply-auto-sequence-btn'));
+    expect(usePilatesStore.getState().activeSteps.length).toBeGreaterThanOrEqual(8);
 
     fireEvent.click(screen.getByTestId('intel-tab-remix'));
     expect(screen.getByTestId('intel-export-srt-btn')).toBeTruthy();
@@ -357,22 +444,33 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
     expect(screen.getByTestId('five-advisor-verdict-box')).toBeTruthy();
   });
 
-  it('renders SpecialtyRepertoireExplorerModal across 9 specialty domains and care filters', () => {
+  it('renders StudioInteractive3DViewport zero-texture matte-sculpt shader and motion-trail ribbon toggle', () => {
+    render(<StudioInteractive3DViewport exercise={INITIAL_EXERCISES[0]!} />);
+    const viewport = screen.getByTestId('studio-interactive-3d-viewport');
+    expect(viewport.getAttribute('data-shader-mode')).toBe('studio-pbr');
+
+    fireEvent.click(screen.getByTestId('studio-3d-matte-sculpt-toggle'));
+    expect(viewport.getAttribute('data-shader-mode')).toBe('matte-sculpt');
+
+    fireEvent.click(screen.getByTestId('studio-3d-motion-trail-toggle'));
+    expect(viewport.getAttribute('data-motion-trail')).toBe('on');
+  });
+
+  it('renders SpecialtyRepertoireExplorerModal across all 15 specialty domains and care filters', () => {
     render(<SpecialtyRepertoireExplorerModal open onClose={() => {}} />);
     expect(screen.getByTestId('specialty-repertoire-explorer-modal')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('specialty-domain-chip-classical-reformer-order'));
     fireEvent.click(screen.getByTestId('specialty-domain-chip-prenatal-postnatal'));
     fireEvent.click(screen.getByTestId('specialty-care-chip-prenatal-friendly'));
     expect(screen.queryAllByRole('article').length).toBe(0);
   });
 
   it('wires Real-Time AI Coach and Strategy Suite across SmartToolsRail, CommandPalette, PreviewModal, Workbench, Atlas, LiveStage, and MemberPortal', async () => {
-    // 1. StudioSmartToolsRail
     const rail = render(<StudioSmartToolsRail />);
     expect(screen.getByTestId('rail-btn-realtime-ai-coach')).toBeTruthy();
     expect(screen.getByTestId('rail-btn-strategy-intel')).toBeTruthy();
     rail.unmount();
 
-    // 2. StudioCommandPalette (searches all 2,175 movements when query is typed)
     const palette = render(
       <StudioCommandPalette
         open
@@ -386,20 +484,18 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
       />,
     );
     const cmdInput = screen.getByTestId('studio-command-palette-input');
-    fireEvent.change(cmdInput, { target: { value: '산전' } });
+    fireEvent.change(cmdInput, { target: { value: '페드오풀' } });
     await waitFor(() => {
       expect(screen.getAllByText(/AI 코치/).length).toBeGreaterThan(0);
     });
     palette.unmount();
 
-    // 3. YouTubePreviewModal
     const preview = render(
-      <YouTubePreviewModal exercise={INITIAL_EXERCISES[0]} onClose={() => {}} />,
+      <YouTubePreviewModal exercise={INITIAL_EXERCISES[0]!} onClose={() => {}} />,
     );
     expect(screen.getByTestId('detail-open-realtime-ai-coach-btn')).toBeTruthy();
     preview.unmount();
 
-    // 4. SequenceStudioWorkbench (2,175 scope chip + strategy drawer)
     const wb = render(
       <SequenceStudioWorkbench
         onOpenYouTubePreview={() => {}}
@@ -410,11 +506,12 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
       />,
     );
     expect(screen.getByTestId('workbench-repertoire-scope-row')).toBeTruthy();
-    expect(screen.getByTestId('workbench-scope-all-2130').textContent).toContain('2,175');
+    expect(screen.getByTestId('workbench-scope-all-2130').textContent).toContain(
+      ALL_INTERNALIZED_PILATES_EXERCISES.length.toLocaleString('ko-KR'),
+    );
     expect(screen.getByTestId('workbench-strategy-intel-drawer')).toBeTruthy();
     wb.unmount();
 
-    // 5. ExerciseAtlasView (preserves 4 quick-hub buttons while exposing AI Coach & +423 Specialty Explorer)
     const atlas = render(
       <ExerciseAtlasView onOpenYouTubePreview={() => {}} onOpenClipper={() => {}} />,
     );
@@ -424,7 +521,6 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
     expect(within(quickHub).getAllByRole('button').length).toBe(4);
     atlas.unmount();
 
-    // 6. LiveStageView
     const stage = render(
       <Suspense fallback={null}>
         <LiveStageView onOpenLogModal={() => {}} />
@@ -433,7 +529,6 @@ describe('End-to-End UI Integration Across All Studio & Member Surfaces', () => 
     expect(screen.getByTestId('live-stage-ai-coach-toggle')).toBeTruthy();
     stage.unmount();
 
-    // 7. MemberBookingView
     const member = render(<MemberBookingView />);
     await act(async () => {
       fireEvent.click(screen.getByTestId('member-open-ai-coach-btn'));

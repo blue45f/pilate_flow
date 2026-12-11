@@ -1,4 +1,8 @@
 import {
+  DIRECT_COMPETITOR_EXTENDED_SEEDS,
+  type ExtendedSpecialtySeed,
+} from './directCompetitorExtendedRepertoire';
+import {
   WORLD_PILATES_BY_ID,
   WORLD_PILATES_EXERCISES,
   resolveVerifiedYouTubeForExercise,
@@ -24,9 +28,15 @@ import type {
 
 export type SpecialtyDomainId =
   | 'classical-34'
+  | 'classical-reformer-order'
+  | 'small-classical-pedopull'
+  | 'high-electric-arm-chair'
   | 'spine-corrector-arc'
   | 'split-pedal-chair'
+  | 'suspension-konnector-motr'
   | 'jumpboard-cardio'
+  | 'slow-micro-carriage-burn'
+  | 'spiral-wave-fascia'
   | 'cadillac-tower-mastery'
   | 'prenatal-postnatal'
   | 'bone-safe-neutral'
@@ -55,57 +65,93 @@ export interface SpecialtyDomainMeta {
 export const SPECIALTY_DOMAIN_META: Readonly<Record<SpecialtyDomainId, SpecialtyDomainMeta>> = {
   'classical-34': {
     id: 'classical-34',
-    labelKo: '클래식 34 매트 완결 컬렉션',
-    shortKo: '클래식 34',
-    subtitleKo: '조셉 필라테스 컨트롤로지 전통 순서와 현대적 안전 단계별 진입',
+    labelKo: '클래식 34 매트 정통 순서',
+    shortKo: '클래식 34 매트',
+    subtitleKo: '조셉 필라테스 매트 34가지 전통 흐름과 단계별 진입',
+  },
+  'classical-reformer-order': {
+    id: 'classical-reformer-order',
+    labelKo: '클래식 리포머 정통 풀 오더',
+    shortKo: '클래식 리포머',
+    subtitleKo: '풋워크부터 스플릿까지 이어지는 정통 리포머 전체 순서',
+  },
+  'small-classical-pedopull': {
+    id: 'small-classical-pedopull',
+    labelKo: '페드오풀 · 풋 코렉터 · 소기구',
+    shortKo: '클래식 소기구',
+    subtitleKo: '발아치·목·수직 정렬을 세밀하게 깨우는 전통 소기구 루틴',
+  },
+  'high-electric-arm-chair': {
+    id: 'high-electric-arm-chair',
+    labelKo: '일렉트릭 하이 체어 · 암 체어 · 운다',
+    shortKo: '하이·암 체어',
+    subtitleKo: '수직 등받이 하체 추진부터 상체 스프링·파이크 제어까지 완결',
   },
   'spine-corrector-arc': {
     id: 'spine-corrector-arc',
     labelKo: '스파인 코렉터 · 스몰 아크',
     shortKo: '아크·코렉터',
-    subtitleKo: '흉추 열림, 고관절 분절, 지지된 복부·측면 아크 시퀀스',
+    subtitleKo: '굳은 등과 골반을 부드럽게 여는 아크 지지 시퀀스',
   },
   'split-pedal-chair': {
     id: 'split-pedal-chair',
-    labelKo: '스플릿 페달 체어 협응',
+    labelKo: '스플릿 페달 체어 좌우 협응',
     shortKo: '스플릿 체어',
-    subtitleKo: '좌우 분리 페달 교차 저항과 항회전 몸통 제어',
+    subtitleKo: '분리된 좌우 페달로 양쪽 힘 차이를 바로잡는 균형 훈련',
+  },
+  'suspension-konnector-motr': {
+    id: 'suspension-konnector-motr',
+    labelKo: '코넥터 · 코어얼라인 · 보디 서스펜션',
+    shortKo: '코넥터·서스펜션',
+    subtitleKo: '싱글 로프 대각선 연결, 직립 보행 글라이드, 4점 공중 줄 제어',
   },
   'jumpboard-cardio': {
     id: 'jumpboard-cardio',
-    labelKo: '점프보드 저충격 유산소',
+    labelKo: '점프보드 무충격 유산소',
     shortKo: '점프보드',
-    subtitleKo: '발바닥 아치 착지 제어와 심박수 인터벌 리포머 플로우',
+    subtitleKo: '사뿐한 발바닥 착지와 경쾌한 리듬을 살린 리포머 인터벌',
+  },
+  'slow-micro-carriage-burn': {
+    id: 'slow-micro-carriage-burn',
+    labelKo: '슬로우 4초 저속 코어·둔근 집중',
+    shortKo: '4초 저속 집중',
+    subtitleKo: '반동 없이 4초씩 밀고 버티며 속근육 지구력을 채우는 루틴',
+  },
+  'spiral-wave-fascia': {
+    id: 'spiral-wave-fascia',
+    labelKo: '3차원 척추 웨이브 · 나선 모빌리티',
+    shortKo: '나선 웨이브',
+    subtitleKo: '물결치듯 척추와 흉곽을 풀어 주는 입체 호흡·근막 흐름',
   },
   'cadillac-tower-mastery': {
     id: 'cadillac-tower-mastery',
     labelKo: '캐딜락 타워 · 트라페즈 심화',
     shortKo: '타워 심화',
-    subtitleKo: '푸시스루·롤백·레그스프링·행잉 견갑 안정화 시퀀스',
+    subtitleKo: '푸시스루·롤백·레그스프링·캐노피 매달림 안정화 시퀀스',
   },
   'prenatal-postnatal': {
     id: 'prenatal-postnatal',
-    labelKo: '산전·산후 배려 움직임',
+    labelKo: '산전·산후 편안한 움직임',
     shortKo: '산전·산후',
-    subtitleKo: '복부 압박 없는 측면·좌식 호흡과 산후 심부 중심선 회복 연습',
+    subtitleKo: '배 압박 없는 좌식·측면 호흡과 출산 후 속근육 연결 연습',
   },
   'bone-safe-neutral': {
     id: 'bone-safe-neutral',
     labelKo: '중립 척추 · 체중 지지 강화',
     shortKo: '중립 척추',
-    subtitleKo: '과도한 둥근 등 굴곡 없이 중립 축과 하중 지지를 지키는 구성',
+    subtitleKo: '등을 둥글게 말지 않고 곧은 허리와 하체 지지력을 키우는 구성',
   },
   'joint-gentle-care': {
     id: 'joint-gentle-care',
-    labelKo: '손목·목·허리 편안 케어',
+    labelKo: '손목·목·허리 부담 줄인 케어',
     shortKo: '관절 배려',
-    subtitleKo: '전완 지지·헤드 다운·중립 요추로 부담을 낮춘 섬세한 지도',
+    subtitleKo: '팔꿈치 지지와 머리 내린 자세로 예민한 관절 부담을 던 지도',
   },
   'sport-golf-runner': {
     id: 'sport-golf-runner',
-    labelKo: '골프 회전 · 러닝 하지 안정화',
+    labelKo: '골프 스윙 회전 · 러닝 하체 안정',
     shortKo: '골프·러닝',
-    subtitleKo: '흉추-골반 분리 회전과 한 다리 지면 반력 제어 퍼포먼스',
+    subtitleKo: '상·하체 분리 회전과 한 발 착지 균형을 키우는 스포츠 루틴',
   },
 };
 
@@ -3284,8 +3330,13 @@ function buildAllSpecialtyExercises(): readonly SpecialtyPilatesExercise[] {
   const existingKo = new Set<string>(WORLD_PILATES_EXERCISES.map((ex) => ex.nameKo.trim().toLowerCase()));
   const existingEn = new Set<string>(WORLD_PILATES_EXERCISES.map((ex) => ex.nameEn.trim().toLowerCase()));
 
+  const allSeeds: readonly (SpecialtySeed | ExtendedSpecialtySeed)[] = [
+    ...SPECIALTY_SEEDS,
+    ...DIRECT_COMPETITOR_EXTENDED_SEEDS,
+  ];
+
   const result: SpecialtyPilatesExercise[] = [];
-  SPECIALTY_SEEDS.forEach((seed, idx) => {
+  allSeeds.forEach((seed, idx) => {
     const atomic = buildSpecialtyAtomic(seed);
     const candidates = [atomic, ...buildSpecialtyVariations(atomic, idx)];
     for (const item of candidates) {

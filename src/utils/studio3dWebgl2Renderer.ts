@@ -26,7 +26,12 @@ export type StudioMaterialRole =
   | 'brass'
   | 'gloss';
 
-export type StudioWebGLShaderMode = 'studio-pbr' | 'biomech-xray' | 'game-arena' | 'clay-wire';
+export type StudioWebGLShaderMode =
+  | 'studio-pbr'
+  | 'matte-sculpt'
+  | 'biomech-xray'
+  | 'game-arena'
+  | 'clay-wire';
 
 export interface StudioQuadFace {
   readonly verts: readonly [Vec3, Vec3, Vec3, Vec3];
@@ -100,6 +105,7 @@ const SHADER_MODE_TO_ID: Record<StudioWebGLShaderMode, number> = {
   'biomech-xray': 1,
   'game-arena': 2,
   'clay-wire': 3,
+  'matte-sculpt': 4,
 };
 
 const NEAR_PLANE = 0.12;
@@ -754,6 +760,15 @@ void main() {
     float ribSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.28, vec3(0.08)).x;
     float ribShade = 0.76 + diffKey * 0.24 + ribSpec * 0.85;
     col = base * ribShade * mix(0.88, 1.0, ao);
+  } else if (uShaderMode == 4) {
+    // Zero-texture Matte Architectural Porcelain-Clay Sculpture (zero wireframe noise, pure form & shadow)
+    float wrapKey = clamp((rawNdl + 0.34) / 1.34, 0.0, 1.0);
+    float fresnel = pow(max(0.0, 1.0 - NdotV), 2.6);
+    float backMask = smoothstep(-0.2, 0.85, dot(N, rimDir) * 0.68 + 0.32);
+    vec3 rimCol = vec3(0.99, 0.96, 0.90) * fresnel * (0.14 + 0.22 * backMask);
+    vec3 softSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.58, vec3(0.028)) * 0.55;
+    vec3 diffuse = (vec3(0.46) + wrapKey * 0.44 * keyTint + diffFill * 0.22 * fillTint + diffBounce * bounceTint + vec3(bodyEmissiveLift)) * ao;
+    col = base * diffuse + rimCol + softSpec;
   } else if (uShaderMode == 3) {
     // Clay-wire sculptural mode with GGX sheen & anti-aliased quad edges (diagonal suppressed)
     float rim = pow(1.0 - NdotV, 2.5) * 0.20;
@@ -809,9 +824,9 @@ void main() {
     vec3 diffuse = (vec3(0.45) + diffKey * 0.43 * keyTint + diffFill * 0.22 * fillTint + diffBounce * bounceTint + vec3(bodyEmissiveLift)) * ao;
     col = base * diffuse + velvetSheen + vec3(0.88, 0.90, 0.88) * microSpec;
   } else if (role == 4) {
-    // Satin European White-Oak Wood with cathedral grain & dual-lobe GGX satin + clearcoat
-    float grainWave = sin(vWorldPos.x * 40.0 + vWorldPos.y * 11.5 + sin(vWorldPos.z * 26.0) * 1.2);
-    float grain = 1.0 + 0.044 * grainWave;
+    // Satin European White-Oak Wood with ultra-clean minimal grain (0.008) & dual-lobe GGX satin
+    float grainWave = sin(vWorldPos.x * 24.0 + vWorldPos.y * 7.5);
+    float grain = 1.0 + 0.008 * grainWave;
     float coatRim = fresnelSchlick(NdotV, vec3(0.04)).x * 0.16;
     vec3 baseSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.38, vec3(0.042)) * (0.95 + specW * 1.2);
     vec3 coatSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.20, vec3(0.048)) * 0.32;

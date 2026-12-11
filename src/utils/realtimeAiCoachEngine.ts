@@ -47,7 +47,7 @@ export const TEMPO_CADENCE_PRESETS: Readonly<Record<TempoPresetId, TempoCadenceP
   },
   'deep-424': {
     id: 'deep-424',
-    labelKo: '심부 편심성 (4-2-4초)',
+    labelKo: '깊고 느린 복귀 (4-2-4초)',
     badgeKo: '4 · 2 · 4s',
     concentricSec: 4,
     holdSec: 2,
@@ -109,23 +109,23 @@ export interface CoachSimFaultPreset {
 export const COACH_SIM_FAULT_PRESETS: readonly CoachSimFaultPreset[] = [
   {
     id: 'ideal',
-    labelKo: '정석 리듬·정렬',
-    descriptionKo: '목표 템포와 좌우 수평 정렬을 고르게 유지하는 상태',
+    labelKo: '안정적인 호흡·정렬',
+    descriptionKo: '목표 속도와 좌우 수평 균형을 고르게 유지하는 상태',
   },
   {
     id: 'rushed-return',
-    labelKo: '복귀 구간 반동',
-    descriptionKo: '돌아올 때 스프링·중력에 끌려 편심성 속도가 빨라진 상태',
+    labelKo: '돌아올 때 빨라짐',
+    descriptionKo: '제자리로 돌아올 때 스프링에 끌려 속도가 급해진 상태',
   },
   {
     id: 'shoulder-shrug',
-    labelKo: '어깨 으쓱 긴장',
-    descriptionKo: '상부승모근 개입으로 한쪽 어깨 높이가 올라간 상태',
+    labelKo: '어깨 으쓱 올라감',
+    descriptionKo: '힘을 줄 때 목·어깨가 긴장해 한쪽 어깨가 들린 상태',
   },
   {
     id: 'pelvis-shift',
     labelKo: '골반 한쪽 쏠림',
-    descriptionKo: '중심선에서 골반이 한쪽으로 이동한 비대칭 상태',
+    descriptionKo: '몸 중심선에서 골반이 한쪽으로 치우친 상태',
   },
 ];
 
@@ -170,7 +170,7 @@ export interface AiCoachPracticeLogEntry {
   readonly exerciseId: string;
   readonly exerciseNameKo: string;
   readonly apparatusKo: string;
-  readonly mode: 'camera' | 'simulator';
+  readonly mode: 'camera' | 'simulator' | 'recorded';
   readonly completedReps: number;
   readonly completedSets: number;
   readonly avgFormScore: number;
@@ -685,19 +685,19 @@ export class RealTimeKinematicCoachSession {
         : Math.round(this.latestSymmetryScore * 0.55 + this.latestTempoScore * 0.45);
 
     let recommendedLayer: LayerMode = 'standard';
-    let layerReasonKo = '현재 호흡 리듬과 정렬 점수가 안정적입니다. 표준 레이어를 유지하세요.';
+    let layerReasonKo = '호흡 박자와 좌우 균형이 고릅니다. 지금 난이도를 편안하게 이어가세요.';
 
     const rushedCount = recent.filter((r) => r.tempoQuality === 'rushed').length;
     if (this.latestSymmetryScore < 74 || rushedCount >= 2) {
       recommendedLayer = 'easy';
       layerReasonKo =
         rushedCount >= 2
-          ? '복귀 구간 반동이 반복 관찰되어 가동 범위를 줄인 완화(Easy) 레이어를 권장합니다.'
-          : '좌우 정렬 흔들림이 관찰되어 지지면을 넓힌 완화(Easy) 레이어를 권장합니다.';
+          ? '돌아올 때 속도가 자주 빨라져 움직임 폭을 조금 줄인 완화(Easy) 단계를 추천합니다.'
+          : '좌우 균형이 흔들려 지지 자세가 더 안정적인 완화(Easy) 단계를 추천합니다.';
     } else if (recent.length >= 3 && avgFormScore >= 91 && rushedCount === 0) {
       recommendedLayer = 'hard';
       layerReasonKo =
-        '최근 3회 연속 정교한 편심성 제어와 대칭 정렬(91점 이상)을 유지해 심화(Hard) 레이어 도전을 제안합니다.';
+        '최근 3회 연속 느린 복귀와 좌우 균형(91점 이상)이 안정적이라 심화(Hard) 단계에 도전해 볼 만합니다.';
     }
 
     const isSetComplete =
@@ -834,4 +834,211 @@ export function saveAiCoachPracticeLog(
     }
   }
   return full;
+}
+
+export interface RecordedMotionSample {
+  readonly timestampSec: number;
+  readonly excursion01: number;
+  readonly shoulderTiltDeg: number;
+  readonly pelvisTiltDeg: number;
+  readonly symmetryScore: number;
+}
+
+export type RecordedPinKind = 'rushed-return' | 'shoulder-tilt' | 'pelvis-shift' | 'smooth-peak';
+
+export interface RecordedMotionFaultPin {
+  readonly id: string;
+  readonly timestampSec: number;
+  readonly kind: RecordedPinKind;
+  readonly severity: 'caution' | 'good';
+  readonly badgeKo: string;
+  readonly titleKo: string;
+  readonly cueKo: string;
+  readonly excursionPct: number;
+  readonly symmetryScore: number;
+}
+
+export interface RecordedVideoAnalysisReport {
+  readonly sourceLabelKo: string;
+  readonly durationSec: number;
+  readonly detectedReps: number;
+  readonly overallScore: number;
+  readonly avgSymmetryScore: number;
+  readonly avgTempoScore: number;
+  readonly summaryKo: string;
+  readonly pins: readonly RecordedMotionFaultPin[];
+  readonly samples: readonly RecordedMotionSample[];
+  readonly geminiReviewMarkdown: string;
+}
+
+export function analyzeRecordedMotionTimeline(
+  profile: ExerciseAiCoachProfile,
+  samples: readonly RecordedMotionSample[],
+  durationSec: number,
+  tempoPreset: TempoCadencePreset,
+  sourceLabelKo = '녹화 클립',
+): RecordedVideoAnalysisReport {
+  const safeDuration = Math.max(2, Number(durationSec.toFixed(1)));
+  if (samples.length === 0) {
+    return buildInstantSampleRecordedReport(profile, tempoPreset, sourceLabelKo);
+  }
+
+  const pins: RecordedMotionFaultPin[] = [];
+  let detectedReps = 0;
+  let wasAtPeak = false;
+  let peakTimestampSec = 0;
+  let tempoScoreSum = 0;
+  let tempoCount = 0;
+
+  for (let i = 1; i < samples.length; i += 1) {
+    const prev = samples[i - 1]!;
+    const cur = samples[i]!;
+    const dt = Math.max(0.05, cur.timestampSec - prev.timestampSec);
+    const velocity = (cur.excursion01 - prev.excursion01) / dt;
+
+    if (!wasAtPeak && cur.excursion01 >= 0.72) {
+      wasAtPeak = true;
+      peakTimestampSec = cur.timestampSec;
+      if (cur.symmetryScore >= 88 && pins.filter((p) => p.kind === 'smooth-peak').length < 2) {
+        pins.push({
+          id: `pin-peak-${i}`,
+          timestampSec: Number(cur.timestampSec.toFixed(1)),
+          kind: 'smooth-peak',
+          severity: 'good',
+          badgeKo: `${cur.timestampSec.toFixed(1)}초 · 정점 안정`,
+          titleKo: '정점에서 어깨·골반 수평 유지',
+          cueKo: '호흡을 멈추지 않고 갈비뼈와 골반 사이 길이를 잘 유지했습니다.',
+          excursionPct: Math.round(cur.excursion01 * 100),
+          symmetryScore: cur.symmetryScore,
+        });
+      }
+    } else if (wasAtPeak && cur.excursion01 <= 0.26) {
+      wasAtPeak = false;
+      detectedReps += 1;
+      const returnSec = Math.max(0.3, cur.timestampSec - peakTimestampSec);
+      const ratio = Math.min(1.15, returnSec / Math.max(1, tempoPreset.eccentricSec));
+      const repTempoScore = Math.round(Math.max(58, Math.min(98, ratio * 94)));
+      tempoScoreSum += repTempoScore;
+      tempoCount += 1;
+
+      if (returnSec < tempoPreset.eccentricSec * 0.68 || velocity < -0.55) {
+        pins.push({
+          id: `pin-rush-${i}`,
+          timestampSec: Number(cur.timestampSec.toFixed(1)),
+          kind: 'rushed-return',
+          severity: 'caution',
+          badgeKo: `${cur.timestampSec.toFixed(1)}초 · 복귀 빠름`,
+          titleKo: `돌아오는 구간이 ${returnSec.toFixed(1)}초로 빨라졌습니다`,
+          cueKo: `스프링에 끌려가지 않도록 목표 ${tempoPreset.eccentricSec}초 동안 천천히 버티며 돌아오세요.`,
+          excursionPct: Math.round(cur.excursion01 * 100),
+          symmetryScore: cur.symmetryScore,
+        });
+      }
+    }
+
+    if (
+      Math.abs(cur.shoulderTiltDeg) >= 4.2 &&
+      !pins.some((p) => p.kind === 'shoulder-tilt' && Math.abs(p.timestampSec - cur.timestampSec) < 1.6)
+    ) {
+      pins.push({
+        id: `pin-sh-${i}`,
+        timestampSec: Number(cur.timestampSec.toFixed(1)),
+        kind: 'shoulder-tilt',
+        severity: 'caution',
+        badgeKo: `${cur.timestampSec.toFixed(1)}초 · 어깨 들림`,
+        titleKo: `어깨 높이가 좌우 ${Math.abs(cur.shoulderTiltDeg).toFixed(1)}° 차이 납니다`,
+        cueKo: '귀와 어깨 사이를 멀리 두고 겨드랑이 아래로 부드럽게 지지해 보세요.',
+        excursionPct: Math.round(cur.excursion01 * 100),
+        symmetryScore: cur.symmetryScore,
+      });
+    }
+
+    if (
+      Math.abs(cur.pelvisTiltDeg) >= 3.8 &&
+      !pins.some((p) => p.kind === 'pelvis-shift' && Math.abs(p.timestampSec - cur.timestampSec) < 1.6)
+    ) {
+      pins.push({
+        id: `pin-pel-${i}`,
+        timestampSec: Number(cur.timestampSec.toFixed(1)),
+        kind: 'pelvis-shift',
+        severity: 'caution',
+        badgeKo: `${cur.timestampSec.toFixed(1)}초 · 골반 쏠림`,
+        titleKo: `골반 중심이 ${Math.abs(cur.pelvisTiltDeg).toFixed(1)}° 기울었습니다`,
+        cueKo: '양쪽 골반 뼈 높이를 나란히 맞추고 아랫배 중심을 가볍게 잡아 주세요.',
+        excursionPct: Math.round(cur.excursion01 * 100),
+        symmetryScore: cur.symmetryScore,
+      });
+    }
+  }
+
+  const avgSymmetryScore = Math.round(
+    samples.reduce((acc, s) => acc + s.symmetryScore, 0) / Math.max(1, samples.length),
+  );
+  const avgTempoScore =
+    tempoCount > 0 ? Math.round(tempoScoreSum / tempoCount) : Math.max(76, avgSymmetryScore - 4);
+  const overallScore = Math.round(avgSymmetryScore * 0.55 + avgTempoScore * 0.45);
+  const finalReps = Math.max(1, detectedReps);
+  const sortedPins = pins.sort((a, b) => a.timestampSec - b.timestampSec).slice(0, 6);
+
+  const cautionCount = sortedPins.filter((p) => p.severity === 'caution').length;
+  const summaryKo =
+    cautionCount === 0
+      ? `총 ${finalReps}회 움직임 동안 좌우 수평과 돌아오는 속도가 모두 고르게 유지되었습니다.`
+      : `총 ${finalReps}회 움직임 중 ${cautionCount}개 구간에서 속도나 좌우 수평을 다듬을 포인트를 찾았습니다. 아래 시간 핀을 눌러 바로 확인해 보세요.`;
+
+  const mdLines: string[] = [
+    `# Gemini 멀티모달 동작 영상 리뷰 패킷 — ${profile.nameKo}`,
+    '',
+    `- 분석 영상: ${sourceLabelKo} (${safeDuration}초 · 감지 횟수 ${finalReps}회)`,
+    `- 기구 및 자세: ${profile.apparatusKo} · ${profile.positionKo}`,
+    `- 요약 점수: 종합 ${overallScore}점 (좌우 균형 ${avgSymmetryScore}점 · 복귀 속도 ${avgTempoScore}점)`,
+    `- 한줄 관찰: ${summaryKo}`,
+    '',
+    '## 시간대별 자세 다듬기 포인트',
+    ...sortedPins.map(
+      (pin, idx) =>
+        `${idx + 1}. **[${pin.timestampSec.toFixed(1)}초] ${pin.titleKo}** — ${pin.cueKo} (진행도 ${pin.excursionPct}%, 균형 ${pin.symmetryScore}점)`,
+    ),
+    '',
+    '## Gemini Pro 심층 질문 프롬프트',
+    `> "위 ${profile.nameKo} 녹화 분석 기록을 바탕으로 다음 세트에서 회원이 가장 먼저 의식할 한 문장 호흡·시선 큐와 다음 단계 완화/심화 동작 2가지를 추천해 줘."`,
+  ];
+
+  return {
+    sourceLabelKo,
+    durationSec: safeDuration,
+    detectedReps: finalReps,
+    overallScore,
+    avgSymmetryScore,
+    avgTempoScore,
+    summaryKo,
+    pins: sortedPins,
+    samples,
+    geminiReviewMarkdown: mdLines.join('\n'),
+  };
+}
+
+export function buildInstantSampleRecordedReport(
+  profile: ExerciseAiCoachProfile,
+  tempoPreset: TempoCadencePreset,
+  sourceLabelKo = '샘플 연습 클립 (12초)',
+): RecordedVideoAnalysisReport {
+  const durationSec = 12;
+  const stepSec = 0.25;
+  const samples: RecordedMotionSample[] = [];
+  for (let t = 0; t <= durationSec + 0.001; t += stepSec) {
+    const faultForRep: CoachSimFaultId =
+      t < 4.0 ? 'ideal' : t < 8.0 ? 'shoulder-shrug' : 'rushed-return';
+    const sim = evaluateSimulatedKinematicFrame(t, tempoPreset, faultForRep);
+    const tiltPenalty = Math.abs(sim.shoulderTiltDeg) * 2.2 + Math.abs(sim.pelvisTiltDeg) * 2.4;
+    const symmetryScore = Math.round(Math.max(66, Math.min(98, 96 - tiltPenalty)));
+    samples.push({
+      timestampSec: Number(t.toFixed(2)),
+      excursion01: sim.excursion01,
+      shoulderTiltDeg: sim.shoulderTiltDeg,
+      pelvisTiltDeg: sim.pelvisTiltDeg,
+      symmetryScore,
+    });
+  }
+  return analyzeRecordedMotionTimeline(profile, samples, durationSec, tempoPreset, sourceLabelKo);
 }

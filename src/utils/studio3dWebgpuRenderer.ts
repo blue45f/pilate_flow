@@ -139,6 +139,7 @@ const SHADER_MODE_TO_F32: Record<StudioWebGLShaderMode, number> = {
   'biomech-xray': 1,
   'game-arena': 2,
   'clay-wire': 3,
+  'matte-sculpt': 4,
 };
 
 const NEAR_PLANE = 0.12;
@@ -311,6 +312,19 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
     let ribSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.28, vec3<f32>(0.08)).x;
     let ribShade = 0.76 + diffKey * 0.24 + ribSpec * 0.85;
     col = base * ribShade * mix(0.88, 1.0, ao);
+  } else if (shaderMode == 4) {
+    // Zero-texture Matte Architectural Porcelain-Clay Sculpture (zero wireframe noise, pure form & shadow)
+    let wrapKey = clamp((rawNdl + 0.34) / 1.34, 0.0, 1.0);
+    let fresnel = pow(max(0.0, 1.0 - NdotV), 2.6);
+    let backMask = smoothstep(-0.20, 0.85, dot(N, rimDir) * 0.68 + 0.32);
+    let rimCol = vec3<f32>(0.99, 0.96, 0.90) * fresnel * (0.14 + 0.22 * backMask);
+    let softSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.58, vec3<f32>(0.028)) * 0.55;
+    let diffuse = (vec3<f32>(0.46)
+      + wrapKey * 0.44 * keyTint
+      + diffFill * 0.22 * fillTint
+      + diffBounce * bounceTint
+      + vec3<f32>(bodyEmissiveLift)) * ao;
+    col = base * diffuse + rimCol + softSpec;
   } else if (shaderMode == 3) {
     // Clay-wire sculptural mode with GGX sheen & anti-aliased quad edges
     let rim = pow(max(0.0, 1.0 - NdotV), 2.5) * 0.20;
@@ -379,9 +393,9 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
       + vec3<f32>(bodyEmissiveLift)) * ao;
     col = base * diffuse + velvetSheen + vec3<f32>(0.88, 0.90, 0.88) * microSpec;
   } else if (role == 4) {
-    // Satin European White-Oak Wood with cathedral grain & dual-lobe GGX satin + clearcoat
-    let grainWave = sin(in.worldPos.x * 40.0 + in.worldPos.y * 11.5 + sin(in.worldPos.z * 26.0) * 1.2);
-    let grain = 1.0 + 0.044 * grainWave;
+    // Satin European White-Oak Wood with ultra-clean minimal grain (0.008) & dual-lobe GGX satin
+    let grainWave = sin(in.worldPos.x * 24.0 + in.worldPos.y * 7.5);
+    let grain = 1.0 + 0.008 * grainWave;
     let coatRim = fresnelSchlick(NdotV, vec3<f32>(0.04)).x * 0.16;
     let baseSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.38, vec3<f32>(0.042)) * (0.95 + specW * 1.2);
     let coatSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.20, vec3<f32>(0.048)) * 0.32;

@@ -1052,11 +1052,25 @@ function calibrateStudioPbrApparatusRgb(
 
 const calibratedVertexColors = new WeakMap<ApparatusMeshPrimitive, Rgb[]>();
 
+const MATTE_SCULPT_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
+  wood: [232, 226, 215],
+  leather: [204, 210, 202],
+  chrome: [216, 219, 222],
+  brass: [218, 204, 178],
+  fabric: [236, 232, 224],
+  gloss: [236, 232, 224],
+  skin: [242, 237, 228],
+  hair: [222, 217, 208],
+};
+
 function buildVertexColorTable(
   prim: ApparatusMeshPrimitive,
   shader: StudioWebGLShaderMode,
 ): { readonly uniformColor: Rgb | null; readonly vertexColors: Rgb[] | null; readonly alpha: number } {
   const role = prim.materialRole;
+  if (shader === 'matte-sculpt') {
+    return { uniformColor: MATTE_SCULPT_PALETTE[role], vertexColors: null, alpha: 1.0 };
+  }
   if (shader === 'clay-wire') {
     return { uniformColor: CLAY_PALETTE[role], vertexColors: null, alpha: 1.0 };
   }

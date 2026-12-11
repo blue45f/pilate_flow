@@ -31,7 +31,12 @@ export type { Studio3DGpuRenderer, Studio3DRenderBackend, StudioMaterialRole };
 export type Studio3DCharacterPipeline = 'skinned-glb' | 'procedural';
 export type Studio3DApparatusPipeline = 'dynamic-glb' | 'procedural';
 
-export type Studio3DShaderPreset = 'studio-pbr' | 'biomech-xray' | 'game-arena' | 'clay-wire';
+export type Studio3DShaderPreset =
+  | 'studio-pbr'
+  | 'matte-sculpt'
+  | 'biomech-xray'
+  | 'game-arena'
+  | 'clay-wire';
 
 export type Studio3DPropOverride =
   | 'default'
@@ -3203,6 +3208,7 @@ export interface Render3DFrameOptions {
   readonly mirrored?: boolean;
   readonly showBiomechOverlay?: boolean;
   readonly showMuscleHeatmap?: boolean;
+  readonly showMotionTrail?: boolean;
   readonly dualView?: boolean;
   readonly springOverride?: string;
   readonly footbarOverride?: 'default' | FootbarState;
@@ -3347,6 +3353,7 @@ function buildStudio3DScene(options: {
   mirrored: boolean;
   showBiomechOverlay: boolean;
   showMuscleHeatmap?: boolean;
+  showMotionTrail?: boolean;
   springOverride?: string;
   footbarOverride?: 'default' | FootbarState;
   headrestOverride?: 'default' | HeadrestState;
@@ -3361,6 +3368,7 @@ function buildStudio3DScene(options: {
     mirrored,
     showBiomechOverlay,
     showMuscleHeatmap = false,
+    showMotionTrail = false,
     springOverride,
     footbarOverride = 'default',
     headrestOverride = 'default',
@@ -3424,26 +3432,53 @@ function buildStudio3DScene(options: {
   const segStrap = compactGeometry ? 6 : 16;
 
   const isClay = shader === 'clay-wire';
-  const oakRgb: Rgb = isClay
-    ? [206, 202, 194]
-    : shader === 'studio-pbr'
-      ? [196, 156, 114]
-      : [76, 102, 92];
-  const walnutRgb: Rgb = isClay
-    ? [176, 172, 165]
-    : shader === 'studio-pbr'
-      ? [116, 80, 54]
-      : [52, 74, 66];
-  const leatherRgb: Rgb = isClay
-    ? [180, 178, 172]
-    : shader === 'studio-pbr'
-      ? [48, 86, 72]
-      : [30, 54, 46];
-  const steelRgb: Rgb = isClay ? [196, 199, 202] : [206, 214, 221];
-  const brassRgb: Rgb = isClay ? [194, 188, 176] : [214, 175, 104];
-  const charcoalRgb: Rgb = isClay ? [146, 145, 142] : [44, 50, 50];
-  const corkRgb: Rgb = isClay ? [194, 188, 180] : [172, 136, 98];
-  const pipingHex = isClay ? 'rgba(240,238,232,0.75)' : 'rgba(238, 232, 220, 0.9)';
+  const isMatteSculpt = shader === 'matte-sculpt';
+  const oakRgb: Rgb = isMatteSculpt
+    ? [232, 226, 215]
+    : isClay
+      ? [206, 202, 194]
+      : shader === 'studio-pbr'
+        ? [196, 156, 114]
+        : [76, 102, 92];
+  const walnutRgb: Rgb = isMatteSculpt
+    ? [212, 206, 196]
+    : isClay
+      ? [176, 172, 165]
+      : shader === 'studio-pbr'
+        ? [116, 80, 54]
+        : [52, 74, 66];
+  const leatherRgb: Rgb = isMatteSculpt
+    ? [198, 206, 198]
+    : isClay
+      ? [180, 178, 172]
+      : shader === 'studio-pbr'
+        ? [48, 86, 72]
+        : [30, 54, 46];
+  const steelRgb: Rgb = isMatteSculpt
+    ? [214, 214, 210]
+    : isClay
+      ? [196, 199, 202]
+      : [206, 214, 221];
+  const brassRgb: Rgb = isMatteSculpt
+    ? [210, 196, 168]
+    : isClay
+      ? [194, 188, 176]
+      : [214, 175, 104];
+  const charcoalRgb: Rgb = isMatteSculpt
+    ? [168, 166, 160]
+    : isClay
+      ? [146, 145, 142]
+      : [44, 50, 50];
+  const corkRgb: Rgb = isMatteSculpt
+    ? [218, 211, 200]
+    : isClay
+      ? [194, 188, 180]
+      : [172, 136, 98];
+  const pipingHex = isMatteSculpt
+    ? 'rgba(246, 243, 236, 0.86)'
+    : isClay
+      ? 'rgba(240,238,232,0.75)'
+      : 'rgba(238, 232, 220, 0.9)';
   const appAlpha = shader === 'biomech-xray' ? 0.48 : 1.0;
 
   const effectiveSprings =
@@ -5395,25 +5430,43 @@ function buildStudio3DScene(options: {
   }
 
   // 2. Editorial 7.5-Head Korean Pilates Instructor (Hourglass Wrap Set + Clavicle Yoke + Swan Neck + High-Res Continuous Limbs)
-  const cropTopBaseRgb: Rgb = isClay
+  const cropTopBaseRgb: Rgb = isMatteSculpt
+    ? [228, 224, 216]
+    : isClay
+      ? [218, 214, 206]
+      : shader === 'biomech-xray'
+        ? [66, 178, 148]
+        : [72, 108, 90];
+  const leggingRgb: Rgb = isMatteSculpt
     ? [218, 214, 206]
-    : shader === 'biomech-xray'
-      ? [66, 178, 148]
-      : [72, 108, 90];
-  const leggingRgb: Rgb = isClay
-    ? [206, 202, 194]
-    : shader === 'biomech-xray'
-      ? [54, 158, 130]
-      : [44, 74, 62];
-  const pipingTrimRgb: Rgb = isClay ? [232, 229, 222] : [242, 237, 226];
-  const sockCol: Rgb = isClay ? [218, 215, 208] : [244, 240, 231];
-  const skinRgb: Rgb = isClay
-    ? [226, 222, 215]
-    : shader === 'biomech-xray'
-      ? [125, 212, 188]
-      : [246, 214, 195];
-  const hairCol: Rgb = isClay ? [168, 164, 158] : [56, 38, 30];
-  const ribbonAccentRgb: Rgb = isClay ? [210, 206, 198] : [96, 128, 108];
+    : isClay
+      ? [206, 202, 194]
+      : shader === 'biomech-xray'
+        ? [54, 158, 130]
+        : [44, 74, 62];
+  const pipingTrimRgb: Rgb = isMatteSculpt
+    ? [244, 240, 233]
+    : isClay
+      ? [232, 229, 222]
+      : [242, 237, 226];
+  const sockCol: Rgb = isMatteSculpt
+    ? [236, 232, 224]
+    : isClay
+      ? [218, 215, 208]
+      : [244, 240, 231];
+  const skinRgb: Rgb = isMatteSculpt
+    ? [243, 238, 229]
+    : isClay
+      ? [226, 222, 215]
+      : shader === 'biomech-xray'
+        ? [125, 212, 188]
+        : [246, 214, 195];
+  const hairCol: Rgb = isMatteSculpt ? [212, 207, 198] : isClay ? [168, 164, 158] : [56, 38, 30];
+  const ribbonAccentRgb: Rgb = isMatteSculpt
+    ? [196, 204, 196]
+    : isClay
+      ? [210, 206, 198]
+      : [96, 128, 108];
   const coralRgb: Rgb = MOTION_STUDIO_RGB.primaryMuscle;
   const bodyAlpha = shader === 'biomech-xray' ? 0.44 : 1.0;
 
@@ -6245,11 +6298,64 @@ function buildStudio3DScene(options: {
   if (showBiomechOverlay) {
     lines.push({
       pts: mirrored ? route.mirrorPoints : route.points,
-      stroke: shader === 'studio-pbr' || isClay ? '#C9822B' : '#FBBF24',
+      stroke: shader === 'studio-pbr' || isMatteSculpt || isClay ? '#C9822B' : '#FBBF24',
       width: 2.3,
       dash: [5, 4],
       overlay: true,
     });
+  }
+  if (showMotionTrail) {
+    const fullPts = mirrored ? route.mirrorPoints : route.points;
+    if (fullPts.length >= 2) {
+      lines.push({
+        pts: fullPts,
+        stroke: 'rgba(200, 157, 84, 0.34)',
+        width: 1.5,
+        dash: [4, 4],
+        overlay: true,
+      });
+      const activeEndIdx = Math.max(
+        2,
+        Math.min(fullPts.length, Math.round(Math.max(0.28, phaseT) * fullPts.length)),
+      );
+      const activeArc = fullPts.slice(0, activeEndIdx);
+      lines.push(
+        {
+          pts: activeArc,
+          stroke: 'rgba(200, 157, 84, 0.36)',
+          width: 6.2,
+          overlay: true,
+        },
+        {
+          pts: activeArc,
+          stroke: '#C89D54',
+          width: 2.7,
+          overlay: true,
+        },
+        {
+          pts: activeArc.map((pt): Vec3 => [pt[0], pt[1], pt[2] - 0.022]),
+          stroke: '#355441',
+          width: 1.75,
+          overlay: true,
+        },
+      );
+    }
+    const pushCompassRing = (center: Vec3, radius: number, stroke: string) => {
+      const ringPts: Vec3[] = [];
+      const ringSegs = 18;
+      for (let ri = 0; ri <= ringSegs; ri++) {
+        const ang = (ri / ringSegs) * Math.PI * 2;
+        ringPts.push([
+          center[0] + Math.cos(ang) * radius,
+          center[1] + Math.sin(ang) * radius,
+          center[2] + Math.sin(ang * 2) * 0.008,
+        ]);
+      }
+      lines.push({ pts: ringPts, stroke, width: 1.85, overlay: true });
+    };
+    pushCompassRing(rig.pelvis, 0.165, '#355441');
+    pushCompassRing(rig.rFoot, 0.1, '#C89D54');
+    pushCompassRing(rig.rHand, 0.088, '#9C4A32');
   }
   const target = route.target;
 
@@ -6363,6 +6469,17 @@ function evalStudioPbrLitRgb(
   const ndh = Math.max(0, dot3(n, halfVec));
   const emissiveLift = (q.emissive ?? 0) * 0.24;
 
+  if (shader === 'matte-sculpt') {
+    const wrap = Math.max(0, (rawNdl + 0.38) / 1.38);
+    const rim = Math.pow(1 - ndv, 2.8) * 0.14;
+    const specPow = Math.pow(ndh, 16) * 0.032;
+    const shade = (0.5 + wrap * 0.38 + diffFill * 0.21 + diffBounce * 0.9 + rim + emissiveLift) * ao;
+    const r = Math.max(0, Math.min(255, Math.round(baseRgb[0] * shade + specPow * 242)));
+    const g = Math.max(0, Math.min(255, Math.round(baseRgb[1] * shade + specPow * 238)));
+    const b = Math.max(0, Math.min(255, Math.round(baseRgb[2] * shade + specPow * 230)));
+    return { r, g, b, lum: r * 0.3 + g * 0.59 + b * 0.11 };
+  }
+
   if (shader === 'clay-wire' || shader === 'biomech-xray') {
     const rim = Math.pow(1 - ndv, 2.5) * 0.2;
     const specPow = Math.pow(ndh, q.shininess ?? 24) * q.spec;
@@ -6414,7 +6531,7 @@ function evalStudioPbrLitRgb(
     gF = baseRgb[1] * shade + sparkle * 0.98 + rim * 242;
     bF = baseRgb[2] * shade + sparkle * 0.95 + rim * 236;
   } else if (role === 'wood') {
-    const grain = 1 + 0.038 * Math.sin(pos3[0] * 38 + pos3[1] * 11);
+    const grain = 1 + 0.008 * Math.sin(pos3[0] * 38 + pos3[1] * 11);
     const coatRim = Math.pow(1 - ndv, 3.0) * 0.11;
     const baseSpec = Math.pow(ndh, q.shininess ?? 28) * (q.spec * 0.62);
     const coatSpec = Math.pow(ndh, 48) * 0.18;
@@ -6625,6 +6742,10 @@ function drawSceneRegion(params: {
     bgGrad.addColorStop(0, '#152722');
     bgGrad.addColorStop(0.58, '#1E352E');
     bgGrad.addColorStop(1, '#12221D');
+  } else if (shader === 'matte-sculpt') {
+    bgGrad.addColorStop(0, '#F8F5EE');
+    bgGrad.addColorStop(0.62, '#EFEAE0');
+    bgGrad.addColorStop(1, '#E4DDD0');
   } else if (shader === 'clay-wire') {
     bgGrad.addColorStop(0, '#F1EEE8');
     bgGrad.addColorStop(0.64, '#E5E1D9');
@@ -6666,8 +6787,8 @@ function drawSceneRegion(params: {
     };
   };
 
-  // Perspective Architectural Studio Floor Grid (omitted in calm studio-pbr cyclorama mode)
-  if (shader !== 'studio-pbr') {
+  // Perspective Architectural Studio Floor Grid (omitted in calm studio-pbr and matte-sculpt modes)
+  if (shader !== 'studio-pbr' && shader !== 'matte-sculpt') {
     ctx.save();
     ctx.strokeStyle =
       shader === 'clay-wire'
@@ -7052,27 +7173,25 @@ function drawSceneRegion(params: {
   // Region Badge (for Dual View)
   if (regionLabel) {
     const badgeX = rx === 0 ? rx + 148 : rx + 10;
+    const isLightStage =
+      shader === 'studio-pbr' || shader === 'matte-sculpt' || shader === 'clay-wire';
     ctx.save();
-    ctx.fillStyle =
-      shader === 'studio-pbr' || shader === 'clay-wire'
-        ? 'rgba(255, 253, 248, 0.88)'
-        : 'rgba(15, 30, 25, 0.82)';
+    ctx.fillStyle = isLightStage ? 'rgba(255, 253, 248, 0.88)' : 'rgba(15, 30, 25, 0.82)';
     ctx.fillRect(badgeX, ry + rh - 28, Math.max(90, regionLabel.length * 7.8), 20);
-    ctx.fillStyle = shader === 'studio-pbr' || shader === 'clay-wire' ? '#193C33' : '#D1FAE5';
-    ctx.font = '700 10px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = isLightStage ? '#193C33' : '#D1FAE5';
+    ctx.font = '600 11px system-ui, -apple-system, sans-serif';
     ctx.fillText(regionLabel, badgeX + 6, ry + rh - 14);
     ctx.restore();
   }
 
-  if (shader !== 'studio-pbr' || scene.callouts.length > 0) {
+  if ((shader !== 'studio-pbr' && shader !== 'matte-sculpt') || scene.callouts.length > 0) {
     // XYZ Orientation Axis Gizmo in Bottom-Right of Region
+    const isLightStage =
+      shader === 'studio-pbr' || shader === 'matte-sculpt' || shader === 'clay-wire';
     const gizmoCx = rx + rw - 36;
     const gizmoCy = ry + rh - 36;
     ctx.save();
-    ctx.fillStyle =
-      shader === 'studio-pbr' || shader === 'clay-wire'
-        ? 'rgba(255,255,255,0.84)'
-        : 'rgba(15,30,25,0.78)';
+    ctx.fillStyle = isLightStage ? 'rgba(255,255,255,0.84)' : 'rgba(15,30,25,0.78)';
     ctx.beginPath();
     ctx.arc(gizmoCx, gizmoCy, 24, 0, Math.PI * 2);
     ctx.fill();
@@ -7113,6 +7232,7 @@ export function renderRealtimeStudio3DFrame({
   mirrored = false,
   showBiomechOverlay = false,
   showMuscleHeatmap = false,
+  showMotionTrail = false,
   dualView = false,
   springOverride,
   footbarOverride,
@@ -7143,6 +7263,7 @@ export function renderRealtimeStudio3DFrame({
     mirrored,
     showBiomechOverlay,
     showMuscleHeatmap,
+    showMotionTrail,
     compactGeometry,
     springOverride,
     footbarOverride,

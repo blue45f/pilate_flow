@@ -1920,6 +1920,7 @@ export function skinHumanoidToStudioQuads(
 
   // Build smooth per-vertex muscle activation & color tables once (zero hard facet borders!)
   const isClay = options.shader === 'clay-wire';
+  const isMatteSculpt = options.shader === 'matte-sculpt';
   const isXray = options.shader === 'biomech-xray';
   const alpha = isXray ? 0.44 : 1.0;
   const isHeatmap = Boolean(options.showMuscleHeatmap);
@@ -1938,11 +1939,11 @@ export function skinHumanoidToStudioQuads(
     !isHeatmap &&
     !isClay &&
     activeZoneCount > 0 &&
-    (clampedT > 0.18 || Boolean(options.showBiomechOverlay));
+    (clampedT > 0.18 || Boolean(options.showBiomechOverlay) || isMatteSculpt);
   const computeActivation = (isHeatmap && activeZoneCount > 0) || showWhisper;
 
   const phaseCurve = computeMuscleActivationCurve(clampedT);
-  const whisperPulse = Math.max(0.24, smoothstep01(clampedT));
+  const whisperPulse = Math.max(isMatteSculpt ? 0.34 : 0.24, smoothstep01(clampedT));
   const glowRgb: Rgb = isHeatmap ? HEATMAP_TERRACOTTA_RGB : MOTION_STUDIO_RGB.primaryMuscle;
 
   const muscleFields = asset.vertexMuscleWeights;
@@ -1980,10 +1981,10 @@ export function skinHumanoidToStudioQuads(
           tintMix = Math.min(0.86, activation * 0.84);
           em = Math.min(0.95, activation * 0.95);
         } else {
-          // Default Calm Atelier whisper (<= 0.24 at peak, zero visual clutter)
+          const whisperCap = isMatteSculpt ? 0.42 : 0.24;
           const whisper = rawWeight * whisperPulse;
-          tintMix = Math.min(0.24, whisper * 0.24);
-          em = Math.min(0.2, whisper * 0.2);
+          tintMix = Math.min(whisperCap, whisper * whisperCap);
+          em = Math.min(0.28, whisper * 0.24);
         }
       }
     }
@@ -1996,6 +1997,16 @@ export function skinHumanoidToStudioQuads(
   const idx = asset.indices;
   const roles = asset.triRoles;
   const quads: StudioQuadFace[] = new Array(tc);
+  const matteSculptRoleRgb: Readonly<Record<StudioMaterialRole, Rgb>> = {
+    skin: [243, 238, 229],
+    fabric: [228, 224, 215],
+    hair: [216, 211, 202],
+    gloss: [236, 231, 222],
+    wood: [232, 226, 215],
+    leather: [204, 210, 202],
+    chrome: [216, 219, 222],
+    brass: [218, 204, 178],
+  };
 
   for (let ti = 0; ti < tc; ti++) {
     const i0 = idx[ti * 3]!;
@@ -2013,7 +2024,18 @@ export function skinHumanoidToStudioQuads(
     let c0: Rgb;
     let c1: Rgb;
     let c2: Rgb;
-    if (isClay) {
+    if (isMatteSculpt) {
+      const porcelain = matteSculptRoleRgb[role];
+      if (allowMuscleGlow && (hasVertEmissive || vTint[i0]! > 0.002 || vTint[i1]! > 0.002 || vTint[i2]! > 0.002)) {
+        c0 = vTint[i0]! > 0.002 ? blendRgb(porcelain, HEATMAP_TERRACOTTA_RGB, vTint[i0]! * 0.78) : porcelain;
+        c1 = vTint[i1]! > 0.002 ? blendRgb(porcelain, HEATMAP_TERRACOTTA_RGB, vTint[i1]! * 0.78) : porcelain;
+        c2 = vTint[i2]! > 0.002 ? blendRgb(porcelain, HEATMAP_TERRACOTTA_RGB, vTint[i2]! * 0.78) : porcelain;
+      } else {
+        c0 = porcelain;
+        c1 = porcelain;
+        c2 = porcelain;
+      }
+    } else if (isClay) {
       const clay = CLAY_PALETTE[role];
       if (isHeatmap && allowMuscleGlow && hasVertEmissive) {
         c0 = vTint[i0]! > 0.002 ? blendRgb(clay, glowRgb, vTint[i0]! * 0.72) : clay;

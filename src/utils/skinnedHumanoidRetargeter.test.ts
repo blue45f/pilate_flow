@@ -426,11 +426,17 @@ describe('skinnedHumanoidRetargeter (real Blender 5.3 instructor-skinned-v5.glb)
     expect(closestToRWr).toBeLessThan(0.06);
   });
 
-  it('supports all 4 studio shader presets and packs cleanly into WebGPU/WebGL2 vertex buffers with zero degenerate duplicate tris', () => {
+  it('supports all 5 studio shader presets (including matte-sculpt) and packs cleanly into WebGPU/WebGL2 vertex buffers with zero degenerate duplicate tris', () => {
     const { asset } = loadRealGlbAsset();
     const { rigJoints, activeZones } = buildRigJointsForExercise(0, 0.65);
 
-    for (const shader of ['studio-pbr', 'biomech-xray', 'game-arena', 'clay-wire'] as const) {
+    for (const shader of [
+      'studio-pbr',
+      'matte-sculpt',
+      'biomech-xray',
+      'game-arena',
+      'clay-wire',
+    ] as const) {
       const quads = skinHumanoidToStudioQuads(asset, rigJoints, {
         shader,
         activeZones,

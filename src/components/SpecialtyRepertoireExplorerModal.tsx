@@ -102,8 +102,8 @@ export const SpecialtyRepertoireExplorerModal: React.FC<SpecialtyRepertoireExplo
     <LightDismissDialog
       open={open}
       onClose={onClose}
-      title={`전문 · 특수군 · 클래식 완결 동작 컬렉션 (${SPECIALTY_PILATES_EXERCISES.length}종)`}
-      subtitle="클래식 34 매트, 스파인 코렉터·아크, 스플릿 페달 체어, 점프보드, 타워 심화, 산전·산후, 중립 척추, 손목·목·허리 배려, 골프·러닝 특화 동작을 내재화했습니다"
+      title={`15개 전문 영역 · 클래식 확장 도감 (${SPECIALTY_PILATES_EXERCISES.length}종)`}
+      subtitle="클래식 리포머 정통 오더, 페드오풀·풋 코렉터, 하이·암 체어, 코넥터·MOTR, 초저속 슬로우 번, 나선 근막부터 산전·관절 배려까지 15개 영역을 한곳에 담았습니다"
       maxWidth="1040px"
     >
       <div className="pf-ai-coach" data-testid="specialty-repertoire-explorer-modal">
@@ -125,7 +125,7 @@ export const SpecialtyRepertoireExplorerModal: React.FC<SpecialtyRepertoireExplo
                 setQuery('');
               }
             }}
-            placeholder="클래식 34, 스파인 코렉터, 스플릿 체어, 점프보드, 산전, 중립 척추, 손목·목 배려, 골프·러너 검색"
+            placeholder="클래식 리포머 오더, 페드오풀, 하이 체어, 코넥터, 슬로우 번, 스파인 코렉터, 손목·허리 편안 검색"
           />
         </label>
 
@@ -219,7 +219,7 @@ export const SpecialtyRepertoireExplorerModal: React.FC<SpecialtyRepertoireExplo
                   <div style={{ display: 'grid', gap: '3px' }}>
                     <span
                       style={{
-                        fontSize: '0.76rem',
+                        fontSize: '0.8125rem',
                         fontWeight: 600,
                         color: '#355441',
                         fontVariantNumeric: 'tabular-nums',
@@ -228,10 +228,10 @@ export const SpecialtyRepertoireExplorerModal: React.FC<SpecialtyRepertoireExplo
                       {SPECIALTY_DOMAIN_META[item.specialtyDomain].shortKo} ·{' '}
                       {APPARATUS_LABELS[item.apparatus].ko} · Lv {item.level}
                     </span>
-                    <strong style={{ fontSize: '0.93rem', fontWeight: 600, color: '#1F1B16' }}>
+                    <strong style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#1F1B16' }}>
                       {item.nameKo}
                     </strong>
-                    <span style={{ fontSize: '0.8rem', color: '#5C554C', lineHeight: 1.45 }}>
+                    <span style={{ fontSize: '0.8125rem', color: '#5C554C', lineHeight: 1.45 }}>
                       {item.cues[0]}
                     </span>
                   </div>

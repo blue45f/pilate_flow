@@ -397,6 +397,170 @@
   font-variant-numeric: tabular-nums;
 }
 
+.pf-intel-suite__auto-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.pf-intel-suite__auto-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #FAF8F4;
+  border: 1px solid rgba(53, 84, 65, 0.16);
+}
+
+.pf-intel-suite__field {
+  display: grid;
+  gap: 5px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #35473D;
+}
+
+.pf-intel-suite__field select,
+.pf-intel-suite__field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(53, 84, 65, 0.22);
+  background: #FFFFFF;
+  color: #1F1B16;
+  font-size: 0.875rem;
+  font-weight: 500;
+  font-family: inherit;
+}
+
+.pf-intel-suite__inline-selects {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.pf-intel-suite__blueprint-box {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  background: linear-gradient(165deg, #FDFBF7 0%, #F4EFE5 100%);
+  border: 1px solid rgba(200, 157, 84, 0.36);
+}
+
+.pf-intel-suite__blueprint-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pf-intel-suite__blueprint-head strong {
+  display: block;
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: #1F3328;
+}
+
+.pf-intel-suite__blueprint-head p {
+  margin: 3px 0 0;
+  font-size: 0.8125rem;
+  color: #5B6960;
+}
+
+.pf-intel-suite__stage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.pf-intel-suite__stage-card {
+  display: grid;
+  gap: 5px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  background: rgba(255, 253, 249, 0.9);
+  border: 1px solid rgba(53, 84, 65, 0.14);
+}
+
+.pf-intel-suite__stage-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-intel-suite__stage-meta strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #355441;
+}
+
+.pf-intel-suite__stage-meta span {
+  font-size: 0.8125rem;
+  color: #6E665C;
+}
+
+.pf-intel-suite__stage-card p {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #2B3930;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.pf-intel-suite__pro-hub {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #FAF8F4;
+  border: 1px solid rgba(53, 84, 65, 0.16);
+}
+
+.pf-intel-suite__pro-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.pf-intel-suite__pro-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  background: #FFFFFF;
+  border: 1px solid rgba(53, 84, 65, 0.14);
+}
+
+.pf-intel-suite__pro-card strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #1F1B16;
+}
+
+.pf-intel-suite__pro-card p {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #5C554C;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.pf-intel-suite__json-import {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #FFFFFF;
+  border: 1px solid rgba(53, 84, 65, 0.2);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pf-intel-suite__tab,
   .pf-intel-suite__btn {

@@ -1835,7 +1835,7 @@ export function SequenceStudioWorkbench(props: Props) {
                 data-testid="workbench-open-specialty-btn"
                 onClick={() => setSpecialtyExplorerOpen(true)}
               >
-                <Sparkles size={13} strokeWidth={1.6} aria-hidden="true" /> 9영역 도감
+                <Sparkles size={13} strokeWidth={1.6} aria-hidden="true" /> 15영역 도감
               </button>
               <button
                 type="button"

@@ -691,13 +691,115 @@
   line-height: 1.45;
 }
 
+.pf-ai-coach__ghost-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.34;
+  mix-blend-mode: multiply;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pf-ai-coach__recorded-bar {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: linear-gradient(165deg, #FDFBF7 0%, #F4EFE5 100%);
+  border: 1px solid rgba(200, 157, 84, 0.36);
+}
+
+.pf-ai-coach__recorded-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-ai-coach__recorded-top strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #1F3328;
+}
+
+.pf-ai-coach__recorded-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-ai-coach__upload-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: #355441;
+  color: #FAF8F4;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pf-ai-coach__upload-label input {
+  display: none;
+}
+
+.pf-ai-coach__pins-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pf-ai-coach__pin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(156, 74, 50, 0.3);
+  background: #FFF9F6;
+  color: #843923;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.pf-ai-coach__pin-chip.is-good {
+  border-color: rgba(53, 84, 65, 0.28);
+  background: #F4F7F2;
+  color: #2B4736;
+}
+
+.pf-ai-coach__pin-chip.is-selected {
+  border-width: 1.5px;
+  background: #355441;
+  border-color: #355441;
+  color: #FAF8F4;
+}
+
+.pf-ai-coach__recorded-summary {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: #48544C;
+  line-height: 1.48;
+  word-break: keep-all;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pf-ai-coach__mode-btn,
   .pf-ai-coach__picker-item,
   .pf-ai-coach__excursion-fill,
   .pf-ai-coach__btn-primary,
   .pf-ai-coach__btn-secondary,
-  .pf-ai-coach__chip {
+  .pf-ai-coach__chip,
+  .pf-ai-coach__pin-chip {
     transition: none !important;
   }
 }

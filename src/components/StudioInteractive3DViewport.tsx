@@ -103,6 +103,7 @@ const SHADER_MODES: readonly {
   readonly labelKo: string;
 }[] = [
   { id: 'studio-pbr', labelKo: '스튜디오 PBR' },
+  { id: 'matte-sculpt', labelKo: '매트 조각 · 무텍스처' },
   { id: 'biomech-xray', labelKo: '해부학 X-Ray' },
   { id: 'clay-wire', labelKo: '클레이 와이어' },
   { id: 'game-arena', labelKo: '게임엔진 그리드' },
@@ -386,6 +387,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     () => getCachedApparatusDynamicAsset() !== null,
   );
   const [showMuscleHeatmap, setShowMuscleHeatmap] = useState<boolean>(false);
+  const [showMotionTrail, setShowMotionTrail] = useState<boolean>(false);
   const yawRef = useRef<number>(yawDeg);
   const pitchRef = useRef<number>(pitchDeg);
   const lastDrawSigRef = useRef<string>('');
@@ -561,6 +563,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         mirrored ? '1' : '0',
         showBiomechOverlay ? '1' : '0',
         showMuscleHeatmap ? '1' : '0',
+        showMotionTrail ? '1' : '0',
         dualView ? '1' : '0',
         springOverride,
         footbarOverride,
@@ -604,6 +607,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         mirrored,
         showBiomechOverlay,
         showMuscleHeatmap,
+        showMotionTrail,
         dualView,
         springOverride,
         footbarOverride,
@@ -639,6 +643,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       selectedHotspotId,
       shader,
       showBiomechOverlay,
+      showMotionTrail,
       showMuscleHeatmap,
       skinnedCharacterReady,
       springOverride,
@@ -978,6 +983,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       data-character-pipeline={skinnedCharacterReady ? 'skinned-glb' : 'procedural'}
       data-apparatus-pipeline={apparatusGlbReady ? 'dynamic-glb' : 'procedural'}
       data-muscle-heatmap={showMuscleHeatmap ? 'on' : 'off'}
+      data-motion-trail={showMotionTrail ? 'on' : 'off'}
       data-3d-rig-scope={dedicated3d ? 'dedicated-3d-rig' : 'procedural-3d-synthesis'}
       data-3d-pose-feature={rigMeta.poseFeatureKo}
       aria-label={`${exercise.nameKo} 실시간 360도 3D 각도 조절 뷰포트`}
@@ -1472,6 +1478,24 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             onClick={() => setDualView((v) => !v)}
           >
             <Columns2 size={13} aria-hidden="true" /> 듀얼 정렬 비교
+          </button>
+          <button
+            type="button"
+            className={`pf-orbit3d-tool-chip ${shader === 'matte-sculpt' ? 'is-active' : ''}`}
+            aria-pressed={shader === 'matte-sculpt'}
+            data-testid="studio-3d-matte-sculpt-toggle"
+            onClick={() => setShader((s) => (s === 'matte-sculpt' ? 'studio-pbr' : 'matte-sculpt'))}
+          >
+            <Eye size={13} aria-hidden="true" /> 매트 조각
+          </button>
+          <button
+            type="button"
+            className={`pf-orbit3d-tool-chip ${showMotionTrail ? 'is-active' : ''}`}
+            aria-pressed={showMotionTrail}
+            data-testid="studio-3d-motion-trail-toggle"
+            onClick={() => setShowMotionTrail((v) => !v)}
+          >
+            <Orbit size={13} aria-hidden="true" /> 동작 궤적 리본
           </button>
           <button
             type="button"
