@@ -2,6 +2,7 @@ import {
   DIRECT_COMPETITOR_EXTENDED_SEEDS,
   type ExtendedSpecialtySeed,
 } from './directCompetitorExtendedRepertoire';
+import { GLOBAL_BENCHMARK_COMPETITOR_SEEDS } from './globalBenchmarkCompetitorRepertoire';
 import {
   WORLD_PILATES_BY_ID,
   WORLD_PILATES_EXERCISES,
@@ -31,12 +32,17 @@ export type SpecialtyDomainId =
   | 'classical-reformer-order'
   | 'small-classical-pedopull'
   | 'high-electric-arm-chair'
+  | 'wunda-ladder-cadillac-vault'
+  | 'stott-basi-precision'
   | 'spine-corrector-arc'
   | 'split-pedal-chair'
   | 'suspension-konnector-motr'
   | 'jumpboard-cardio'
   | 'slow-micro-carriage-burn'
   | 'spiral-wave-fascia'
+  | 'wall-home-prop-sculpt'
+  | 'barre-athletic-circuit'
+  | 'senior-desk-daily-reset'
   | 'cadillac-tower-mastery'
   | 'prenatal-postnatal'
   | 'bone-safe-neutral'
@@ -152,6 +158,36 @@ export const SPECIALTY_DOMAIN_META: Readonly<Record<SpecialtyDomainId, Specialty
     labelKo: '골프 스윙 회전 · 러닝 하체 안정',
     shortKo: '골프·러닝',
     subtitleKo: '상·하체 분리 회전과 한 발 착지 균형을 키우는 스포츠 루틴',
+  },
+  'stott-basi-precision': {
+    id: 'stott-basi-precision',
+    labelKo: 'STOTT · BASI 컨템포러리 정밀 시리즈',
+    shortKo: '컨템포러리 정밀',
+    subtitleKo: '세컨드 포지션·미드백·백 로잉·블록 시스템까지 현대 정밀 동작 완결',
+  },
+  'wunda-ladder-cadillac-vault': {
+    id: 'wunda-ladder-cadillac-vault',
+    labelKo: '운다 체어 · 래더 바렐 · 캐딜락 마스터 오더',
+    shortKo: '체어·바렐·캐딜락',
+    subtitleKo: '푸시 다운·호스백·그래스호퍼·몽키·레그 스프링까지 대기구 정통 전체 순서',
+  },
+  'wall-home-prop-sculpt': {
+    id: 'wall-home-prop-sculpt',
+    labelKo: '월 필라테스 · 홈 매트 · 소도구 스컬프',
+    shortKo: '월·홈 소도구',
+    subtitleKo: '벽면 지지 브리지·월 엔젤과 슬라이더·루프밴드·폼롤러 홈 숙제 루틴',
+  },
+  'barre-athletic-circuit': {
+    id: 'barre-athletic-circuit',
+    labelKo: '바레 · 애슬레틱 컨디셔닝 서킷',
+    shortKo: '바레·서킷 퓨전',
+    subtitleKo: '그랑 플리에·릴레베·아라베스크·스케이터 등 활력 넘치는 스컬프 시퀀스',
+  },
+  'senior-desk-daily-reset': {
+    id: 'senior-desk-daily-reset',
+    labelKo: '시니어 밸런스 · 직장인 체형 리셋',
+    shortKo: '시니어·데스크',
+    subtitleKo: '북 오프닝·친 노딩·이브즈 런지·탠덤 균형 등 일상 회복 맞춤 구성',
   },
 };
 
@@ -3333,6 +3369,7 @@ function buildAllSpecialtyExercises(): readonly SpecialtyPilatesExercise[] {
   const allSeeds: readonly (SpecialtySeed | ExtendedSpecialtySeed)[] = [
     ...SPECIALTY_SEEDS,
     ...DIRECT_COMPETITOR_EXTENDED_SEEDS,
+    ...GLOBAL_BENCHMARK_COMPETITOR_SEEDS,
   ];
 
   const result: SpecialtyPilatesExercise[] = [];

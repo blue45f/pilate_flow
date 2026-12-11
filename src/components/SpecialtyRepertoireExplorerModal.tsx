@@ -102,8 +102,8 @@ export const SpecialtyRepertoireExplorerModal: React.FC<SpecialtyRepertoireExplo
     <LightDismissDialog
       open={open}
       onClose={onClose}
-      title={`15개 전문 영역 · 클래식 확장 도감 (${SPECIALTY_PILATES_EXERCISES.length}종)`}
-      subtitle="클래식 리포머 정통 오더, 페드오풀·풋 코렉터, 하이·암 체어, 코넥터·MOTR, 초저속 슬로우 번, 나선 근막부터 산전·관절 배려까지 15개 영역을 한곳에 담았습니다"
+      title={`20개 전문 영역 · 글로벌 벤치마크 도감 (${SPECIALTY_PILATES_EXERCISES.length}종)`}
+      subtitle="클래식 정통 오더, STOTT·BASI 정밀 시리즈, 운다·래더·캐딜락 전체 순서, 월 필라테스·홈 소도구, 바레·애슬레틱 서킷, 시니어·데스크 리셋까지 20개 영역을 모두 내재화했습니다"
       maxWidth="1040px"
     >
       <div className="pf-ai-coach" data-testid="specialty-repertoire-explorer-modal">
@@ -125,7 +125,7 @@ export const SpecialtyRepertoireExplorerModal: React.FC<SpecialtyRepertoireExplo
                 setQuery('');
               }
             }}
-            placeholder="클래식 리포머 오더, 페드오풀, 하이 체어, 코넥터, 슬로우 번, 스파인 코렉터, 손목·허리 편안 검색"
+            placeholder="STOTT, BASI, 월 필라테스, 바레, 시니어, 페드오풀, 코넥터, 손목·허리 편안 검색"
           />
         </label>
 

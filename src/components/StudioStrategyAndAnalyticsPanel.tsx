@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Activity,
   ArrowLeftRight,
+  Award,
   Check,
   Download,
   FileText,
@@ -12,6 +13,7 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
+import { CompetitorStudioOpsHubPanel } from './CompetitorStudioOpsHubPanel';
 import { SequenceVisualDiagramsBoard } from './StudioVisualIntelligenceCharts';
 import { APPARATUS_LABELS, SPINAL_PLANE_LABELS } from '../data/pilatesCatalog';
 import {
@@ -44,7 +46,12 @@ import {
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import '../styles/competitor-intelligence-suite.css';
 
-export type StrategyPanelView = 'telemetry' | 'auto-sequence' | 'remix' | 'advisors';
+export type StrategyPanelView =
+  | 'telemetry'
+  | 'auto-sequence'
+  | 'studio-ops'
+  | 'remix'
+  | 'advisors';
 
 export interface StudioStrategyAndAnalyticsPanelProps {
   readonly defaultView?: StrategyPanelView;
@@ -359,6 +366,16 @@ export const StudioStrategyAndAnalyticsPanel: React.FC<StudioStrategyAndAnalytic
         >
           <Wand2 size={15} strokeWidth={1.6} aria-hidden="true" />
           <span>자동 시퀀스 · Google AI Pro</span>
+        </button>
+        <button
+          type="button"
+          className={`pf-intel-suite__tab ${view === 'studio-ops' ? 'is-active' : ''}`.trim()}
+          data-testid="intel-tab-studio-ops"
+          aria-pressed={view === 'studio-ops'}
+          onClick={() => setView('studio-ops')}
+        >
+          <Award size={15} strokeWidth={1.6} aria-hidden="true" />
+          <span>기구 배정 · 스킬 · 홈 숙제</span>
         </button>
         <button
           type="button"
@@ -791,6 +808,20 @@ export const StudioStrategyAndAnalyticsPanel: React.FC<StudioStrategyAndAnalytic
             ))}
           </div>
         </>
+      )}
+
+      {view === 'studio-ops' && (
+        <CompetitorStudioOpsHubPanel
+          classTitle={activeTitle}
+          apparatus={activeApparatus}
+          level={activeLevel}
+          dominantZone={
+            [...telemetry.muscleDistribution].sort((a, b) => b.percentage - a.percentage)[0]?.zone ??
+            'core'
+          }
+          unifiedExercises={unifiedExercises}
+          onNotify={(msg) => setFeedback(msg)}
+        />
       )}
     </section>
   );

@@ -47,6 +47,10 @@ import {
   buildNanoBananaFlowStoryboardPacket,
   parseExternalAiSequenceJson,
 } from '../utils/googleAiProSequenceArchitect';
+import {
+  SKILL_MASTERY_STORAGE_KEY,
+  STUDIO_SPOT_STORAGE_KEY,
+} from '../utils/competitorStudioOpsAndMastery';
 import { initAllStudioTrackAdapters } from '../utils/registerAllStudioAdapters';
 import { usePilatesStore } from '../store/usePilatesStore';
 import { RealTimeAiCoachStudio } from '../components/RealTimeAiCoachStudio';
@@ -64,16 +68,16 @@ import { MemberBookingView } from '../components/MemberBookingView';
 const PROHIBITED_MEDICAL_REGEX =
   /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
 
-describe('Complete Internalized Pilates Repertoire (15 Competitor Domains · 2,600+ Unified Movements)', () => {
-  it('preserves baseline 158 and 1,752 invariants while expanding across 15 specialty & classical domains to 2,600+ unified movements', () => {
+describe('Complete Internalized Pilates Repertoire (20 Competitor Domains · 3,000+ Unified Movements)', () => {
+  it('preserves baseline 158 and 1,752 invariants while expanding across 20 global competitor domains to 3,000+ unified movements', () => {
     expect(INITIAL_EXERCISES.length).toBe(158);
     expect(WORLD_PILATES_EXERCISES.length).toBe(1752);
-    expect(SPECIALTY_PILATES_EXERCISES.length).toBeGreaterThanOrEqual(840);
-    expect(ALL_INTERNALIZED_PILATES_EXERCISES.length).toBeGreaterThanOrEqual(2600);
+    expect(SPECIALTY_PILATES_EXERCISES.length).toBeGreaterThanOrEqual(1250);
+    expect(ALL_INTERNALIZED_PILATES_EXERCISES.length).toBeGreaterThanOrEqual(3000);
     expect(ALL_INTERNALIZED_BY_ID.size).toBe(ALL_INTERNALIZED_PILATES_EXERCISES.length);
 
     const domainKeys = Object.keys(SPECIALTY_DOMAIN_META) as SpecialtyDomainId[];
-    expect(domainKeys.length).toBe(15);
+    expect(domainKeys.length).toBe(20);
     for (const domain of domainKeys) {
       const domainExercises = SPECIALTY_PILATES_EXERCISES.filter(
         (ex) => ex.specialtyDomain === domain,
@@ -87,7 +91,7 @@ describe('Complete Internalized Pilates Repertoire (15 Competitor Domains · 2,6
     expect(resolvedPool.length).toBe(ALL_INTERNALIZED_PILATES_EXERCISES.length);
   });
 
-  it('maps 100% of all 2,600+ movements to canonical 3-phase 3D WebP frames and non-medical Korean metadata', () => {
+  it('maps 100% of all 3,000+ movements to canonical 3-phase 3D WebP frames and non-medical Korean metadata', () => {
     for (const ex of ALL_INTERNALIZED_PILATES_EXERCISES) {
       expect(
         hasExerciseArtworkIdentityMismatch(ex),
@@ -398,11 +402,16 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     });
   });
 
-  it('renders RealTimeAiCoachStudio across 3D, Camera, and Recorded Video Slow-Mo modes with schematic charts', () => {
+  it('renders RealTimeAiCoachStudio across 3D, Camera, Recorded Video Slow-Mo, Breath Chime, and 2-Pass Skill Mastery', () => {
+    window.localStorage.removeItem(SKILL_MASTERY_STORAGE_KEY);
     render(<RealTimeAiCoachStudio initialExercise={INITIAL_EXERCISES[0]} />);
     expect(screen.getByTestId('realtime-ai-coach-studio')).toBeTruthy();
     expect(screen.getByTestId('coach-kinetic-waveform-schematic')).toBeTruthy();
     expect(screen.getByTestId('coach-three-cut-filmstrip')).toBeTruthy();
+    expect(screen.getByTestId('ai-coach-mastery-badge').textContent).toContain('0/2');
+
+    fireEvent.click(screen.getByTestId('ai-coach-metronome-toggle'));
+    expect(screen.getByTestId('ai-coach-metronome-toggle').getAttribute('aria-pressed')).toBe('true');
 
     // Switch to Recorded Video Analysis mode and click a timestamp pin & slow-mo speed
     fireEvent.click(screen.getByTestId('ai-coach-mode-recorded'));
@@ -417,14 +426,16 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     fireEvent.click(screen.getByTestId('ai-coach-open-exercise-picker'));
     expect(screen.getByTestId('ai-coach-exercise-picker')).toBeTruthy();
     fireEvent.change(screen.getByTestId('ai-coach-exercise-search-input'), {
-      target: { value: '페드오풀' },
+      target: { value: '월 필라테스' },
     });
 
     fireEvent.click(screen.getByTestId('ai-coach-toggle-run'));
     fireEvent.click(screen.getByTestId('ai-coach-reset-btn'));
   });
 
-  it('renders StudioStrategyAndAnalyticsPanel geometric diagrams and 1-click Google AI Pro Auto-Sequence Architect', () => {
+  it('renders StudioStrategyAndAnalyticsPanel diagrams, Google AI Pro Auto-Sequencer, and Competitor Studio Ops Hub (Spot Memory, 2-Pass Mastery, 4-Apparatus Circuit, 10-Min Homework)', () => {
+    window.localStorage.removeItem(STUDIO_SPOT_STORAGE_KEY);
+    window.localStorage.removeItem(SKILL_MASTERY_STORAGE_KEY);
     render(<StudioStrategyAndAnalyticsPanel />);
     expect(screen.getByTestId('studio-strategy-analytics-panel')).toBeTruthy();
     expect(screen.getByTestId('studio-hex-radar-diagram')).toBeTruthy();
@@ -435,6 +446,18 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(screen.getByTestId('google-ai-pro-benefit-hub')).toBeTruthy();
     fireEvent.click(screen.getByTestId('apply-auto-sequence-btn'));
     expect(usePilatesStore.getState().activeSteps.length).toBeGreaterThanOrEqual(8);
+
+    // Competitor Studio Ops Hub: Spot Machine Memory, 2-Pass Mastery, 4-Apparatus Circuit, Homework
+    fireEvent.click(screen.getByTestId('intel-tab-studio-ops'));
+    expect(screen.getByTestId('competitor-studio-ops-hub')).toBeTruthy();
+    expect(screen.getByTestId('studio-spot-memory-section')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('add-studio-spot-btn'));
+    fireEvent.click(screen.getByTestId('record-skill-pass-btn'));
+    fireEvent.click(screen.getByTestId('record-skill-pass-btn'));
+    expect(screen.getByTestId('aplomb-skill-mastery-section').textContent).toContain('마스터 완료');
+    fireEvent.click(screen.getByTestId('apply-circuit-matrix-btn'));
+    expect(usePilatesStore.getState().activeSteps.length).toBe(4);
+    expect(screen.getByTestId('between-class-homework-section')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('intel-tab-remix'));
     expect(screen.getByTestId('intel-export-srt-btn')).toBeTruthy();
@@ -456,12 +479,14 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(viewport.getAttribute('data-motion-trail')).toBe('on');
   });
 
-  it('renders SpecialtyRepertoireExplorerModal across all 15 specialty domains and care filters', () => {
+  it('renders SpecialtyRepertoireExplorerModal across all 20 specialty domains and care filters', () => {
     render(<SpecialtyRepertoireExplorerModal open onClose={() => {}} />);
     expect(screen.getByTestId('specialty-repertoire-explorer-modal')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('specialty-domain-chip-classical-reformer-order'));
-    fireEvent.click(screen.getByTestId('specialty-domain-chip-prenatal-postnatal'));
-    fireEvent.click(screen.getByTestId('specialty-care-chip-prenatal-friendly'));
+    fireEvent.click(screen.getByTestId('specialty-domain-chip-stott-basi-precision'));
+    fireEvent.click(screen.getByTestId('specialty-domain-chip-wall-home-prop-sculpt'));
+    fireEvent.click(screen.getByTestId('specialty-domain-chip-barre-athletic-circuit'));
+    fireEvent.click(screen.getByTestId('specialty-domain-chip-senior-desk-daily-reset'));
+    fireEvent.click(screen.getByTestId('specialty-care-chip-wrist-friendly'));
     expect(screen.queryAllByRole('article').length).toBe(0);
   });
 

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   ArrowUpRight,
+  Award,
+  Bell,
   Camera,
   Check,
   ChevronDown,
@@ -63,6 +65,11 @@ import {
   type RecordedVideoAnalysisReport,
   type TempoPresetId,
 } from '../utils/realtimeAiCoachEngine';
+import {
+  loadSkillMasteryMap,
+  playStudioBreathMetronomeChime,
+  recordSkillMasteryAttempt,
+} from '../utils/competitorStudioOpsAndMastery';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import '../styles/realtime-ai-coach.css';
 
@@ -199,6 +206,8 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const [coachMode, setCoachMode] = useState<CoachMode>('simulator');
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(false);
+  const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(false);
+  const [masteryMap, setMasteryMap] = useState(() => loadSkillMasteryMap());
   const [tempoId, setTempoId] = useState<TempoPresetId>(profile.defaultTempoId);
   const [targetReps, setTargetReps] = useState<number>(profile.recommendedReps);
   const [targetSets, setTargetSets] = useState<number>(profile.recommendedSets);
@@ -251,10 +260,16 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const simElapsedOffsetSecRef = useRef<number>(0);
   const lastUiSyncMsRef = useRef<number>(0);
   const voiceEnabledRef = useRef<boolean>(voiceEnabled);
+  const metronomeEnabledRef = useRef<boolean>(metronomeEnabled);
+  const prevPhaseRef = useRef<string>('setup');
 
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
   }, [voiceEnabled]);
+
+  useEffect(() => {
+    metronomeEnabledRef.current = metronomeEnabled;
+  }, [metronomeEnabled]);
 
   const [snapshot, setSnapshot] = useState<LiveCoachSnapshot>(() =>
     new RealTimeKinematicCoachSession(profile, {
@@ -263,6 +278,14 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       targetSets: profile.recommendedSets,
     }).getSnapshot(0.08),
   );
+
+  useEffect(() => {
+    if (!isRunning || !metronomeEnabledRef.current) return;
+    if (prevPhaseRef.current !== snapshot.phase) {
+      prevPhaseRef.current = snapshot.phase;
+      playStudioBreathMetronomeChime(snapshot.phase);
+    }
+  }, [isRunning, snapshot.phase]);
 
   const stopCameraTracks = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
@@ -818,11 +841,19 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       summaryNoteKo: note,
     });
     setPracticeLogs((prev) => [saved, ...prev].slice(0, 30));
+    const masteryRes = recordSkillMasteryAttempt(selectedExercise, saved.avgFormScore);
+    setMasteryMap(masteryRes.nextMap);
     if (activeStepIndex !== undefined && onAppendNoteToStep) {
       onAppendNoteToStep(activeStepIndex, note);
       setStatusMessage('현재 수업 단계 메모에 자세 관찰 기록을 남겼습니다.');
+    } else if (masteryRes.newlyMastered) {
+      setStatusMessage(
+        `‘${selectedExercise.nameKo}’ 85점 이상 2회 통과로 스킬 마스터 인증을 획득했습니다!`,
+      );
     } else {
-      setStatusMessage('이 기기에 연습 기록을 저장했습니다.');
+      setStatusMessage(
+        `연습 기록을 저장했습니다 (스킬 인증 ${Math.min(2, masteryRes.entry.passCount)}/2회 통과).`,
+      );
     }
   };
 
@@ -937,6 +968,24 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
                 ? ` · ${profile.careTagLabelsKo.slice(0, 2).join(' · ')}`
                 : ''}
             </small>
+            <span
+              data-testid="ai-coach-mastery-badge"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                marginTop: '3px',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                color: (masteryMap[selectedExercise.id]?.passCount ?? 0) >= 2 ? '#355441' : '#843923',
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              <Award size={13} strokeWidth={1.7} aria-hidden="true" />
+              {(masteryMap[selectedExercise.id]?.passCount ?? 0) >= 2
+                ? '스킬 마스터 완료 (2/2)'
+                : `스킬 마스터 ${masteryMap[selectedExercise.id]?.passCount ?? 0}/2 통과`}
+            </span>
           </div>
 
           <div className="pf-ai-coach__switcher-actions">
@@ -1304,6 +1353,23 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
                 <VolumeX size={15} strokeWidth={1.6} aria-hidden="true" />
               )}
               <span>{voiceEnabled ? '음성 안내 켜짐' : '음성 안내'}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`pf-ai-coach__btn-secondary ${metronomeEnabled ? 'is-active' : ''}`.trim()}
+              data-testid="ai-coach-metronome-toggle"
+              aria-pressed={metronomeEnabled}
+              onClick={() => {
+                const next = !metronomeEnabled;
+                setMetronomeEnabled(next);
+                if (next) {
+                  playStudioBreathMetronomeChime(snapshot.phase);
+                }
+              }}
+            >
+              <Bell size={15} strokeWidth={1.6} aria-hidden="true" />
+              <span>{metronomeEnabled ? '호흡 차임 켜짐' : '호흡 차임'}</span>
             </button>
 
             <button
