@@ -1,6 +1,7 @@
 /**
  * Pilates Flow Atelier — Zero-Texture Diagrammatic 3D Vector & Spring Schematic Overlay Engine
- * + Binary glTF 2.0 (`pilates_atelier_apparatus_suite.glb`) Loader Bridge.
+ * + Binary glTF 2.0 (`pilates_atelier_apparatus_suite.glb`) Loader Bridge
+ * + 3-Signature-Movement Continuous 3-1-3s Keyframe Kinematics Engine.
  */
 
 import {
@@ -11,8 +12,28 @@ import {
 export const ATELIER_APPARATUS_SUITE_GLB_URL =
   '/models/atelier/pilates_atelier_apparatus_suite.glb';
 
+export const ATELIER_SPRING_ANCHOR_X = -0.92;
+export const ATELIER_SPRING_REST_HOOK_X = -0.48;
+export const ATELIER_SPRING_REST_SPAN_M =
+  ATELIER_SPRING_REST_HOOK_X - ATELIER_SPRING_ANCHOR_X;
+
 export type SpringToken = '1Y' | '1B' | '1R' | '2R' | '2R1B' | '3R';
 export type ProjectionMode = 'orthographic-side' | 'editorial-55mm';
+
+export type AtelierMotionViewApparatus =
+  | 'reformer'
+  | 'cadillac'
+  | 'chair'
+  | 'barrel'
+  | 'spine-corrector'
+  | 'mat';
+
+export type AtelierMotionPresetId =
+  | 'reformer-footwork'
+  | 'spine-corrector-swan'
+  | 'chair-pike';
+
+export type AtelierMotionPhase = 'extend' | 'hold' | 'return';
 
 export interface Vec3Meters {
   readonly x: number;
@@ -30,6 +51,43 @@ export interface BreathingCadenceSpec {
   readonly extendSeconds: number;
   readonly holdSeconds: number;
   readonly returnSeconds: number;
+}
+
+export interface AtelierMotionPresetSpec {
+  readonly id: AtelierMotionPresetId;
+  readonly labelKo: string;
+  readonly subtitleKo: string;
+  readonly apparatus: AtelierMotionViewApparatus;
+  readonly springToken: SpringToken;
+  readonly cycleDurationMs: number;
+  readonly cadence: BreathingCadenceSpec;
+  readonly camera: {
+    readonly yawDeg: number;
+    readonly pitchDeg: number;
+    readonly zoomScale: number;
+  };
+}
+
+export interface AtelierMotionKeyframeSample {
+  readonly presetId: AtelierMotionPresetId;
+  readonly labelKo: string;
+  readonly apparatus: AtelierMotionViewApparatus;
+  readonly springToken: SpringToken;
+  readonly cycleProgress01: number;
+  readonly phase: AtelierMotionPhase;
+  readonly phaseBadgeKo: string;
+  readonly envelope01: number;
+  readonly travelCm: number;
+  readonly pedalDeg: number;
+  readonly mannequinOffsetX: number;
+  readonly mannequinOffsetZ: number;
+  readonly mannequinPitchDeg: number;
+  readonly cueKo: string;
+  readonly camera: {
+    readonly yawDeg: number;
+    readonly pitchDeg: number;
+    readonly zoomScale: number;
+  };
 }
 
 export interface SchematicOverlayInput {
@@ -66,7 +124,10 @@ export interface SchematicOverlaySvgBundle {
 }
 
 const SPRING_FORCE_TABLE: Readonly<
-  Record<SpringToken, { readonly loadPct: number; readonly baseN: number; readonly rateNPerMeter: number }>
+  Record<
+    SpringToken,
+    { readonly loadPct: number; readonly baseN: number; readonly rateNPerMeter: number }
+  >
 > = {
   '1Y': { loadPct: 22, baseN: 42, rateNPerMeter: 75 },
   '1B': { loadPct: 38, baseN: 68, rateNPerMeter: 105 },
@@ -76,8 +137,199 @@ const SPRING_FORCE_TABLE: Readonly<
   '3R': { loadPct: 98, baseN: 236, rateNPerMeter: 285 },
 };
 
+export const ATELIER_MOTION_KEYFRAME_PRESETS: readonly AtelierMotionPresetSpec[] = [
+  {
+    id: 'reformer-footwork',
+    labelKo: '리포머 풋워크',
+    subtitleKo: '캐리지 활주 · 헬리컬 코일 신축',
+    apparatus: 'reformer',
+    springToken: '2R1B',
+    cycleDurationMs: 7000,
+    cadence: { extendSeconds: 3, holdSeconds: 1, returnSeconds: 3 },
+    camera: { yawDeg: -38, pitchDeg: 20, zoomScale: 1.05 },
+  },
+  {
+    id: 'spine-corrector-swan',
+    labelKo: '스파인 코렉터 스완',
+    subtitleKo: '아크 배럴 흉추 신전 · 분절 복귀',
+    apparatus: 'spine-corrector',
+    springToken: '1B',
+    cycleDurationMs: 7000,
+    cadence: { extendSeconds: 3, holdSeconds: 1, returnSeconds: 3 },
+    camera: { yawDeg: -52, pitchDeg: 18, zoomScale: 1.16 },
+  },
+  {
+    id: 'chair-pike',
+    labelKo: '체어 파이크',
+    subtitleKo: '운다 체어 페달 힌지 · 골반 파이크 상승',
+    apparatus: 'chair',
+    springToken: '2R',
+    cycleDurationMs: 7000,
+    cadence: { extendSeconds: 3, holdSeconds: 1, returnSeconds: 3 },
+    camera: { yawDeg: -44, pitchDeg: 22, zoomScale: 1.14 },
+  },
+];
+
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
+}
+
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function round4(n: number): number {
+  return Math.round(n * 10000) / 10000;
+}
+
+export function computeSpringStretchRatio(travelMeters: number): number {
+  const stretchedSpan = Math.max(0.24, ATELIER_SPRING_REST_SPAN_M + travelMeters * 0.88);
+  return round3(stretchedSpan / ATELIER_SPRING_REST_SPAN_M);
+}
+
+export function inferDefaultMotionPresetForApparatus(
+  apparatus: AtelierMotionViewApparatus,
+): AtelierMotionPresetId {
+  if (apparatus === 'spine-corrector' || apparatus === 'barrel') {
+    return 'spine-corrector-swan';
+  }
+  if (apparatus === 'chair') {
+    return 'chair-pike';
+  }
+  return 'reformer-footwork';
+}
+
+/**
+ * Evaluates deterministic C1-smooth `3s extend - 1s hold - 3s return` (`7,000 ms`)
+ * carriage, helical coil, spine-arc, and chair-pedal kinematics for the 3 signature presets.
+ */
+export function evaluateAtelierMotionPresetAtMs(
+  presetId: AtelierMotionPresetId,
+  elapsedMs: number,
+): AtelierMotionKeyframeSample {
+  const spec =
+    ATELIER_MOTION_KEYFRAME_PRESETS.find((item) => item.id === presetId) ??
+    ATELIER_MOTION_KEYFRAME_PRESETS[0]!;
+
+  const extendMs = spec.cadence.extendSeconds * 1000;
+  const holdMs = spec.cadence.holdSeconds * 1000;
+  const returnMs = spec.cadence.returnSeconds * 1000;
+  const totalMs = Math.max(1000, extendMs + holdMs + returnMs);
+
+  const safeElapsed = Number.isFinite(elapsedMs) ? elapsedMs : 0;
+  const wrappedMs = ((safeElapsed % totalMs) + totalMs) % totalMs;
+  const cycleProgress01 = round4(wrappedMs / totalMs);
+
+  let phase: AtelierMotionPhase;
+  let phaseBadgeKo: string;
+  let envelope01: number;
+
+  if (wrappedMs < extendMs) {
+    phase = 'extend';
+    phaseBadgeKo = `신장 ${spec.cadence.extendSeconds}초`;
+    const u = wrappedMs / extendMs;
+    envelope01 = round4(0.5 * (1 - Math.cos(Math.PI * u)));
+  } else if (wrappedMs < extendMs + holdMs) {
+    phase = 'hold';
+    phaseBadgeKo = `정점 유지 ${spec.cadence.holdSeconds}초`;
+    envelope01 = 1;
+  } else {
+    phase = 'return';
+    phaseBadgeKo = `제어 복귀 ${spec.cadence.returnSeconds}초`;
+    const u = (wrappedMs - extendMs - holdMs) / returnMs;
+    envelope01 = round4(0.5 * (1 + Math.cos(Math.PI * u)));
+  }
+
+  if (spec.id === 'spine-corrector-swan') {
+    const travelCm = Math.round(8 + envelope01 * 34);
+    const mannequinOffsetX = round3(0.14 + envelope01 * 0.04);
+    const mannequinOffsetZ = round3(-0.05 + envelope01 * 0.06);
+    const mannequinPitchDeg = round2(8 - envelope01 * 30);
+    const cueKo =
+      phase === 'extend'
+        ? '아크 배럴 곡선을 따라 흉추 마디를 길게 늘이며 상체를 부드럽게 신전합니다'
+        : phase === 'hold'
+          ? '어깨와 귀 사이 공간을 넓히고 하부 갈비뼈 정렬을 안정적으로 유지합니다'
+          : '복부 중심 지지력을 유지하며 배럴 아크 위에 척추를 분절해 내려놓습니다';
+
+    return {
+      presetId: spec.id,
+      labelKo: spec.labelKo,
+      apparatus: spec.apparatus,
+      springToken: spec.springToken,
+      cycleProgress01,
+      phase,
+      phaseBadgeKo,
+      envelope01,
+      travelCm,
+      pedalDeg: 14,
+      mannequinOffsetX,
+      mannequinOffsetZ,
+      mannequinPitchDeg,
+      cueKo,
+      camera: spec.camera,
+    };
+  }
+
+  if (spec.id === 'chair-pike') {
+    const travelCm = Math.round(10 + envelope01 * 36);
+    const pedalDeg = round2(18 - envelope01 * 38);
+    const mannequinOffsetX = round3(0.02 + envelope01 * 0.06);
+    const mannequinOffsetZ = round3(0.14 + envelope01 * 0.22);
+    const mannequinPitchDeg = round2(12 + envelope01 * 22);
+    const cueKo =
+      phase === 'extend'
+        ? '내쉬는 숨에 복부 중심을 깊게 끌어올려 골반과 페달을 수직 상승시킵니다'
+        : phase === 'hold'
+          ? '손바닥으로 시트를 수직 지지하며 견갑골 안정성과 파이크 정점을 유지합니다'
+          : '스프링 상승력을 통제하며 발뒤꿈치 정렬을 유지한 채 페달을 천천히 내립니다';
+
+    return {
+      presetId: spec.id,
+      labelKo: spec.labelKo,
+      apparatus: spec.apparatus,
+      springToken: spec.springToken,
+      cycleProgress01,
+      phase,
+      phaseBadgeKo,
+      envelope01,
+      travelCm,
+      pedalDeg,
+      mannequinOffsetX,
+      mannequinOffsetZ,
+      mannequinPitchDeg,
+      cueKo,
+      camera: spec.camera,
+    };
+  }
+
+  // Default: 'reformer-footwork'
+  const travelCm = Math.round(6 + envelope01 * 42);
+  const travelMeters = travelCm / 100;
+  const cueKo =
+    phase === 'extend'
+      ? '호흡을 내쉬며 발바닥 삼각 지지대를 유지한 채 캐리지를 밀어냅니다'
+      : phase === 'hold'
+        ? '무릎 과신전 없이 중립 골반과 코어 중심 연결을 1초간 유지합니다'
+        : '들이마시는 숨에 스프링 코일 저항을 조절하며 스토퍼 직전까지 복귀합니다';
+
+  return {
+    presetId: spec.id,
+    labelKo: spec.labelKo,
+    apparatus: spec.apparatus,
+    springToken: spec.springToken,
+    cycleProgress01,
+    phase,
+    phaseBadgeKo,
+    envelope01,
+    travelCm,
+    pedalDeg: 18,
+    mannequinOffsetX: round3(travelMeters * 0.88),
+    mannequinOffsetZ: 0,
+    mannequinPitchDeg: 0,
+    cueKo,
+    camera: spec.camera,
+  };
 }
 
 export function normalizeSpringTextToToken(rawSprings?: string): SpringToken {

@@ -1,18 +1,28 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Eye, Orbit, RotateCcw } from 'lucide-react';
+import { Box, Eye, Orbit, Pause, Play, RotateCcw } from 'lucide-react';
 import type { ApparatusType, PilatesExercise } from '../types/pilates';
 import {
   ATELIER_APPARATUS_SUITE_GLB_URL,
+  ATELIER_MOTION_KEYFRAME_PRESETS,
+  ATELIER_SPRING_ANCHOR_X,
   buildAtelierSchematicOverlay,
+  computeSpringStretchRatio,
+  evaluateAtelierMotionPresetAtMs,
   getCachedAtelierApparatusSuiteGlb,
+  inferDefaultMotionPresetForApparatus,
   loadAtelierApparatusSuiteGlb,
   normalizeSpringTextToToken,
+  type AtelierMotionPresetId,
+  type AtelierMotionPresetSpec,
+  type AtelierMotionViewApparatus,
   type SpringToken,
 } from '../utils/atelierSchematic3dOverlay';
 import {
+  DEFAULT_APPARATUS_PIVOTS,
   buildDynamicApparatusQuads,
   type ApparatusDynamicAsset,
   type ApparatusDynamicNode,
+  type ApparatusPivotMetadata,
 } from '../utils/apparatusDynamicGlbLoader';
 import {
   Studio3DWebGL2Renderer,
@@ -72,7 +82,7 @@ export interface MinimalThreeRuntime {
   };
 }
 
-export type AtelierGlbViewApparatus = ApparatusType | 'spine-corrector';
+export type AtelierGlbViewApparatus = AtelierMotionViewApparatus;
 
 export interface AtelierGlbApparatusViewportProps {
   readonly exercise?: PilatesExercise | null;
@@ -83,6 +93,12 @@ export interface AtelierGlbApparatusViewportProps {
   readonly customFetch?: typeof fetch;
   readonly threeRuntime?: MinimalThreeRuntime | null;
   readonly dataTestId?: string;
+}
+
+interface MannequinSagittalPose {
+  readonly offsetX: number;
+  readonly offsetZ: number;
+  readonly pitchDeg: number;
 }
 
 const APPARATUS_TABS: readonly {
@@ -98,9 +114,9 @@ const APPARATUS_TABS: readonly {
 ];
 
 const SPRING_TOKENS: readonly SpringToken[] = ['1Y', '1B', '1R', '2R', '2R1B', '3R'];
-const SPRING_ANCHOR_X = -0.92;
-const SPRING_REST_HOOK_X = -0.48;
-const SPRING_REST_SPAN_M = SPRING_REST_HOOK_X - SPRING_ANCHOR_X; // 0.44m
+const MANNEQUIN_PIVOT_X = -0.04;
+const MANNEQUIN_PIVOT_Z = 0.46;
+const AUTOPLAY_INITIAL_SEED_MS = 1500;
 
 function inferViewApparatusFromExercise(
   exercise: PilatesExercise | null | undefined,
@@ -122,12 +138,6 @@ function inferViewApparatusFromExercise(
     return exercise.apparatus;
   }
   return fallback ?? 'reformer';
-}
-
-// eslint-disable-next-line react-refresh/only-export-components
-export function computeSpringStretchRatio(travelMeters: number): number {
-  const stretchedSpan = Math.max(0.24, SPRING_REST_SPAN_M + travelMeters * 0.88);
-  return Math.round((stretchedSpan / SPRING_REST_SPAN_M) * 1000) / 1000;
 }
 
 function activeCoilCountForToken(token: SpringToken): number {
@@ -153,12 +163,76 @@ function buildStretchedSpringPositions(
   const out = new Float32Array(positionsZup.length);
   for (let i = 0; i < positionsZup.length; i += 3) {
     const x = positionsZup[i]!;
-    const rel = x - SPRING_ANCHOR_X;
-    out[i] = rel <= 0 ? x : SPRING_ANCHOR_X + rel * stretchRatio;
+    const rel = x - ATELIER_SPRING_ANCHOR_X;
+    out[i] = rel <= 0 ? x : ATELIER_SPRING_ANCHOR_X + rel * stretchRatio;
     out[i + 1] = positionsZup[i + 1]!;
     out[i + 2] = positionsZup[i + 2]!;
   }
   return out;
+}
+
+function buildRotatedPivotBuffers(
+  positionsZup: Float32Array,
+  normalsZup: Float32Array,
+  pivotMeta: ApparatusPivotMetadata,
+  angleDeg: number,
+): { readonly positions: Float32Array; readonly normals: Float32Array } {
+  const [pivX, pivY, pivZ] = pivotMeta.pivot;
+  const subX = pivotMeta.localOrigin === 'world' ? pivX : 0;
+  const subY = pivotMeta.localOrigin === 'world' ? pivY : 0;
+  const subZ = pivotMeta.localOrigin === 'world' ? pivZ : 0;
+  const axisSign = pivotMeta.axis === '-Y' ? -1 : 1;
+  const thetaRad = (axisSign * (angleDeg - pivotMeta.restAngleDeg) * Math.PI) / 180;
+  const cosT = Math.cos(thetaRad);
+  const sinT = Math.sin(thetaRad);
+
+  const positions = new Float32Array(positionsZup.length);
+  const normals = new Float32Array(normalsZup.length);
+  for (let i = 0; i < positionsZup.length; i += 3) {
+    const lx = positionsZup[i]! - subX;
+    const ly = positionsZup[i + 1]! - subY;
+    const lz = positionsZup[i + 2]! - subZ;
+    positions[i] = pivX + lx * cosT + lz * sinT;
+    positions[i + 1] = pivY + ly;
+    positions[i + 2] = pivZ - lx * sinT + lz * cosT;
+
+    const nx = normalsZup[i]!;
+    const ny = normalsZup[i + 1]!;
+    const nz = normalsZup[i + 2]!;
+    normals[i] = nx * cosT + nz * sinT;
+    normals[i + 1] = ny;
+    normals[i + 2] = -nx * sinT + nz * cosT;
+  }
+  return { positions, normals };
+}
+
+function buildArticulatedMannequinBuffers(
+  positionsZup: Float32Array,
+  normalsZup: Float32Array,
+  pose: MannequinSagittalPose,
+): { readonly positions: Float32Array; readonly normals: Float32Array } {
+  const theta = (pose.pitchDeg * Math.PI) / 180;
+  const cosT = Math.cos(theta);
+  const sinT = Math.sin(theta);
+
+  const positions = new Float32Array(positionsZup.length);
+  const normals = new Float32Array(normalsZup.length);
+  for (let i = 0; i < positionsZup.length; i += 3) {
+    const lx = positionsZup[i]! - MANNEQUIN_PIVOT_X;
+    const ly = positionsZup[i + 1]!;
+    const lz = positionsZup[i + 2]! - MANNEQUIN_PIVOT_Z;
+    positions[i] = MANNEQUIN_PIVOT_X + lx * cosT + lz * sinT + pose.offsetX;
+    positions[i + 1] = ly;
+    positions[i + 2] = MANNEQUIN_PIVOT_Z - lx * sinT + lz * cosT + pose.offsetZ;
+
+    const nx = normalsZup[i]!;
+    const ny = normalsZup[i + 1]!;
+    const nz = normalsZup[i + 2]!;
+    normals[i] = nx * cosT + nz * sinT;
+    normals[i + 1] = ny;
+    normals[i + 2] = -nx * sinT + nz * cosT;
+  }
+  return { positions, normals };
 }
 
 function appendDynamicSpringCoilQuads(
@@ -170,7 +244,6 @@ function appendDynamicSpringCoilQuads(
   if (!springNode) return;
   const stretchRatio = computeSpringStretchRatio(travelMeters);
   const activeCoils = activeCoilCountForToken(springToken);
-  // Active coils glow warm terracotta-brass under load; passive coils stay brushed steel
   const activeBrassRgb: readonly [number, number, number] = [184, 96, 62];
   const passiveSteelRgb: readonly [number, number, number] = [186, 192, 196];
 
@@ -260,35 +333,40 @@ function buildOrbitalCamera(
 
 function appendMannequinNodeQuads(
   node: ApparatusDynamicNode | undefined,
-  offsetX: number,
-  offsetZ: number,
+  pose: MannequinSagittalPose,
   out: StudioQuadFace[],
 ): void {
   if (!node) return;
+  const porcelain: readonly [number, number, number] = [238, 233, 224];
+  const meridianSage: readonly [number, number, number] = [91, 112, 101];
   for (const prim of node.primitives) {
-    const pos = prim.positionsZup;
-    const norm = prim.normalsZup;
+    const { positions: pos, normals: norm } = buildArticulatedMannequinBuffers(
+      prim.positionsZup,
+      prim.normalsZup,
+      pose,
+    );
     const idx = prim.indices;
     const tc = prim.triangleCount;
+    const isRing = prim.materialRole === 'gloss';
+    const tint = isRing ? meridianSage : porcelain;
     for (let ti = 0; ti < tc; ti += 1) {
       const i0 = idx[ti * 3]! * 3;
       const i1 = idx[ti * 3 + 1]! * 3;
       const i2 = idx[ti * 3 + 2]! * 3;
-      const v0: Vec3 = [pos[i0]! + offsetX, pos[i0 + 1]!, pos[i0 + 2]! + offsetZ];
-      const v1: Vec3 = [pos[i1]! + offsetX, pos[i1 + 1]!, pos[i1 + 2]! + offsetZ];
-      const v2: Vec3 = [pos[i2]! + offsetX, pos[i2 + 1]!, pos[i2 + 2]! + offsetZ];
+      const v0: Vec3 = [pos[i0]!, pos[i0 + 1]!, pos[i0 + 2]!];
+      const v1: Vec3 = [pos[i1]!, pos[i1 + 1]!, pos[i1 + 2]!];
+      const v2: Vec3 = [pos[i2]!, pos[i2 + 1]!, pos[i2 + 2]!];
       const n0: Vec3 = [norm[i0]!, norm[i0 + 1]!, norm[i0 + 2]!];
       const n1: Vec3 = [norm[i1]!, norm[i1 + 1]!, norm[i1 + 2]!];
       const n2: Vec3 = [norm[i2]!, norm[i2 + 1]!, norm[i2 + 2]!];
-      const porcelain: readonly [number, number, number] = [238, 233, 224];
       out.push({
         verts: [v0, v1, v2, v2],
         vNormals: [n0, n1, n2, n2],
-        vColors: [porcelain, porcelain, porcelain, porcelain],
-        baseRgb: porcelain,
+        vColors: [tint, tint, tint, tint],
+        baseRgb: tint,
         alpha: 1,
-        spec: 0.12,
-        materialRole: 'skin',
+        spec: isRing ? 0.28 : 0.12,
+        materialRole: isRing ? 'gloss' : 'skin',
       });
     }
   }
@@ -297,6 +375,7 @@ function appendMannequinNodeQuads(
 function buildFallbackProceduralQuads(
   apparatus: AtelierGlbViewApparatus,
   carriageMeters: number,
+  pedalDeg: number,
 ): StudioQuadFace[] {
   const oak: readonly [number, number, number] = [216, 195, 165];
   const sage: readonly [number, number, number] = [56, 88, 72];
@@ -356,10 +435,11 @@ function buildFallbackProceduralQuads(
   };
 
   if (apparatus === 'chair') {
+    const pedalLift01 = Math.max(0, Math.min(1, (18 - pedalDeg) / 38));
     return [
-      ...boxQuads(0, 0, 0.28, 0.36, 0.32, 0.26, oak),
-      ...boxQuads(0, 0, 0.56, 0.34, 0.3, 0.04, sage),
-      ...boxQuads(-0.24, 0, 0.16 + carriageMeters * 0.3, 0.18, 0.26, 0.025, steel),
+      ...boxQuads(0.1, 0, 0.27, 0.36, 0.3, 0.27, oak),
+      ...boxQuads(0.1, 0, 0.57, 0.34, 0.29, 0.03, sage),
+      ...boxQuads(-0.24, 0, 0.14 + pedalLift01 * 0.28, 0.18, 0.24, 0.024, steel),
     ];
   }
   if (apparatus === 'cadillac') {
@@ -491,6 +571,35 @@ function shouldIncludeNodeInThreeScene(
   return nodeName.startsWith(apparatus);
 }
 
+function computeManualMannequinPose(
+  apparatus: AtelierGlbViewApparatus,
+  travelMeters: number,
+): MannequinSagittalPose {
+  const ratio01 = Math.max(0, Math.min(1, travelMeters / 0.56));
+  if (apparatus === 'spine-corrector') {
+    return {
+      offsetX: Math.round((0.14 + ratio01 * 0.04) * 1000) / 1000,
+      offsetZ: Math.round((-0.05 + ratio01 * 0.06) * 1000) / 1000,
+      pitchDeg: Math.round((8 - ratio01 * 30) * 100) / 100,
+    };
+  }
+  if (apparatus === 'chair') {
+    return {
+      offsetX: Math.round((0.02 + ratio01 * 0.06) * 1000) / 1000,
+      offsetZ: Math.round((0.14 + ratio01 * 0.22) * 1000) / 1000,
+      pitchDeg: Math.round((12 + ratio01 * 22) * 100) / 100,
+    };
+  }
+  if (apparatus === 'reformer') {
+    return {
+      offsetX: Math.round(travelMeters * 0.88 * 1000) / 1000,
+      offsetZ: 0,
+      pitchDeg: 0,
+    };
+  }
+  return { offsetX: 0, offsetZ: 0, pitchDeg: 0 };
+}
+
 export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportProps> = ({
   exercise,
   initialApparatus,
@@ -523,19 +632,14 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       ? manualSpring.token
       : normalizeSpringTextToToken(exercise?.springs);
 
-  const [manualTravelCm, setManualTravelCm] = useState<number>(24);
-  const effectiveTravelCm =
-    typeof liveExcursionPct === 'number'
-      ? Math.round(Math.max(0, Math.min(100, liveExcursionPct)) * 0.56)
-      : manualTravelCm;
-
-  const travelMeters = effectiveTravelCm / 100;
-  const springStretchRatio = useMemo(
-    () => computeSpringStretchRatio(travelMeters),
-    [travelMeters],
+  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const [activeMotionPreset, setActiveMotionPreset] = useState<AtelierMotionPresetId>(() =>
+    inferDefaultMotionPresetForApparatus(defaultApparatus),
   );
-  const springStretchPct = Math.round((springStretchRatio - 1) * 100);
+  const [animElapsedMs, setAnimElapsedMs] = useState<number>(AUTOPLAY_INITIAL_SEED_MS);
+  const animOriginMsRef = useRef<number>(0);
 
+  const [manualTravelCm, setManualTravelCm] = useState<number>(24);
   const [yawDeg, setYawDeg] = useState<number>(-38);
   const [pitchDeg, setPitchDeg] = useState<number>(20);
   const [zoomScale, setZoomScale] = useState<number>(1.05);
@@ -543,6 +647,54 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   const [loadedGlb, setLoadedGlb] = useState<ApparatusDynamicAsset | null>(
     () => customGlbAsset ?? getCachedAtelierApparatusSuiteGlb(),
   );
+
+  const liveKeyframeSample = useMemo(
+    () => evaluateAtelierMotionPresetAtMs(activeMotionPreset, animElapsedMs),
+    [activeMotionPreset, animElapsedMs],
+  );
+
+  const effectiveTravelCm = isAutoPlaying
+    ? liveKeyframeSample.travelCm
+    : typeof liveExcursionPct === 'number'
+      ? Math.round(Math.max(0, Math.min(100, liveExcursionPct)) * 0.56)
+      : manualTravelCm;
+
+  const travelMeters = effectiveTravelCm / 100;
+
+  const effectivePedalDeg = useMemo(() => {
+    if (isAutoPlaying) return liveKeyframeSample.pedalDeg;
+    const ratio01 = Math.max(0, Math.min(1, travelMeters / 0.56));
+    return Math.round((18 - ratio01 * 38) * 100) / 100;
+  }, [isAutoPlaying, liveKeyframeSample.pedalDeg, travelMeters]);
+
+  const effectivePtbDeg = useMemo(
+    () => Math.round((-12 + travelMeters * 36) * 100) / 100,
+    [travelMeters],
+  );
+
+  const mannequinPose: MannequinSagittalPose = useMemo(() => {
+    if (isAutoPlaying) {
+      return {
+        offsetX: liveKeyframeSample.mannequinOffsetX,
+        offsetZ: liveKeyframeSample.mannequinOffsetZ,
+        pitchDeg: liveKeyframeSample.mannequinPitchDeg,
+      };
+    }
+    return computeManualMannequinPose(activeApparatus, travelMeters);
+  }, [
+    activeApparatus,
+    isAutoPlaying,
+    liveKeyframeSample.mannequinOffsetX,
+    liveKeyframeSample.mannequinOffsetZ,
+    liveKeyframeSample.mannequinPitchDeg,
+    travelMeters,
+  ]);
+
+  const springStretchRatio = useMemo(
+    () => computeSpringStretchRatio(travelMeters),
+    [travelMeters],
+  );
+  const springStretchPct = Math.round((springStretchRatio - 1) * 100);
 
   const activeAsset = customGlbAsset ?? loadedGlb;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -553,6 +705,77 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     baseYaw: number;
     basePitch: number;
   } | null>(null);
+
+  // Continuous 60fps 3s-1s-3s keyframe loop when Auto-Play is active
+  useEffect(() => {
+    if (!isAutoPlaying) return;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+      return;
+    }
+    const nowInit =
+      typeof performance !== 'undefined' ? performance.now() : Date.now();
+    animOriginMsRef.current = nowInit - animElapsedMs;
+
+    let rafId = 0;
+    let active = true;
+    const step = (timestamp: number) => {
+      if (!active) return;
+      const now = Number.isFinite(timestamp) ? timestamp : Date.now();
+      const nextElapsed = ((now - animOriginMsRef.current) % 7000 + 7000) % 7000;
+      setAnimElapsedMs(nextElapsed);
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      active = false;
+      if (typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+    // Intentionally re-anchors only when `isAutoPlaying` or `activeMotionPreset` transitions
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMotionPreset, isAutoPlaying]);
+
+  const applyMotionPreset = useCallback(
+    (spec: AtelierMotionPresetSpec, startPlaying: boolean) => {
+      setActiveMotionPreset(spec.id);
+      setManualApparatus({ forExerciseId: exerciseKey, apparatus: spec.apparatus });
+      setManualSpring({ forExerciseId: exerciseKey, token: spec.springToken });
+      setYawDeg(spec.camera.yawDeg);
+      setPitchDeg(spec.camera.pitchDeg);
+      setZoomScale(spec.camera.zoomScale);
+      setShowMannequin(true);
+      setAnimElapsedMs(AUTOPLAY_INITIAL_SEED_MS);
+      setIsAutoPlaying(startPlaying);
+    },
+    [exerciseKey],
+  );
+
+  const handleToggleAutoPlay = useCallback(() => {
+    if (isAutoPlaying) {
+      setManualTravelCm(liveKeyframeSample.travelCm);
+      setIsAutoPlaying(false);
+      return;
+    }
+    const currentSpec =
+      ATELIER_MOTION_KEYFRAME_PRESETS.find((item) => item.id === activeMotionPreset) ??
+      ATELIER_MOTION_KEYFRAME_PRESETS[0]!;
+    if (currentSpec.apparatus !== activeApparatus) {
+      const matchedId = inferDefaultMotionPresetForApparatus(activeApparatus);
+      const matchedSpec =
+        ATELIER_MOTION_KEYFRAME_PRESETS.find((item) => item.id === matchedId) ?? currentSpec;
+      applyMotionPreset(matchedSpec, true);
+      return;
+    }
+    setShowMannequin(true);
+    setIsAutoPlaying(true);
+  }, [
+    activeApparatus,
+    activeMotionPreset,
+    applyMotionPreset,
+    isAutoPlaying,
+    liveKeyframeSample.travelCm,
+  ]);
 
   useEffect(() => {
     if (customGlbAsset) return;
@@ -589,7 +812,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   const quads = useMemo(() => {
     if (!activeAsset) {
-      return buildFallbackProceduralQuads(activeApparatus, travelMeters);
+      return buildFallbackProceduralQuads(activeApparatus, travelMeters, effectivePedalDeg);
     }
     const baseApparatus: ApparatusType =
       activeApparatus === 'spine-corrector' ? 'barrel' : activeApparatus;
@@ -597,8 +820,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       apparatus: baseApparatus,
       useSpineCorrector: activeApparatus === 'spine-corrector',
       carriageX: travelMeters,
-      pedalDeg: 10 + travelMeters * 35,
-      ptbDeg: -12 + travelMeters * 36,
+      pedalDeg: effectivePedalDeg,
+      ptbDeg: effectivePtbDeg,
       showPtb: true,
       shader: 'studio-pbr',
     });
@@ -613,17 +836,21 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     if (showMannequin) {
       appendMannequinNodeQuads(
         activeAsset.nodes.get('mannequin_porcelain'),
-        activeApparatus === 'reformer'
-          ? travelMeters * 0.88
-          : activeApparatus === 'spine-corrector'
-            ? 0.12
-            : 0,
-        activeApparatus === 'spine-corrector' ? -0.08 : 0,
+        mannequinPose,
         built,
       );
     }
     return built;
-  }, [activeApparatus, activeAsset, activeSpringToken, showMannequin, travelMeters]);
+  }, [
+    activeApparatus,
+    activeAsset,
+    activeSpringToken,
+    effectivePedalDeg,
+    effectivePtbDeg,
+    mannequinPose,
+    showMannequin,
+    travelMeters,
+  ]);
 
   const schematic = useMemo(
     () =>
@@ -637,7 +864,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     [activeSpringToken, travelMeters],
   );
 
-  // Paint 3D viewport whenever camera orbit, apparatus, GLB asset, or carriage/coil stretch updates
+  // Paint 3D viewport whenever camera orbit, apparatus, GLB asset, or articulated keyframe updates
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -657,24 +884,69 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           for (const prim of node.primitives) {
             const geom = new THREE.BufferGeometry();
             let positions = prim.positionsZup;
+            let normals = prim.normalsZup;
+
             if (nodeName === 'reformer_springs') {
               positions = buildStretchedSpringPositions(prim.positionsZup, springStretchRatio);
-            } else if (
-              (nodeName === 'reformer_carriage' ||
-                (nodeName === 'mannequin_porcelain' && activeApparatus === 'reformer')) &&
-              travelMeters > 0
-            ) {
+            } else if (nodeName === 'reformer_carriage' && travelMeters > 0) {
               const shifted = new Float32Array(prim.positionsZup.length);
-              const dx = nodeName === 'reformer_carriage' ? travelMeters : travelMeters * 0.88;
               for (let i = 0; i < prim.positionsZup.length; i += 3) {
-                shifted[i] = prim.positionsZup[i]! + dx;
+                shifted[i] = prim.positionsZup[i]! + travelMeters;
                 shifted[i + 1] = prim.positionsZup[i + 1]!;
                 shifted[i + 2] = prim.positionsZup[i + 2]!;
               }
               positions = shifted;
+            } else if (nodeName === 'chair_pedal') {
+              const pedalPivot =
+                node.pivotMeta ??
+                activeAsset.pivots.get('chair_pedal') ??
+                DEFAULT_APPARATUS_PIVOTS.chair_pedal!;
+              const rotated = buildRotatedPivotBuffers(
+                prim.positionsZup,
+                prim.normalsZup,
+                pedalPivot,
+                effectivePedalDeg,
+              );
+              positions = rotated.positions;
+              normals = rotated.normals;
+            } else if (nodeName === 'reformer_footbar') {
+              const fbPivot =
+                node.pivotMeta ??
+                activeAsset.pivots.get('reformer_footbar') ??
+                DEFAULT_APPARATUS_PIVOTS.reformer_footbar!;
+              const rotated = buildRotatedPivotBuffers(
+                prim.positionsZup,
+                prim.normalsZup,
+                fbPivot,
+                0,
+              );
+              positions = rotated.positions;
+              normals = rotated.normals;
+            } else if (nodeName === 'cadillac_ptb') {
+              const ptbPivot =
+                node.pivotMeta ??
+                activeAsset.pivots.get('cadillac_ptb') ??
+                DEFAULT_APPARATUS_PIVOTS.cadillac_ptb!;
+              const rotated = buildRotatedPivotBuffers(
+                prim.positionsZup,
+                prim.normalsZup,
+                ptbPivot,
+                effectivePtbDeg,
+              );
+              positions = rotated.positions;
+              normals = rotated.normals;
+            } else if (nodeName === 'mannequin_porcelain') {
+              const articulated = buildArticulatedMannequinBuffers(
+                prim.positionsZup,
+                prim.normalsZup,
+                mannequinPose,
+              );
+              positions = articulated.positions;
+              normals = articulated.normals;
             }
+
             geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-            geom.setAttribute('normal', new THREE.Float32BufferAttribute(prim.normalsZup, 3));
+            geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
             const colF32 = new Float32Array(prim.colorsSrgb.length);
             for (let i = 0; i < prim.colorsSrgb.length; i += 1) {
               colF32[i] = (prim.colorsSrgb[i] ?? 200) / 255;
@@ -739,6 +1011,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     activeApparatus,
     activeAsset,
     compact,
+    effectivePedalDeg,
+    effectivePtbDeg,
+    mannequinPose,
     pitchDeg,
     quads,
     resolvedThree,
@@ -783,6 +1058,17 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     const delta = event.deltaY > 0 ? -0.08 : 0.08;
     setZoomScale((prev) => Math.max(0.7, Math.min(1.65, Math.round((prev + delta) * 100) / 100)));
   }, []);
+
+  const kinematicDetailReadout = useMemo(() => {
+    if (activeApparatus === 'chair') {
+      const pedalLiftDeg = Math.round((18 - effectivePedalDeg) * 10) / 10;
+      return `페달 상승 +${Math.max(0, pedalLiftDeg).toFixed(1)}° (힌지 ${effectivePedalDeg.toFixed(1)}°)`;
+    }
+    if (activeApparatus === 'spine-corrector') {
+      return `흉추 신전각 ${Math.abs(Math.round(mannequinPose.pitchDeg))}°`;
+    }
+    return `코일 신축 +${springStretchPct}%`;
+  }, [activeApparatus, effectivePedalDeg, mannequinPose.pitchDeg, springStretchPct]);
 
   return (
     <section
@@ -861,6 +1147,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             data-testid={`${dataTestId}-reset-orbit`}
             style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
             onClick={() => {
+              setIsAutoPlaying(false);
               setYawDeg(-38);
               setPitchDeg(20);
               setZoomScale(1.05);
@@ -898,9 +1185,17 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
                 aria-pressed={isSel}
                 className={isSel ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
                 style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-                onClick={() =>
-                  setManualApparatus({ forExerciseId: exerciseKey, apparatus: tab.id })
-                }
+                onClick={() => {
+                  setManualApparatus({ forExerciseId: exerciseKey, apparatus: tab.id });
+                  const matchedPreset = inferDefaultMotionPresetForApparatus(tab.id);
+                  setActiveMotionPreset(matchedPreset);
+                  const currentSpec = ATELIER_MOTION_KEYFRAME_PRESETS.find(
+                    (item) => item.id === activeMotionPreset,
+                  );
+                  if (isAutoPlaying && currentSpec && currentSpec.apparatus !== tab.id) {
+                    setIsAutoPlaying(false);
+                  }
+                }}
               >
                 {tab.labelKo}
               </button>
@@ -921,7 +1216,107 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         </button>
       </div>
 
-      {/* Interactive 3D Canvas + Vector & Coil Stretch HUD Overlay */}
+      {/* 3-Signature-Movement Continuous Keyframe Auto-Play Controls */}
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          padding: '10px 12px',
+          borderRadius: '10px',
+          background: '#F4F1E8',
+          border: '1px solid rgba(28, 27, 24, 0.08)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <button
+            type="button"
+            data-testid={`${dataTestId}-autoplay-toggle`}
+            aria-pressed={isAutoPlaying}
+            className={isAutoPlaying ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+            style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
+            onClick={handleToggleAutoPlay}
+          >
+            {isAutoPlaying ? (
+              <Pause size={13} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Play size={13} strokeWidth={1.8} aria-hidden="true" />
+            )}
+            <span>{isAutoPlaying ? '키프레임 일시정지' : '모션 자동 재생'}</span>
+          </button>
+
+          <div
+            role="group"
+            aria-label="대표 동작 모션 키프레임 프리셋"
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
+          >
+            {ATELIER_MOTION_KEYFRAME_PRESETS.map((preset) => {
+              const isPresetActive =
+                activeMotionPreset === preset.id && activeApparatus === preset.apparatus;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`${dataTestId}-motion-preset-${preset.id}`}
+                  aria-pressed={isPresetActive && isAutoPlaying}
+                  className={
+                    isPresetActive && isAutoPlaying
+                      ? 'pf-atelier-btn-primary'
+                      : 'pf-atelier-btn-secondary'
+                  }
+                  style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                  onClick={() => applyMotionPreset(preset, true)}
+                >
+                  {preset.labelKo}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div
+          data-testid={`${dataTestId}-keyframe-cue-banner`}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px 12px',
+            fontSize: '0.8125rem',
+            color: '#1C1B18',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <strong style={{ color: '#1E4636', fontWeight: 600 }}>
+              {liveKeyframeSample.labelKo}
+            </strong>
+            <span
+              style={{
+                padding: '2px 7px',
+                borderRadius: '6px',
+                background: isAutoPlaying ? '#1E4636' : '#E5E1D5',
+                color: isAutoPlaying ? '#F8F6F0' : '#3C3A34',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+              }}
+            >
+              {isAutoPlaying ? liveKeyframeSample.phaseBadgeKo : '수동 스크럽'}
+            </span>
+          </span>
+          <span style={{ color: '#3C3A34' }}>{liveKeyframeSample.cueKo}</span>
+        </div>
+      </div>
+
+      {/* Interactive 3D Canvas + Vector & Articulated Kinematics HUD Overlay */}
       <div
         style={{
           position: 'relative',
@@ -942,6 +1337,11 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           data-zoom={zoomScale}
           data-apparatus={activeApparatus}
           data-spring-stretch-ratio={springStretchRatio.toFixed(3)}
+          data-autoplay={isAutoPlaying ? 'playing' : 'paused'}
+          data-motion-preset={activeMotionPreset}
+          data-motion-phase={liveKeyframeSample.phase}
+          data-pedal-deg={effectivePedalDeg.toFixed(1)}
+          data-mannequin-pitch-deg={mannequinPose.pitchDeg.toFixed(1)}
           aria-label="드래그하여 360도 회전 및 확대 관찰할 수 있는 3D 필라테스 기구 뷰포트"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -983,7 +1383,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             회전 {yawDeg}° / 고도 {pitchDeg}° · 배율 {zoomScale.toFixed(2)}x
           </span>
           <span style={{ color: '#1E4636', fontWeight: 600 }}>
-            {activeSpringToken} ({schematic.estimatedForceNewtons} N) · 코일 신축 +{springStretchPct}%
+            {activeSpringToken} ({schematic.estimatedForceNewtons} N) · {kinematicDetailReadout}
             {' · '}이동 {effectiveTravelCm} cm · {schematic.tempoRingArcs.labelKo}
           </span>
         </div>
@@ -1011,7 +1411,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             fontWeight: 500,
           }}
         >
-          <span>캐리지·코일 가동 ({effectiveTravelCm} cm)</span>
+          <span>캐리지·코일·페달 가동 ({effectiveTravelCm} cm)</span>
           <input
             type="range"
             min={0}
@@ -1020,7 +1420,10 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             aria-label="캐리지 및 스프링 코일 신축 거리 조절"
             data-testid={`${dataTestId}-travel-slider`}
             value={effectiveTravelCm}
-            onChange={(e) => setManualTravelCm(Number(e.target.value))}
+            onChange={(e) => {
+              setIsAutoPlaying(false);
+              setManualTravelCm(Number(e.target.value));
+            }}
             style={{ flex: 1, accentColor: '#1E4636' }}
           />
         </label>
