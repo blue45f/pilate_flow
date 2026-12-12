@@ -1,0 +1,10 @@
+[package]
+name = "pilates-wasm-core"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-allocation no_std WASM64 + SIMD128 biomechanics, SoA filter, booking & WAL CRC32 kernel for Pilates Flow Atelier"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]

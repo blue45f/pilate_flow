@@ -209,6 +209,9 @@ function createCompactArtworkManifestPlugin(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   base: './',
+  esbuild: {
+    legalComments: 'none',
+  },
   plugins: [
     createCompactArtworkManifestPlugin(),
     react(),
@@ -225,169 +228,214 @@ export default defineConfig(({ mode }) => ({
       : {},
   },
   build: {
-    target: 'esnext',
+    target: 'es2022',
+    cssMinify: true,
+    assetsInlineLimit: (filePath) => (filePath.endsWith('.wasm') ? false : undefined),
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('/node_modules/@firebase/') || id.includes('/node_modules/firebase/')) {
+          const norm = id.replace(/\\/g, '/');
+          if (norm.includes('/node_modules/@firebase/') || norm.includes('/node_modules/firebase/')) {
             return 'vendor-firebase';
           }
-          if (id.includes('node_modules/react') || id.includes('node_modules/scheduler')) {
+          if (norm.includes('node_modules/react') || norm.includes('node_modules/scheduler')) {
             return 'vendor-react';
           }
-          if (id.includes('node_modules/lucide-react')) {
+          if (norm.includes('node_modules/lucide-react')) {
             return 'vendor-lucide';
           }
-          if (id.includes('node_modules/framer-motion') || id.includes('node_modules/motion-dom') || id.includes('node_modules/motion-utils')) {
+          if (
+            norm.includes('node_modules/framer-motion') ||
+            norm.includes('node_modules/motion-dom') ||
+            norm.includes('node_modules/motion-utils')
+          ) {
             return 'vendor-motion';
           }
-          if (id.includes('node_modules/@radix-ui/')) {
+          if (norm.includes('node_modules/@radix-ui/')) {
             return 'vendor-radix';
           }
           if (
-            id.includes('node_modules/@tanstack/') ||
-            id.includes('node_modules/zod') ||
-            id.includes('node_modules/zustand')
+            norm.includes('node_modules/@tanstack/') ||
+            norm.includes('node_modules/zod') ||
+            norm.includes('node_modules/zustand')
           ) {
             return 'vendor-state';
           }
-          if (id.includes('/src/data/exerciseArtworkManifest.json')) {
+
+          // Leaf WASM64 + WebGPU + SoA + Rust Binary WAL compute kernels (strictly leaf: zero UI/store back-edges)
+          if (
+            norm.includes('/src/wasm/') ||
+            norm.includes('/src/gpu/') ||
+            norm.includes('/src/lib/rustBackendClient') ||
+            norm.includes('/src/utils/ultraFastSoaIndex') ||
+            norm.includes('/src/utils/atelierWorkerClient')
+          ) {
+            return 'engine-wasm64-webgpu';
+          }
+
+          // Co-located Specialty Pilates Repertoire aggregator + seed shards (acyclic leaf data -> types + data-world-repertoire)
+          if (
+            norm.includes('/src/data/completePilatesSpecialtyRepertoire') ||
+            norm.includes('/src/data/directCompetitorExtendedRepertoire') ||
+            norm.includes('/src/data/globalBenchmarkCompetitorRepertoire')
+          ) {
+            return 'data-specialty-repertoire';
+          }
+
+          // Equipment catalog & field playbooks (acyclic leaf data -> types/ only)
+          if (
+            norm.includes('/src/data/equipmentCatalog') ||
+            norm.includes('/src/data/studioFieldPlaybooksAndPresets')
+          ) {
+            return 'data-equipment-catalog';
+          }
+
+          // 48-App Startup Mega Suite + WASM64 Telemetry HUD (depends only on leaf engine & types)
+          if (
+            norm.includes('/src/utils/startupEcosystemMegaSuite') ||
+            norm.includes('/src/components/StartupEcosystemMegaHub') ||
+            norm.includes('/src/components/Wasm64GpuRustTelemetryHud')
+          ) {
+            return 'feature-startup-mega-suite';
+          }
+
+          if (norm.includes('/src/data/exerciseArtworkManifest.json')) {
             return 'data-artwork-manifest';
           }
           if (
-            id.includes('/src/data/expandedPilatesVideoCatalog.json') ||
-            id.includes('/src/data/additionalPilatesVideoCatalog.json') ||
-            id.includes('/src/data/expandedPilatesVideoProvenance.json') ||
-            id.includes('/src/data/verifiedPilatesYouTubeCatalog.json') ||
-            id.includes('/src/data/exerciseVideoBindings.ts')
+            norm.includes('/src/data/expandedPilatesVideoCatalog.json') ||
+            norm.includes('/src/data/additionalPilatesVideoCatalog.json') ||
+            norm.includes('/src/data/expandedPilatesVideoProvenance.json') ||
+            norm.includes('/src/data/verifiedPilatesYouTubeCatalog.json') ||
+            norm.includes('/src/data/exerciseVideoBindings.ts')
           ) {
             return 'data-video-catalog';
           }
           if (
-            id.includes('/src/data/motionStudyLedger.json') ||
-            id.includes('/src/data/extendedMotionSourceLedger.json') ||
-            id.includes('/src/data/motionReviewSourceManifest.json') ||
-            id.includes('/src/data/courseCollectionSource.json')
+            norm.includes('/src/data/motionStudyLedger.json') ||
+            norm.includes('/src/data/extendedMotionSourceLedger.json') ||
+            norm.includes('/src/data/motionReviewSourceManifest.json') ||
+            norm.includes('/src/data/courseCollectionSource.json')
           ) {
             return 'data-motion-ledgers';
           }
-          if (id.includes('/src/features/motionEvidenceReview/trackDExtendedApparatusEvidence.ts')) {
+          if (norm.includes('/src/features/motionEvidenceReview/trackDExtendedApparatusEvidence.ts')) {
             return 'data-evidence-apparatus';
           }
-          if (id.includes('/src/features/motionEvidenceReview/trackCExtendedMatEvidence.ts')) {
+          if (norm.includes('/src/features/motionEvidenceReview/trackCExtendedMatEvidence.ts')) {
             return 'data-evidence-mat';
           }
-          if (id.includes('/src/data/movementVisualRigCatalog.ts')) {
+          if (norm.includes('/src/data/movementVisualRigCatalog.ts')) {
             return 'data-visual-rigs';
           }
-          if (id.includes('/src/data/universal3dExerciseRigs.ts')) {
+          if (norm.includes('/src/data/universal3dExerciseRigs.ts')) {
             return 'data-universal-3d-rigs';
           }
-          if (id.includes('/src/data/classBlockPresets.ts')) {
+          if (norm.includes('/src/data/classBlockPresets.ts')) {
             return 'data-class-presets';
           }
           if (
-            id.includes('/src/data/worldPilatesAtomicSeeds.ts') ||
-            id.includes('/src/data/worldPilatesFusionAndAdvancedSeeds.ts')
+            norm.includes('/src/data/worldPilatesAtomicSeeds.ts') ||
+            norm.includes('/src/data/worldPilatesFusionAndAdvancedSeeds.ts')
           ) {
             return 'data-world-atomic-seeds';
           }
           if (
-            id.includes('/src/data/worldPilatesRepertoire1000.ts') ||
-            id.includes('/src/data/globalCrawledRepertoirePack.ts') ||
-            id.includes('/src/data/creatorPilatesVideoCatalog.json') ||
-            id.includes('/src/utils/videoSemanticMatching.ts')
+            norm.includes('/src/data/worldPilatesRepertoire1000.ts') ||
+            norm.includes('/src/data/globalCrawledRepertoirePack.ts') ||
+            norm.includes('/src/data/creatorPilatesVideoCatalog.json') ||
+            norm.includes('/src/utils/videoSemanticMatching.ts')
           ) {
             return 'data-world-repertoire';
           }
           if (
-            id.includes('/src/data/verifiedReferences.ts') ||
-            id.includes('/src/data/publicReferences.ts') ||
-            id.includes('/src/data/courseReferences.ts') ||
-            id.includes('/src/data/motionPatternReferences.ts')
+            norm.includes('/src/data/verifiedReferences.ts') ||
+            norm.includes('/src/data/publicReferences.ts') ||
+            norm.includes('/src/data/courseReferences.ts') ||
+            norm.includes('/src/data/motionPatternReferences.ts')
           ) {
             return 'data-verified-references';
           }
           if (
-            id.includes('/src/data/extendedMotionVerificationCatalog.ts') ||
-            id.includes('/src/data/movementVisualSourceAudit.ts') ||
-            id.includes('/src/data/motionPhaseContextNotes.ts') ||
-            id.includes('/src/data/motionReferences.ts') ||
-            id.includes('/src/data/motionReferenceSource.json')
+            norm.includes('/src/data/extendedMotionVerificationCatalog.ts') ||
+            norm.includes('/src/data/movementVisualSourceAudit.ts') ||
+            norm.includes('/src/data/motionPhaseContextNotes.ts') ||
+            norm.includes('/src/data/motionReferences.ts') ||
+            norm.includes('/src/data/motionReferenceSource.json')
           ) {
             return 'data-motion-audit';
           }
           if (
-            id.includes('/src/data/footworkLowerDiagramData.ts') ||
-            id.includes('/src/data/footworkLowerSourceLedger.json') ||
-            id.includes('/src/data/lateralAndApparatusDiagramData.ts') ||
-            id.includes('/src/data/breathingPelvicDiagramData.ts') ||
-            id.includes('/src/data/breathingPelvicSourceLedger.json') ||
-            id.includes('/src/data/upperBodyArmDiagramData.ts')
+            norm.includes('/src/data/footworkLowerDiagramData.ts') ||
+            norm.includes('/src/data/footworkLowerSourceLedger.json') ||
+            norm.includes('/src/data/lateralAndApparatusDiagramData.ts') ||
+            norm.includes('/src/data/breathingPelvicDiagramData.ts') ||
+            norm.includes('/src/data/breathingPelvicSourceLedger.json') ||
+            norm.includes('/src/data/upperBodyArmDiagramData.ts')
           ) {
             return 'data-motion-diagrams';
           }
           if (
-            id.includes('/src/components/MovementPhaseDiagramSvg.tsx') ||
-            id.includes('/src/components/GeneratedPractitionerFigure.tsx') ||
-            id.includes('/src/utils/generatedPractitionerArt.ts') ||
-            id.includes('/src/utils/motionStudioMaterials.ts') ||
-            id.includes('/src/data/expandedMovementVisualBindings.ts')
+            norm.includes('/src/components/MovementPhaseDiagramSvg.tsx') ||
+            norm.includes('/src/components/GeneratedPractitionerFigure.tsx') ||
+            norm.includes('/src/utils/generatedPractitionerArt.ts') ||
+            norm.includes('/src/utils/motionStudioMaterials.ts') ||
+            norm.includes('/src/data/expandedMovementVisualBindings.ts')
           ) {
             return 'feature-motion-phase-svg';
           }
           if (
-            id.includes('/src/data/studioNeuralVoiceManifest.ts') ||
-            id.includes('/src/utils/studioNeuralVoiceResolver.ts') ||
-            id.includes('/src/utils/koreanVoiceNarration.ts') ||
-            id.includes('/src/utils/breathingCadenceEngine.ts') ||
-            id.includes('/src/utils/naturalVoiceScriptBuilder.ts') ||
-            id.includes('/src/utils/naturalVoiceEngine.ts') ||
-            id.includes('/src/utils/teachingVoiceCoachEngine.ts') ||
-            id.includes('/src/components/NaturalVoiceSpeakButton.tsx') ||
-            id.includes('/src/components/TeachingVoiceCoachPanel.tsx')
+            norm.includes('/src/data/studioNeuralVoiceManifest.ts') ||
+            norm.includes('/src/utils/studioNeuralVoiceResolver.ts') ||
+            norm.includes('/src/utils/koreanVoiceNarration.ts') ||
+            norm.includes('/src/utils/breathingCadenceEngine.ts') ||
+            norm.includes('/src/utils/naturalVoiceScriptBuilder.ts') ||
+            norm.includes('/src/utils/naturalVoiceEngine.ts') ||
+            norm.includes('/src/utils/teachingVoiceCoachEngine.ts') ||
+            norm.includes('/src/components/NaturalVoiceSpeakButton.tsx') ||
+            norm.includes('/src/components/TeachingVoiceCoachPanel.tsx')
           ) {
             return 'feature-studio-voice';
           }
           if (
-            id.includes('/src/utils/composableHierarchyEngine.ts') ||
-            id.includes('/src/utils/sequenceAutomationEngine.ts') ||
-            id.includes('/src/utils/studioPropAllocator.ts') ||
-            id.includes('/src/utils/lessonFormatEngine.ts') ||
-            id.includes('/src/utils/onDevicePoseAnalyzer.ts') ||
-            id.includes('/src/utils/instructorChoreAutomation.ts') ||
-            id.includes('/src/utils/studioBusinessAdvisorEngine.ts') ||
-            id.includes('/src/components/StudioPropAllocatorPanel.tsx') ||
-            id.includes('/src/components/SequenceAutoPilotDrawer.tsx') ||
-            id.includes('/src/components/LessonModeSwitchPanel.tsx') ||
-            id.includes('/src/components/SmartBusinessAdvisorPanel.tsx')
+            norm.includes('/src/utils/composableHierarchyEngine.ts') ||
+            norm.includes('/src/utils/sequenceAutomationEngine.ts') ||
+            norm.includes('/src/utils/studioPropAllocator.ts') ||
+            norm.includes('/src/utils/lessonFormatEngine.ts') ||
+            norm.includes('/src/utils/onDevicePoseAnalyzer.ts') ||
+            norm.includes('/src/utils/instructorChoreAutomation.ts') ||
+            norm.includes('/src/utils/studioBusinessAdvisorEngine.ts') ||
+            norm.includes('/src/components/StudioPropAllocatorPanel.tsx') ||
+            norm.includes('/src/components/SequenceAutoPilotDrawer.tsx') ||
+            norm.includes('/src/components/LessonModeSwitchPanel.tsx') ||
+            norm.includes('/src/components/SmartBusinessAdvisorPanel.tsx')
           ) {
             return 'feature-studio-automation';
           }
           if (
-            id.includes('/src/data/pilatesCatalog.ts') ||
-            id.includes('/src/data/originalMovements.ts') ||
-            id.includes('/src/data/expandedMovements.ts')
+            norm.includes('/src/data/pilatesCatalog.ts') ||
+            norm.includes('/src/data/originalMovements.ts') ||
+            norm.includes('/src/data/expandedMovements.ts')
           ) {
             return 'data-pilates-catalog';
           }
           if (
-            id.includes('/src/store/') ||
-            id.includes('/src/utils/sequenceEngine.ts') ||
-            id.includes('/src/utils/sequenceSimulation.ts') ||
-            id.includes('/src/utils/teachingHistorySnapshot.ts')
+            norm.includes('/src/store/') ||
+            norm.includes('/src/utils/sequenceEngine.ts') ||
+            norm.includes('/src/utils/sequenceSimulation.ts') ||
+            norm.includes('/src/utils/teachingHistorySnapshot.ts')
           ) {
             return 'core-store';
           }
-          if (id.includes('/src/components/SequenceStudioWorkbench.tsx')) {
+          if (norm.includes('/src/components/SequenceStudioWorkbench.tsx')) {
             return 'feature-studio-workbench';
           }
-          if (id.includes('/src/components/DatedSequencePlanningDialog.tsx')) {
+          if (norm.includes('/src/components/DatedSequencePlanningDialog.tsx')) {
             return 'feature-dated-planning';
           }
           if (
-            id.includes('/src/components/MemberBookingView.tsx') ||
-            id.includes('/src/booking-core/')
+            norm.includes('/src/components/MemberBookingView.tsx') ||
+            norm.includes('/src/booking-core/')
           ) {
             return 'feature-member-booking';
           }

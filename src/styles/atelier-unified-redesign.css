@@ -1,0 +1,1035 @@
+/* ==========================================================================
+   Pilates Flow Atelier — Unified Design System & Movement Card Cohesion
+   Calm Wellness Atelier Palette: Warm Alabaster (#F8F6F0), Pure Paper (#FFFFFF),
+   Deep Botanical Sage (#1E4636), Warm Terracotta (#9C4A32), Crisp Hairline (1px)
+   ========================================================================== */
+
+:root {
+  --pf-atelier-canvas: #F8F6F0;
+  --pf-atelier-paper: #FFFFFF;
+  --pf-atelier-paper-subtle: #F3F0E8;
+  --pf-atelier-ink: #1C201D;
+  --pf-atelier-ink-muted: #525E57;
+  --pf-atelier-sage: #1E4636;
+  --pf-atelier-sage-soft: #E8F0EC;
+  --pf-atelier-terracotta: #9C4A32;
+  --pf-atelier-terracotta-soft: #F7ECE7;
+  --pf-atelier-hairline: rgba(28, 32, 29, 0.11);
+  --pf-atelier-hairline-strong: rgba(30, 70, 54, 0.24);
+  --pf-atelier-shadow-card: 0 2px 10px rgba(28, 32, 29, 0.04);
+  --pf-atelier-shadow-elevated: 0 10px 28px rgba(28, 32, 29, 0.07);
+}
+
+body {
+  background-color: var(--pf-atelier-canvas);
+  color: var(--pf-atelier-ink);
+  word-break: keep-all;
+}
+
+/* 1. Unified Atelier Movement Card (ExerciseAtlasView + SequenceStudioWorkbench) */
+.flow-atlas__card,
+.movement-card,
+.flow-pick-card {
+  background: var(--pf-atelier-paper);
+  border: 1px solid var(--pf-atelier-hairline);
+  border-radius: 16px;
+  box-shadow: var(--pf-atelier-shadow-card);
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.flow-atlas__card:hover,
+.movement-card:hover,
+.flow-pick-card:hover {
+  border-color: var(--pf-atelier-hairline-strong);
+  box-shadow: var(--pf-atelier-shadow-elevated);
+}
+
+.flow-atlas__card.is-in-sequence,
+.movement-card.is-in-sequence,
+.flow-pick-card.is-added {
+  border-color: rgba(30, 70, 54, 0.36);
+  background: linear-gradient(180deg, #FFFFFF 0%, #F5F9F6 100%);
+}
+
+.flow-atlas__art-trigger {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: #F6F3EC;
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 180ms ease;
+}
+
+.flow-atlas__art-trigger:focus-visible {
+  outline: 2px solid var(--pf-atelier-sage);
+  outline-offset: 2px;
+}
+
+.pf-unified-card-preview-cue {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(28, 32, 29, 0.12);
+  color: var(--pf-atelier-sage);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  pointer-events: none;
+  box-shadow: 0 2px 6px rgba(28, 32, 29, 0.06);
+}
+
+.pf-unified-spring-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--pf-atelier-paper-subtle);
+  color: var(--pf-atelier-ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-unified-preview-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+
+.pf-pick-card-meta-line em {
+  font-style: normal;
+}
+
+/* 2. Unified Atelier Movement Preview Sheet (YouTubePreviewModal) */
+.pf-unified-preview-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pf-unified-preview-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--pf-atelier-paper-subtle);
+  border: 1px solid var(--pf-atelier-hairline);
+}
+
+.pf-unified-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--pf-atelier-paper);
+  border: 1px solid rgba(28, 32, 29, 0.08);
+  color: var(--pf-atelier-ink);
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-unified-preview-pill.is-primary {
+  background: var(--pf-atelier-sage);
+  border-color: var(--pf-atelier-sage);
+  color: #FFFFFF;
+}
+
+.pf-preview-busy-swap-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #F4F7F4;
+  border: 1px solid rgba(30, 70, 54, 0.18);
+}
+
+.pf-preview-busy-swap-bar strong {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+  margin-top: 2px;
+}
+
+.pf-preview-busy-swap-kicker {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--pf-atelier-sage);
+}
+
+/* 3. Refined 3D Stage & Controls Chrome */
+.pf-orbit3d-viewport {
+  border-radius: 16px;
+  border: 1px solid var(--pf-atelier-hairline);
+  background: #FAF8F3;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.pf-orbit3d-pose-snap-btn,
+.pf-orbit3d-tool-chip,
+.pf-orbit3d-preset-chip {
+  font-size: 0.82rem;
+  font-weight: 500;
+  border-radius: 10px;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+/* 4. Startup Ecosystem Mega Hub (Calm Boutique Wellness UI) */
+.pf-startup-mega-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--pf-atelier-canvas);
+  border: 1px solid var(--pf-atelier-hairline);
+  color: var(--pf-atelier-ink);
+}
+
+.pf-startup-mega-hub.is-inline {
+  margin-top: 8px;
+  background: #FAF8F3;
+}
+
+.pf-startup-hub-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pf-startup-hub-kicker,
+.pf-startup-kicker-inline {
+  display: inline-block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pf-atelier-sage);
+  letter-spacing: 0.01em;
+}
+
+.pf-startup-hub-title {
+  margin: 4px 0;
+  font-size: 1.15rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--pf-atelier-ink);
+}
+
+.pf-startup-hub-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-startup-hub-close-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-atelier-hairline);
+  background: var(--pf-atelier-paper);
+  color: var(--pf-atelier-ink);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pf-startup-hub-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.pf-startup-hub-tab {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-atelier-hairline);
+  background: var(--pf-atelier-paper);
+  color: var(--pf-atelier-ink-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.pf-startup-hub-tab.is-active {
+  background: var(--pf-atelier-sage);
+  border-color: var(--pf-atelier-sage);
+  color: #FFFFFF;
+}
+
+.pf-startup-hub-toast {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--pf-atelier-sage-soft);
+  border: 1px solid var(--pf-atelier-hairline-strong);
+  color: var(--pf-atelier-sage);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.pf-startup-hub-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pf-startup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--pf-atelier-paper);
+  border: 1px solid var(--pf-atelier-hairline);
+  box-shadow: var(--pf-atelier-shadow-card);
+}
+
+.pf-startup-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pf-startup-card-title {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+}
+
+.pf-startup-card-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-startup-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--pf-atelier-paper-subtle);
+  color: var(--pf-atelier-ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.pf-startup-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.pf-startup-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  color: var(--pf-atelier-ink);
+}
+
+.pf-startup-field select,
+.pf-startup-field input[type="date"],
+.pf-startup-field-inline select,
+.pf-directory-search-input {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-atelier-hairline);
+  background: #FAF9F6;
+  color: var(--pf-atelier-ink);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.pf-startup-composed-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.pf-startup-composed-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #FAF9F5;
+  border: 1px solid rgba(28, 32, 29, 0.08);
+}
+
+.pf-startup-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--pf-atelier-sage-soft);
+  color: var(--pf-atelier-sage);
+  font-size: 0.82rem;
+  font-weight: 600;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-startup-step-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pf-startup-step-main strong {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+}
+
+.pf-startup-step-main span {
+  font-size: 0.8125rem;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-startup-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.pf-startup-primary-btn,
+.pf-startup-secondary-btn,
+.pf-startup-ghost-btn,
+.pf-startup-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.pf-startup-primary-btn {
+  border: 1px solid var(--pf-atelier-sage);
+  background: var(--pf-atelier-sage);
+  color: #FFFFFF;
+}
+
+.pf-startup-secondary-btn {
+  border: 1px solid var(--pf-atelier-hairline-strong);
+  background: var(--pf-atelier-sage-soft);
+  color: var(--pf-atelier-sage);
+}
+
+.pf-startup-ghost-btn {
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--pf-atelier-hairline);
+  background: var(--pf-atelier-paper);
+  color: var(--pf-atelier-ink);
+  font-size: 0.82rem;
+}
+
+.pf-startup-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pf-startup-chip {
+  border: 1px solid var(--pf-atelier-hairline);
+  background: #FAF9F5;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-startup-chip.is-active {
+  border-color: var(--pf-atelier-sage);
+  background: var(--pf-atelier-sage-soft);
+  color: var(--pf-atelier-sage);
+  font-weight: 600;
+}
+
+.pf-startup-inline-status {
+  font-size: 0.84rem;
+  color: var(--pf-atelier-sage);
+  font-weight: 500;
+}
+
+/* Forme Spring Ribbon */
+.pf-startup-ribbon-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: var(--pf-atelier-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-startup-highlight-text {
+  color: var(--pf-atelier-terracotta);
+  font-weight: 600;
+}
+
+.pf-forme-ribbon-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.pf-forme-ribbon-pill {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(28, 32, 29, 0.1);
+  background: #F6F5F0;
+  min-width: 128px;
+}
+
+.pf-forme-ribbon-pill.tone-feather {
+  background: #F4F7F4;
+}
+
+.pf-forme-ribbon-pill.tone-sage {
+  background: #E8F1EC;
+}
+
+.pf-forme-ribbon-pill.tone-amber {
+  background: #FBF2E3;
+}
+
+.pf-forme-ribbon-pill.tone-terracotta {
+  background: #F9EBE6;
+}
+
+.pf-forme-ribbon-pill.has-transition {
+  border-left: 3px solid var(--pf-atelier-terracotta);
+}
+
+.pf-forme-ribbon-order {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+}
+
+.pf-forme-ribbon-sig {
+  font-size: 0.8125rem;
+  color: var(--pf-atelier-ink-muted);
+}
+
+/* Readiness & Breathwork Pacer */
+.pf-readiness-result-box,
+.pf-breath-pacer-stage,
+.pf-swap-recommendation-card,
+.pf-habit-summary-banner,
+.pf-holding-result-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #F5F8F5;
+  border: 1px solid rgba(30, 70, 54, 0.16);
+}
+
+.pf-readiness-score-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 84px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--pf-atelier-sage);
+  color: #FFFFFF;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-readiness-score-badge span {
+  font-size: 0.8125rem;
+}
+
+.pf-readiness-score-badge strong {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.pf-readiness-copy {
+  flex: 1;
+  min-width: 210px;
+}
+
+.pf-readiness-copy h4,
+.pf-swap-recommendation-card h4 {
+  margin: 0 0 4px;
+  font-size: 0.96rem;
+  font-weight: 600;
+}
+
+.pf-readiness-copy p,
+.pf-swap-recommendation-card p,
+.pf-habit-summary-banner p {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-breath-orb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 132px;
+  height: 132px;
+  padding: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #FFFFFF 0%, #E3EFE9 100%);
+  border: 1.5px solid rgba(30, 70, 54, 0.28);
+  text-align: center;
+  transition: transform 850ms ease;
+  flex-shrink: 0;
+}
+
+.pf-breath-orb strong {
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--pf-atelier-sage);
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-breath-orb span {
+  font-size: 0.8125rem;
+  color: var(--pf-atelier-ink-muted);
+  margin-top: 4px;
+}
+
+.pf-breath-meta {
+  flex: 1;
+  min-width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+/* 6-Zone Balance & Micro Timer */
+.pf-zone-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.pf-zone-balance-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #FAF9F5;
+  border: 1px solid rgba(28, 32, 29, 0.08);
+}
+
+.pf-zone-balance-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.84rem;
+  margin-bottom: 6px;
+}
+
+.pf-zone-status.status-warn {
+  color: var(--pf-atelier-terracotta);
+  font-weight: 600;
+}
+
+.pf-zone-status.status-ok {
+  color: var(--pf-atelier-sage);
+  font-weight: 500;
+}
+
+.pf-zone-bar-track {
+  height: 7px;
+  border-radius: 99px;
+  background: #EAE7DF;
+  overflow: hidden;
+}
+
+.pf-zone-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--pf-atelier-sage);
+}
+
+.pf-micro-timer-box,
+.pf-challenge-detail-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: #FAF9F5;
+  border: 1px solid rgba(28, 32, 29, 0.08);
+}
+
+.pf-micro-timer-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-micro-timer-clock strong {
+  font-size: 1.45rem;
+  font-weight: 600;
+  color: var(--pf-atelier-sage);
+}
+
+.pf-micro-timer-clock span {
+  font-size: 0.84rem;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-micro-timer-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: var(--pf-atelier-ink);
+}
+
+/* Grace Over Guilt Weekday Stamps */
+.pf-habit-weekday-row {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(42px, 1fr));
+  gap: 6px;
+}
+
+.pf-habit-day-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-atelier-hairline);
+  background: #FAF9F5;
+  color: var(--pf-atelier-ink-muted);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.pf-habit-day-btn.is-stamped {
+  border-color: var(--pf-atelier-sage);
+  background: var(--pf-atelier-sage-soft);
+  color: var(--pf-atelier-sage);
+}
+
+.pf-habit-day-btn strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.pf-startup-field-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.pf-challenge-progress-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+}
+
+/* Studio Ops FAQ & 48 Benchmark Directory */
+.pf-faq-template-grid,
+.pf-benchmark-directory-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.pf-faq-template-card,
+.pf-benchmark-dir-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #FAF9F5;
+  border: 1px solid rgba(28, 32, 29, 0.09);
+}
+
+.pf-faq-template-card p,
+.pf-dir-feature {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-directory-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pf-directory-search-input {
+  width: 100%;
+}
+
+.pf-benchmark-dir-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pf-dir-badge {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--pf-atelier-sage-soft);
+  color: var(--pf-atelier-sage);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.pf-dir-badge.is-subtle {
+  background: var(--pf-atelier-paper-subtle);
+  color: var(--pf-atelier-ink-muted);
+  font-weight: 500;
+}
+
+.pf-dir-category {
+  font-size: 0.8125rem;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.pf-benchmark-dir-card h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+}
+
+.pf-dir-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(28, 32, 29, 0.07);
+  font-size: 0.8125rem;
+  color: var(--pf-atelier-sage);
+  font-weight: 500;
+}
+
+@media (max-width: 639px) {
+  .pf-startup-mega-hub {
+    padding: 12px;
+  }
+
+  .pf-startup-card {
+    padding: 12px;
+  }
+
+  .pf-habit-weekday-row {
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
+  }
+}
+
+/* 5. CSS Offscreen Layout Virtualization & WASM64 · WebGPU · Rust WAL Acceleration HUD */
+.flow-atlas__card,
+.pf-benchmark-dir-card,
+.pf-faq-template-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
+.atelier-accel-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--pf-atelier-paper-subtle);
+  border: 1px solid var(--pf-atelier-hairline);
+}
+
+.atelier-accel-strip__pill,
+.atelier-accel-strip__metric {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 8px;
+  background: var(--pf-atelier-paper);
+  border: 1px solid rgba(28, 32, 29, 0.09);
+  color: var(--pf-atelier-ink);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-accel-strip__metric {
+  background: var(--pf-atelier-sage-soft);
+  color: var(--pf-atelier-sage);
+  font-weight: 600;
+}
+
+.atelier-accel-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--pf-atelier-paper);
+  border: 1px solid var(--pf-atelier-hairline);
+  box-shadow: var(--pf-atelier-shadow-card);
+}
+
+.atelier-accel-hud__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.atelier-accel-hud__eyebrow {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--pf-atelier-sage);
+}
+
+.atelier-accel-hud__title {
+  margin: 4px 0 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+}
+
+.atelier-accel-hud__bench-btn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--pf-atelier-sage);
+  background: var(--pf-atelier-sage);
+  color: #FFFFFF;
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.atelier-accel-hud__bench-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.atelier-accel-hud__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+}
+
+.atelier-accel-hud__card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #FAF9F5;
+  border: 1px solid rgba(28, 32, 29, 0.08);
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-accel-hud__label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--pf-atelier-ink-muted);
+}
+
+.atelier-accel-hud__value {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--pf-atelier-ink);
+}
+
+.atelier-accel-hud__sub {
+  font-size: 0.8125rem;
+  color: var(--pf-atelier-ink-muted);
+  line-height: 1.45;
+}
+
+.atelier-accel-hud__report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--pf-atelier-sage-soft);
+  border: 1px solid var(--pf-atelier-hairline-strong);
+  color: var(--pf-atelier-sage);
+  font-size: 0.85rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-accel-hud__report strong {
+  font-weight: 600;
+}

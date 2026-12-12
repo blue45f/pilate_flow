@@ -1,0 +1,12 @@
+[package]
+name = "pilates-rust-server"
+version = "0.1.0"
+edition = "2021"
+description = "Ultra-lightweight multi-threaded pure-Rust REST API server backed by pilates-rust-db WAL-MVCC"
+
+[[bin]]
+name = "pilates-rust-server"
+path = "src/main.rs"
+
+[dependencies]
+pilates-rust-db = { path = "../pilates-rust-db" }

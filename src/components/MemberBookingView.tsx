@@ -35,6 +35,11 @@ const LazyTeleCoPilotHub = lazy(() =>
     default: m.TelePilatesAndClassCoPilotHub,
   })),
 );
+const LazyStartupEcosystemMegaHub = lazy(() =>
+  import('./StartupEcosystemMegaHub').then((m) => ({
+    default: m.StartupEcosystemMegaHub,
+  })),
+);
 import {
   addScheduleDays,
   formatScheduleTime,
@@ -361,6 +366,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   const [memberAiCoachOpen, setMemberAiCoachOpen] = useState<boolean>(false);
   const [memberAiCoachExercise, setMemberAiCoachExercise] = useState<PilatesExercise | null>(null);
   const [memberTeleRoomOpen, setMemberTeleRoomOpen] = useState<boolean>(false);
+  const [memberWellnessHubOpen, setMemberWellnessHubOpen] = useState<boolean>(false);
   const [portalState, setPortalState] = useState<PersistedMemberBookingState>(() =>
     readPersistedMemberBookingState(todayIso),
   );
@@ -2126,6 +2132,36 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             ))}
           </div>
         </div>
+      </details>
+
+      <details
+        className="pf-member-pass-card"
+        data-testid="member-startup-wellness-drawer"
+        open={memberWellnessHubOpen || undefined}
+        onToggle={(event) => setMemberWellnessHubOpen(event.currentTarget.open)}
+      >
+        <summary
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            minHeight: '44px',
+            cursor: 'pointer',
+            fontWeight: 500,
+          }}
+        >
+          오늘 컨디션 체크인 · 흉곽 호흡 페이서 · 주간 루틴 스탬프 &amp; 14일 챌린지
+        </summary>
+        {memberWellnessHubOpen && (
+          <div style={{ marginTop: '10px' }}>
+            <Suspense fallback={<p role="status">컨디션 · 루틴 도구를 불러오는 중…</p>}>
+              <LazyStartupEcosystemMegaHub
+                compactInline
+                initialTab="readiness"
+                exercises={exercises}
+              />
+            </Suspense>
+          </div>
+        )}
       </details>
 
       <details className="pf-member-pass-card">

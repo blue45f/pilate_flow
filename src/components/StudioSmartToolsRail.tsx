@@ -33,12 +33,14 @@ import { SequenceAudioRehearsalModal } from './SequenceAudioRehearsalModal';
 import { SequenceAutoPilotDrawer } from './SequenceAutoPilotDrawer';
 import { SmartClassPrepCoachPanel } from './SmartClassPrepCoachPanel';
 import { StudioPropAllocatorPanel } from './StudioPropAllocatorPanel';
+import { StartupEcosystemMegaHub } from './StartupEcosystemMegaHub';
 import { StudioStrategyAndAnalyticsPanel } from './StudioStrategyAndAnalyticsPanel';
 import { TeachingVoiceCoachPanel } from './TeachingVoiceCoachPanel';
 import '../styles/studio-smart-tools-rail.css';
 
 type ActiveToolModalId =
   | null
+  | 'startup-mega-hub'
   | 'realtime-ai-coach'
   | 'strategy-intel'
   | 'smart-coach'
@@ -201,12 +203,22 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
 
         <button
           type="button"
+          className="pf-smart-tool-pill is-accent"
+          data-testid="rail-btn-startup-mega-hub"
+          onClick={() => setOpenModal('startup-mega-hub')}
+        >
+          <Sparkles size={15} strokeWidth={1.6} aria-hidden="true" />
+          <span>맞춤 조합 · 스프링 리본 · 48선</span>
+        </button>
+
+        <button
+          type="button"
           className="pf-smart-tool-pill"
           data-testid="rail-btn-strategy-intel"
           onClick={() => setOpenModal('strategy-intel')}
         >
           <Users size={15} strokeWidth={1.6} aria-hidden="true" />
-          <span>5각도 리믹스 · 5인 자문단</span>
+          <span>수업 통계 · 5인 자문단</span>
         </button>
 
         <button
@@ -320,6 +332,44 @@ export const StudioSmartToolsRail: React.FC<StudioSmartToolsRailProps> = ({
           <span>AI 정렬 거울</span>
         </button>
       </nav>
+
+      {openModal === 'startup-mega-hub' && (
+        <LightDismissDialog
+          open
+          onClose={() => setOpenModal(null)}
+          title="아틀리에 스마트 수업 조합 · 컨디션 · 스튜디오 도구함"
+          subtitle="5초 맞춤 수업 조합, 스프링 교체 최소화, 흉곽 호흡 페이서, 만석 기구 대체, 홀딩 계산기와 국내외 48선 도감을 통합했습니다"
+          maxWidth="1040px"
+        >
+          <StartupEcosystemMegaHub
+            exercises={combinedExercises}
+            currentSequenceSteps={activeSteps}
+            onApplyComposedExercises={(picked, summaryTitle) => {
+              ensureWorldExercisesInStore(picked);
+              const nextSteps: SequenceStep[] = picked.map((ex, idx) => ({
+                stepId: `composed-${Date.now()}-${idx}`,
+                order: idx + 1,
+                exerciseId: ex.id,
+                blockCategory: ex.blockCategory,
+                durationMin: ex.defaultDurationMin || 5,
+                selectedLayer: 'standard',
+              }));
+              usePilatesStore.setState({
+                activeTitle: summaryTitle,
+                activeSteps: nextSteps,
+                saveFeedback: `${summaryTitle}를 현재 수업 보드에 담았습니다.`,
+              });
+            }}
+            onApplyMinimizedSpringSteps={(reordered) => {
+              registerMissing(reordered);
+              usePilatesStore.setState({
+                activeSteps: reordered,
+                saveFeedback: '웜업과 마무리를 유지하고 스프링 교체 횟수를 줄였습니다.',
+              });
+            }}
+          />
+        </LightDismissDialog>
+      )}
 
       {openModal === 'realtime-ai-coach' && (
         <LightDismissDialog

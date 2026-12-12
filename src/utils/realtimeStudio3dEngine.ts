@@ -6751,12 +6751,30 @@ function drawSceneRegion(params: {
     bgGrad.addColorStop(0.64, '#E5E1D9');
     bgGrad.addColorStop(1, '#D8D2C8');
   } else {
-    bgGrad.addColorStop(0, '#FAF7F0');
-    bgGrad.addColorStop(0.62, '#F6F2E9');
+    bgGrad.addColorStop(0, '#FBF9F4');
+    bgGrad.addColorStop(0.58, '#F6F2EA');
     bgGrad.addColorStop(1, MOTION_STUDIO_MATERIALS.floor);
   }
   ctx.fillStyle = bgGrad;
   ctx.fillRect(rx, ry, rw, rh);
+
+  if (shader === 'studio-pbr' || shader === 'matte-sculpt') {
+    if (typeof ctx.createRadialGradient === 'function') {
+      const halo = ctx.createRadialGradient(
+        rx + rw * 0.44,
+        ry + rh * 0.24,
+        Math.min(rw, rh) * 0.04,
+        rx + rw * 0.48,
+        ry + rh * 0.38,
+        Math.max(rw, rh) * 0.62,
+      );
+      halo.addColorStop(0, 'rgba(255, 253, 247, 0.72)');
+      halo.addColorStop(0.55, 'rgba(249, 244, 234, 0.24)');
+      halo.addColorStop(1, 'rgba(244, 238, 226, 0)');
+      ctx.fillStyle = halo;
+      ctx.fillRect(rx, ry, rw, rh);
+    }
+  }
 
   const { baseCamPos, camFwd, camRight, camUp, focal } = studioCamera(
     scene,
@@ -6786,6 +6804,25 @@ function drawSceneRegion(params: {
       valid: true,
     };
   };
+
+  if (shader === 'studio-pbr' || shader === 'matte-sculpt') {
+    const floorOrigin = project([scene.target[0], scene.target[1], 0.002]);
+    if (floorOrigin.valid) {
+      const outerRing = projectStudioShadow(floorOrigin, 1.48, 0.88, camRight, camUp, focal);
+      const innerRing = projectStudioShadow(floorOrigin, 1.18, 0.66, camRight, camUp, focal);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(138, 124, 104, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(outerRing.cx, outerRing.cy, outerRing.rx, outerRing.ry, outerRing.angle, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(30, 70, 54, 0.08)';
+      ctx.beginPath();
+      ctx.ellipse(innerRing.cx, innerRing.cy, innerRing.rx, innerRing.ry, innerRing.angle, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // Perspective Architectural Studio Floor Grid (omitted in calm studio-pbr and matte-sculpt modes)
   if (shader !== 'studio-pbr' && shader !== 'matte-sculpt') {
@@ -6831,8 +6868,9 @@ function drawSceneRegion(params: {
       const sin = Math.sin(shadow.angle);
       ctx.transform(shadow.rx * cos, shadow.rx * sin, -shadow.ry * sin, shadow.ry * cos, shadow.cx, shadow.cy);
       const fade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      fade.addColorStop(0, darkFloor ? 'rgba(0,0,0,0.35)' : 'rgba(35,43,32,0.20)');
-      fade.addColorStop(0.48, darkFloor ? 'rgba(0,0,0,0.18)' : 'rgba(35,43,32,0.10)');
+      fade.addColorStop(0, darkFloor ? 'rgba(0,0,0,0.35)' : 'rgba(38,44,34,0.22)');
+      fade.addColorStop(0.45, darkFloor ? 'rgba(0,0,0,0.18)' : 'rgba(46,52,40,0.11)');
+      fade.addColorStop(0.82, darkFloor ? 'rgba(0,0,0,0.05)' : 'rgba(54,60,48,0.03)');
       fade.addColorStop(1, 'rgba(35,43,32,0)');
       ctx.fillStyle = fade;
       ctx.fillRect(-1, -1, 2, 2);

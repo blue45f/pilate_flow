@@ -8,7 +8,8 @@ import { IntuitiveAnatomyGuideCard } from './IntuitiveAnatomyGuideCard';
 import { ProgressionTreeCard } from './ProgressionTreeCard';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { SpringVisualPills } from './SpringVisualPills';
-import React, { Suspense, lazy, useRef, useState } from 'react';
+import { findBusyApparatusSwap } from '../utils/startupEcosystemMegaSuite';
+import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -931,8 +932,24 @@ const MovementDetails: React.FC<{
       })
     : null;
   const link = linkPolicy?.canonicalExternalUrl ?? rawLink;
+  const storeExercises = usePilatesStore((store) => store.exercises);
+  const busySwapCandidate = useMemo(
+    () => findBusyApparatusSwap(exercise, storeExercises),
+    [exercise, storeExercises],
+  );
   return (
-    <div className="movement-detail pf-p07-clean-detail" data-preview-step={previewStep}>
+    <div className="movement-detail pf-p07-clean-detail pf-unified-preview-sheet" data-preview-step={previewStep}>
+      <div className="pf-unified-preview-summary" data-testid="unified-atelier-preview-summary">
+        <span className="pf-unified-preview-pill is-primary">{APPARATUS_LABELS[exercise.apparatus].ko}</span>
+        <span className="pf-unified-preview-pill">{PREVIEW_LEVEL_LABELS[exercise.level]}</span>
+        <span className="pf-unified-preview-pill">{POSITION_LABELS[exercise.bodyPosition].ko}</span>
+        <span className="pf-unified-preview-pill">
+          {exercise.springs === 'Bodyweight' ? '맨몸 정렬' : exercise.springs || '기본 세팅'}
+        </span>
+        <span className="pf-unified-preview-pill">
+          {exercise.defaultDurationMin}분{exercise.isUnilateral ? ' · 양쪽' : ''}
+        </span>
+      </div>
       <nav
         className="practice-guide-nav"
         aria-label="동작 상세 메뉴"
@@ -943,7 +960,7 @@ const MovementDetails: React.FC<{
           aria-current={previewStep === 1 ? 'page' : undefined}
           onClick={() => navigatePreviewStep(1)}
         >
-          동작 따라 하기
+          3D 자세 · 큐 미리보기
         </button>
         <button
           type="button"
@@ -980,7 +997,7 @@ const MovementDetails: React.FC<{
           <ExercisePracticeGuide exercise={exercise}>
             <Studio3DMotionHeroCard exercise={exercise} practiceView />
           </ExercisePracticeGuide>
-          <div className="button-row">
+          <div className="button-row pf-unified-preview-cta-row">
             <button
               type="button"
               className="btn-secondary"
@@ -990,6 +1007,29 @@ const MovementDetails: React.FC<{
               <Activity size={16} strokeWidth={1.5} aria-hidden="true" /> 실시간 AI 코치로 자세·호흡·템포 따라 하기
             </button>
           </div>
+          {busySwapCandidate && (
+            <div className="pf-preview-busy-swap-bar" data-testid="preview-busy-apparatus-swap">
+              <div>
+                <span className="pf-preview-busy-swap-kicker">기구 만석 · 홈트 동일 자극 대체</span>
+                <strong>
+                  [{APPARATUS_LABELS[busySwapCandidate.apparatus].ko}] {busySwapCandidate.nameKo}
+                </strong>
+              </div>
+              {onAddToSequence && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    ensureWorldExercisesInStore([busySwapCandidate]);
+                    onAddToSequence(busySwapCandidate.id);
+                    onClose();
+                  }}
+                >
+                  + 대체 동작으로 담기
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
       {aiCoachOpen && (

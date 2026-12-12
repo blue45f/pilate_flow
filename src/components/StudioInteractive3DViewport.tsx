@@ -73,6 +73,7 @@ import {
   readAmbientDevice3dSignals,
   resolveAdaptive3dFrameBudget,
 } from '../utils/studio3dResourceGuard';
+import { initPilatesWasm64Bridge } from '../wasm/pilatesWasm64Bridge';
 
 export interface Studio3DSetupDraftPatch {
   readonly springOverride?: string;
@@ -102,11 +103,11 @@ const SHADER_MODES: readonly {
   readonly id: Studio3DShaderPreset;
   readonly labelKo: string;
 }[] = [
-  { id: 'studio-pbr', labelKo: '스튜디오 PBR' },
-  { id: 'matte-sculpt', labelKo: '매트 조각 · 무텍스처' },
-  { id: 'biomech-xray', labelKo: '해부학 X-Ray' },
-  { id: 'clay-wire', labelKo: '클레이 와이어' },
-  { id: 'game-arena', labelKo: '게임엔진 그리드' },
+  { id: 'studio-pbr', labelKo: '스튜디오 자연광' },
+  { id: 'matte-sculpt', labelKo: '매트 조각상' },
+  { id: 'biomech-xray', labelKo: '투시 정렬선' },
+  { id: 'clay-wire', labelKo: '석고 윤곽선' },
+  { id: 'game-arena', labelKo: '정렬 격자 무대' },
 ];
 
 const SPRING_EXPERIMENT_OPTIONS: readonly { readonly value: string; readonly labelKo: string }[] = [
@@ -497,6 +498,12 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
 
   useEffect(() => {
     let cancelled = false;
+    void initPilatesWasm64Bridge().then((status) => {
+      if (!cancelled && status.ready) {
+        lastDrawSigRef.current = '';
+        invalidateViewport();
+      }
+    });
     if (getCachedSkinnedHumanoidAsset() === null) {
       void loadSharedSkinnedHumanoidAsset().then((asset) => {
         if (cancelled || !asset) return;
@@ -1294,10 +1301,10 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
               }}
             >
               {skinnedCharacterReady && apparatusGlbReady
-                ? '스킨드 3D · 고밀도 기구'
+                ? '정밀 조형 3D · 실측 기구'
                 : skinnedCharacterReady
-                  ? '스킨드 3D'
-                  : '고밀도 기구'}
+                  ? '정밀 조형 3D'
+                  : '실측 기구'}
             </span>
           )}
           {showMuscleHeatmap &&
@@ -1477,7 +1484,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             aria-pressed={dualView}
             onClick={() => setDualView((v) => !v)}
           >
-            <Columns2 size={13} aria-hidden="true" /> 듀얼 정렬 비교
+            <Columns2 size={13} aria-hidden="true" /> 정면·측면 나란히
           </button>
           <button
             type="button"
@@ -1486,7 +1493,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             data-testid="studio-3d-matte-sculpt-toggle"
             onClick={() => setShader((s) => (s === 'matte-sculpt' ? 'studio-pbr' : 'matte-sculpt'))}
           >
-            <Eye size={13} aria-hidden="true" /> 매트 조각
+            <Eye size={13} aria-hidden="true" /> 매트 조각상
           </button>
           <button
             type="button"
@@ -1495,7 +1502,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             data-testid="studio-3d-motion-trail-toggle"
             onClick={() => setShowMotionTrail((v) => !v)}
           >
-            <Orbit size={13} aria-hidden="true" /> 동작 궤적 리본
+            <Orbit size={13} aria-hidden="true" /> 움직임 궤적선
           </button>
           <button
             type="button"
@@ -1504,7 +1511,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             data-testid="studio-3d-muscle-heatmap-toggle"
             onClick={() => setShowMuscleHeatmap((v) => !v)}
           >
-            <Activity size={13} aria-hidden="true" /> 근육 활성
+            <Activity size={13} aria-hidden="true" /> 자극 부위 표시
           </button>
           <button
             type="button"
@@ -1512,7 +1519,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             aria-pressed={showBiomechOverlay}
             onClick={() => setShowBiomechOverlay((v) => !v)}
           >
-            <Compass size={13} aria-hidden="true" /> 참고 각도 도해
+            <Compass size={13} aria-hidden="true" /> 관절 각도선
           </button>
           <button
             type="button"
@@ -1787,7 +1794,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       )}
       <p className="pf-orbit3d-provenance-note" data-testid="studio-3d-provenance-note">
         {practiceView ? (rigMeta.rigId === exercise.id ? '움직임의 방향을 살펴보는 3D 그림이에요.' : '비슷한 자세를 보여주는 3D 그림이에요. 실제 동작 순서는 설명을 함께 보세요.') : (
-          <>{dedicated3d ? '3D 동작 자세 가이드' : '대표 자세 3D 참고 가이드'} · 회원 체형과 컨디션에 맞게 가동범위와 스프링을 조절해 주세요. 개인별 생체역학 측정이나 의료적 교정·치료 효과를 주장하지 않습니다.</>
+          <>{dedicated3d ? '3D 동작 자세 가이드' : '대표 자세 3D 참고 가이드'} · 회원 체형과 컨디션에 맞게 가동범위와 스프링을 조절해 주세요. 수업 이해를 돕는 시각 안내이며 의학 목적의 판단을 대신하지 않습니다.</>
         )}
       </p>
       {binding?.sourceUrl && (

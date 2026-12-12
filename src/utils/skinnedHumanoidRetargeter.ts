@@ -17,6 +17,10 @@
  */
 
 import type { ActiveMuscleZone3D } from '../data/universal3dExerciseRigs';
+import {
+  isPilatesWasmReady,
+  skinHumanoidViaWasm64,
+} from '../wasm/pilatesWasm64Bridge';
 import { MOTION_STUDIO_RGB } from './motionStudioMaterials';
 import type {
   Rgb,
@@ -1205,25 +1209,6 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
     bindRotOffset[off + 8] = vDot(cz, ez);
   }
 
-  // Compute bind bounding box
-  let minX = Infinity;
-  let minY = Infinity;
-  let minZ = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let maxZ = -Infinity;
-  for (let i = 0; i < vertexCount; i++) {
-    const x = positions[i * 3]!;
-    const y = positions[i * 3 + 1]!;
-    const z = positions[i * 3 + 2]!;
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (z < minZ) minZ = z;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-    if (z > maxZ) maxZ = z;
-  }
-
   // Precompute per-triangle materialRole & active muscle zone from 4x4 UV atlas band
   const shoulderBoneSet = new Set<number>();
   for (const bn of ['Shoulder_L', 'Shoulder_R', 'UpperArm_L', 'UpperArm_R']) {
@@ -1234,6 +1219,15 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
 
   const triRoles: StudioMaterialRole[] = new Array(triangleCount);
   const triMuscleRegions: SkinnedMuscleRegion[] = new Array(triangleCount);
+  const vertBands = new Uint8Array(vertexCount);
+  for (let vi = 0; vi < vertexCount; vi++) {
+    const u = texcoords[vi * 2] ?? 0;
+    const vg = texcoords[vi * 2 + 1] ?? 0;
+    const col = Math.max(0, Math.min(3, Math.floor(u * 4)));
+    const row = Math.max(0, Math.min(3, Math.floor((1 - vg) * 4)));
+    vertBands[vi] = row * 4 + col;
+  }
+
   for (let ti = 0; ti < triangleCount; ti++) {
     const i0 = indices[ti * 3]!;
     const i1 = indices[ti * 3 + 1]!;
@@ -1258,6 +1252,145 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
     } else {
       triMuscleRegions[ti] = 'none';
     }
+  }
+
+  // Curvature-preserving Taubin lambda-mu organic fairing + area-weighted smooth normals + Calm Atelier palette calibration
+  const headJointSet = new Set<number>();
+  for (const hn of ['Head', 'Ponytail']) {
+    const ji = jointIndexByName.get(hn);
+    if (ji !== undefined) headJointSet.add(ji);
+  }
+  const pinnedVert = new Uint8Array(vertexCount);
+  for (let vi = 0; vi < vertexCount; vi++) {
+    const band = vertBands[vi]!;
+    let headW = 0;
+    const v4 = vi * 4;
+    for (let k = 0; k < 4; k++) {
+      if (headJointSet.has(joints[v4 + k]!)) headW += weights[v4 + k]!;
+    }
+    if (band === 12 || band === 13 || band === 14 || headW > 0.45) {
+      pinnedVert[vi] = 1;
+    }
+    const cOff = vi * 3;
+    const r0 = colorsSrgb[cOff]!;
+    const g0 = colorsSrgb[cOff + 1]!;
+    const b0 = colorsSrgb[cOff + 2]!;
+    if (band === 5) {
+      colorsSrgb[cOff] = Math.round(r0 * 0.72 + 247 * 0.28);
+      colorsSrgb[cOff + 1] = Math.round(g0 * 0.72 + 219 * 0.28);
+      colorsSrgb[cOff + 2] = Math.round(b0 * 0.72 + 202 * 0.28);
+    } else if (band !== 12 && band !== 13 && band !== 14) {
+      const lum = r0 * 0.3 + g0 * 0.59 + b0 * 0.11;
+      if (lum > 185) {
+        colorsSrgb[cOff] = Math.round(r0 * 0.75 + 243 * 0.25);
+        colorsSrgb[cOff + 1] = Math.round(g0 * 0.75 + 239 * 0.25);
+        colorsSrgb[cOff + 2] = Math.round(b0 * 0.75 + 230 * 0.25);
+      } else {
+        colorsSrgb[cOff] = Math.round(r0 * 0.76 + 52 * 0.24);
+        colorsSrgb[cOff + 1] = Math.round(g0 * 0.76 + 86 * 0.24);
+        colorsSrgb[cOff + 2] = Math.round(b0 * 0.76 + 72 * 0.24);
+      }
+    }
+  }
+
+  const neighborSum = new Float32Array(vertexCount * 3);
+  const neighborCount = new Uint16Array(vertexCount);
+  const runLaplacianStep = (factor: number) => {
+    neighborSum.fill(0);
+    neighborCount.fill(0);
+    for (let ti = 0; ti < triangleCount; ti++) {
+      const a = indices[ti * 3]!;
+      const b = indices[ti * 3 + 1]!;
+      const c = indices[ti * 3 + 2]!;
+      const ax = positions[a * 3]!, ay = positions[a * 3 + 1]!, az = positions[a * 3 + 2]!;
+      const bx = positions[b * 3]!, by = positions[b * 3 + 1]!, bz = positions[b * 3 + 2]!;
+      const cx = positions[c * 3]!, cy = positions[c * 3 + 1]!, cz = positions[c * 3 + 2]!;
+
+      neighborSum[a * 3] += bx + cx;
+      neighborSum[a * 3 + 1] += by + cy;
+      neighborSum[a * 3 + 2] += bz + cz;
+      neighborCount[a] += 2;
+
+      neighborSum[b * 3] += ax + cx;
+      neighborSum[b * 3 + 1] += ay + cy;
+      neighborSum[b * 3 + 2] += az + cz;
+      neighborCount[b] += 2;
+
+      neighborSum[c * 3] += ax + bx;
+      neighborSum[c * 3 + 1] += ay + by;
+      neighborSum[c * 3 + 2] += az + bz;
+      neighborCount[c] += 2;
+    }
+    for (let vi = 0; vi < vertexCount; vi++) {
+      if (pinnedVert[vi] || neighborCount[vi] === 0) continue;
+      const inv = 1 / neighborCount[vi]!;
+      const i3 = vi * 3;
+      const avgX = neighborSum[i3]! * inv;
+      const avgY = neighborSum[i3 + 1]! * inv;
+      const avgZ = neighborSum[i3 + 2]! * inv;
+      positions[i3] = positions[i3]! + (avgX - positions[i3]!) * factor;
+      positions[i3 + 1] = positions[i3 + 1]! + (avgY - positions[i3 + 1]!) * factor;
+      positions[i3 + 2] = positions[i3 + 2]! + (avgZ - positions[i3 + 2]!) * factor;
+    }
+  };
+  runLaplacianStep(0.28);
+  runLaplacianStep(-0.292);
+
+  const accumNormals = new Float32Array(vertexCount * 3);
+  for (let ti = 0; ti < triangleCount; ti++) {
+    const i0 = indices[ti * 3]!;
+    const i1 = indices[ti * 3 + 1]!;
+    const i2 = indices[ti * 3 + 2]!;
+    const e1x = positions[i1 * 3]! - positions[i0 * 3]!;
+    const e1y = positions[i1 * 3 + 1]! - positions[i0 * 3 + 1]!;
+    const e1z = positions[i1 * 3 + 2]! - positions[i0 * 3 + 2]!;
+    const e2x = positions[i2 * 3]! - positions[i0 * 3]!;
+    const e2y = positions[i2 * 3 + 1]! - positions[i0 * 3 + 1]!;
+    const e2z = positions[i2 * 3 + 2]! - positions[i0 * 3 + 2]!;
+    const fnx = e1y * e2z - e1z * e2y;
+    const fny = e1z * e2x - e1x * e2z;
+    const fnz = e1x * e2y - e1y * e2x;
+    for (const vi of [i0, i1, i2]) {
+      accumNormals[vi * 3] += fnx;
+      accumNormals[vi * 3 + 1] += fny;
+      accumNormals[vi * 3 + 2] += fnz;
+    }
+  }
+  for (let vi = 0; vi < vertexCount; vi++) {
+    if (pinnedVert[vi]) continue;
+    const i3 = vi * 3;
+    const ax = accumNormals[i3]!;
+    const ay = accumNormals[i3 + 1]!;
+    const az = accumNormals[i3 + 2]!;
+    const alen = Math.hypot(ax, ay, az);
+    if (alen > 1e-7) {
+      const bx = normals[i3]! * 0.25 + (ax / alen) * 0.75;
+      const by = normals[i3 + 1]! * 0.25 + (ay / alen) * 0.75;
+      const bz = normals[i3 + 2]! * 0.25 + (az / alen) * 0.75;
+      const blen = Math.hypot(bx, by, bz) || 1;
+      normals[i3] = bx / blen;
+      normals[i3 + 1] = by / blen;
+      normals[i3 + 2] = bz / blen;
+    }
+  }
+
+  // Compute bind bounding box
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (let i = 0; i < vertexCount; i++) {
+    const x = positions[i * 3]!;
+    const y = positions[i * 3 + 1]!;
+    const z = positions[i * 3 + 2]!;
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (z < minZ) minZ = z;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+    if (z > maxZ) maxZ = z;
   }
 
   const vertexMuscleWeights = computeVertexMuscleWeightFields({
@@ -1828,6 +1961,22 @@ export function skinHumanoidToStudioQuads(
   const jIdx = asset.joints;
   const wArr = asset.weights;
 
+  // Hardware-accelerated WASM64/WASM32 SIMD128 Linear Blend Skinning + volume preservation hot-path
+  if (isPilatesWasmReady()) {
+    skinHumanoidViaWasm64({
+      vertexCount: vc,
+      jointCount: jc,
+      positions: srcPos,
+      normals: srcNorm,
+      joints: jIdx,
+      weights: wArr,
+      boneMatrices: mats,
+      inverseBoneMatrices: inverse,
+      boneQuats: quats,
+      outPositions: outPos,
+      outNormals: outNorm,
+    });
+  } else {
   // Vertex LBS + shortest-arc quaternion volume preservation at high-flexion joints
   for (let vi = 0; vi < vc; vi++) {
     const v3 = vi * 3;
@@ -1916,6 +2065,7 @@ export function skinHumanoidToStudioQuads(
     outNorm[v3] = snx;
     outNorm[v3 + 1] = sny;
     outNorm[v3 + 2] = snz;
+  }
   }
 
   // Build smooth per-vertex muscle activation & color tables once (zero hard facet borders!)

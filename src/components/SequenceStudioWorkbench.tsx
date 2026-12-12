@@ -172,6 +172,11 @@ const LazySpecialtyExplorerModal = lazy(() =>
     default: m.SpecialtyRepertoireExplorerModal,
   })),
 );
+const LazyStartupEcosystemMegaHub = lazy(() =>
+  import('./StartupEcosystemMegaHub').then((m) => ({
+    default: m.StartupEcosystemMegaHub,
+  })),
+);
 
 interface Props {
   onOpenYouTubePreview: (exercise: PilatesExercise) => void;
@@ -840,6 +845,7 @@ export function SequenceStudioWorkbench(props: Props) {
   const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
   const [specialtyExplorerOpen, setSpecialtyExplorerOpen] = useState(false);
   const [strategyDrawerOpen, setStrategyDrawerOpen] = useState(false);
+  const [startupSuiteDrawerOpen, setStartupSuiteDrawerOpen] = useState(false);
   const [replacingStepIndex, setReplacingStepIndex] = useState<number | null>(null);
   const [selectedLocationCopyId, setSelectedLocationCopyId] = useState<string>('');
   const [tagSheetTarget, setTagSheetTarget] = useState<{ id: string; title: string } | null>(null);
@@ -1355,7 +1361,7 @@ export function SequenceStudioWorkbench(props: Props) {
       <MovementWorkspaceCover
         apparatus={criteria.apparatus}
         title="수업 만들기"
-        description="어떤 동작으로 시작할까요? 동작을 고른 뒤 수업 순서와 시간을 정해 보세요."
+        description="기구와 오늘의 집중 부위를 고르고, 동작 카드를 담아 매끄러운 수업 흐름을 완성해 보세요."
       >
         <button type="button" className="cover-primary-action" onClick={props.onOpenLibrary ?? showLibrary}>
           동작 둘러보기 <ChevronRight size={17} aria-hidden="true" />
@@ -1757,8 +1763,62 @@ export function SequenceStudioWorkbench(props: Props) {
           <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
         </summary>
         {strategyDrawerOpen && (
-          <Suspense fallback={<p role="status">수업 흐름 인텔리전스를 준비하는 중…</p>}>
+          <Suspense fallback={<p role="status">수업 흐름 분석을 준비하는 중…</p>}>
             <LazyStrategyAnalyticsPanel />
+          </Suspense>
+        )}
+      </details>
+
+      <details
+        className="pf-detail-progressive-drawer"
+        data-testid="workbench-startup-suite-drawer"
+        open={startupSuiteDrawerOpen || undefined}
+        onToggle={(event) => setStartupSuiteDrawerOpen(event.currentTarget.open)}
+      >
+        <summary>
+          <span>
+            5초 맞춤 수업 조합 · 스프링 교체 최소화 · 호흡 페이서 · 국내외 48개 벤치마크 도구함
+          </span>
+          <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
+        </summary>
+        {startupSuiteDrawerOpen && (
+          <Suspense fallback={<p role="status">스마트 스튜디오 도구함을 여는 중…</p>}>
+            <LazyStartupEcosystemMegaHub
+              compactInline
+              exercises={s.exercises}
+              currentSequenceSteps={s.activeSteps}
+              onSelectExercisePreview={(ex) => props.onOpenYouTubePreview(ex)}
+              onApplyComposedExercises={(picked, summaryTitle) => {
+                ensureWorldExercisesInStore(picked);
+                const current = usePilatesStore.getState();
+                const nextSteps: SequenceStep[] = picked.map((ex, idx) => ({
+                  stepId: `composed-${Date.now()}-${idx}`,
+                  order: idx + 1,
+                  exerciseId: ex.id,
+                  blockCategory: ex.blockCategory,
+                  durationMin: ex.defaultDurationMin || 5,
+                  selectedLayer: 'standard',
+                }));
+                usePilatesStore.setState({
+                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                  redoStack: [],
+                  activeTitle: summaryTitle,
+                  activeSteps: nextSteps,
+                });
+                setMobilePane('plan');
+                setNotice(`‘${summaryTitle}’ (${picked.length}개 동작)를 수업 순서에 담았습니다.`);
+              }}
+              onApplyMinimizedSpringSteps={(reordered) => {
+                const current = usePilatesStore.getState();
+                usePilatesStore.setState({
+                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                  redoStack: [],
+                  activeSteps: reordered,
+                });
+                setMobilePane('plan');
+                setNotice('첫 준비와 마지막 마무리를 보존하고 스프링 교체 횟수를 줄였습니다.');
+              }}
+            />
           </Suspense>
         )}
       </details>

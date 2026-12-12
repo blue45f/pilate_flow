@@ -1,0 +1,14 @@
+# Ultra-Lightweight Pure-Rust WAL-MVCC Backend Container (< 5 MB Distroless Image)
+FROM rust:1.98-slim AS builder
+WORKDIR /app
+COPY Cargo.toml ./
+COPY crates ./crates
+RUN cargo build --manifest-path crates/pilates-rust-server/Cargo.toml --release
+
+FROM gcr.io/distroless/cc-debian12
+COPY --from=builder /app/target/release/pilates-rust-server /usr/local/bin/pilates-rust-server
+ENV HOST=0.0.0.0
+ENV PORT=8787
+ENV PILATES_RUST_WAL_PATH=/data/pilates-flow-atelier.wal
+EXPOSE 8787
+ENTRYPOINT ["/usr/local/bin/pilates-rust-server"]

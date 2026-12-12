@@ -1,0 +1,11 @@
+[package]
+name = "pilates-rust-db"
+version = "0.1.0"
+edition = "2021"
+description = "Pure-Rust embedded ACID Write-Ahead Log (WAL) + MVCC database engine & RFC-8259 JSON codec for Pilates Flow Atelier"
+
+[lib]
+name = "pilates_rust_db"
+path = "src/lib.rs"
+
+[dependencies]

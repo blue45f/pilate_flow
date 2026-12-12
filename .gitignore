@@ -17,6 +17,7 @@ __pycache__/
 .claude-flow/
 .impeccable/
 firebase-debug.log*
+/target
 !/AGENTS.md
 !/DESIGN.md
 !/CLAUDE.md
