@@ -48,6 +48,7 @@ import {
   type StudioMachineSpotProfile,
 } from '../utils/competitorStudioOpsAndMastery';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
+import { StudioFloorLiveTelemetryStrip } from './StudioFloorLiveTelemetryStrip';
 import '../styles/atelier-studio-os-v6.css';
 
 const LazyStudio3DViewport = lazy(() =>
@@ -602,6 +603,10 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
       {/* =================================================================== */}
       {section === 'floor' && (
         <>
+          <StudioFloorLiveTelemetryStrip
+            roomCode="ATELIER-FLOOR"
+            onOpenTeleSection={() => setSection('tele')}
+          />
           <div className="pf-os-kpi-row">
             <div className="pf-os-kpi">
               <div>

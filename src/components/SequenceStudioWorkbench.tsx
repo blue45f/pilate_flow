@@ -138,6 +138,9 @@ import {
 } from '../data/completePilatesSpecialtyRepertoire';
 import { getStudioTrackAdapters } from '../utils/studioTrackSlots';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
+import { StudioQuickFlowBar } from './StudioQuickFlowBar';
+import { ApparatusLoadDiagramCard } from './ApparatusLoadDiagramCard';
+import { GroupStationWorkbenchSetupCard } from './GroupStationWorkbenchSetupCard';
 import '../styles/sequence-studio.css';
 
 const StudioSmartToolsRail = lazy(() =>
@@ -1822,6 +1825,43 @@ export function SequenceStudioWorkbench(props: Props) {
           </Suspense>
         )}
       </details>
+
+      <StudioQuickFlowBar
+        sequenceTitle={s.activeTitle}
+        activeStepCount={exerciseCount}
+        plannedMinutes={Math.round(total / 60)}
+        targetMinutes={s.activeTargetMinutes}
+        springSwitchCount={spinalBalanceSummary.springChangeCount}
+        canStartLiveStage={simulation.gate.canRehearse}
+        onStartLiveStage={start}
+      />
+
+      {lastExerciseInPlan && (
+        <ApparatusLoadDiagramCard
+          exerciseTitleKo={lastExerciseInPlan.nameKo}
+          rawSprings={lastExerciseInPlan.springs}
+          carriageTravelMeters={0.38}
+        />
+      )}
+
+      <GroupStationWorkbenchSetupCard
+        onApplyRecommendedLayerToActiveSteps={(dominantLayer, oneLineMemoKo) => {
+          const cur = usePilatesStore.getState();
+          const firstIdx = cur.activeSteps.findIndex((st) => !isRestStep(st));
+          if (firstIdx >= 0) {
+            const targetStep = cur.activeSteps[firstIdx]!;
+            const prevNote = targetStep.instructorNote?.trim() ?? '';
+            const mergedNote = prevNote.includes(oneLineMemoKo)
+              ? prevNote
+              : prevNote
+                ? `${prevNote}\n${oneLineMemoKo}`
+                : oneLineMemoKo;
+            cur.setStepLayer(firstIdx, dominantLayer);
+            cur.setStepBlockOptions(firstIdx, { instructorNote: mergedNote }, targetStep);
+            setNotice('1번~4번 기구별 맞춤 레이어·세팅 메모를 첫 동작에 반영했습니다.');
+          }
+        }}
+      />
 
       <div className="flow-mobile-panes" role="group" aria-label="작성 화면 선택">
         <button aria-pressed={mobilePane === 'plan'} onClick={showPlan}>

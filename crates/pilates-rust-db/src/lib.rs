@@ -9,6 +9,9 @@
 //! - Forme-style spring transition minimizer & KST Gregorian recurrence expander.
 //! - Built-in RFC-8259 JSON parser and serializer.
 
+pub mod fast_query_index;
+pub mod wal_snapshot;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -1198,6 +1201,106 @@ impl PilatesRustDb {
         reopened.seek(SeekFrom::End(0))?;
         g.wal_file = Some(reopened);
         Ok(g.wal_frames)
+    }
+
+    /// Compacts the live MVCC state into a minimal `PFWL` byte vector (also compacting the on-disk WAL if open).
+    pub fn export_compacted_wal_bytes(&self) -> io::Result<(u64, Vec<u8>)> {
+        let _ = self.compact_wal()?;
+        let g = self.inner.read().unwrap();
+        let tx = g.tx_revision;
+        if let Some(ref path) = g.wal_path {
+            if path.exists() {
+                let raw = fs::read(path)?;
+                return Ok((tx, raw));
+            }
+        }
+        let mut out = Vec::new();
+        for pass in g.passes.values() {
+            let s = pass.to_json().to_json_string();
+            out.extend_from_slice(&wal_snapshot::encode_pfwl_frame(
+                WalOp::UpsertMembership as u8,
+                tx,
+                s.as_bytes(),
+            )?);
+        }
+        for slot in g.sessions.values() {
+            let s = slot.to_json().to_json_string();
+            out.extend_from_slice(&wal_snapshot::encode_pfwl_frame(
+                WalOp::UpsertSession as u8,
+                tx,
+                s.as_bytes(),
+            )?);
+        }
+        for seq in g.sequences.values() {
+            let s = seq.to_json().to_json_string();
+            out.extend_from_slice(&wal_snapshot::encode_pfwl_frame(
+                WalOp::PutSequence as u8,
+                tx,
+                s.as_bytes(),
+            )?);
+        }
+        for bk in g.bookings.values() {
+            let s = bk.to_json().to_json_string();
+            out.extend_from_slice(&wal_snapshot::encode_pfwl_frame(
+                WalOp::UpsertBooking as u8,
+                tx,
+                s.as_bytes(),
+            )?);
+        }
+        Ok((tx, out))
+    }
+
+    /// Atomically replaces live MVCC tables (and on-disk WAL file when configured) from CRC32-verified `PFWL` bytes.
+    pub fn replace_from_verified_wal_bytes(&self, wal_bytes: &[u8]) -> io::Result<DbHealthSnapshot> {
+        let _ = wal_snapshot::verify_pfwl_stream(wal_bytes)?;
+        let mut g = self.inner.write().unwrap();
+
+        if let Some(path) = g.wal_path.clone() {
+            wal_snapshot::write_atomic_file(&path, wal_bytes)?;
+            let mut reopened = OpenOptions::new()
+                .create(true)
+                .read(true)
+                .write(true)
+                .open(&path)?;
+            reopened.seek(SeekFrom::End(0))?;
+            g.wal_file = Some(reopened);
+        }
+
+        g.tx_revision = 0;
+        g.wal_frames = 0;
+        g.sequences.clear();
+        g.passes.clear();
+        g.sessions.clear();
+        g.bookings.clear();
+        g.idempotency_index.clear();
+
+        let mut cursor = 0usize;
+        while cursor + WAL_HEADER_BYTES <= wal_bytes.len() {
+            let Some(op) = WalOp::from_u8(wal_bytes[cursor + 5]) else {
+                break;
+            };
+            let tx_id =
+                u64::from_le_bytes(wal_bytes[cursor + 6..cursor + 14].try_into().unwrap());
+            let payload_len =
+                u32::from_le_bytes(wal_bytes[cursor + 14..cursor + 18].try_into().unwrap())
+                    as usize;
+            let end = cursor + WAL_HEADER_BYTES + payload_len;
+            if let Ok(text) = std::str::from_utf8(&wal_bytes[cursor + WAL_HEADER_BYTES..end]) {
+                if let Ok(json) = parse_json(text) {
+                    apply_replayed_frame(&mut g, op, tx_id, &json);
+                }
+            }
+            cursor = end;
+        }
+
+        Ok(DbHealthSnapshot {
+            tx_revision: g.tx_revision,
+            wal_frames: g.wal_frames,
+            sequence_count: g.sequences.len(),
+            session_count: g.sessions.len(),
+            booking_count: g.bookings.len(),
+            pass_count: g.passes.len(),
+        })
     }
 }
 

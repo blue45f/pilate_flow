@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { WalBackupAdminCard } from './WalBackupAdminCard';
 import { PilatesSettingsGroupSections } from '../features/settingsPageCandidate/PilatesSettingsGroupSections';
 import {
   SETTINGS_PAGE_FIXTURE_PRESETS,
@@ -69,6 +70,8 @@ export interface PilatesSettingsPageProps {
   readonly preferReducedMotion?: boolean;
   readonly sessionKey?: string;
   readonly className?: string;
+  readonly defaultWalAdminOpen?: boolean;
+  readonly walAdminFetch?: typeof fetch;
 }
 
 export function PilatesSettingsPage({
@@ -78,7 +81,10 @@ export function PilatesSettingsPage({
   preferReducedMotion: preferReducedMotionProp,
   sessionKey,
   className = '',
+  defaultWalAdminOpen = false,
+  walAdminFetch,
 }: PilatesSettingsPageProps) {
+  const [walAdminOpen, setWalAdminOpen] = useState<boolean>(defaultWalAdminOpen);
   const instanceId = useId();
   const initialPersisted = useMemo(
     () => readPersistedSlice(snapshot, preferReducedMotionProp, sessionKey),
@@ -645,6 +651,43 @@ export function PilatesSettingsPage({
         setLocalPropOverrides={setLocalPropOverrides}
         setLocalActionFeedback={setLocalActionFeedback}
       />
+
+      {activeGroup === 'data' && (
+        <details
+          data-testid="settings-wal-admin-drawer"
+          open={walAdminOpen}
+          onToggle={(event) => setWalAdminOpen(event.currentTarget.open)}
+          style={{
+            marginTop: '14px',
+            padding: '14px 16px',
+            borderRadius: '14px',
+            border: '1px solid rgba(30, 70, 54, 0.18)',
+            backgroundColor: '#F8F6F0',
+          }}
+        >
+          <summary
+            data-testid="settings-wal-admin-summary"
+            onClick={(event) => {
+              event.preventDefault();
+              setWalAdminOpen((prev) => !prev);
+            }}
+            style={{
+              fontSize: '0.875rem',
+              fontWeight: 600,
+              color: '#1E4636',
+              cursor: 'pointer',
+              wordBreak: 'keep-all',
+            }}
+          >
+            Cloud Run WAL 보관본 압축 · 시점 복원 관리 (운영 관리자)
+          </summary>
+          {walAdminOpen && (
+            <div style={{ marginTop: '12px' }}>
+              <WalBackupAdminCard customFetch={walAdminFetch} />
+            </div>
+          )}
+        </details>
+      )}
     </div>
   );
 }

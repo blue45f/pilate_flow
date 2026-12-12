@@ -28,8 +28,11 @@ import {
   Video,
   Volume2,
   VolumeX,
+  Users,
 } from 'lucide-react';
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
+import { AtelierGlbApparatusViewport } from './AtelierGlbApparatusViewport';
+import { GroupPoseCoachView } from './GroupPoseCoachView';
 import { LightDismissDialog } from './LightDismissDialog';
 import { CoachKineticSchematicStrip } from './StudioVisualIntelligenceCharts';
 import { APPARATUS_LABELS, INITIAL_EXERCISES } from '../data/pilatesCatalog';
@@ -45,6 +48,7 @@ import { isImeComposing } from '../utils/imeGuard';
 import {
   POSE_ANALYSIS_HEIGHT,
   POSE_ANALYSIS_WIDTH,
+  analyzePoseLandmarksBatchGpuOrWasm,
   analyzeSilhouetteRgbaFrame,
   analyzeVideoFrameToPose,
   computePoseProtractorAngles,
@@ -53,9 +57,16 @@ import {
   drawPoseProtractorAndFramingOverlay,
   evaluatePoseFramingCalibration,
   renderPrivacyPoseBackdropOnCanvas,
+  type EstimatedPoseLandmarks,
   type PoseFramingCalibrationResult,
   type PoseProtractorAngles,
 } from '../utils/onDevicePoseAnalyzer';
+import {
+  WebGpuPoseCoachingComputeEngine,
+  type PoseComputeAcceleratorBackend,
+} from '../gpu/webgpuPoseCoachingCompute';
+import { initPilatesWasm64Bridge } from '../wasm/pilatesWasm64Bridge';
+import { getOrBuildUltraFastSoaIndex } from '../utils/ultraFastSoaIndex';
 import {
   AI_COACH_NON_MEDICAL_NOTICE_KO,
   COACH_SIM_FAULT_PRESETS,
@@ -233,6 +244,8 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const [framingGateEnabled, setFramingGateEnabled] = useState<boolean>(true);
   const [airGestureEnabled, setAirGestureEnabled] = useState<boolean>(false);
   const [pipHudOpen, setPipHudOpen] = useState<boolean>(false);
+  const [groupSplitOpen, setGroupSplitOpen] = useState<boolean>(false);
+  const [atelierGlbOpen, setAtelierGlbOpen] = useState<boolean>(false);
 
   const [framingInfo, setFramingInfo] = useState<PoseFramingCalibrationResult>(() => ({
     status: 'ready',
@@ -245,8 +258,14 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     leftHipAngleDeg: 176,
     rightHipAngleDeg: 176,
     ribPelvisStackDeltaDeg: 0.8,
+    hipSymmetryDeltaDeg: 0,
+    kneeSymmetryTiltDeg: 0,
     airGestureRaised: false,
   });
+  const [poseComputeBackend, setPoseComputeBackend] =
+    useState<PoseComputeAcceleratorBackend>('js-typedarray');
+  const gpuPoseEngineRef = useRef<WebGpuPoseCoachingComputeEngine | null>(null);
+  const livePoseLandmarksRef = useRef<EstimatedPoseLandmarks[]>([]);
 
   // Video Telestration state (Future / Kinovea style async frame drawing)
   const [telestrationTool, setTelestrationTool] = useState<TelestrationToolKind>('plumb-line');
@@ -312,6 +331,41 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const metronomeEnabledRef = useRef<boolean>(metronomeEnabled);
   const telestrationShapesRef = useRef<TelestrationShape[]>(telestrationShapes);
   const prevPhaseRef = useRef<string>('setup');
+
+  useEffect(() => {
+    const isJsdom =
+      typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    const hasWebGpu =
+      typeof navigator !== 'undefined' &&
+      Boolean((navigator as unknown as { gpu?: unknown }).gpu);
+    if (isJsdom && !hasWebGpu) {
+      return;
+    }
+
+    let mounted = true;
+    void (async () => {
+      const [wasmStatus, gpuEngine] = await Promise.all([
+        initPilatesWasm64Bridge(),
+        WebGpuPoseCoachingComputeEngine.create(),
+      ]);
+      if (!mounted) {
+        gpuEngine?.dispose();
+        return;
+      }
+      const nextBackend: PoseComputeAcceleratorBackend = gpuEngine
+        ? 'webgpu-compute-64'
+        : wasmStatus.tier;
+      if (gpuEngine) {
+        gpuPoseEngineRef.current = gpuEngine;
+      }
+      setPoseComputeBackend((prev) => (prev === nextBackend ? prev : nextBackend));
+    })();
+    return () => {
+      mounted = false;
+      gpuPoseEngineRef.current?.dispose();
+      gpuPoseEngineRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     voiceEnabledRef.current = voiceEnabled;
@@ -619,6 +673,9 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           const exc = normalizerRef.current.pushLandmarks(pose.landmarks);
           const { angles, framing } = renderFrameOverlays(ctx, canvas, pose, exc, nowMs);
           if (recordClipStartMsRef.current > 0) {
+            if (livePoseLandmarksRef.current.length < 1024) {
+              livePoseLandmarksRef.current.push(pose.landmarks);
+            }
             liveRecordedSamplesRef.current.push({
               timestampSec: Number(((nowMs - recordClipStartMsRef.current) / 1000).toFixed(2)),
               excursion01: exc,
@@ -912,6 +969,14 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           // ignore
         }
       }
+      if (livePoseLandmarksRef.current.length > 0) {
+        void analyzePoseLandmarksBatchGpuOrWasm(
+          livePoseLandmarksRef.current,
+          gpuPoseEngineRef.current,
+        ).then((batchRes) => {
+          setPoseComputeBackend(batchRes.backend);
+        });
+      }
       const report = analyzeRecordedMotionTimeline(
         profile,
         liveRecordedSamplesRef.current,
@@ -927,6 +992,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       return;
     }
 
+    livePoseLandmarksRef.current = [];
     liveRecordedSamplesRef.current = [];
     recordedChunksRef.current = [];
     recordClipStartMsRef.current = performance.now();
@@ -1125,30 +1191,40 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     };
   }, [snapshot.completedReps]);
 
+  const soaCatalogIndex = useMemo(
+    () => getOrBuildUltraFastSoaIndex(unifiedPool),
+    [unifiedPool],
+  );
+
   const matchedExercises = useMemo(() => {
     const q = searchQuery.trim();
     if (!q) {
       return unifiedPool.slice(0, 36);
     }
+    const qLower = q.toLowerCase();
     const results: PilatesExercise[] = [];
-    for (const item of unifiedPool) {
-      const matched = matchesDiscoverySearch(
-        [
-          item.nameKo,
-          item.nameEn,
-          APPARATUS_LABELS[item.apparatus].ko,
-          ...item.targetMuscles,
-          ...item.cues,
-        ],
-        q,
-      );
+    for (let idx = 0; idx < unifiedPool.length; idx += 1) {
+      const item = unifiedPool[idx]!;
+      const fastHit = qLower.length >= 2 && soaCatalogIndex.normalizedBlob[idx]?.includes(qLower);
+      const matched =
+        fastHit ||
+        matchesDiscoverySearch(
+          [
+            item.nameKo,
+            item.nameEn,
+            APPARATUS_LABELS[item.apparatus].ko,
+            ...item.targetMuscles,
+            ...item.cues,
+          ],
+          q,
+        );
       if (matched) {
         results.push(item);
         if (results.length >= 48) break;
       }
     }
     return results;
-  }, [unifiedPool, searchQuery]);
+  }, [unifiedPool, soaCatalogIndex, searchQuery]);
 
   const easierExercise = profile.easierAlternativeId
     ? ALL_INTERNALIZED_BY_ID.get(profile.easierAlternativeId) ?? null
@@ -1288,13 +1364,108 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
             <Maximize2 size={13} strokeWidth={1.6} aria-hidden="true" />
             <span>미니 PiP HUD</span>
           </button>
+
+          <button
+            type="button"
+            data-testid="ai-coach-group-split-toggle"
+            className={`pf-ai-coach__chip ${groupSplitOpen ? 'is-active' : ''}`.trim()}
+            aria-pressed={groupSplitOpen}
+            onClick={() => setGroupSplitOpen((v) => !v)}
+          >
+            <Users size={13} strokeWidth={1.6} aria-hidden="true" />
+            <span>4인 그룹 분할 비교</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="ai-coach-atelier-glb-toggle"
+            className={`pf-ai-coach__chip ${atelierGlbOpen ? 'is-active' : ''}`.trim()}
+            aria-pressed={atelierGlbOpen}
+            onClick={() => setAtelierGlbOpen((v) => !v)}
+          >
+            <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
+            <span>3D 기구 GLB 회전</span>
+          </button>
         </div>
 
-        <span data-testid="ai-coach-angle-summary">
-          척추축 {protractorAngles.spineVerticalDeg.toFixed(1)}° · 고관절{' '}
-          {Math.round(protractorAngles.leftHipAngleDeg)}°/{Math.round(protractorAngles.rightHipAngleDeg)}°
-        </span>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '8px',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          <span data-testid="ai-coach-angle-summary">
+            척추축 {protractorAngles.spineVerticalDeg.toFixed(1)}° · 고관절{' '}
+            {Math.round(protractorAngles.leftHipAngleDeg)}°/{Math.round(protractorAngles.rightHipAngleDeg)}° · 대칭 편차{' '}
+            {(protractorAngles.hipSymmetryDeltaDeg ?? 0).toFixed(1)}°
+          </span>
+          <span
+            data-testid="ai-coach-gpu-pose-badge"
+            data-backend={poseComputeBackend}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '2px 8px',
+              borderRadius: '8px',
+              border: '1px solid rgba(30, 70, 54, 0.22)',
+              background: '#eef3ed',
+              color: '#1e4636',
+              fontSize: '0.8125rem',
+              fontWeight: 500,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {poseComputeBackend === 'webgpu-compute-64'
+              ? 'WebGPU 64-WG'
+              : poseComputeBackend === 'wasm64'
+                ? 'WASM64 SIMD'
+                : poseComputeBackend === 'wasm32'
+                  ? 'WASM32 SIMD'
+                  : 'TypedArray'}
+          </span>
+        </div>
       </div>
+
+      {atelierGlbOpen && (
+        <AtelierGlbApparatusViewport
+          exercise={selectedExercise}
+          liveExcursionPct={snapshot.excursionPct}
+          compact
+          dataTestId="ai-coach-atelier-glb-viewport"
+        />
+      )}
+
+      {groupSplitOpen && (
+        <GroupPoseCoachView
+          exerciseNameKo={selectedExercise.nameKo}
+          initialPrivacyMode={privacyMode}
+          onSaveGroupObservationNote={(groupReport) => {
+            const saved = saveAiCoachPracticeLog({
+              exerciseId: selectedExercise.id,
+              exerciseNameKo: `${selectedExercise.nameKo} (${groupReport.layoutCount}인 그룹)`,
+              apparatusKo: profile.apparatusKo,
+              mode: coachMode,
+              completedReps: Math.max(1, groupReport.sampledFrames),
+              completedSets: snapshot.currentSet,
+              avgFormScore: Math.round(groupReport.overallAvgBalanceScore),
+              avgSymmetryScore: Math.round(groupReport.overallAvgBalanceScore),
+              avgTempoScore: snapshot.tempoScore,
+              recommendedLayer: snapshot.recommendedLayer,
+              summaryNoteKo: groupReport.singleLineStepMemoKo,
+            });
+            setPracticeLogs((prev) => [saved, ...prev].slice(0, 30));
+            if (activeStepIndex !== undefined && onAppendNoteToStep) {
+              onAppendNoteToStep(activeStepIndex, groupReport.singleLineStepMemoKo);
+              setStatusMessage('현재 수업 단계 메모에 그룹 기구별 정렬 관찰 노트를 추가했습니다.');
+            } else {
+              setStatusMessage('그룹 레슨 기구별 평균 균형 및 우선 티칭 관찰 기록을 저장했습니다.');
+            }
+          }}
+        />
+      )}
 
       {/* Unified 3,000+ Exercise Switcher */}
       <div className="pf-ai-coach__switcher">

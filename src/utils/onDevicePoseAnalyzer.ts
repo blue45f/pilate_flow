@@ -9,6 +9,18 @@
  * Not intended for medical diagnosis, clinical treatment, or therapeutic guarantees.
  */
 
+import {
+  POSE_FRAME_INPUT_FLOATS,
+  POSE_FRAME_OUTPUT_FLOATS,
+  analyzePoseBatchViaWasm64,
+} from '../wasm/pilatesWasm64Bridge';
+import {
+  WebGpuPoseCoachingComputeEngine,
+  analyzePoseBatchViaWebGpuOrWasm64,
+  type DecodedPoseBatchFrameMetrics,
+  type PoseComputeAcceleratorBackend,
+} from '../gpu/webgpuPoseCoachingCompute';
+
 export interface NormalizedPoint {
   x: number;
   y: number;
@@ -1312,8 +1324,80 @@ export interface PoseProtractorAngles {
   readonly rightHipAngleDeg: number;
   /** 양 어깨선과 양 골반선 사이 상대 비틀림/기울기 차이(도) */
   readonly ribPelvisStackDeltaDeg: number;
+  /** 좌·우 고관절 각도 비대칭 편차(도, 0° = 좌우 대칭) */
+  readonly hipSymmetryDeltaDeg?: number;
+  /** 좌·우 무릎 수평 기울기 편차(도) */
+  readonly kneeSymmetryTiltDeg?: number;
   /** 상단 손들기/어깨 위 제스처 감지 여부 */
   readonly airGestureRaised: boolean;
+}
+
+const SINGLE_POSE_IN_SCRATCH = new Float32Array(POSE_FRAME_INPUT_FLOATS);
+const SINGLE_POSE_OUT_SCRATCH = new Float32Array(POSE_FRAME_OUTPUT_FLOATS);
+
+/**
+ * Packs estimated pose landmarks into a 16-float-per-frame (`4 x vec4<f32>`) contiguous buffer
+ * ready for WebGPU 64-workgroup compute shader or WASM64/WASM32 SIMD128 batch evaluation.
+ */
+export function packPoseLandmarksIntoBuffer(
+  landmarksList: readonly EstimatedPoseLandmarks[],
+  outBuffer?: Float32Array,
+): Float32Array {
+  const n = landmarksList.length;
+  const target =
+    outBuffer && outBuffer.length >= n * POSE_FRAME_INPUT_FLOATS
+      ? outBuffer
+      : new Float32Array(n * POSE_FRAME_INPUT_FLOATS);
+
+  for (let i = 0; i < n; i++) {
+    const lm = landmarksList[i]!;
+    const b = i * POSE_FRAME_INPUT_FLOATS;
+    target[b] = lm.head.x;
+    target[b + 1] = lm.head.y;
+    target[b + 2] = lm.leftShoulder.x;
+    target[b + 3] = lm.leftShoulder.y;
+    target[b + 4] = lm.rightShoulder.x;
+    target[b + 5] = lm.rightShoulder.y;
+    target[b + 6] = lm.spineMid.x;
+    target[b + 7] = lm.spineMid.y;
+    target[b + 8] = lm.leftHip.x;
+    target[b + 9] = lm.leftHip.y;
+    target[b + 10] = lm.rightHip.x;
+    target[b + 11] = lm.rightHip.y;
+    target[b + 12] = lm.leftKnee.x;
+    target[b + 13] = lm.leftKnee.y;
+    target[b + 14] = lm.rightKnee.x;
+    target[b + 15] = lm.rightKnee.y;
+  }
+
+  return target;
+}
+
+/**
+ * Evaluates 1 to 1,024+ landmark frames on the WebGPU 64-workgroup compute pipeline
+ * (`@compute @workgroup_size(64)`), seamlessly falling back to WASM64/WASM32 SIMD128.
+ */
+export async function analyzePoseLandmarksBatchGpuOrWasm(
+  landmarksList: readonly EstimatedPoseLandmarks[],
+  engine?: WebGpuPoseCoachingComputeEngine | null,
+  aspectRatio = POSE_ANALYSIS_WIDTH / POSE_ANALYSIS_HEIGHT,
+): Promise<{
+  readonly decoded: DecodedPoseBatchFrameMetrics[];
+  readonly backend: PoseComputeAcceleratorBackend;
+  readonly elapsedMs: number;
+}> {
+  const packed = packPoseLandmarksIntoBuffer(landmarksList);
+  const res = await analyzePoseBatchViaWebGpuOrWasm64({
+    framesIn: packed,
+    frameCount: landmarksList.length,
+    aspectRatio,
+    engine,
+  });
+  return {
+    decoded: res.decoded,
+    backend: res.backend,
+    elapsedMs: res.elapsedMs,
+  };
 }
 
 /**
@@ -1379,48 +1463,43 @@ export function evaluatePoseFramingCalibration(
   };
 }
 
-function interiorJointAngleDeg(
-  a: NormalizedPoint,
-  vertex: NormalizedPoint,
-  c: NormalizedPoint,
-): number {
-  const v1x = a.x - vertex.x;
-  const v1y = a.y - vertex.y;
-  const v2x = c.x - vertex.x;
-  const v2y = c.y - vertex.y;
-  const n1 = Math.hypot(v1x, v1y);
-  const n2 = Math.hypot(v2x, v2y);
-  if (n1 < 1e-5 || n2 < 1e-5) return 180;
-  const cos = clamp((v1x * v2x + v1y * v2y) / (n1 * n2), -1, 1);
-  return round1((Math.acos(cos) * 180) / Math.PI);
-}
-
 /**
- * Compute biomechanical joint protractor angles from estimated landmarks.
+ * Compute biomechanical joint protractor angles and bilateral symmetry deviations
+ * via the zero-allocation WASM64/WASM32 SIMD128 pose kernel (`pf_pose_analyze_batch_v1`).
  */
 export function computePoseProtractorAngles(
   landmarks: EstimatedPoseLandmarks,
   metrics: PoseSymmetryMetrics,
 ): PoseProtractorAngles {
-  const shMidX = (landmarks.leftShoulder.x + landmarks.rightShoulder.x) / 2;
-  const shMidY = (landmarks.leftShoulder.y + landmarks.rightShoulder.y) / 2;
-  const hipMidX = (landmarks.leftHip.x + landmarks.rightHip.x) / 2;
-  const hipMidY = (landmarks.leftHip.y + landmarks.rightHip.y) / 2;
+  SINGLE_POSE_IN_SCRATCH[0] = landmarks.head.x;
+  SINGLE_POSE_IN_SCRATCH[1] = landmarks.head.y;
+  SINGLE_POSE_IN_SCRATCH[2] = landmarks.leftShoulder.x;
+  SINGLE_POSE_IN_SCRATCH[3] = landmarks.leftShoulder.y;
+  SINGLE_POSE_IN_SCRATCH[4] = landmarks.rightShoulder.x;
+  SINGLE_POSE_IN_SCRATCH[5] = landmarks.rightShoulder.y;
+  SINGLE_POSE_IN_SCRATCH[6] = landmarks.spineMid.x;
+  SINGLE_POSE_IN_SCRATCH[7] = landmarks.spineMid.y;
+  SINGLE_POSE_IN_SCRATCH[8] = landmarks.leftHip.x;
+  SINGLE_POSE_IN_SCRATCH[9] = landmarks.leftHip.y;
+  SINGLE_POSE_IN_SCRATCH[10] = landmarks.rightHip.x;
+  SINGLE_POSE_IN_SCRATCH[11] = landmarks.rightHip.y;
+  SINGLE_POSE_IN_SCRATCH[12] = landmarks.leftKnee.x;
+  SINGLE_POSE_IN_SCRATCH[13] = landmarks.leftKnee.y;
+  SINGLE_POSE_IN_SCRATCH[14] = landmarks.rightKnee.x;
+  SINGLE_POSE_IN_SCRATCH[15] = landmarks.rightKnee.y;
 
-  const dy = Math.max(0.05, hipMidY - shMidY);
-  const dx = hipMidX - shMidX;
-  const spineVerticalDeg = round1(Math.abs((Math.atan2(dx, dy) * 180) / Math.PI));
+  const { metrics: out } = analyzePoseBatchViaWasm64(
+    SINGLE_POSE_IN_SCRATCH,
+    1,
+    SINGLE_POSE_OUT_SCRATCH,
+    POSE_ANALYSIS_WIDTH / POSE_ANALYSIS_HEIGHT,
+  );
 
-  const leftHipAngleDeg = interiorJointAngleDeg(
-    landmarks.leftShoulder,
-    landmarks.leftHip,
-    landmarks.leftKnee,
-  );
-  const rightHipAngleDeg = interiorJointAngleDeg(
-    landmarks.rightShoulder,
-    landmarks.rightHip,
-    landmarks.rightKnee,
-  );
+  const spineVerticalDeg = round1(out[3]!);
+  const leftHipAngleDeg = round1(out[4]!);
+  const rightHipAngleDeg = round1(out[5]!);
+  const hipSymmetryDeltaDeg = round1(out[6]!);
+  const kneeSymmetryTiltDeg = round1(out[8]!);
   const ribPelvisStackDeltaDeg = round1(
     Math.abs(metrics.shoulderTiltDeg - metrics.pelvisTiltDeg),
   );
@@ -1428,7 +1507,8 @@ export function computePoseProtractorAngles(
   // Air-gesture trigger when head/upper contour rises high into top activation zone with strong confidence
   const airGestureRaised =
     landmarks.coverageRatio >= 0.05 &&
-    (landmarks.leftShoulder.y < 0.19 ||
+    (out[10]! >= 0.5 ||
+      landmarks.leftShoulder.y < 0.19 ||
       landmarks.rightShoulder.y < 0.19 ||
       Math.abs(metrics.shoulderTiltDeg) >= 13.5);
 
@@ -1437,6 +1517,8 @@ export function computePoseProtractorAngles(
     leftHipAngleDeg,
     rightHipAngleDeg,
     ribPelvisStackDeltaDeg,
+    hipSymmetryDeltaDeg,
+    kneeSymmetryTiltDeg,
     airGestureRaised,
   };
 }

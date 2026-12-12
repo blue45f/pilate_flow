@@ -21,7 +21,9 @@
     "preview": "vite preview",
     "test": "node --test src/booking-core/test/booking-engine.test.mjs src/utils/recurrence/test/pilates-recurrence.test.mjs && vitest run",
     "test:watch": "vitest",
-    "test:deploy": "node --test scripts/check-pwa-build.node-test.mjs scripts/deploy-universal.node-test.mjs scripts/setup-deploy-auth.node-test.mjs scripts/firebase-local.node-test.mjs scripts/deploy-cloud.node-test.mjs",
+    "test:deploy": "node --test scripts/check-pwa-build.node-test.mjs scripts/deploy-universal.node-test.mjs scripts/setup-deploy-auth.node-test.mjs scripts/firebase-local.node-test.mjs scripts/deploy-cloud.node-test.mjs scripts/bootstrap-gcp-wif-and-wal.node-test.mjs scripts/release-preflight-check.node-test.mjs scripts/bench-studio-performance.node-test.mjs",
+    "bench:perf": "node scripts/bench-studio-performance.mjs",
+    "blender:apparatus": "python3 scripts/blender_mcp_atelier_apparatus.py -- --output-dir public/models/atelier",
     "check:motion-study": "node scripts/generate-motion-study-ledger.mjs --check && node --test scripts/generate-motion-study-ledger.node-test.mjs",
     "check:pwa": "node scripts/check-pwa-build.mjs",
     "check:secrets": "node --test scripts/check-secrets.node-test.mjs && node scripts/check-secrets.mjs",
@@ -39,7 +41,15 @@
     "deploy:verify": "node scripts/deploy-universal.mjs --verify-live",
     "deploy:rollback": "node scripts/deploy-universal.mjs --rollback",
     "deploy:cloud": "node scripts/deploy-cloud.mjs",
-    "deploy:cloud:status": "node scripts/deploy-cloud.mjs --status"
+    "deploy:cloud:status": "node scripts/deploy-cloud.mjs --status",
+    "deploy:rust:cloudrun": "node scripts/deploy-rust-cloudrun.mjs",
+    "deploy:rust:doctor": "node scripts/deploy-rust-cloudrun.mjs --doctor",
+    "deploy:rust:dry-run": "node scripts/deploy-rust-cloudrun.mjs --dry-run",
+    "gcp:wif:doctor": "node scripts/bootstrap-gcp-wif-and-wal.mjs --doctor",
+    "gcp:wif:plan": "node scripts/bootstrap-gcp-wif-and-wal.mjs --plan",
+    "gcp:wif:apply": "node scripts/bootstrap-gcp-wif-and-wal.mjs --apply",
+    "release:check": "node scripts/release-preflight-check.mjs",
+    "release:gates": "node scripts/release-preflight-check.mjs --run-gates"
   },
   "dependencies": {
     "@fontsource/instrument-serif": "^5.3.0",

@@ -1005,6 +1005,8 @@ interface AtlasEverydayCatalogProps {
   onPhotoError: (id: string) => void;
   onLoadMore: () => void;
   getCardState: (exercise: PilatesExercise) => AtlasCatalogCardState;
+  soaTier?: string;
+  soaElapsedMs?: number;
 }
 
 const ATLAS_UNSLOP_CSS = `
@@ -1708,6 +1710,8 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
   onPhotoError,
   onLoadMore,
   getCardState,
+  soaTier,
+  soaElapsedMs,
 }) => {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [quickModal, setQuickModal] = useState<
@@ -1715,6 +1719,29 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
   >(null);
   const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (
+      unifiedScope === 'programs' ||
+      resultCount <= exercises.length ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return;
+    }
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          onLoadMore();
+        }
+      },
+      { rootMargin: '220px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [unifiedScope, resultCount, exercises.length, onLoadMore]);
   const selectedApparatus = CATALOG_APPARATUS_FILTERS.find(
     ({ ids }) => ids.length === equipment.length && ids.every((id) => equipment.includes(id)),
   );
@@ -2098,7 +2125,12 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
 
 
 
-      <div className="flow-atlas__results-bar" data-testid="atlas-results-summary">
+      <div
+        className="flow-atlas__results-bar"
+        data-testid="atlas-results-summary"
+        data-soa-tier={soaTier}
+        data-soa-elapsed-ms={soaElapsedMs}
+      >
         <p aria-live="polite">
           {unifiedScope === 'programs' ? (
             <><strong>{filteredPrograms.length}</strong>개 프로그램</>
@@ -2380,6 +2412,12 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
 
       {unifiedScope !== 'programs' && resultCount > exercises.length ? (
         <div className="flow-atlas__more">
+          <div
+            ref={loadMoreSentinelRef}
+            data-testid="atlas-progressive-sentinel"
+            aria-hidden="true"
+            style={{ height: '1px', width: '100%' }}
+          />
           <p style={{ fontVariantNumeric: 'tabular-nums' }}>
             {exercises.length.toLocaleString('ko-KR')} / {resultCount.toLocaleString('ko-KR')}개
           </p>
@@ -2576,15 +2614,23 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
   }, [unifiedExercises]);
 
   const filterSourceExercises = !showAdvancedTools ? unifiedExercises : exercises;
-  const { filters, setFilters, update, recent, filtered, activeFilterCount, activeFilterChips } =
-    useAtlasFilterEngine({
-      exercises: filterSourceExercises,
-      historyLogs,
-      activeTargetGroupId,
-      exerciseBrowseScope,
-      ownedEquipment,
-      ownedProps,
-    });
+  const {
+    filters,
+    setFilters,
+    update,
+    recent,
+    filtered,
+    soaTelemetry,
+    activeFilterCount,
+    activeFilterChips,
+  } = useAtlasFilterEngine({
+    exercises: filterSourceExercises,
+    historyLogs,
+    activeTargetGroupId,
+    exerciseBrowseScope,
+    ownedEquipment,
+    ownedProps,
+  });
 
   const scopedFiltered = useMemo(() => {
     if (showAdvancedTools || unifiedScope === 'all') return filtered;
@@ -3051,6 +3097,8 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
                 : undefined,
           };
         }}
+        soaTier={soaTelemetry.tier}
+        soaElapsedMs={soaTelemetry.elapsedMs}
       />
     );
   }

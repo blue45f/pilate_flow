@@ -1,4 +1,4 @@
-name: Production Checks & Approved Manual Deployment (Firebase Hosting · pilates-flow-atelier)
+name: Production Checks & Approved Manual Deployment (Cloud Run Rust + Firebase Hosting · pilates-flow-atelier)
 
 on:
   pull_request:
@@ -14,9 +14,27 @@ on:
         required: false
         default: false
         type: boolean
+      deploy_rust_cloud_run:
+        description: 'crates/pilates-rust-server Cloud Run (asia-northeast3) 자동 빌드·배포 실행 (기본값 false)'
+        required: false
+        default: false
+        type: boolean
+      wal_gcs_bucket:
+        description: '선택: Cloud Run Gen2 GCS FUSE 영구 WAL 스냅샷 버킷 이름 (미입력 시 vars.PILATES_WAL_GCS_BUCKET 사용)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
+
+env:
+  GCP_PROJECT_ID: deskcloud-fleet-auth
+  GCP_REGION: asia-northeast3
+  CLOUD_RUN_SERVICE: pilates-rust-server
+  ARTIFACT_REPO: pilates-flow
+  FIREBASE_HOSTING_SITE: pilates-flow-atelier
+  CARGO_TERM_COLOR: always
 
 jobs:
   verify-and-build:
@@ -40,11 +58,17 @@ jobs:
           node-version: "22"
           cache: "pnpm"
 
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run secrets, motion-study & deployment orchestrator unit guards
-        run: pnpm check:secrets && pnpm check:motion-study && pnpm test:deploy && pnpm test:motion-artwork
+      - name: Run secrets, motion-study, Cloud Run rewrite doctor & deployment orchestrator unit guards
+        run: pnpm check:secrets && pnpm check:motion-study && pnpm deploy:rust:doctor && pnpm test:deploy && pnpm test:motion-artwork
+
+      - name: Run Rust workspace unit tests (pilates-rust-db, pilates-rust-server, pilates-wasm-core)
+        run: cargo test --workspace
 
       - name: Run ESLint check
         run: pnpm lint
@@ -55,6 +79,8 @@ jobs:
       - name: Run verification & deployment regression suites
         run: >-
           pnpm vitest run
+          src/test/cloudRunWebgpuPoseAndAtlasSoa.test.tsx
+          src/test/cloudRunGroupPoseAndWalBackup.test.tsx
           src/test/stepByStepRedesign.test.tsx
           src/test/uxElevationIteration.test.tsx
           src/test/firstTimeFlowAndRecovery.test.tsx
@@ -134,6 +160,188 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  deploy-rust-cloudrun:
+    name: Deploy Rust WAL-MVCC Server to Cloud Run (Workload Identity or SA Secret)
+    needs: verify-and-build
+    if: >-
+      needs['verify-and-build'].result == 'success' &&
+      github.ref == 'refs/heads/main' &&
+      (
+        (github.event_name == 'workflow_dispatch' && (inputs.deploy_rust_cloud_run == true || inputs.deploy_to_production == true)) ||
+        (github.event_name == 'push' && vars.AUTO_DEPLOY_CLOUD_RUN_ON_MAIN_PUSH == 'true')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: "production-cloudrun-deploy-${{ github.ref }}"
+      cancel-in-progress: false
+    outputs:
+      service_url: ${{ steps.verify-ready.outputs.service_url }}
+      auth_mode: ${{ steps.detect-gcp-auth.outputs.mode }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 22 for service-account JSON/Base64 normalization
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Detect Workload Identity Federation vs GCP Service Account Secret
+        id: detect-gcp-auth
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EXPLICIT_RUST_DEPLOY: ${{ inputs.deploy_rust_cloud_run }}
+          WIF_PROVIDER_SECRET: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_PROVIDER_VAR: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA_SECRET: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          WIF_SA_VAR: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          GCP_SA_KEY_RAW: ${{ secrets.GCP_SA_KEY }}
+          FB_SA_FLEET_RAW: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DESKCLOUD_FLEET_AUTH }}
+          FB_SA_ATELIER_RAW: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_PILATES_FLOW_ATELIER }}
+          FB_SA_DEFAULT_RAW: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          has_val() { [ -n "$(printf '%s' "${1:-}" | tr -d '[:space:]')" ]; }
+
+          WIF_P="${WIF_PROVIDER_SECRET:-${WIF_PROVIDER_VAR:-}}"
+          WIF_S="${WIF_SA_SECRET:-${WIF_SA_VAR:-}}"
+          RAW_SA="${GCP_SA_KEY_RAW:-${FB_SA_FLEET_RAW:-${FB_SA_ATELIER_RAW:-${FB_SA_DEFAULT_RAW:-}}}}"
+
+          if has_val "${WIF_P}" && has_val "${WIF_S}"; then
+            echo "mode=wif" >> "${GITHUB_OUTPUT}"
+            echo "wif_provider=${WIF_P}" >> "${GITHUB_OUTPUT}"
+            echo "wif_sa=${WIF_S}" >> "${GITHUB_OUTPUT}"
+            echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+            echo "Selected GCP auth: Keyless Workload Identity Federation (OIDC)."
+          elif has_val "${RAW_SA}"; then
+            SA_FILE="$(mktemp)"
+            chmod 600 "${SA_FILE}"
+            RAW_SA="${RAW_SA}" SA_FILE="${SA_FILE}" node --input-type=module -e '
+              import { writeFileSync } from "node:fs";
+              import { parseServiceAccountJsonString } from "./scripts/deploy-universal.mjs";
+              const parsed = parseServiceAccountJsonString(process.env.RAW_SA || "");
+              if (!parsed) {
+                console.error("::error::Configured GCP/Firebase service account secret is neither valid JSON nor Base64 service_account JSON.");
+                process.exit(1);
+              }
+              writeFileSync(process.env.SA_FILE, parsed.normalizedJson, { mode: 0o600 });
+            '
+            echo "mode=service_account" >> "${GITHUB_OUTPUT}"
+            echo "sa_file=${SA_FILE}" >> "${GITHUB_OUTPUT}"
+            echo "should_deploy=true" >> "${GITHUB_OUTPUT}"
+            echo "Selected GCP auth: Normalized Service Account JSON secret."
+          else
+            echo "mode=none" >> "${GITHUB_OUTPUT}"
+            echo "should_deploy=false" >> "${GITHUB_OUTPUT}"
+            if [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${EXPLICIT_RUST_DEPLOY}" = "true" ]; then
+              echo "::error::Cloud Run deployment requested (deploy_rust_cloud_run=true), but neither Workload Identity (GCP_WORKLOAD_IDENTITY_PROVIDER + GCP_SERVICE_ACCOUNT) nor GCP_SA_KEY / FIREBASE_SERVICE_ACCOUNT is configured."
+              exit 1
+            fi
+            echo "::warning::No GCP credentials configured for Cloud Run deployment; skipping cleanly."
+          fi
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation (OIDC)
+        if: steps.detect-gcp-auth.outputs.mode == 'wif'
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ steps.detect-gcp-auth.outputs.wif_provider }}
+          service_account: ${{ steps.detect-gcp-auth.outputs.wif_sa }}
+
+      - name: Authenticate to Google Cloud via Service Account Secret
+        if: steps.detect-gcp-auth.outputs.mode == 'service_account'
+        run: |
+          set -euo pipefail
+          gcloud auth activate-service-account --key-file="${{ steps.detect-gcp-auth.outputs.sa_file }}" --project="${GCP_PROJECT_ID}"
+
+      - name: Setup Google Cloud SDK
+        if: steps.detect-gcp-auth.outputs.should_deploy == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Ensure Artifact Registry repository exists in asia-northeast3
+        if: steps.detect-gcp-auth.outputs.should_deploy == 'true'
+        run: |
+          set -euo pipefail
+          if ! gcloud artifacts repositories describe "${ARTIFACT_REPO}" \
+            --project="${GCP_PROJECT_ID}" \
+            --location="${GCP_REGION}" >/dev/null 2>&1; then
+            gcloud artifacts repositories create "${ARTIFACT_REPO}" \
+              --project="${GCP_PROJECT_ID}" \
+              --location="${GCP_REGION}" \
+              --repository-format=docker \
+              --quiet || true
+          fi
+
+      - name: Submit Cloud Build & Deploy pilates-rust-server to Cloud Run
+        if: steps.detect-gcp-auth.outputs.should_deploy == 'true'
+        env:
+          INPUT_WAL_BUCKET: ${{ inputs.wal_gcs_bucket }}
+          VAR_WAL_BUCKET: ${{ vars.PILATES_WAL_GCS_BUCKET }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA::12}"
+          RAW_BUCKET="${INPUT_WAL_BUCKET:-${VAR_WAL_BUCKET:-}}"
+          WAL_BUCKET="$(printf '%s' "${RAW_BUCKET}" | tr -d '[:space:]')"
+          if [ -n "${WAL_BUCKET}" ] && ! printf '%s' "${WAL_BUCKET}" | grep -Eq '^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$'; then
+            echo "::error::Invalid Cloud Storage bucket name '${WAL_BUCKET}'."
+            exit 1
+          fi
+          gcloud builds submit . \
+            --project="${GCP_PROJECT_ID}" \
+            --config="cloudbuild.rust.yaml" \
+            --substitutions="_REGION=${GCP_REGION},_AR_REPO=${ARTIFACT_REPO},_SERVICE=${CLOUD_RUN_SERVICE},_IMAGE_TAG=${SHORT_SHA},_WAL_GCS_BUCKET=${WAL_BUCKET}"
+
+      - name: Verify live Cloud Run /api/v1/ready & Cache-Control no-store gate
+        id: verify-ready
+        if: steps.detect-gcp-auth.outputs.should_deploy == 'true'
+        run: |
+          set -euo pipefail
+          SERVICE_URL="$(gcloud run services describe "${CLOUD_RUN_SERVICE}" \
+            --project="${GCP_PROJECT_ID}" \
+            --region="${GCP_REGION}" \
+            --format='value(status.url)')"
+          if [ -z "${SERVICE_URL}" ]; then
+            echo "::error::Failed to resolve Cloud Run service URL for ${CLOUD_RUN_SERVICE}."
+            exit 1
+          fi
+          echo "service_url=${SERVICE_URL}" >> "${GITHUB_OUTPUT}"
+
+          READY_URL="${SERVICE_URL%/}/api/v1/ready"
+          HEADERS_FILE="$(mktemp)"
+          BODY_FILE="$(mktemp)"
+          cleanup() {
+            rm -f "${HEADERS_FILE}" "${BODY_FILE}"
+          }
+          trap cleanup EXIT
+
+          for attempt in $(seq 1 12); do
+            : > "${HEADERS_FILE}"
+            : > "${BODY_FILE}"
+            HTTP_CODE="$(curl -sS --max-time 10 -D "${HEADERS_FILE}" -o "${BODY_FILE}" -w '%{http_code}' "${READY_URL}" || echo "000")"
+            CACHE_HDR="$(tr -d '\r' < "${HEADERS_FILE}" | grep -i '^cache-control:' || true)"
+            if [ "${HTTP_CODE}" = "200" ] && printf '%s' "${CACHE_HDR}" | grep -qi 'no-store'; then
+              echo "Verified Cloud Run readiness (${READY_URL} -> HTTP 200, ${CACHE_HDR})."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Cloud Run readiness verification failed for ${READY_URL}."
+          cat "${HEADERS_FILE}" || true
+          cat "${BODY_FILE}" || true
+          exit 1
+
+      - name: Clean temporary service account file
+        if: always() && steps.detect-gcp-auth.outputs.sa_file != ''
+        run: rm -f "${{ steps.detect-gcp-auth.outputs.sa_file }}"
+
   deploy-hosting:
     name: Deploy to Firebase Hosting (pilates-flow-atelier) & Verify Live Hash
     if: >-
@@ -177,12 +385,12 @@ jobs:
 
       - name: Authenticate via Keyless Google Cloud OIDC (Workload Identity Federation)
         id: gcp-wif-auth
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' && vars.GCP_SERVICE_ACCOUNT_EMAIL != '' }}
+        if: ${{ (vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' || secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '') && (vars.GCP_SERVICE_ACCOUNT_EMAIL != '' || secrets.GCP_SERVICE_ACCOUNT != '') }}
         continue-on-error: true
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT_EMAIL }}
           create_credentials_file: true
 
       - name: Deploy to Firebase Hosting & strictly verify live bundle hash + 4 V2 assets
@@ -203,7 +411,7 @@ jobs:
           RESOLVED_SA="${FIREBASE_SERVICE_ACCOUNT:-${FIREBASE_SERVICE_ACCOUNT_PILATES_FLOW_ATELIER:-${FIREBASE_SERVICE_ACCOUNT_DESKCLOUD_FLEET_AUTH:-${GCP_SA_KEY:-}}}}"
 
           if [ -n "${WIF_CRED_FILE:-}" ] && [ -f "$WIF_CRED_FILE" ]; then
-            echo "🔐 Deploying via Keyless Google Cloud OIDC (Workload Identity Federation)..."
+            echo "Deploying via Keyless Google Cloud OIDC (Workload Identity Federation)..."
             if (
               export GOOGLE_APPLICATION_CREDENTIALS="$WIF_CRED_FILE"
               unset FIREBASE_TOKEN
@@ -243,23 +451,7 @@ jobs:
 
           if [ "$DEPLOYED" != "true" ]; then
             echo "::error::Missing Firebase deployment credentials. Run 'pnpm deploy:auth' locally or configure GCP_WORKLOAD_IDENTITY_PROVIDER / FIREBASE_SERVICE_ACCOUNT / FIREBASE_TOKEN in GitHub Actions."
-            {
-              echo "### ❌ Live Firebase Upload Failed (Missing GitHub Actions Credentials)"
-              echo ""
-              echo "로컬 터미널에서 아래 명령 **한 줄**만 실행하면 로컬 \`.env.deploy.local\`과 GitHub Actions 시크릿·변수가 동시에 동기화됩니다:"
-              echo "\`\`\`bash"
-              echo "pnpm deploy:auth"
-              echo "\`\`\`"
-              echo "또는 저장소 **Settings → Secrets and variables → Actions**에 \`FIREBASE_SERVICE_ACCOUNT\`(JSON 원문/Base64) 또는 \`FIREBASE_TOKEN\`을 추가해 주세요."
-            } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
 
           node scripts/deploy-universal.mjs --verify-live --wait-cdn
-          {
-            echo "### ✅ Deployed & Verified on Firebase Hosting (\`https://pilates-flow-atelier.web.app\`)"
-            echo ""
-            echo "- **Commit**: \`${GITHUB_SHA}\`"
-            echo "- **Trigger**: \`${GITHUB_EVENT_NAME}\`"
-            echo "- **Auth Mode**: \`${AUTH_MODE}\`"
-          } >> "$GITHUB_STEP_SUMMARY"

@@ -7,7 +7,7 @@
  * - Bits  6..8  (3 bits): DifficultyLevel (`1.0`, `1.5`, `2.0`)
  * - Bits  9..15 (7 bits): BodyPosition (`supine`, `prone`, `seated`, `side-lying`, `kneeling`, `quadruped`, `standing`)
  * - Bits 16..20 (5 bits): SpinalPlanes (`neutral`, `flexion`, `extension`, `lateral`, `rotation`)
- * - Bits 21..29 (9 bits): BlockCategory (`warmup`, `footwork`, `core`, `upper-body`, `lower-body`, `bridging`, `extension`, `plank`, `feet-in-straps`, `cooldown`)
+ * - Bits 21..29 (9 bits): BlockCategory (`warmup`, `footwork`, `core`, `upper-body`, `lower-body`, `bridging`, `extension`, `plank`, `feet-in-straps` / `cooldown`)
  * - Bit  30     (1 bit) : `isUnilateral`
  * - Bit  31     (1 bit) : `hasVerifiedVideo`
  */
@@ -29,7 +29,7 @@ export const SOA_APPARATUS_BITS: Readonly<Record<string, number>> = {
   chair: 1 << 3,
   barrel: 1 << 4,
 };
-const SOA_APPARATUS_OTHER = 1 << 5;
+export const SOA_APPARATUS_OTHER = 1 << 5;
 
 export const SOA_LEVEL_BITS: Readonly<Record<DifficultyLevel, number>> = {
   '1.0': 1 << 6,
@@ -75,6 +75,7 @@ export interface UltraFastSoaCatalogIndex {
   readonly size: number;
   readonly masks: Uint32Array;
   readonly durationsSec: Uint16Array;
+  readonly durationsMin: Float32Array;
   readonly bigramPostings: ReadonlyMap<number, Uint16Array>;
   readonly normalizedBlob: readonly string[];
   readonly scratchOut: Uint32Array;
@@ -137,16 +138,18 @@ export function getOrBuildUltraFastSoaIndex(
   const n = exercises.length;
   const masks = new Uint32Array(n);
   const durationsSec = new Uint16Array(n);
+  const durationsMin = new Float32Array(n);
   const normalizedBlob: string[] = new Array(n);
   const tempPostings = new Map<number, number[]>();
 
   for (let i = 0; i < n; i++) {
     const ex = exercises[i]!;
     masks[i] = packExerciseBitmask(ex);
+    durationsMin[i] = ex.defaultDurationMin;
     durationsSec[i] = Math.max(30, Math.round((ex.defaultDurationMin || 3) * 60));
 
     const text = normalizeSearchToken(
-      `${ex.nameKo} ${ex.nameEn} ${ex.apparatus} ${ex.springs} ${ex.targetMuscles.join(' ')}`,
+      `${ex.nameKo} ${ex.nameEn} ${ex.apparatus} ${ex.springs} ${ex.targetMuscles.join(' ')} ${ex.cues.join(' ')}`,
     );
     normalizedBlob[i] = text;
 
@@ -179,10 +182,11 @@ export function getOrBuildUltraFastSoaIndex(
     size: n,
     masks,
     durationsSec,
+    durationsMin,
     bigramPostings,
     normalizedBlob,
     scratchOut: new Uint32Array(Math.max(1, n)),
-    memoryBytes: masks.byteLength + durationsSec.byteLength + postingBytes,
+    memoryBytes: masks.byteLength + durationsSec.byteLength + durationsMin.byteLength + postingBytes,
   };
 
   INDEX_CACHE.set(exercises, built);
@@ -232,7 +236,6 @@ export function queryExercisesViaUltraFastSoa<T extends PilatesExercise>(
 
   const rawQuery = filter.query ? normalizeSearchToken(filter.query) : '';
 
-  // Fast path 1: multi-character text query -> intersect rarest 2-gram posting lists first!
   if (rawQuery.length >= 2) {
     const tokens = rawQuery.split(' ').filter(Boolean);
     let rarestPosting: Uint16Array | null = null;
@@ -304,7 +307,6 @@ export function queryExercisesViaUltraFastSoa<T extends PilatesExercise>(
     }
   }
 
-  // Fast path 2: WASM64 / WASM32 SIMD branchless bitmask sweep across all 3,008 masks
   const bitmaskRes = filterSoaBitmaskViaWasm64(
     index.masks,
     requiredAll,

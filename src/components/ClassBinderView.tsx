@@ -116,6 +116,8 @@ import {
   buildAdaptiveNextClassDraft,
   type AdaptiveNextClassPrescription,
 } from '../utils/historyAdaptiveBridge';
+import { loadGroupObservationLocalHistory } from '../utils/groupSessionSummaryNote';
+import { GroupObservationHistoryPanel } from './GroupObservationHistoryPanel';
 import type { TeachingLogContext } from './LogSessionModal';
 import '../styles/design-tokens.css';
 import '../styles/teaching.css';
@@ -462,6 +464,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const [qrShareSequence, setQrShareSequence] = useState<SavedSequence | null>(null);
   const [showBinderCueSheet, setShowBinderCueSheet] = useState(false);
   const [showBinderVisual3dSheet, setShowBinderVisual3dSheet] = useState(true);
+  const [groupObsDrawerOpen, setGroupObsDrawerOpen] = useState(
+    () => loadGroupObservationLocalHistory().length > 0,
+  );
   const [reopenedHistoryId, setReopenedHistoryId] = useState<string | null>(null);
   const savedSearchInputRef = useRef<HTMLInputElement | null>(null);
   const historySearchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1332,12 +1337,48 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       )}
       {view === 'history' && historyCopyError && <PfFormError>{historyCopyError}</PfFormError>}
       {view === 'history' && (
-        <details className="pf-detail-progressive-drawer" style={{ marginBottom: '12px' }}>
-          <summary>
-            <span>기구별 스프링·셋업 가이드 펼쳐보기 (선택)</span>
-          </summary>
-          <ApparatusVisualGuideRibbon activeApparatusId="reformer" mode="binder" />
-        </details>
+        <>
+          <details className="pf-detail-progressive-drawer" style={{ marginBottom: '12px' }}>
+            <summary>
+              <span>기구별 스프링·셋업 가이드 펼쳐보기 (선택)</span>
+            </summary>
+            <ApparatusVisualGuideRibbon activeApparatusId="reformer" mode="binder" />
+          </details>
+          <details
+            className="pf-detail-progressive-drawer"
+            data-testid="binder-group-observation-drawer"
+            open={groupObsDrawerOpen}
+            onToggle={(e) => setGroupObsDrawerOpen(e.currentTarget.open)}
+            style={{ marginBottom: '12px' }}
+          >
+            <summary data-testid="binder-group-observation-summary">
+              <span>그룹 기구별 정렬 관찰 노트 · 이전 세션 균형 점수 비교 열기</span>
+            </summary>
+            {groupObsDrawerOpen && (
+              <GroupObservationHistoryPanel
+                onApplyMemoToWorkbench={(memoLine) => {
+                  const cur = usePilatesStore.getState();
+                  const firstExerciseIdx = cur.activeSteps.findIndex((s) => !isRestStep(s));
+                  if (firstExerciseIdx >= 0) {
+                    const updatedSteps = cur.activeSteps.map((s, idx) => {
+                      if (idx !== firstExerciseIdx) return s;
+                      const prevNote = (s.instructorNote ?? '').trim();
+                      const nextNote = prevNote ? `${prevNote}\n${memoLine}` : memoLine;
+                      return { ...s, instructorNote: nextNote };
+                    });
+                    usePilatesStore.setState({ activeSteps: updatedSteps });
+                  } else {
+                    const prevSub = (cur.activeSubtitle ?? '').trim();
+                    usePilatesStore.setState({
+                      activeSubtitle: prevSub ? `${prevSub} · ${memoLine}` : memoLine,
+                    });
+                  }
+                  setMessage('그룹 정렬 관찰 우선 티칭 포인트를 현재 수업 초안 메모에 반영했습니다.');
+                }}
+              />
+            )}
+          </details>
+        </>
       )}
       {view === 'saved' ? (
         <>

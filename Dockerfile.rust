@@ -1,14 +1,25 @@
-# Ultra-Lightweight Pure-Rust WAL-MVCC Backend Container (< 5 MB Distroless Image)
-FROM rust:1.98-slim AS builder
-WORKDIR /app
+# Ultra-Lightweight Pure-Rust WAL-MVCC Backend Container for Google Cloud Run (< 5 MB Distroless nonroot)
+FROM rust:1.85-bookworm AS builder
+WORKDIR /workspace
+
 COPY Cargo.toml ./
 COPY crates ./crates
-RUN cargo build --manifest-path crates/pilates-rust-server/Cargo.toml --release
 
-FROM gcr.io/distroless/cc-debian12
-COPY --from=builder /app/target/release/pilates-rust-server /usr/local/bin/pilates-rust-server
-ENV HOST=0.0.0.0
-ENV PORT=8787
-ENV PILATES_RUST_WAL_PATH=/data/pilates-flow-atelier.wal
-EXPOSE 8787
+ENV CARGO_TERM_COLOR=always \
+    RUSTFLAGS="-C strip=symbols"
+RUN cargo build --release -p pilates-rust-server \
+    && mkdir -p /wal-tmp \
+    && chmod 1777 /wal-tmp
+
+FROM gcr.io/distroless/cc-debian12:nonroot
+COPY --from=builder --chown=65532:65532 /wal-tmp /tmp
+COPY --from=builder /workspace/target/release/pilates-rust-server /usr/local/bin/pilates-rust-server
+
+ENV HOST=0.0.0.0 \
+    PORT=8080 \
+    PILATES_RUST_WAL_PATH=/tmp/pilates-flow-atelier.wal \
+    WAL_PATH=/tmp/pilates-flow-atelier.wal
+
+USER 65532:65532
+EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/pilates-rust-server"]

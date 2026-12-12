@@ -4,6 +4,7 @@ import { useManagedRaf } from '../hooks/useManagedRaf';
 import { MovementDiagramReference } from './MovementDiagramReference';
 import { StudioClinicalBriefCard } from './StudioClinicalBriefCard';
 import { Studio3DMotionHeroCard } from './Studio3DMotionHeroCard';
+import { AtelierGlbApparatusViewport } from './AtelierGlbApparatusViewport';
 import { IntuitiveAnatomyGuideCard } from './IntuitiveAnatomyGuideCard';
 import { ProgressionTreeCard } from './ProgressionTreeCard';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
@@ -997,6 +998,11 @@ const MovementDetails: React.FC<{
           <ExercisePracticeGuide exercise={exercise}>
             <Studio3DMotionHeroCard exercise={exercise} practiceView />
           </ExercisePracticeGuide>
+          <AtelierGlbApparatusViewport
+            exercise={exercise}
+            compact
+            dataTestId="movement-card-atelier-glb-viewport"
+          />
           <div className="button-row pf-unified-preview-cta-row">
             <button
               type="button"

@@ -11,6 +11,7 @@ import { matchesLibraryEquipment } from '../data/libraryEquipmentFilters';
 import { getMotionPatternReferences } from '../data/motionPatternReferences';
 import type {
   BodyPosition,
+  ClassBlockCategory,
   ClassHistoryLog,
   DifficultyLevel,
   FavoriteTag,
@@ -23,6 +24,14 @@ import { getExerciseReviewState } from '../utils/exerciseReview';
 import { isMovementIdeaExercise, readMovementIdeaDraft } from '../utils/movementIdeaDraft';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 import { getRecentlyTaughtExerciseIds } from '../utils/sequenceEngine';
+import {
+  SOA_CATEGORY_BITS,
+  SOA_FLAG_UNILATERAL,
+  SOA_LEVEL_BITS,
+  SOA_POSITION_BITS,
+  getOrBuildUltraFastSoaIndex,
+} from '../utils/ultraFastSoaIndex';
+import { filterSoaBitmaskViaWasm64, type WasmComputeTier } from '../wasm/pilatesWasm64Bridge';
 
 /** Guest key retained for callers that inspect browsing recovery in this tab. */
 export const ATLAS_DISCOVERY_RECOVERY_KEY = workspaceBrowseStorageKey('atlas', null);
@@ -40,6 +49,14 @@ export interface AtlasDiscoveryFilters {
   motionDraft: string;
   props: PropType[];
   hideRecent: boolean;
+}
+
+export interface AtlasSoaFilterTelemetry {
+  readonly elapsedMs: number;
+  readonly candidateCount: number;
+  readonly totalIndexed: number;
+  readonly tier: WasmComputeTier;
+  readonly memoryBytes: number;
 }
 
 export const INITIAL_ATLAS_FILTERS: AtlasDiscoveryFilters = {
@@ -147,70 +164,134 @@ export interface UseAtlasFilterEngineParams {
   ownedProps: readonly PropType[];
 }
 
-export function useAtlasFilterEngine({
-  exercises,
-  historyLogs,
-  activeTargetGroupId,
-  exerciseBrowseScope,
-  ownedEquipment,
-  ownedProps,
-}: UseAtlasFilterEngineParams) {
-  // The old ownerless key is deliberately not migrated: its author is unknown.
-  const [filters, setFilters] = useWorkspaceBrowseState(
-    'atlas',
-    INITIAL_ATLAS_FILTERS,
-    parseAtlasFilters,
-    hasActiveDiscoveryState,
+function runAtlasSoaFilterPass(params: {
+  readonly exercises: readonly PilatesExercise[];
+  readonly filters: AtlasDiscoveryFilters;
+  readonly exerciseBrowseScope: 'all' | 'owned';
+  readonly ownedEquipment: readonly string[];
+  readonly ownedProps: readonly PropType[];
+  readonly recent: ReadonlySet<string>;
+}): { readonly filtered: PilatesExercise[]; readonly soaTelemetry: AtlasSoaFilterTelemetry } {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const { exercises, filters, exerciseBrowseScope, ownedEquipment, ownedProps, recent } = params;
+  const n = exercises.length;
+  if (n === 0) {
+    return {
+      filtered: [],
+      soaTelemetry: {
+        elapsedMs: 0,
+        candidateCount: 0,
+        totalIndexed: 0,
+        tier: 'js-typedarray',
+        memoryBytes: 0,
+      },
+    };
+  }
+
+  const soa = getOrBuildUltraFastSoaIndex(exercises);
+  const hasSearch = Boolean(filters.search.trim());
+  const ownedOnly = exerciseBrowseScope === 'owned';
+
+  // 1. Exact O(1) WASM64/WASM32 Structure-of-Arrays 32-bit bitmask pre-filter (zero false negatives)
+  const requiredAll = filters.sides === 'unilateral' ? SOA_FLAG_UNILATERAL : 0;
+  const categoryMask =
+    filters.block !== 'all'
+      ? (SOA_CATEGORY_BITS[filters.block as ClassBlockCategory] ?? 0)
+      : 0;
+  const levelMask =
+    filters.level !== 'all' ? (SOA_LEVEL_BITS[filters.level as DifficultyLevel] ?? 0) : 0;
+  const positionMask =
+    filters.position !== 'all' ? (SOA_POSITION_BITS[filters.position as BodyPosition] ?? 0) : 0;
+
+  const bitmaskPass = filterSoaBitmaskViaWasm64(
+    soa.masks,
+    requiredAll,
+    categoryMask,
+    levelMask,
+    positionMask,
+    soa.scratchOut,
   );
 
-  const recent = useMemo(
-    () => getRecentlyTaughtExerciseIds(historyLogs as ClassHistoryLog[], 10, activeTargetGroupId),
-    [historyLogs, activeTargetGroupId],
-  );
+    const needsObjectCheck =
+      hasSearch ||
+      ownedOnly ||
+      filters.equipment.length > 0 ||
+      filters.props.length > 0 ||
+      filters.motionDraft !== 'all' ||
+      filters.review !== 'all' ||
+      filters.favorite !== 'all' ||
+      filters.hideRecent ||
+      filters.block === 'feet-in-straps' ||
+      filters.block === 'cooldown';
 
-  const update = useCallback(
-    <K extends keyof AtlasDiscoveryFilters>(key: K, value: AtlasDiscoveryFilters[K]) =>
-      setFilters((previous) => ({ ...previous, [key]: value })),
-    [setFilters],
-  );
+    const ownedEqArr = ownedOnly ? [...ownedEquipment] : [];
+    const ownedPropsArr = ownedOnly ? [...ownedProps] : [];
+    const out: PilatesExercise[] = [];
+    const masks = soa.masks;
+    const durationsMin = soa.durationsMin;
+    const requireBilateral = filters.sides === 'bilateral';
+    const durMode = filters.duration;
 
-  const filtered = useMemo(() => {
-    const hasSearch = Boolean(filters.search.trim());
-    return exercises.filter((exercise) => {
+    for (let k = 0; k < bitmaskPass.count; k++) {
+      const idx = bitmaskPass.indices[k]!;
+      if (requireBilateral && (masks[idx]! & SOA_FLAG_UNILATERAL) !== 0) {
+        continue;
+      }
+      if (durMode !== 'all') {
+        const dMin = durationsMin[idx]!;
+        if (durMode === 'short' && dMin > 3) continue;
+        if (durMode === 'medium' && (dMin <= 3 || dMin > 5)) continue;
+        if (durMode === 'long' && dMin <= 5) continue;
+      }
+
+      const exercise = exercises[idx]!;
+      if (!needsObjectCheck) {
+        out.push(exercise);
+        continue;
+      }
+
+      // Disambiguate shared bit-29 category (`feet-in-straps` vs `cooldown`)
+      if (filters.block !== 'all' && exercise.blockCategory !== filters.block) continue;
+
+      if (filters.hideRecent && recent.has(exercise.id)) continue;
+      if (filters.favorite === 'saved' && exercise.favoriteTag === 'none') continue;
+      if (
+        !['all', 'saved'].includes(filters.favorite) &&
+        exercise.favoriteTag !== filters.favorite
+      ) {
+        continue;
+      }
+      if (filters.review !== 'all' && getExerciseReviewState(exercise) !== filters.review) {
+        continue;
+      }
+
       const equipmentMeta = getExerciseEquipment(exercise);
       if (
+        (ownedOnly || filters.equipment.length > 0 || filters.props.length > 0) &&
         !matchesLibraryEquipment(equipmentMeta, {
           equipment: filters.equipment,
           props: filters.props,
-          ownedOnly: exerciseBrowseScope === 'owned',
-          ownedEquipment: [...ownedEquipment],
-          ownedProps: [...ownedProps],
+          ownedOnly,
+          ownedEquipment: ownedEqArr,
+          ownedProps: ownedPropsArr,
         })
-      )
-        return false;
-      const patterns = hasSearch || filters.motionDraft !== 'all' ? getMotionPatternReferences(exercise.id) : [];
+      ) {
+        continue;
+      }
+
+      const patterns =
+        hasSearch || filters.motionDraft !== 'all'
+          ? getMotionPatternReferences(exercise.id)
+          : [];
       const hasProposal = patterns.length > 0;
-      if (filters.motionDraft === 'proposal' && !hasProposal) return false;
-      if (filters.motionDraft === 'none' && hasProposal) return false;
-      if (filters.block !== 'all' && exercise.blockCategory !== filters.block) return false;
-      if (filters.position !== 'all' && exercise.bodyPosition !== filters.position) return false;
-      if (filters.level !== 'all' && exercise.level !== filters.level) return false;
-      if (filters.review !== 'all' && getExerciseReviewState(exercise) !== filters.review)
-        return false;
-      if (filters.favorite === 'saved' && exercise.favoriteTag === 'none') return false;
-      if (!['all', 'saved'].includes(filters.favorite) && exercise.favoriteTag !== filters.favorite)
-        return false;
-      if (filters.hideRecent && recent.has(exercise.id)) return false;
-      if (filters.duration === 'short' && exercise.defaultDurationMin > 3) return false;
-      if (
-        filters.duration === 'medium' &&
-        (exercise.defaultDurationMin <= 3 || exercise.defaultDurationMin > 5)
-      )
-        return false;
-      if (filters.duration === 'long' && exercise.defaultDurationMin <= 5) return false;
-      if (filters.sides === 'unilateral' && !exercise.isUnilateral) return false;
-      if (filters.sides === 'bilateral' && exercise.isUnilateral) return false;
-      if (!hasSearch) return true;
+      if (filters.motionDraft === 'proposal' && !hasProposal) continue;
+      if (filters.motionDraft === 'none' && hasProposal) continue;
+
+      if (!hasSearch) {
+        out.push(exercise);
+        continue;
+      }
+
       const blockMeta = CANONICAL_BLOCKS.find((item) => item.category === exercise.blockCategory);
       const ideaDraft = isMovementIdeaExercise(exercise) ? readMovementIdeaDraft(exercise) : null;
       const kinesiology = analyzeExerciseKinesiology(exercise);
@@ -251,9 +332,62 @@ export function useAtlasFilterEngine({
         exercise.sourceReference?.publisher ?? '',
         ...patterns.flatMap((pattern) => [pattern.title, pattern.variant, pattern.context]),
       ];
-      return matchesDiscoverySearch(fields, filters.search, detailFields);
-    });
-  }, [exercises, filters, exerciseBrowseScope, ownedEquipment, ownedProps, recent]);
+      if (matchesDiscoverySearch(fields, filters.search, detailFields)) {
+        out.push(exercise);
+      }
+    }
+
+  const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+  return {
+    filtered: out,
+    soaTelemetry: {
+      elapsedMs: Math.round(elapsed * 1000) / 1000,
+      candidateCount: bitmaskPass.count,
+      totalIndexed: n,
+      tier: bitmaskPass.tier,
+      memoryBytes: soa.memoryBytes,
+    },
+  };
+}
+
+export function useAtlasFilterEngine({
+  exercises,
+  historyLogs,
+  activeTargetGroupId,
+  exerciseBrowseScope,
+  ownedEquipment,
+  ownedProps,
+}: UseAtlasFilterEngineParams) {
+  const [filters, setFilters] = useWorkspaceBrowseState(
+    'atlas',
+    INITIAL_ATLAS_FILTERS,
+    parseAtlasFilters,
+    hasActiveDiscoveryState,
+  );
+
+  const recent = useMemo(
+    () => getRecentlyTaughtExerciseIds(historyLogs as ClassHistoryLog[], 10, activeTargetGroupId),
+    [historyLogs, activeTargetGroupId],
+  );
+
+  const update = useCallback(
+    <K extends keyof AtlasDiscoveryFilters>(key: K, value: AtlasDiscoveryFilters[K]) =>
+      setFilters((previous) => ({ ...previous, [key]: value })),
+    [setFilters],
+  );
+
+  const filterComputation = useMemo(
+    () =>
+      runAtlasSoaFilterPass({
+        exercises,
+        filters,
+        exerciseBrowseScope,
+        ownedEquipment,
+        ownedProps,
+        recent,
+      }),
+    [exercises, filters, exerciseBrowseScope, ownedEquipment, ownedProps, recent],
+  );
 
   const activeFilterCount = Object.entries(filters).reduce(
     (total, [key, value]) =>
@@ -383,7 +517,8 @@ export function useAtlasFilterEngine({
     setFilters,
     update,
     recent,
-    filtered,
+    filtered: filterComputation.filtered,
+    soaTelemetry: filterComputation.soaTelemetry,
     activeFilterCount,
     activeFilterChips,
   };

@@ -1,0 +1,94 @@
+substitutions:
+  _REGION: asia-northeast3
+  _AR_REPO: pilates-flow
+  _SERVICE: pilates-rust-server
+  _IMAGE_TAG: latest
+  _WAL_PATH: /tmp/pilates-flow-atelier.wal
+  _WAL_SNAPSHOT_DIR: /mnt/wal-archive
+  _WAL_COMPACT_INTERVAL_SEC: "300"
+  _WAL_GCS_BUCKET: ""
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: "1800s"
+
+steps:
+  - id: pull-cache
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        docker pull "${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:latest" || true
+
+  - id: build-rust-image
+    name: gcr.io/cloud-builders/docker
+    waitFor:
+      - pull-cache
+    env:
+      - DOCKER_BUILDKIT=1
+    args:
+      - build
+      - --file=Dockerfile.rust
+      - --cache-from=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:latest
+      - --build-arg=BUILDKIT_INLINE_CACHE=1
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${_IMAGE_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:latest
+      - .
+
+  - id: push-rust-image
+    name: gcr.io/cloud-builders/docker
+    waitFor:
+      - build-rust-image
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}
+
+  - id: deploy-cloud-run
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor:
+      - push-rust-image
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        BUCKET="${_WAL_GCS_BUCKET}"
+        ENV_VARS="WAL_PATH=${_WAL_PATH},PILATES_RUST_WAL_PATH=${_WAL_PATH},PILATES_WAL_COMPACT_INTERVAL_SEC=${_WAL_COMPACT_INTERVAL_SEC}"
+        VOL_FLAGS=("--execution-environment=gen2")
+
+        if [[ -n "$${BUCKET}" ]]; then
+          VOL_FLAGS+=(
+            "--add-volume=name=wal-gcs,type=cloud-storage,bucket=$${BUCKET}"
+            "--add-volume-mount=volume=wal-gcs,mount-path=${_WAL_SNAPSHOT_DIR}"
+          )
+          ENV_VARS="$${ENV_VARS},PILATES_WAL_SNAPSHOT_DIR=${_WAL_SNAPSHOT_DIR}"
+        else
+          VOL_FLAGS+=(
+            "--clear-volume-mounts"
+            "--clear-volumes"
+          )
+          ENV_VARS="$${ENV_VARS},PILATES_WAL_SNAPSHOT_DIR=/tmp/pilates-wal-snapshots"
+        fi
+
+        gcloud run deploy "${_SERVICE}" \
+          --project="${PROJECT_ID}" \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${_IMAGE_TAG}" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --allow-unauthenticated \
+          --memory=256Mi \
+          --cpu=1 \
+          --min-instances=0 \
+          --max-instances=10 \
+          --concurrency=80 \
+          --port=8080 \
+          --set-env-vars="$${ENV_VARS}" \
+          --startup-probe=httpGet.path=/api/v1/ready,httpGet.port=8080,initialDelaySeconds=0,periodSeconds=2,timeoutSeconds=2,failureThreshold=15 \
+          --liveness-probe=httpGet.path=/healthz,httpGet.port=8080,periodSeconds=15,timeoutSeconds=3,failureThreshold=3 \
+          "$${VOL_FLAGS[@]}"
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:${_IMAGE_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/${_SERVICE}:latest

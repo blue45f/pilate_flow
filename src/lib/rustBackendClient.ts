@@ -1,11 +1,12 @@
 /**
- * Hybrid Rust WAL-MVCC Engine Client (`PFWL` v1 Binary Write-Ahead Log + WASM64 IEEE CRC32).
+ * Hybrid Rust WAL-MVCC Engine Client (`PFWL` v1 Binary Write-Ahead Log + Cloud Run `/api/v1` Rewrite).
  *
- * - Zero `localStorage` blocking I/O and zero base64 overhead: maintains a compact binary `Uint8Array`
+ * - Connects seamlessly to same-origin `/api/v1/**` routed by Firebase Hosting to `pilates-rust-server`
+ *   on Google Cloud Run (`asia-northeast3`), with `< 550ms` fast timeout and instant 0ms fallback
+ *   to the in-memory WASM64/WASM32 `PFWL` v1 binary WAL engine when offline.
+ * - Zero web storage blocking I/O and zero base64 overhead: maintains a compact binary `Uint8Array`
  *   ring ledger (`PFWL` 22-byte frame header + UTF-8 JSON payload + WASM64 IEEE 802.3 CRC32 checksum)
  *   identical byte-for-byte to `crates/pilates-rust-db`.
- * - Supports optional same-origin `/api/v1` Rust backend routing when deployed behind a Rust reverse proxy,
- *   while executing with 0ms latency directly in WASM64/WASM32 on serverless Firebase Hosting.
  */
 
 import {
@@ -16,6 +17,13 @@ import {
 } from '../wasm/pilatesWasm64Bridge';
 
 export type RustExecutionMode = 'rust-native-server' | 'rust-wasm-wal-db';
+
+export interface RustBackendTransportConfig {
+  readonly preferRemoteApi: boolean;
+  readonly baseUrl: string;
+  readonly timeoutMs: number;
+  readonly fetchImpl?: typeof fetch;
+}
 
 export interface RustBackendHealth {
   readonly mode: RustExecutionMode;
@@ -81,12 +89,58 @@ let walWriteOffset = 0;
 let walTxCounter = 0;
 const idempotencyMap = new Map<string, RustBookingResponse>();
 
-/** Resets the in-memory binary WAL arena (for deterministic unit tests). */
+function detectDefaultPreferRemoteApi(): boolean {
+  if (typeof window === 'undefined' || typeof location === 'undefined') {
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) {
+    return false;
+  }
+  const host = location.hostname || '';
+  return (
+    host.endsWith('.web.app') ||
+    host.endsWith('.firebaseapp.com') ||
+    host === 'localhost' ||
+    host === '127.0.0.1'
+  );
+}
+
+let transportConfig: RustBackendTransportConfig = {
+  preferRemoteApi: detectDefaultPreferRemoteApi(),
+  baseUrl: '',
+  timeoutMs: 550,
+};
+
+/** Configures same-origin Firebase Hosting `/api/v1` Cloud Run rewrite transport or custom test fetch. */
+export function configureRustBackendTransport(
+  partial: Partial<RustBackendTransportConfig>,
+): RustBackendTransportConfig {
+  transportConfig = {
+    ...transportConfig,
+    ...partial,
+    baseUrl:
+      partial.baseUrl !== undefined
+        ? partial.baseUrl.replace(/\/+$/, '')
+        : transportConfig.baseUrl,
+  };
+  return transportConfig;
+}
+
+export function getRustBackendTransportConfig(): RustBackendTransportConfig {
+  return transportConfig;
+}
+
+/** Resets the in-memory binary WAL arena and transport overrides (for deterministic unit tests). */
 export function resetLocalRustWalForTests(): void {
   walArena = new Uint8Array(MAX_WAL_BUFFER_BYTES);
   walWriteOffset = 0;
   walTxCounter = 0;
   idempotencyMap.clear();
+  transportConfig = {
+    preferRemoteApi: false,
+    baseUrl: '',
+    timeoutMs: 550,
+  };
 }
 
 /** Injects raw bytes at the tail of the WAL arena to test crash / torn-frame recovery parity. */
@@ -94,6 +148,56 @@ export function appendRawBytesToWalForTests(corruptTail: Uint8Array): void {
   if (walWriteOffset + corruptTail.byteLength <= walArena.byteLength) {
     walArena.set(corruptTail, walWriteOffset);
     walWriteOffset += corruptTail.byteLength;
+  }
+}
+
+async function tryCallRemoteRustApi<T>(
+  path: string,
+  init?: RequestInit,
+  forceRemote = false,
+): Promise<{ readonly data: T; readonly endpoint: string } | null> {
+  if (!forceRemote && !transportConfig.preferRemoteApi) {
+    return null;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return null;
+  }
+  const fn = transportConfig.fetchImpl ?? (typeof fetch === 'function' ? fetch : null);
+  if (!fn) {
+    return null;
+  }
+
+  const endpoint = `${transportConfig.baseUrl}${path}`;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller
+    ? setTimeout(() => controller.abort(), Math.max(100, transportConfig.timeoutMs))
+    : null;
+
+  try {
+    const resp = await fn(endpoint, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(init?.headers ?? {}),
+      },
+      signal: controller?.signal,
+    });
+    if (!resp.ok) {
+      return null;
+    }
+    const contentType = resp.headers?.get?.('content-type') ?? 'application/json';
+    if (!contentType.includes('json')) {
+      return null;
+    }
+    const data = (await resp.json()) as T;
+    return { data, endpoint };
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -159,7 +263,6 @@ function appendBinaryWalFrame(
   const frameLen = WAL_HEADER_LEN + payloadBytes.byteLength;
 
   if (walWriteOffset + frameLen > walArena.byteLength) {
-    // Compact ring reset when 256 KB binary arena fills
     walWriteOffset = 0;
   }
 
@@ -187,7 +290,28 @@ function appendBinaryWalFrame(
   };
 }
 
-export async function probeRustBackendHealth(): Promise<RustBackendHealth> {
+export async function probeRustBackendHealth(options?: {
+  readonly tryRemote?: boolean;
+}): Promise<RustBackendHealth> {
+  const remote = await tryCallRemoteRustApi<{
+    status?: string;
+    engine?: string;
+    txRevision?: number;
+    walFrames?: number;
+  }>('/api/v1/health', { method: 'GET' }, Boolean(options?.tryRemote));
+
+  if (remote && (remote.data.status === 'ok' || remote.data.engine)) {
+    const frames = Number(remote.data.walFrames ?? 0);
+    return {
+      mode: 'rust-native-server',
+      engine: remote.data.engine || 'pilates-rust-wal-mvcc',
+      txRevision: Number(remote.data.txRevision ?? 0),
+      walFrames: frames,
+      crcVerifiedFrames: frames,
+      endpoint: remote.endpoint,
+    };
+  }
+
   const stats = readLocalRustWalStats();
   const wasm = getPilatesWasmStatus();
   return {
@@ -207,6 +331,23 @@ export async function commitSequenceToRustDb(seq: RustSequencePayload): Promise<
   readonly mode: RustExecutionMode;
 }> {
   const committed = appendBinaryWalFrame(WalFrameOp.PutSequence, seq);
+  const remote = await tryCallRemoteRustApi<{ id?: string; revision?: number }>(
+    '/api/v1/sequences',
+    {
+      method: 'POST',
+      body: JSON.stringify(seq),
+    },
+  );
+
+  if (remote && remote.data.id) {
+    return {
+      id: remote.data.id,
+      revision: Number(remote.data.revision ?? committed.txRevision),
+      walCrc32Hex: committed.crc32Hex,
+      mode: 'rust-native-server',
+    };
+  }
+
   return {
     id: seq.id,
     revision: committed.txRevision,
@@ -232,7 +373,7 @@ export async function executeBookingViaRustEngine(
     allowWaitlist: req.allowWaitlist ?? true,
   });
 
-  const status: RustBookingResponse['status'] =
+  const localStatus: RustBookingResponse['status'] =
     decision.code === 'CONFIRMED'
       ? 'confirmed'
       : decision.code === 'WAITLISTED'
@@ -246,18 +387,37 @@ export async function executeBookingViaRustEngine(
     memberAlias: req.memberAlias,
     passId: req.passId,
     spotId: req.spotId ?? null,
-    status,
+    status: localStatus,
     decisionCode: decision.code,
   });
 
-  const response: RustBookingResponse = {
-    bookingId: nextId,
-    status,
-    decisionCode: decision.code,
-    revision: committed.txRevision,
-    walCrc32Hex: committed.crc32Hex,
-    mode: 'rust-wasm-wal-db',
-  };
+  const remote = await tryCallRemoteRustApi<{
+    bookingId?: string;
+    status?: 'confirmed' | 'waitlisted' | 'rejected';
+    revision?: number;
+  }>('/api/v1/bookings', {
+    method: 'POST',
+    body: JSON.stringify(req),
+  });
+
+  const response: RustBookingResponse =
+    remote && remote.data.bookingId
+      ? {
+          bookingId: remote.data.bookingId,
+          status: remote.data.status ?? localStatus,
+          decisionCode: decision.code,
+          revision: Number(remote.data.revision ?? committed.txRevision),
+          walCrc32Hex: committed.crc32Hex,
+          mode: 'rust-native-server',
+        }
+      : {
+          bookingId: nextId,
+          status: localStatus,
+          decisionCode: decision.code,
+          revision: committed.txRevision,
+          walCrc32Hex: committed.crc32Hex,
+          mode: 'rust-wasm-wal-db',
+        };
 
   if (req.idempotencyKey) {
     idempotencyMap.set(req.idempotencyKey, response);
@@ -271,6 +431,24 @@ export async function optimizeSpringsViaRustEngine(springs: readonly string[]): 
   readonly afterTransitions: number;
   readonly mode: RustExecutionMode;
 }> {
+  const remote = await tryCallRemoteRustApi<{
+    order?: number[];
+    beforeTransitions?: number;
+    afterTransitions?: number;
+  }>('/api/v1/optimize/springs', {
+    method: 'POST',
+    body: JSON.stringify({ springs }),
+  });
+
+  if (remote && Array.isArray(remote.data.order)) {
+    return {
+      order: remote.data.order,
+      beforeTransitions: Number(remote.data.beforeTransitions ?? 0),
+      afterTransitions: Number(remote.data.afterTransitions ?? 0),
+      mode: 'rust-native-server',
+    };
+  }
+
   const res = optimizeSpringOrderViaWasm64(springs);
   return {
     order: res.order,

@@ -20,6 +20,12 @@ interface PilatesWasmRawExports {
   readonly pf_abi_version: () => number;
   readonly pf_scratch_base: () => AbiPtr;
   readonly pf_scratch_capacity_bytes: () => AbiPtr;
+  readonly pf_pose_analyze_batch_v1?: (
+    frameCount: number,
+    aspectRatio: number,
+    framesInPtr: AbiPtr,
+    metricsOutPtr: AbiPtr,
+  ) => number;
   readonly pf_skin_humanoid_lbs_v1: (
     vertexCount: number,
     jointCount: number,
@@ -104,6 +110,10 @@ export type WasmBookingDecisionCode =
   | 'INSUFFICIENT_CREDITS'
   | 'CAPACITY_EXCEEDED'
   | 'WAITLIST_FULL';
+
+/** Stride constants for batch pose kinematics (`16 x f32` in -> `12 x f32` out per frame). */
+export const POSE_FRAME_INPUT_FLOATS = 16;
+export const POSE_FRAME_OUTPUT_FLOATS = 12;
 
 let activeExports: PilatesWasmRawExports | null = null;
 let activeTier: WasmComputeTier = 'js-typedarray';
@@ -232,10 +242,175 @@ export function initPilatesWasm64Bridge(): Promise<PilatesWasmStatus> {
   return bootPromise;
 }
 
+function interiorAngle2dDeg(
+  ax: number,
+  ay: number,
+  vx: number,
+  vy: number,
+  cx: number,
+  cy: number,
+): number {
+  const v1x = ax - vx;
+  const v1y = ay - vy;
+  const v2x = cx - vx;
+  const v2y = cy - vy;
+  const mag = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+  if (mag < 1e-5) return 180;
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / mag));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/**
+ * Executes zero-allocation batch webcam pose joint angle & bilateral symmetry kinematics
+ * via WASM64/WASM32 (`pf_pose_analyze_v1`) with exact TypedArray fallback parity.
+ *
+ * Input (`frameCount * 16` floats):
+ * `[headX, headY, lsX, lsY, rsX, rsY, smX, smY, lhX, lhY, rhX, rhY, lkX, lkY, rkX, rkY]`
+ *
+ * Output (`frameCount * 12` floats):
+ * `[shoulderTiltDeg, pelvisTiltDeg, midlineOffsetPct, spineVerticalDeg, leftHipAngleDeg,
+ *   rightHipAngleDeg, hipSymmetryDeltaDeg, ribPelvisStackDeltaDeg, kneeSymmetryTiltDeg,
+ *   balanceScore, airGestureRaised, statusCode]`
+ */
+export function analyzePoseBatchViaWasm64(
+  framesIn: Float32Array,
+  frameCount: number,
+  outMetrics?: Float32Array,
+  aspectRatio = 96 / 72,
+): { readonly metrics: Float32Array; readonly tier: WasmComputeTier } {
+  const n = Math.max(0, Math.min(frameCount, Math.floor(framesIn.length / POSE_FRAME_INPUT_FLOATS)));
+  const target =
+    outMetrics && outMetrics.length >= n * POSE_FRAME_OUTPUT_FLOATS
+      ? outMetrics
+      : new Float32Array(n * POSE_FRAME_OUTPUT_FLOATS);
+
+  if (n === 0) {
+    return { metrics: target.subarray(0, 0), tier: activeTier };
+  }
+
+  const aspect = aspectRatio > 0.1 ? aspectRatio : 96 / 72;
+  const inBytes = n * POSE_FRAME_INPUT_FLOATS * 4;
+  const outOff = align16(inBytes);
+  const totalBytes = align16(outOff + n * POSE_FRAME_OUTPUT_FLOATS * 4);
+
+  if (
+    activeExports &&
+    typeof activeExports.pf_pose_analyze_batch_v1 === 'function' &&
+    totalBytes <= activeScratchCapacity
+  ) {
+    const base = activeScratchBase;
+    new Float32Array(activeExports.memory.buffer, base, n * POSE_FRAME_INPUT_FLOATS).set(
+      framesIn.subarray(0, n * POSE_FRAME_INPUT_FLOATS),
+    );
+    const is64 = activeAbiBits === 64;
+    activeExports.pf_pose_analyze_batch_v1(
+      n,
+      aspect,
+      toAbiPtr(base, is64),
+      toAbiPtr(base + outOff, is64),
+    );
+    target.set(
+      new Float32Array(activeExports.memory.buffer, base + outOff, n * POSE_FRAME_OUTPUT_FLOATS),
+      0,
+    );
+    return {
+      metrics: target.subarray(0, n * POSE_FRAME_OUTPUT_FLOATS),
+      tier: activeTier,
+    };
+  }
+
+  const RAD2DEG = 180 / Math.PI;
+  for (let idx = 0; idx < n; idx++) {
+    const bIn = idx * POSE_FRAME_INPUT_FLOATS;
+    const headX = framesIn[bIn]!;
+    const lsX = framesIn[bIn + 2]!;
+    const lsY = framesIn[bIn + 3]!;
+    const rsX = framesIn[bIn + 4]!;
+    const rsY = framesIn[bIn + 5]!;
+    const smX = framesIn[bIn + 6]!;
+    const lhX = framesIn[bIn + 8]!;
+    const lhY = framesIn[bIn + 9]!;
+    const rhX = framesIn[bIn + 10]!;
+    const rhY = framesIn[bIn + 11]!;
+    const lkX = framesIn[bIn + 12]!;
+    const lkY = framesIn[bIn + 13]!;
+    const rkX = framesIn[bIn + 14]!;
+    const rkY = framesIn[bIn + 15]!;
+
+    const shDx = Math.max(0.02, (rsX - lsX) * aspect);
+    const shDy = lsY - rsY;
+    const shoulderTiltDeg = Math.max(-45, Math.min(45, Math.atan2(shDy, shDx) * RAD2DEG));
+
+    const pelDx = Math.max(0.02, (rhX - lhX) * aspect);
+    const pelDy = lhY - rhY;
+    const pelvisTiltDeg = Math.max(-45, Math.min(45, Math.atan2(pelDy, pelDx) * RAD2DEG));
+
+    const kneesCx = (lkX + rkX) * 0.5;
+    const plumbRefX = (headX + kneesCx) * 0.5;
+    const pelvisCx = (lhX + rhX) * 0.5;
+    const bodyWidthRef = Math.max(0.14, rsX - lsX);
+    const signedShift = (pelvisCx - plumbRefX) * 0.72 + (smX - plumbRefX) * 0.28;
+    const midlineOffsetPct = Math.max(-50, Math.min(50, (signedShift / bodyWidthRef) * 100));
+
+    const shMidX = (lsX + rsX) * 0.5;
+    const shMidY = (lsY + rsY) * 0.5;
+    const hipMidY = (lhY + rhY) * 0.5;
+    const spineDy = Math.max(0.05, hipMidY - shMidY);
+    const spineDx = pelvisCx - shMidX;
+    const spineVerticalDeg = Math.abs(Math.atan2(spineDx, spineDy) * RAD2DEG);
+
+    const leftHipAngleDeg = interiorAngle2dDeg(lsX, lsY, lhX, lhY, lkX, lkY);
+    const rightHipAngleDeg = interiorAngle2dDeg(rsX, rsY, rhX, rhY, rkX, rkY);
+    const hipSymmetryDeltaDeg = Math.abs(leftHipAngleDeg - rightHipAngleDeg);
+    const ribPelvisStackDeltaDeg = Math.abs(shoulderTiltDeg - pelvisTiltDeg);
+
+    const kneeDx = Math.max(0.02, Math.abs(rkX - lkX) * aspect);
+    const kneeDy = lkY - rkY;
+    const kneeSymmetryTiltDeg = Math.abs(Math.atan2(kneeDy, kneeDx) * RAD2DEG);
+
+    const absSh = Math.abs(shoulderTiltDeg);
+    const absPel = Math.abs(pelvisTiltDeg);
+    const absMid = Math.abs(midlineOffsetPct);
+    const shPen = Math.max(0, absSh - 0.8) * 4.0;
+    const pelPen = Math.max(0, absPel - 0.8) * 4.2;
+    const midPen = Math.max(0, absMid - 1.5) * 1.8;
+    const balanceScore = Math.max(
+      0,
+      Math.min(100, Math.floor(100 - (shPen + pelPen + midPen) + 0.5)),
+    );
+
+    const airGestureRaised = lsY < 0.19 || rsY < 0.19 || absSh >= 13.5 ? 1 : 0;
+    const statusCode =
+      absSh >= 6.0 || absPel >= 5.5 || absMid >= 11.5 || balanceScore < 68
+        ? 2
+        : absSh >= 2.8 || absPel >= 2.8 || absMid >= 5.0 || balanceScore < 86
+          ? 1
+          : 0;
+
+    const bOut = idx * POSE_FRAME_OUTPUT_FLOATS;
+    target[bOut] = shoulderTiltDeg;
+    target[bOut + 1] = pelvisTiltDeg;
+    target[bOut + 2] = midlineOffsetPct;
+    target[bOut + 3] = spineVerticalDeg;
+    target[bOut + 4] = leftHipAngleDeg;
+    target[bOut + 5] = rightHipAngleDeg;
+    target[bOut + 6] = hipSymmetryDeltaDeg;
+    target[bOut + 7] = ribPelvisStackDeltaDeg;
+    target[bOut + 8] = kneeSymmetryTiltDeg;
+    target[bOut + 9] = balanceScore;
+    target[bOut + 10] = airGestureRaised;
+    target[bOut + 11] = statusCode;
+  }
+
+  return {
+    metrics: target.subarray(0, n * POSE_FRAME_OUTPUT_FLOATS),
+    tier: 'js-typedarray',
+  };
+}
+
 /**
  * Executes 21-bone 4-weight Linear Blend Skinning + inverse-transpose normal transform +
- * quaternion-norm analytical joint volume preservation via WASM64/WASM32 scratch arena
- * (or zero-allocation TypedArray fallback when mesh exceeds 512 KB scratch or WASM is unloaded).
+ * quaternion-norm analytical joint volume preservation via WASM64/WASM32 scratch arena.
  */
 export function skinHumanoidViaWasm64(input: WasmSkinningInput): WasmComputeTier {
   const {
@@ -316,7 +491,6 @@ export function skinHumanoidViaWasm64(input: WasmSkinningInput): WasmComputeTier
     }
   }
 
-  // Zero-allocation TypedArray fallback (exact numerical parity with Rust kernel)
   const maxJoint = jc - 1;
   for (let vi = 0; vi < vc; vi++) {
     const v3 = vi * 3;
@@ -475,10 +649,6 @@ function fnv1aHash32(raw: string): number {
   return hash >>> 0;
 }
 
-/**
- * Forme spring-transition minimizer powered by WASM64 / WASM32 (`pf_optimize_spring_order_v1`).
- * Preserves index `0` (warm-up) and `n - 1` (cool-down) while grouping matching middle spring signatures.
- */
 export function optimizeSpringOrderViaWasm64(
   springSignatures: readonly string[],
 ): WasmSpringOptimizationResult {
@@ -526,7 +696,6 @@ export function optimizeSpringOrderViaWasm64(
     };
   }
 
-  // Exact JS fallback matching Rust bucket ordering
   const firstHash = hashes[0]!;
   const lastHash = hashes[n - 1]!;
   const distinct: number[] = [];
@@ -571,9 +740,6 @@ export function optimizeSpringOrderViaWasm64(
   };
 }
 
-/**
- * Branchless Structure-of-Arrays (SoA) 32-bit bitmask filter via WASM64/WASM32 (`pf_soa_filter_bitmask_v1`).
- */
 export function filterSoaBitmaskViaWasm64(
   masks: Uint32Array,
   requiredAll: number,
@@ -628,7 +794,6 @@ export function filterSoaBitmaskViaWasm64(
   return { indices: target.subarray(0, count), count, tier: 'js-typedarray' };
 }
 
-/** Executes the Rust booking state decision kernel (`pf_booking_decide_v1`). */
 export function decideBookingViaWasm64(params: {
   readonly capacity: number;
   readonly waitCapacity: number;
@@ -687,7 +852,6 @@ const JS_CRC32_TABLE = (() => {
   return table;
 })();
 
-/** Computes IEEE 802.3 CRC32 matching `pilates-rust-db` WAL checksums byte-for-byte. */
 export function computeWalCrc32ViaWasm64(bytes: Uint8Array): number {
   if (activeExports && bytes.byteLength <= activeScratchCapacity) {
     const base = activeScratchBase;

@@ -1,5 +1,5 @@
-import { useEffect, useId } from 'react';
-import { CircleCheck, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { CircleCheck, Database, LogOut, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   bootstrapFirebaseSession,
   FIREBASE_OPERATING_ORIGIN,
@@ -7,6 +7,7 @@ import {
   signOutOfFirebase,
   useFirebaseSession,
 } from '../lib/firebaseSession';
+import { WalBackupAdminCard } from './WalBackupAdminCard';
 import '../styles/firebase-account.css';
 import './CloudSyncPanel.css';
 
@@ -30,10 +31,19 @@ function GoogleMark() {
   );
 }
 
-export function CloudSyncPanel() {
+export interface CloudSyncPanelProps {
+  readonly defaultWalAdminOpen?: boolean;
+  readonly walAdminFetch?: typeof fetch;
+}
+
+export function CloudSyncPanel({
+  defaultWalAdminOpen = false,
+  walAdminFetch,
+}: CloudSyncPanelProps = {}) {
   const session = useFirebaseSession();
   const headingId = useId();
   const privacyId = useId();
+  const [walAdminOpen, setWalAdminOpen] = useState<boolean>(defaultWalAdminOpen);
   const busy = session.operation !== null;
   const unsupportedHost = session.error?.code === 'auth/unsupported-host';
 
@@ -149,6 +159,45 @@ export function CloudSyncPanel() {
         로그아웃해도 계정 자료는 이 브라우저에 보관됩니다. 같은 계정으로 다시 로그인하면 열 수
         있습니다. 브라우저 데이터를 삭제하면 사라질 수 있으니 JSON 백업도 보관하세요.
       </p>
+
+      {!unsupportedHost && (
+        <details
+          data-testid="cloud-sync-wal-admin-drawer"
+          open={walAdminOpen}
+          onToggle={(event) => setWalAdminOpen(event.currentTarget.open)}
+          style={{
+            marginTop: '12px',
+            borderTop: '1px solid rgba(30, 70, 54, 0.14)',
+            paddingTop: '12px',
+          }}
+        >
+          <summary
+            data-testid="cloud-sync-wal-admin-summary"
+            onClick={(event) => {
+              event.preventDefault();
+              setWalAdminOpen((prev) => !prev);
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.875rem',
+              fontWeight: 600,
+              color: '#1E4636',
+              cursor: 'pointer',
+              wordBreak: 'keep-all',
+            }}
+          >
+            <Database size={15} strokeWidth={1.6} aria-hidden="true" />
+            <span>운영 WAL 아카이브 압축 · 복원 관리 (Cloud Run 관리자)</span>
+          </summary>
+          {walAdminOpen && (
+            <div style={{ marginTop: '12px' }}>
+              <WalBackupAdminCard customFetch={walAdminFetch} />
+            </div>
+          )}
+        </details>
+      )}
     </section>
   );
 }

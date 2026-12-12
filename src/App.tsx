@@ -36,6 +36,10 @@ import { SequenceQrImportDialog } from './components/SequenceQrShareDialog';
 import { MobileSubPageBar } from './components/MobileSubPageBar';
 import { MemberDualDisplayStage } from './components/DualScreenNfcPanel';
 import { parseApparatusDeepLink } from './utils/apparatusNfcDeepLink';
+import {
+  resolveGroupSenderLaunchFromSearch,
+  type GroupSenderLaunchParams,
+} from './utils/groupWebRtcSender';
 import { StudioCommandPalette } from './components/StudioCommandPalette';
 import {
   type DecodedSharedSequence,
@@ -66,6 +70,7 @@ import './styles/rea-studio-advancement.css';
 import './styles/mobile-atelier-unslop-flagship.css';
 import './styles/atelier-studio-os-v6.css';
 import './styles/mobile-readability-unslop-v17.css';
+import './styles/calm-atelier-consolidated.css';
 import { createEmptyInstructorStudyState } from './types/instructorStudy';
 import { isMovementIdeaExercise } from './utils/movementIdeaDraft';
 import { cycleWorkspaceLandmark } from './utils/workspaceLandmarkNavigation';
@@ -144,6 +149,11 @@ const LazyMotionCoveragePreviewHarness = lazy(() =>
 const AtelierStudioOsWorkspace = lazy(() =>
   import('./components/AtelierStudioOsWorkspace').then((module) => ({
     default: module.AtelierStudioOsWorkspace,
+  })),
+);
+const MemberGroupFeedSenderView = lazy(() =>
+  import('./components/MemberGroupFeedSenderView').then((module) => ({
+    default: module.MemberGroupFeedSenderView,
   })),
 );
 
@@ -254,7 +264,7 @@ function WorkspaceHeadingFocus({ tab, request }: { tab: ActiveWorkspaceTab; requ
   return null;
 }
 
-export function App() {
+function StudioFullWorkspaceApp() {
   const state = usePilatesStore();
   const initialLaunch = useMemo(
     () =>
@@ -366,6 +376,7 @@ export function App() {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('pf_mc_preview') === '1';
   });
+
   const [memberDisplayRoom, setMemberDisplayRoom] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const parsed = parseApparatusDeepLink(window.location.search);
@@ -645,6 +656,7 @@ export function App() {
       setBackupMessage('백업을 만들 수 없습니다. 브라우저 저장 권한을 확인해 주세요.');
     }
   };
+
   if (memberDisplayRoom) {
     return (
       <MemberDualDisplayStage
@@ -1795,4 +1807,36 @@ export function App() {
       )}
     </div>
   );
+}
+
+export function App() {
+  const [groupSenderLaunch, setGroupSenderLaunch] = useState<GroupSenderLaunchParams | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return resolveGroupSenderLaunchFromSearch(window.location.search);
+  });
+
+  if (groupSenderLaunch) {
+    return (
+      <Suspense
+        fallback={
+          <p className="status" role="status">
+            기구 슬롯 카메라 송출 화면을 준비하고 있어요…
+          </p>
+        }
+      >
+        <MemberGroupFeedSenderView
+          initialStationId={groupSenderLaunch.stationId}
+          initialRoomCode={groupSenderLaunch.roomCode}
+          onExitSender={() => {
+            setGroupSenderLaunch(null);
+            if (typeof window !== 'undefined') {
+              window.history.replaceState(null, '', window.location.pathname);
+            }
+          }}
+        />
+      </Suspense>
+    );
+  }
+
+  return <StudioFullWorkspaceApp />;
 }
