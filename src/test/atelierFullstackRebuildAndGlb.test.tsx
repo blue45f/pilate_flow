@@ -22,6 +22,7 @@ import { GroupStationWorkbenchSetupCard } from '../components/GroupStationWorkbe
 import { StudioFloorLiveTelemetryStrip } from '../components/StudioFloorLiveTelemetryStrip';
 import {
   AtelierGlbApparatusViewport,
+  computeSpringStretchRatio,
   type MinimalThreeRuntime,
 } from '../components/AtelierGlbApparatusViewport';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
@@ -31,7 +32,7 @@ import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
 describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewport', () => {
-  it('parses exported public/models/atelier/pilates_atelier_apparatus_suite.glb cleanly via parseApparatusDynamicGlb', () => {
+  it('parses exported public/models/atelier/pilates_atelier_apparatus_suite.glb cleanly including reformer_springs and barrel_spine_corrector', () => {
     const glbPath = path.join(
       PROJECT_ROOT,
       'public/models/atelier/pilates_atelier_apparatus_suite.glb',
@@ -44,6 +45,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(parsed.nodeNames).toEqual(
       expect.arrayContaining([
         'reformer_frame',
+        'reformer_springs',
         'reformer_carriage',
         'reformer_footbar',
         'cadillac_frame',
@@ -51,15 +53,18 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         'chair_frame',
         'chair_pedal',
         'barrel_ladder',
+        'barrel_spine_corrector',
         'mat_studio',
         'mannequin_porcelain',
       ]),
     );
-    expect(parsed.totalVertices).toBeGreaterThan(1500);
-    expect(parsed.totalTriangles).toBeGreaterThan(1500);
+    expect(parsed.nodes.get('reformer_springs')?.triangleCount).toBeGreaterThan(2000);
+    expect(parsed.nodes.get('barrel_spine_corrector')?.triangleCount).toBeGreaterThan(300);
+    expect(parsed.totalVertices).toBeGreaterThan(4000);
+    expect(parsed.totalTriangles).toBeGreaterThan(4000);
   });
 
-  it('renders AtelierGlbApparatusViewport with real GLB asset, 360 orbit controls, apparatus tabs, and Three.js WebGL bridge', () => {
+  it('renders AtelierGlbApparatusViewport with real GLB asset, helical spring coil stretch, spine corrector tab, and Three.js WebGL bridge', () => {
     const glbPath = path.join(
       PROJECT_ROOT,
       'public/models/atelier/pilates_atelier_apparatus_suite.glb',
@@ -69,6 +74,9 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength),
     );
     const sampleExercise = INITIAL_EXERCISES[0]!;
+
+    expect(computeSpringStretchRatio(0)).toBeCloseTo(1.0, 3);
+    expect(computeSpringStretchRatio(0.42)).toBeGreaterThan(1.75);
 
     const renderSpy = vi.fn();
     class FakeScene {
@@ -131,6 +139,27 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     );
     expect(renderSpy).toHaveBeenCalled();
 
+    const initialStretch = Number(
+      screen.getByTestId('test-glb-viewport-canvas').getAttribute('data-spring-stretch-ratio'),
+    );
+    expect(initialStretch).toBeGreaterThan(1.3);
+
+    fireEvent.change(screen.getByTestId('test-glb-viewport-travel-slider'), {
+      target: { value: '48' },
+    });
+    const stretchedRatio = Number(
+      screen.getByTestId('test-glb-viewport-canvas').getAttribute('data-spring-stretch-ratio'),
+    );
+    expect(stretchedRatio).toBeGreaterThan(initialStretch);
+    expect(screen.getByTestId('test-glb-viewport-hud-readout')).toHaveTextContent('코일 신축 +');
+    expect(screen.getByTestId('test-glb-viewport-hud-readout')).toHaveTextContent('이동 48 cm');
+
+    fireEvent.click(screen.getByTestId('test-glb-viewport-apparatus-spine-corrector'));
+    expect(screen.getByTestId('test-glb-viewport-canvas')).toHaveAttribute(
+      'data-apparatus',
+      'spine-corrector',
+    );
+
     fireEvent.click(screen.getByTestId('test-glb-viewport-apparatus-chair'));
     expect(screen.getByTestId('test-glb-viewport-canvas')).toHaveAttribute(
       'data-apparatus',
@@ -139,11 +168,6 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     fireEvent.click(screen.getByTestId('test-glb-viewport-preset-side'));
     expect(screen.getByTestId('test-glb-viewport-canvas')).toHaveAttribute('data-yaw', '-90');
-
-    fireEvent.change(screen.getByTestId('test-glb-viewport-travel-slider'), {
-      target: { value: '42' },
-    });
-    expect(screen.getByTestId('test-glb-viewport-hud-readout')).toHaveTextContent('이동 42 cm');
   });
 
   it('wires AtelierGlbApparatusViewport into both Movement Detail Card and RealTimeAiCoachStudio', () => {

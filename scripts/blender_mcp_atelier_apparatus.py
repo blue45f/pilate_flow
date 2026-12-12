@@ -179,9 +179,88 @@ class PureGlbMeshBuilder:
                 i3 = i0 + stride
                 self.indices.extend([i0, i3, i2, i0, i2, i1])
 
+    def add_helical_coil_zup(
+        self,
+        x0: float,
+        x1: float,
+        cy: float,
+        cz: float,
+        coil_radius: float = 0.0145,
+        wire_radius: float = 0.0032,
+        turns: int = 9,
+        steps_per_turn: int = 10,
+        radial_seg: int = 6,
+    ) -> None:
+        """Generates a 3D helical spring coil along the +X carriage axis with hook stems."""
+        total_steps = max(8, turns * steps_per_turn)
+        span = x1 - x0
+        if abs(span) < 1e-4:
+            return
+        # End hook stems
+        self.add_tube_zup((x0 - 0.018, cy, cz), (x0, cy, cz), wire_radius * 1.1, wire_radius * 1.1, 8)
+        self.add_tube_zup((x1, cy, cz), (x1 + 0.018, cy, cz), wire_radius * 1.1, wire_radius * 1.1, 8)
+
+        spine: List[Tuple[float, float, float]] = []
+        for step in range(total_steps + 1):
+            u = step / total_steps
+            theta = 2.0 * math.pi * turns * u
+            # Taper coil radius slightly at hooks so ends seat cleanly on springbar
+            envelope = math.sin(math.pi * min(1.0, max(0.0, u))) ** 0.25
+            r_eff = coil_radius * (0.35 + 0.65 * envelope)
+            px = x0 + span * u
+            py = cy + r_eff * math.cos(theta)
+            pz = cz + r_eff * math.sin(theta)
+            spine.append((px, py, pz))
+
+        base = len(self.positions)
+        ring_stride = radial_seg
+        for idx, (px, py, pz) in enumerate(spine):
+            p_prev = spine[max(0, idx - 1)]
+            p_next = spine[min(len(spine) - 1, idx + 1)]
+            tx = p_next[0] - p_prev[0]
+            ty = p_next[1] - p_prev[1]
+            tz = p_next[2] - p_prev[2]
+            tl = math.sqrt(tx * tx + ty * ty + tz * tz) or 1.0
+            tx, ty, tz = tx / tl, ty / tl, tz / tl
+
+            ref = (1.0, 0.0, 0.0) if abs(tx) < 0.85 else (0.0, 0.0, 1.0)
+            nx = ty * ref[2] - tz * ref[1]
+            ny = tz * ref[0] - tx * ref[2]
+            nz = tx * ref[1] - ty * ref[0]
+            nl = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            nx, ny, nz = nx / nl, ny / nl, nz / nl
+
+            bx = ty * nz - tz * ny
+            by = tz * nx - tx * nz
+            bz = tx * ny - ty * nx
+
+            for rs in range(radial_seg):
+                ang = (2.0 * math.pi * rs) / radial_seg
+                ca, sa = math.cos(ang), math.sin(ang)
+                wnx = nx * ca + bx * sa
+                wny = ny * ca + by * sa
+                wnz = nz * ca + bz * sa
+                self.positions.append(
+                    self._zup_to_yup(
+                        px + wnx * wire_radius,
+                        py + wny * wire_radius,
+                        pz + wnz * wire_radius,
+                    )
+                )
+                self.normals.append(self._zup_to_yup(wnx, wny, wnz))
+
+        for step in range(total_steps):
+            r0 = base + step * ring_stride
+            r1 = base + (step + 1) * ring_stride
+            for rs in range(radial_seg):
+                nrs = (rs + 1) % radial_seg
+                a0, a1 = r0 + rs, r0 + nrs
+                b0, b1 = r1 + rs, r1 + nrs
+                self.indices.extend([a0, b0, b1, a0, b1, a1])
+
 
 def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
-    """Writes a standard IEEE-754 glTF 2.0 `.glb` containing all articulated studio nodes + porcelain mannequin."""
+    """Writes a standard IEEE-754 glTF 2.0 `.glb` containing all articulated studio nodes + springs + spine corrector + mannequin."""
     # Node -> list of (material_index, PureGlbMeshBuilder)
     MAT_WOOD = 0
     MAT_LEATHER = 1
@@ -192,8 +271,8 @@ def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
 
     nodes_spec: List[Tuple[str, List[Tuple[int, PureGlbMeshBuilder]], Optional[Dict[str, object]]]] = []
 
-    # 1. reformer_frame
-    rf_wood, rf_chrome, rf_brass = PureGlbMeshBuilder(), PureGlbMeshBuilder(), PureGlbMeshBuilder()
+    # 1. reformer_frame (maple rails, chrome tracks, springbar anchor beam)
+    rf_wood, rf_chrome = PureGlbMeshBuilder(), PureGlbMeshBuilder()
     for y in (-0.31, 0.31):
         rf_wood.add_box_zup((0.0, y, 0.28), (2.34, 0.044, 0.13))
         rf_chrome.add_box_zup((0.0, y * 0.88, 0.27), (2.18, 0.024, 0.03))
@@ -201,9 +280,29 @@ def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
         rf_wood.add_box_zup((x, 0.0, 0.28), (0.05, 0.58, 0.13))
         for y in (-0.29, 0.29):
             rf_wood.add_box_zup((x * 0.94, y, 0.11), (0.07, 0.055, 0.22))
-    for sy in (-0.14, -0.07, 0.0, 0.07, 0.14):
-        rf_brass.add_tube_zup((-0.92, sy, 0.27), (-0.48, sy, 0.27), 0.014, 0.014, 12)
-    nodes_spec.append(("reformer_frame", [(MAT_WOOD, rf_wood), (MAT_CHROME, rf_chrome), (MAT_BRASS, rf_brass)], None))
+    rf_chrome.add_tube_zup((-0.938, -0.27, 0.27), (-0.938, 0.27, 0.27), 0.012, 0.012, 12)
+    nodes_spec.append(("reformer_frame", [(MAT_WOOD, rf_wood), (MAT_CHROME, rf_chrome)], None))
+
+    # 2. reformer_springs (5 dynamic helical spring coils stretching with carriage travel!)
+    rs_brass, rs_chrome = PureGlbMeshBuilder(), PureGlbMeshBuilder()
+    for idx_s, sy in enumerate((-0.14, -0.07, 0.0, 0.07, 0.14)):
+        target_builder = rs_brass if idx_s in (1, 2, 3) else rs_chrome
+        target_builder.add_helical_coil_zup(
+            x0=-0.92,
+            x1=-0.48,
+            cy=sy,
+            cz=0.27,
+            coil_radius=0.0145,
+            wire_radius=0.0033,
+            turns=9,
+            steps_per_turn=9,
+            radial_seg=6,
+        )
+    nodes_spec.append((
+        "reformer_springs",
+        [(MAT_BRASS, rs_brass), (MAT_CHROME, rs_chrome)],
+        {"anchorX": -0.92, "hookRestX": -0.48, "coilCount": 5},
+    ))
 
     # 2. reformer_carriage
     rc_leather, rc_chrome = PureGlbMeshBuilder(), PureGlbMeshBuilder()
@@ -274,6 +373,19 @@ def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
     bl_wood.add_box_zup((0.24, 0.0, 0.24), (0.54, 0.56, 0.42))
     bl_leather.add_ellipsoid_zup((0.24, 0.0, 0.50), (0.30, 0.29, 0.24), 18, 12)
     nodes_spec.append(("barrel_ladder", [(MAT_WOOD, bl_wood), (MAT_LEATHER, bl_leather)], None))
+
+    # 6b. barrel_spine_corrector (Classical Spine Corrector / Step Barrel with curved arc + step lip + brass grab dowels)
+    sc_wood, sc_leather, sc_brass = PureGlbMeshBuilder(), PureGlbMeshBuilder(), PureGlbMeshBuilder()
+    sc_wood.add_box_zup((0.0, 0.0, 0.045), (0.84, 0.48, 0.09))
+    for y in (-0.23, 0.23):
+        sc_wood.add_box_zup((0.14, y, 0.19), (0.52, 0.024, 0.24))
+        sc_wood.add_box_zup((-0.24, y, 0.12), (0.30, 0.024, 0.11))
+    sc_leather.add_ellipsoid_zup((0.15, 0.0, 0.24), (0.28, 0.235, 0.19), 20, 12)
+    sc_leather.add_box_zup((-0.24, 0.0, 0.155), (0.28, 0.45, 0.075))
+    sc_leather.add_tube_zup((-0.11, -0.22, 0.18), (-0.11, 0.22, 0.18), 0.045, 0.045, 14)
+    for y in (-0.255, 0.255):
+        sc_brass.add_tube_zup((0.06, y, 0.21), (0.24, y, 0.21), 0.012, 0.012, 12)
+    nodes_spec.append(("barrel_spine_corrector", [(MAT_WOOD, sc_wood), (MAT_LEATHER, sc_leather), (MAT_BRASS, sc_brass)], None))
 
     mt_leather = PureGlbMeshBuilder()
     mt_leather.add_box_zup((0.0, 0.0, 0.018), (1.88, 0.66, 0.036))
@@ -472,9 +584,11 @@ def build_with_blender_bpy(output_dir: Optional[Path] = None) -> Dict[str, objec
 
     add_box("reformer_frame", (2.34, 0.66, 0.14), (0.0, 0.0, 0.28), "Mat_RockMaple_wood")
     add_box("reformer_carriage", (0.82, 0.56, 0.052), (-0.10, 0.0, 0.355), "Mat_ForestLeather_leather")
+    add_box("reformer_springs", (0.44, 0.30, 0.032), (-0.70, 0.0, 0.27), "Mat_TerracottaSpring_brass")
     add_box("cadillac_frame", (2.12, 0.76, 0.10), (0.0, 1.50, 0.50), "Mat_RockMaple_wood")
     add_box("chair_frame", (0.72, 0.60, 0.54), (-0.60, -1.30, 0.27), "Mat_RockMaple_wood")
     add_box("barrel_ladder", (1.16, 0.62, 0.52), (0.85, -1.30, 0.26), "Mat_ForestLeather_leather")
+    add_box("barrel_spine_corrector", (0.84, 0.48, 0.36), (1.95, -1.30, 0.18), "Mat_ForestLeather_leather")
 
     cam_data = bpy.data.cameras.get("Cam_Editorial55mm") or bpy.data.cameras.new("Cam_Editorial55mm")
     cam_data.lens = 55.0

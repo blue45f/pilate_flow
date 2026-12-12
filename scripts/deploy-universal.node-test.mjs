@@ -18,8 +18,12 @@ import {
   ATELIER_V2_ASSET_PATHS,
   acquireDeployLock,
   buildAugmentedEnv,
+  buildSparkStaticFirebaseConfig,
   computeRecommendedNextCommand,
+  deployFirebaseHostingWithSparkFallback,
   formatDeployDoctorReport,
+  injectFirebaseConfigArg,
+  isCloudRunRewriteUnavailableError,
   isPlaceholderCredentialValue,
   loadLocalDeployEnvMap,
   markReleaseVerifiedLive,
@@ -760,4 +764,72 @@ test('manual rollback refuses to redeploy the live bundle when no older verified
     /No verified local release snapshot/,
   );
   assert.equal(readFileSync(path.join(dist, 'index.html'), 'utf8'), initialHtml);
+});
+
+test('deployFirebaseHostingWithSparkFallback strips Cloud Run rewrites onto an ephemeral config when Cloud Run API is disabled and cleans up cleanly', async (t) => {
+  const tmpRoot = mkdtempSync(path.join(os.tmpdir(), 'pf-spark-fallback-'));
+  t.after(() => rmSync(tmpRoot, { recursive: true, force: true }));
+
+  const canonicalConfig = {
+    hosting: {
+      site: 'pilates-flow-atelier',
+      public: 'dist',
+      rewrites: [
+        {
+          source: '/api/v1/**',
+          run: { serviceId: 'pilates-rust-server', region: 'asia-northeast3' },
+        },
+        { source: '**', destination: '/index.html' },
+      ],
+      headers: [{ source: '/assets/**', headers: [{ key: 'Cache-Control', value: 'public, immutable' }] }],
+    },
+  };
+  writeFileSync(path.join(tmpRoot, 'firebase.json'), JSON.stringify(canonicalConfig, null, 2));
+
+  const stripped = buildSparkStaticFirebaseConfig(canonicalConfig);
+  assert.equal(stripped.hosting.rewrites.length, 1);
+  assert.deepEqual(stripped.hosting.rewrites[0], { source: '**', destination: '/index.html' });
+  assert.equal(
+    isCloudRunRewriteUnavailableError(
+      'HTTP Error: 403, Cloud Run Admin API has not been used in project 1083045258283 before or it is disabled.',
+    ),
+    true,
+  );
+  assert.deepEqual(
+    injectFirebaseConfigArg(['--yes', 'firebase-tools@13.29.1', 'deploy', '--only', 'hosting:pilates-flow-atelier'], '.firebase.spark-hosting.json'),
+    ['--yes', 'firebase-tools@13.29.1', 'deploy', '--config', '.firebase.spark-hosting.json', '--only', 'hosting:pilates-flow-atelier'],
+  );
+
+  const calls = [];
+  let sawTempConfigOnRetry = false;
+  const result = await deployFirebaseHostingWithSparkFallback({
+    label: 'Firebase Hosting (pilates-flow-atelier)',
+    cmd: 'firebase',
+    deployArgs: ['deploy', '--only', 'hosting:pilates-flow-atelier', '--project', 'deskcloud-fleet-auth'],
+    env: {},
+    rootDir: tmpRoot,
+    spawnRunner: async (_label, _cmd, args) => {
+      calls.push(args);
+      if (calls.length === 1) {
+        const e = new Error('Firebase Hosting failed with exit code 1');
+        e.capturedOutput =
+          'Error: HTTP Error: 403, Cloud Run Admin API has not been used in project 1083045258283 before or it is disabled.';
+        throw e;
+      }
+      const ephemeralPath = path.join(tmpRoot, '.firebase.spark-hosting.json');
+      sawTempConfigOnRetry = existsSync(ephemeralPath);
+      const parsedRetry = JSON.parse(readFileSync(ephemeralPath, 'utf8'));
+      assert.equal(parsedRetry.hosting.rewrites.length, 1);
+      return { label: _label, output: 'Deploy complete!' };
+    },
+  });
+
+  assert.equal(result.mode, 'spark-static-fallback');
+  assert.equal(calls.length, 2);
+  assert.equal(sawTempConfigOnRetry, true);
+  assert.equal(existsSync(path.join(tmpRoot, '.firebase.spark-hosting.json')), false);
+  assert.equal(
+    JSON.parse(readFileSync(path.join(tmpRoot, 'firebase.json'), 'utf8')).hosting.rewrites.length,
+    2,
+  );
 });

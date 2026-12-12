@@ -1144,20 +1144,115 @@ function runNodeScript(scriptArgs, env, rootDir = ROOT) {
   });
 }
 
+const CLOUD_RUN_REWRITE_UNAVAILABLE_PATTERNS = [
+  /Cloud Run Admin API has not been used/i,
+  /apis\/api\/run\.googleapis\.com/i,
+  /UREQ_PROJECT_BILLING_NOT_FOUND/i,
+  /Cloud Run service [`'"]?pilates-rust-server[`'"]?.*(?:not found|does not exist)/i,
+  /unable to find Cloud Run service/i,
+  /Failed to find Cloud Run service/i,
+];
+
+export function isCloudRunRewriteUnavailableError(outputText) {
+  if (typeof outputText !== 'string' || !outputText) return false;
+  return CLOUD_RUN_REWRITE_UNAVAILABLE_PATTERNS.some((pattern) => pattern.test(outputText));
+}
+
+export function buildSparkStaticFirebaseConfig(rawFirebaseConfig) {
+  const cloned = JSON.parse(JSON.stringify(rawFirebaseConfig ?? {}));
+  if (cloned?.hosting && Array.isArray(cloned.hosting.rewrites)) {
+    cloned.hosting.rewrites = cloned.hosting.rewrites.filter(
+      (entry) => !(entry && typeof entry === 'object' && 'run' in entry),
+    );
+  }
+  return cloned;
+}
+
+export function injectFirebaseConfigArg(deployArgs, configRelPath) {
+  const idx = deployArgs.indexOf('deploy');
+  if (idx >= 0) {
+    return [
+      ...deployArgs.slice(0, idx + 1),
+      '--config',
+      configRelPath,
+      ...deployArgs.slice(idx + 1),
+    ];
+  }
+  return ['--config', configRelPath, ...deployArgs];
+}
+
 function runSpawnStep(label, cmd, cmdArgs, env, rootDir = ROOT) {
   return new Promise((resolvePromise, rejectPromise) => {
     console.log(`[deploy] Starting: ${label}`);
-    const child = spawn(cmd, cmdArgs, { cwd: rootDir, env, stdio: 'inherit' });
+    const child = spawn(cmd, cmdArgs, { cwd: rootDir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let combined = '';
+    child.stdout?.on('data', (chunk) => {
+      const text = chunk.toString();
+      combined += text;
+      process.stdout.write(chunk);
+    });
+    child.stderr?.on('data', (chunk) => {
+      const text = chunk.toString();
+      combined += text;
+      process.stderr.write(chunk);
+    });
     child.on('error', (err) => rejectPromise(err));
     child.on('close', (code) => {
       if (code === 0) {
         console.log(`[deploy] Completed: ${label}`);
-        resolvePromise(label);
+        resolvePromise({ label, output: combined });
       } else {
-        rejectPromise(new Error(`${label} failed with exit code ${code}`));
+        const err = new Error(`${label} failed with exit code ${code}`);
+        err.capturedOutput = combined;
+        err.exitCode = code;
+        rejectPromise(err);
       }
     });
   });
+}
+
+export async function deployFirebaseHostingWithSparkFallback({
+  label,
+  cmd,
+  deployArgs,
+  env,
+  rootDir = ROOT,
+  spawnRunner = runSpawnStep,
+}) {
+  try {
+    await spawnRunner(label, cmd, deployArgs, env, rootDir);
+    return { mode: 'cloud-run-rewrite' };
+  } catch (err) {
+    const combined = `${err?.capturedOutput ?? ''}\n${err?.message ?? ''}`;
+    const firebaseJsonPath = join(rootDir, 'firebase.json');
+    if (!isCloudRunRewriteUnavailableError(combined) || !existsSync(firebaseJsonPath)) {
+      throw err;
+    }
+    const rawConfig = JSON.parse(readFileSync(firebaseJsonPath, 'utf8'));
+    const hasRunRewrite =
+      Array.isArray(rawConfig?.hosting?.rewrites) &&
+      rawConfig.hosting.rewrites.some((r) => r && typeof r === 'object' && 'run' in r);
+    if (!hasRunRewrite) {
+      throw err;
+    }
+    const sparkRelName = '.firebase.spark-hosting.json';
+    const sparkAbsPath = join(rootDir, sparkRelName);
+    console.warn(
+      '[deploy:spark-fallback] Cloud Run Admin API 또는 pilates-rust-server 서비스 미활성 감지 -> 무료 Spark 호환 정적 PWA + WASM64 로컬 WAL 구성으로 자동 폴백하여 배포를 재개합니다.',
+    );
+    writeFileSync(
+      sparkAbsPath,
+      JSON.stringify(buildSparkStaticFirebaseConfig(rawConfig), null, 2) + '\n',
+      { encoding: 'utf8', mode: 0o600 },
+    );
+    try {
+      const fallbackArgs = injectFirebaseConfigArg(deployArgs, sparkRelName);
+      await spawnRunner(`${label} [Spark Static Fallback]`, cmd, fallbackArgs, env, rootDir);
+      return { mode: 'spark-static-fallback' };
+    } finally {
+      rmSync(sparkAbsPath, { force: true });
+    }
+  }
 }
 
 function resolveFirebaseDeployCommand(execEnv, auth) {
@@ -1345,12 +1440,12 @@ async function runCli() {
       console.log(
         `[deploy:rollback] Restored verified snapshot ${restored.releaseId} (${restored.entryJs}) to dist/.`,
       );
-      await runSpawnStep(
-        `Firebase Hosting Rollback (${FIREBASE_SITE})`,
+      await deployFirebaseHostingWithSparkFallback({
+        label: `Firebase Hosting Rollback (${FIREBASE_SITE})`,
         cmd,
         deployArgs,
-        firebaseEnv,
-      );
+        env: firebaseEnv,
+      });
       const liveSummary = await verifyLiveDeployment({
         requireLocalMatch: true,
         maxAttempts: 6,
@@ -1381,7 +1476,12 @@ async function runCli() {
     }
 
     const releaseSnapshot = snapshotVerifiedRelease(ROOT, { gitCommit: status.headCommit });
-    await runSpawnStep(`Firebase Hosting (${FIREBASE_SITE})`, cmd, deployArgs, firebaseEnv);
+    await deployFirebaseHostingWithSparkFallback({
+      label: `Firebase Hosting (${FIREBASE_SITE})`,
+      cmd,
+      deployArgs,
+      env: firebaseEnv,
+    });
 
     if (skipLiveVerify) {
       console.warn(
@@ -1410,12 +1510,12 @@ async function runCli() {
             excludeReleaseId: releaseSnapshot.releaseId,
           });
           console.log(`[deploy] Rolling back to ${restored.releaseId} (${restored.entryJs})...`);
-          await runSpawnStep(
-            `Firebase Hosting Auto-Rollback (${FIREBASE_SITE})`,
+          await deployFirebaseHostingWithSparkFallback({
+            label: `Firebase Hosting Auto-Rollback (${FIREBASE_SITE})`,
             cmd,
             deployArgs,
-            firebaseEnv,
-          );
+            env: firebaseEnv,
+          });
           await verifyLiveDeployment({
             requireLocalMatch: !allowLiveDrift,
             maxAttempts: 6,
