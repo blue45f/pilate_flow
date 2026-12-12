@@ -1432,6 +1432,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       {atelierGlbOpen && (
         <AtelierGlbApparatusViewport
           exercise={selectedExercise}
+          coachTempoId={tempoId}
           liveExcursionPct={snapshot.excursionPct}
           compact
           dataTestId="ai-coach-atelier-glb-viewport"
