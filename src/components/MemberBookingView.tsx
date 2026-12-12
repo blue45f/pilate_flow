@@ -76,6 +76,10 @@ import {
   readMemberCompanionState,
   writeMemberCompanionState,
 } from '../utils/memberHomeCareRecap';
+import {
+  FOUR_WEEK_PROP_CURRICULUM,
+  SITUATIONAL_5MIN_CARE_CARDS,
+} from '../data/studioFieldPlaybooksAndPresets';
 import '../styles/atelier-luxury-v2.css';
 import '../styles/member-booking.css';
 
@@ -2023,6 +2027,91 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       </div>
 
       </>}
+
+      <details
+        className="pf-member-pass-card"
+        data-testid="member-5min-situational-routines"
+      >
+        <summary
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            minHeight: '44px',
+            cursor: 'pointer',
+            fontWeight: 500,
+          }}
+        >
+          기구 없이 5분 · 라운딩·러닝·저녁 이완 홈 루틴 카드 4종 &amp; 4주 소도구 테마
+        </summary>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+            {SITUATIONAL_5MIN_CARE_CARDS.map((card) => {
+              const msgText = card.buildMessageKo(portalState.pass.participantAlias);
+              return (
+                <div
+                  key={card.id}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    background: '#f7f5f0',
+                    border: '1px solid rgba(31, 27, 22, 0.09)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                  }}
+                >
+                  <div>
+                    <span style={{ fontSize: '0.84rem', color: '#1e4636', fontWeight: 600 }}>
+                      {card.badgeKo}
+                    </span>
+                    <div style={{ fontSize: '0.92rem', fontWeight: 600, marginTop: '4px' }}>
+                      {card.titleKo}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="pf-member-chip"
+                    data-testid={`member-copy-5min-${card.id}`}
+                    onClick={async () => {
+                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(msgText).catch(() => undefined);
+                      }
+                      setFeedbackBanner(`'${card.titleKo}' 5분 루틴 안내문을 복사했습니다.`);
+                    }}
+                  >
+                    5분 루틴 복사
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gap: '8px',
+            }}
+          >
+            {FOUR_WEEK_PROP_CURRICULUM.map((wk) => (
+              <div
+                key={wk.weekKo}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: '#f3f5ee',
+                  fontSize: '0.84rem',
+                }}
+              >
+                <div style={{ fontWeight: 600, color: '#1e4636' }}>
+                  {wk.weekKo} · {wk.propKo}
+                </div>
+                <div style={{ fontWeight: 500, marginTop: '2px' }}>{wk.themeKo}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </details>
 
       <details className="pf-member-pass-card">
         <summary

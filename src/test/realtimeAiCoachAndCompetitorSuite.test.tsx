@@ -64,6 +64,22 @@ import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
 import { ExerciseAtlasView } from '../components/ExerciseAtlasView';
 import { LiveStageView } from '../components/LiveStageView';
 import { MemberBookingView } from '../components/MemberBookingView';
+import { AtelierStudioOsWorkspace } from '../components/AtelierStudioOsWorkspace';
+import { App } from '../App';
+import {
+  BENCHMARK_14_COMPETITORS,
+  CURATED_50MIN_MASTER_PRESETS,
+  FOUR_WEEK_PROP_CURRICULUM,
+  INSTAGRAM_3D_REELS_CAPTIONS,
+  SITUATIONAL_5MIN_CARE_CARDS,
+  TRIAL_OBSERVATION_CHECKLIST,
+  buildMasterPresetSequenceSteps,
+  buildMonthlyPropCurriculumNoticeKo,
+  buildPreExpiryRenewalKakaoMessage,
+  computeRetentionRevenueDefense,
+  deriveSpotPatchFromTrialObservations,
+  exportMasterPresetJson,
+} from '../data/studioFieldPlaybooksAndPresets';
 
 const PROHIBITED_MEDICAL_REGEX =
   /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
@@ -555,6 +571,7 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     stage.unmount();
 
     const member = render(<MemberBookingView />);
+    expect(screen.getByTestId('member-5min-situational-routines')).toBeTruthy();
     await act(async () => {
       fireEvent.click(screen.getByTestId('member-open-ai-coach-btn'));
     });
@@ -562,5 +579,108 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
       expect(screen.getByTestId('realtime-ai-coach-studio')).toBeTruthy();
     });
     member.unmount();
+  });
+
+  it('verifies all 7 master 50-min presets, 8-item observation checklist, renewal Kakao builder, 4-week prop curriculum, 4 situational 5-min routines, and 14 competitor benchmarks with zero prohibited medical terms', () => {
+    const pool = resolveFullUnifiedExercisePool(INITIAL_EXERCISES);
+    expect(CURATED_50MIN_MASTER_PRESETS.length).toBe(7);
+    for (const preset of CURATED_50MIN_MASTER_PRESETS) {
+      const built = buildMasterPresetSequenceSteps(preset, pool);
+      expect(built.steps.length).toBe(preset.blocks.length);
+      const sumMin = built.steps.reduce((acc, st) => acc + st.durationMin, 0);
+      expect(sumMin).toBe(50);
+      const exported = exportMasterPresetJson(preset, pool);
+      expect(PROHIBITED_MEDICAL_REGEX.test(exported)).toBe(false);
+    }
+
+    expect(TRIAL_OBSERVATION_CHECKLIST.length).toBe(8);
+    const derived = deriveSpotPatchFromTrialObservations(
+      TRIAL_OBSERVATION_CHECKLIST.map((item) => item.id),
+      '2번 리포머 체험 회원',
+    );
+    expect(PROHIBITED_MEDICAL_REGEX.test(derived.summaryRecipeKo)).toBe(false);
+
+    const renewalMsg = buildPreExpiryRenewalKakaoMessage({
+      memberCallNameKo: '이지은 회원님',
+      remainingPassLabelKo: '만료 2주 전 (잔여 4회)',
+      spotScheduleLabelKo: '2번 리포머 · 화/목 저녁 7시',
+      masteredSkillNamesKo: ['풋워크 정렬', '헌드레드 코어 유지'],
+      initialSetupMemoryKo: '헤드레스트 올림 및 손목 패드 받침',
+      currentSetupProgressKo: '헤드레스트 자율 조절 및 3-1-3초 스프링 제어',
+      nextFourWeekGoalKo: '스플릿 페달 체어 좌우 균형',
+      tone: 'gentle-slot',
+    });
+    expect(renewalMsg.length).toBeGreaterThan(80);
+    expect(PROHIBITED_MEDICAL_REGEX.test(renewalMsg)).toBe(false);
+
+    expect(FOUR_WEEK_PROP_CURRICULUM.length).toBe(4);
+    const monthlyNotice = buildMonthlyPropCurriculumNoticeKo('다음 달');
+    expect(PROHIBITED_MEDICAL_REGEX.test(monthlyNotice)).toBe(false);
+
+    expect(SITUATIONAL_5MIN_CARE_CARDS.length).toBe(4);
+    for (const card of SITUATIONAL_5MIN_CARE_CARDS) {
+      const msg = card.buildMessageKo('회원님');
+      expect(PROHIBITED_MEDICAL_REGEX.test(msg)).toBe(false);
+    }
+
+    expect(INSTAGRAM_3D_REELS_CAPTIONS.length).toBe(3);
+    for (const reel of INSTAGRAM_3D_REELS_CAPTIONS) {
+      expect(PROHIBITED_MEDICAL_REGEX.test(reel.captionKo)).toBe(false);
+    }
+
+    expect(BENCHMARK_14_COMPETITORS.length).toBe(14);
+    for (const comp of BENCHMARK_14_COMPETITORS) {
+      expect(
+        PROHIBITED_MEDICAL_REGEX.test(
+          `${comp.nameKo} ${comp.coreStrengthKo} ${comp.internalizedModuleKo}`,
+        ),
+      ).toBe(false);
+    }
+
+    const defense = computeRetentionRevenueDefense(18, 48, 18);
+    expect(defense.monthlyRecoveredManwon).toBeGreaterThan(0);
+  });
+
+  it('renders AtelierStudioOsWorkspace 4-flow Studio OS Hub and opens from App topbar switcher', async () => {
+    window.localStorage.removeItem('pf_atelier_os_floor_v1');
+    const os = render(<AtelierStudioOsWorkspace />);
+    expect(screen.getByTestId('atelier-studio-os-workspace')).toBeTruthy();
+
+    // Flow 1: Floor check-in, cancel auto-promote, and undo
+    fireEvent.click(screen.getByTestId('os-floor-spot-2'));
+    fireEvent.click(screen.getByTestId('os-checkin-spot-btn'));
+    fireEvent.click(screen.getByTestId('os-cancel-autopromote-btn'));
+    expect(screen.getByTestId('os-undo-floor-btn')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('os-undo-floor-btn'));
+
+    // Flow 2: 3D & 7 Master 50-Min Sequences + 4-week curriculum
+    fireEvent.click(screen.getByTestId('os-tab-sequences'));
+    fireEvent.change(screen.getByTestId('os-master-preset-select'), {
+      target: { value: 'preset-golf-thoracic-50' },
+    });
+    fireEvent.click(screen.getByTestId('os-copy-preset-json-btn'));
+    fireEvent.click(screen.getByTestId('os-copy-4week-notice-btn'));
+
+    // Flow 3: Member Dossier — 5-min observation, renewal Kakao, 5-min care cards
+    fireEvent.click(screen.getByTestId('os-tab-members'));
+    fireEvent.click(screen.getByTestId('os-apply-obs-to-spot-btn'));
+    fireEvent.click(screen.getByTestId('os-confirm-waiver-btn'));
+    fireEvent.click(screen.getByTestId('os-memsub-renewal'));
+    expect(screen.getByTestId('os-renewal-kakao-preview').textContent?.length).toBeGreaterThan(50);
+    fireEvent.click(screen.getByTestId('os-memsub-carecards'));
+    fireEvent.click(screen.getByTestId(`os-copy-care-${SITUATIONAL_5MIN_CARE_CARDS[0]!.id}`));
+
+    // Flow 4: Payroll & 14-competitor matrix
+    fireEvent.click(screen.getByTestId('os-tab-insights'));
+    expect(screen.getByText(/출석 연동 강사 급여/)).toBeTruthy();
+    os.unmount();
+
+    // App topbar integration
+    const app = render(<App />);
+    fireEvent.click(screen.getByTestId('open-studio-os-hub-btn'));
+    await waitFor(() => {
+      expect(screen.getByTestId('atelier-studio-os-workspace')).toBeTruthy();
+    });
+    app.unmount();
   });
 });

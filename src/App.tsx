@@ -10,6 +10,7 @@ import {
   CalendarRange,
   CircleHelp,
   Clock3,
+  LayoutGrid,
   Library,
   Menu,
   Play,
@@ -137,6 +138,11 @@ const DesignSystemInspector = lazy(() =>
 const LazyMotionCoveragePreviewHarness = lazy(() =>
   import('./features/motionCoverage/MotionCoveragePreviewHarness').then((module) => ({
     default: module.MotionCoveragePreviewHarness,
+  })),
+);
+const AtelierStudioOsWorkspace = lazy(() =>
+  import('./components/AtelierStudioOsWorkspace').then((module) => ({
+    default: module.AtelierStudioOsWorkspace,
   })),
 );
 
@@ -389,6 +395,13 @@ export function App() {
   const [portalRole, setPortalRole] = useState<'instructor' | 'member'>(
     initialLaunch.portalRole,
   );
+  const [studioHubOpen, setStudioHubOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    const view = params.get('view')?.trim().toLowerCase();
+    const role = params.get('role')?.trim().toLowerCase();
+    return view === 'hub' || role === 'hub';
+  });
   const [incomingSharedSequence, setIncomingSharedSequence] = useState(
     readSharedSequenceFromLocation,
   );
@@ -488,6 +501,7 @@ export function App() {
           : directionBetween(WORKSPACE_ORDER, prevTab, tab);
     runPageTransition(
       () => {
+        setStudioHubOpen(false);
         setPortalRole('instructor');
         state.setActiveTab(tab);
         setMenuOpen(false);
@@ -497,11 +511,30 @@ export function App() {
     );
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
+  const openStudioHub = () => {
+    requestWorkspaceTransition(
+      'workbench',
+      () => {
+        runPageTransition(
+          () => {
+            if (usePilatesStore.getState().activeTab === 'stage') state.setActiveTab('workbench');
+            setPortalRole('instructor');
+            setStudioHubOpen(true);
+            setMenuOpen(false);
+          },
+          { kind: 'portal' },
+        );
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      },
+      '스튜디오 통합 허브',
+    );
+  };
   const commitMemberSection = (section: 'schedule' | 'bookings' | 'wallet') => {
     const switchingPortal = portalRole !== 'member';
     runPageTransition(
       () => {
         if (usePilatesStore.getState().activeTab === 'stage') state.setActiveTab('workbench');
+        setStudioHubOpen(false);
         setPortalRole('member');
         setMemberSection(section);
         setMenuOpen(false);
@@ -741,11 +774,36 @@ export function App() {
         ) : (
           <>
             <nav className="desktop-nav" aria-label="주 메뉴">
+              <div className="pf-nav-group">
+                <p className="sidebar-label">통합 운영 OS</p>
+                <button
+                  type="button"
+                  data-testid="sidebar-studio-os-hub-btn"
+                  onClick={openStudioHub}
+                  aria-current={studioHubOpen ? 'page' : undefined}
+                  className={studioHubOpen ? 'active' : ''}
+                >
+                  {studioHubOpen && (
+                    <motion.span
+                      layoutId={prefersReduced ? undefined : 'pf-instructor-sidebar-pill'}
+                      className="pf-nav-active-pill"
+                      aria-hidden="true"
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { type: 'spring', duration: 0.28, bounce: 0 }
+                      }
+                    />
+                  )}
+                  <LayoutGrid size={16} strokeWidth={1.5} aria-hidden="true" />
+                  <span className="pf-nav-item-label">플로어 · 운영 허브</span>
+                </button>
+              </div>
               {desktopNavigationGroups.map((group) => (
                 <div key={group.groupLabel} className="pf-nav-group">
                   <p className="sidebar-label">{group.groupLabel}</p>
                   {group.items.map(({ id, detail, icon: Icon }) => {
-                    const isActive = state.activeTab === id;
+                    const isActive = !studioHubOpen && state.activeTab === id;
                     const quietBadge =
                       id === 'workbench' && nonRestStepCount > 0
                         ? nonRestStepCount
@@ -961,13 +1019,15 @@ export function App() {
             <strong>
               {portalRole === 'member'
                 ? '회원 수업 예약·수강권'
-                : state.activeTab === 'stage'
-                  ? '수업 진행'
-                  : state.activeTab === 'history'
-                    ? '진행 기록'
-                    : navigation.find((item) => item.id === state.activeTab)?.detail}
+                : studioHubOpen
+                  ? '스튜디오 통합 허브'
+                  : state.activeTab === 'stage'
+                    ? '수업 진행'
+                    : state.activeTab === 'history'
+                      ? '진행 기록'
+                      : navigation.find((item) => item.id === state.activeTab)?.detail}
             </strong>
-            {portalRole === 'instructor' && state.activeTab === 'workbench' && (
+            {portalRole === 'instructor' && !studioHubOpen && state.activeTab === 'workbench' && (
               <span className="pf-breadcrumb-meta" aria-hidden="true">
                 {plannedClassMinutes} / {state.activeTargetMinutes}분
               </span>
@@ -1019,14 +1079,41 @@ export function App() {
                 <button
                   type="button"
                   className="pf-role-switcher__btn"
-                  aria-pressed={portalRole === 'instructor'}
+                  data-testid="open-studio-os-hub-btn"
+                  aria-pressed={portalRole === 'instructor' && studioHubOpen}
+                  onClick={openStudioHub}
+                >
+                  {portalRole === 'instructor' && studioHubOpen && (
+                    <motion.span
+                      layoutId={prefersReduced ? undefined : 'pf-role-switcher-pill'}
+                      className="pf-role-switcher__pill"
+                      aria-hidden="true"
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { type: 'spring', duration: 0.25, bounce: 0 }
+                      }
+                    />
+                  )}
+                  <span className="pf-role-switcher__label">스튜디오 허브</span>
+                </button>
+                <button
+                  type="button"
+                  className="pf-role-switcher__btn"
+                  aria-pressed={portalRole === 'instructor' && !studioHubOpen}
                   onClick={() => {
-                    if (portalRole !== 'instructor') {
-                      runPageTransition(() => setPortalRole('instructor'), { kind: 'portal' });
+                    if (portalRole !== 'instructor' || studioHubOpen) {
+                      runPageTransition(
+                        () => {
+                          setStudioHubOpen(false);
+                          setPortalRole('instructor');
+                        },
+                        { kind: 'portal' },
+                      );
                     }
                   }}
                 >
-                  {portalRole === 'instructor' && (
+                  {portalRole === 'instructor' && !studioHubOpen && (
                     <motion.span
                       layoutId={prefersReduced ? undefined : 'pf-role-switcher-pill'}
                       className="pf-role-switcher__pill"
@@ -1100,6 +1187,29 @@ export function App() {
               activeSection={memberSection}
               onOpenSchedule={() => focusMemberSection('schedule')}
             />
+          ) : studioHubOpen && state.activeTab !== 'stage' ? (
+            <Suspense
+              fallback={
+                <p className="status" role="status">
+                  스튜디오 통합 허브를 열고 있어요…
+                </p>
+              }
+            >
+              <AtelierStudioOsWorkspace
+                onOpenWorkbench={() => {
+                  setStudioHubOpen(false);
+                  changeTab('workbench');
+                }}
+                onStartLiveStage={() => {
+                  setStudioHubOpen(false);
+                  changeTab('stage');
+                }}
+                onOpenMemberPortal={() => {
+                  setStudioHubOpen(false);
+                  focusMemberSection('schedule');
+                }}
+              />
+            </Suspense>
           ) : (
             <>
               {(state.activeTab === 'binder' || state.activeTab === 'history') && (
@@ -1119,6 +1229,7 @@ export function App() {
                 <SequenceStudioWorkbench
                   onStartClass={() => changeTab('stage')}
                   onOpenLibrary={() => changeTab('atlas')}
+                  onOpenStudioHub={openStudioHub}
                   sourceDetailOpen={!!preview || ideaSheetState.open}
                   onRegisterDetailAddHandler={(handler) => {
                     workbenchDetailAddRef.current = handler;

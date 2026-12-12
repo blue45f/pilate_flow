@@ -178,6 +178,7 @@ interface Props {
   onOpenIdeaSheet?: (exercise?: PilatesExercise | null) => void;
   onOpenClipper: () => void;
   onOpenLibrary?: () => void;
+  onOpenStudioHub?: () => void;
   onOpenLogModal: (sequenceId: string) => void;
   onOpenInventory: () => void;
   onStartClass: () => void;
@@ -1359,6 +1360,16 @@ export function SequenceStudioWorkbench(props: Props) {
         <button type="button" className="cover-primary-action" onClick={props.onOpenLibrary ?? showLibrary}>
           동작 둘러보기 <ChevronRight size={17} aria-hidden="true" />
         </button>
+        {props.onOpenStudioHub && (
+          <button
+            type="button"
+            className="flow-button"
+            data-testid="workbench-open-studio-hub-btn"
+            onClick={props.onOpenStudioHub}
+          >
+            플로어 · 통합 허브
+          </button>
+        )}
         <button className="flow-button" onClick={() => setPresetsOpen(true)}>
           <LayoutTemplate size={16} strokeWidth={1.5} /> 템플릿
         </button>
