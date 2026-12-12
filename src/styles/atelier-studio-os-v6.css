@@ -1,5 +1,7 @@
 /* ==========================================================================
-   Atelier Flow Studio OS v6.5 — Mobile-First Calm Wellness Atelier Surface
+   Atelier Flow Studio OS v6.8 — Mobile-First Calm Wellness Atelier Surface
+   Visually audited on real iPhone 15 Pro (390x844), Galaxy S24 (360x800),
+   and Desktop (1440x900) renders.
    Complies strictly with Wave 18 & Wave 20 Typography & Unslop Gates:
    - Screen font-size >= 0.8125rem (13px) everywhere
    - Hangul font-weight <= 600 (zero 700/bold)
@@ -18,7 +20,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px;
-    padding: 6px 12px;
+    padding: 5px 12px;
     background-color: rgba(247, 244, 238, 0.96);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -58,7 +60,7 @@
 .pf-os-hub {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
   color: #1f1b16;
   word-break: keep-all;
   font-variant-numeric: tabular-nums;
@@ -70,7 +72,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 18px 22px;
+  padding: 16px 20px;
   background-color: #fdfbf7;
   border: 1px solid rgba(31, 27, 22, 0.09);
   border-radius: 16px;
@@ -165,6 +167,13 @@
   color: #1f1b16;
 }
 
+.pf-os-kpi__cutoff-val {
+  font-size: 0.96875rem;
+  font-weight: 600;
+  margin-top: 4px;
+  color: #1f1b16;
+}
+
 .pf-os-tag {
   display: inline-flex;
   align-items: center;
@@ -231,12 +240,117 @@
   .pf-os-col-8 {
     grid-column: span 12 / span 12;
   }
+
+  /* On mobile/tablet, present the ready-to-send KakaoTalk preview & copy CTA above the form */
+  .pf-os-renewal-preview-col {
+    order: -1;
+  }
 }
 
 .pf-os-slot-rail {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.pf-os-slot-tile__meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+
+.pf-os-slot-tile__title {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-top: 4px;
+  line-height: 1.3;
+}
+
+.pf-os-slot-tile__inst {
+  font-size: 0.8125rem;
+  opacity: 0.86;
+  margin-top: 2px;
+}
+
+.pf-os-floor-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pf-os-floor-sheet__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.pf-os-floor-sheet__hint {
+  font-size: 0.8125rem;
+  color: #5e554a;
+}
+
+.pf-os-mirror-bar {
+  text-align: center;
+  padding: 7px 12px;
+  font-size: 0.8125rem;
+  color: #5e554a;
+}
+
+.pf-os-spot-tile__member {
+  font-size: 0.875rem;
+  font-weight: 500;
+  margin-top: 6px;
+}
+
+.pf-os-spot-tile__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(31, 27, 22, 0.07);
+  font-size: 0.8125rem;
+  color: #5e554a;
+}
+
+.pf-os-3d-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pf-os-3d-sheet__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.pf-os-3d-sheet__title {
+  margin: 4px 0 0;
+  font-size: 1.03125rem;
+  font-weight: 600;
+  line-height: 1.32;
+}
+
+.pf-os-3d-active-cue {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: #1f1b16;
+}
+
+.pf-os-3d-active-cue strong {
+  color: #1e4636;
+  font-weight: 600;
 }
 
 .pf-os-chip-rail {
@@ -351,6 +465,15 @@
   transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Fix multi-line Korean textarea clipping seen in mobile visual audit */
+textarea.pf-os-input {
+  min-height: 82px;
+  height: auto;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
 .pf-os-input:focus {
   outline: none;
   border-color: #1e4636;
@@ -455,69 +578,109 @@
    ========================================================================== */
 @media (max-width: 768px) {
   .pf-os-hub {
-    gap: 12px;
-    padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+    padding-bottom: calc(176px + env(safe-area-inset-bottom, 0px));
   }
 
   .pf-os-hub__header {
-    padding: 14px;
-    gap: 10px;
+    padding: 10px 12px;
+    gap: 8px;
     border-radius: 14px;
   }
 
   .pf-os-hub__title {
-    font-size: 1.125rem;
+    font-size: 1.0625rem !important;
   }
 
   .pf-os-hub__subtitle {
     display: none;
   }
 
-  /* Single-row horizontal touch-scroll segmented bar on mobile */
-  .pf-os-seg {
-    display: flex;
-    flex-wrap: nowrap;
+  /* 2x2 balanced pillar grid on mobile: ALL 4 Studio OS flows visible with ZERO mid-glyph clipping */
+  .pf-os-hub__main-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
-    overflow-x: auto;
-    overscroll-behavior-x: contain;
-    scroll-snap-type: x proximity;
-    scrollbar-width: none;
-    padding: 4px;
     gap: 4px;
+    padding: 4px;
   }
 
-  .pf-os-seg::-webkit-scrollbar {
-    display: none;
-  }
-
-  .pf-os-seg__btn {
-    flex: 0 0 auto;
-    scroll-snap-align: start;
+  .pf-os-hub__main-seg .pf-os-seg__btn {
+    width: 100%;
     min-height: 44px;
-    padding: 8px 12px;
-    font-size: 0.84375rem;
+    padding: 6px 8px;
+    font-size: 0.8125rem;
   }
 
-  /* Compact 3-column above-the-fold KPI strip on mobile */
-  .pf-os-kpi-row {
+  /* Sub-mode segmented bars scroll cleanly on narrow phones */
+  .pf-os-memsub-seg {
+    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    width: 100%;
+    gap: 4px;
+    padding: 4px;
   }
 
-  .pf-os-kpi {
-    padding: 10px 10px;
-    border-radius: 12px;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: space-between;
+  .pf-os-memsub-seg .pf-os-seg__btn {
+    min-height: 44px;
+    padding: 6px 6px;
+    font-size: 0.8125rem;
+  }
+
+  /* 2-col KPI top pair + sleek 1-row inline cutoff bar: ZERO clipped select/tags even on 360px Galaxy S24 */
+  .pf-os-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
 
-  .pf-os-kpi__val {
-    font-size: 1.1875rem;
+  .pf-os-kpi {
+    padding: 8px 10px;
+    border-radius: 12px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 6px;
   }
 
-  /* Horizontal time-slot pill strip instead of 4 tall vertical cards */
+  .pf-os-kpi--cutoff {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+  }
+
+  .pf-os-kpi__label {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
+  .pf-os-kpi__val {
+    font-size: 1.0625rem;
+    margin-top: 1px;
+  }
+
+  .pf-os-kpi--cutoff .pf-os-kpi__cutoff-val {
+    display: none;
+  }
+
+  .pf-os-cutoff-select {
+    width: auto !important;
+    min-width: 124px;
+    min-height: 44px;
+    padding: 4px 26px 4px 10px;
+    font-size: 0.84375rem !important;
+  }
+
+  .pf-os-kpi .pf-os-tag {
+    padding: 2px 7px;
+    font-size: 0.8125rem;
+    max-width: 100%;
+  }
+
+  /* Compact horizontal time-slot rail: 2 slots visible side-by-side */
   .pf-os-slot-rail {
     flex-direction: row;
     flex-wrap: nowrap;
@@ -525,18 +688,33 @@
     overscroll-behavior-x: contain;
     scroll-snap-type: x proximity;
     scrollbar-width: none;
-    gap: 8px;
-    padding-bottom: 4px;
+    gap: 6px;
+    padding-bottom: 2px;
   }
 
   .pf-os-slot-rail::-webkit-scrollbar {
     display: none;
   }
 
-  .pf-os-slot-rail > .pf-os-spot-tile {
-    flex: 0 0 212px;
+  .pf-os-slot-rail > .pf-os-slot-tile {
+    flex: 0 0 172px;
     scroll-snap-align: start;
-    padding: 12px;
+    padding: 8px 10px;
+    border-radius: 12px;
+  }
+
+  .pf-os-slot-tile__title {
+    font-size: 0.875rem;
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pf-os-slot-tile__inst {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .pf-os-slot-rail > .pf-os-btn-secondary {
@@ -544,24 +722,83 @@
     white-space: nowrap;
   }
 
-  /* Compact 2x4 physical floor tiles on phones so all 8 machines stay visible */
-  .pf-os-floor-grid {
+  /* Compact Floor Map Sheet so Spot 1 ~ Spot 4 appear clearly above the thumb dock */
+  .pf-os-floor-sheet {
+    gap: 6px;
+    padding: 10px 12px;
+  }
+
+  .pf-os-floor-sheet__head {
+    flex-wrap: nowrap;
     gap: 8px;
   }
 
+  .pf-os-floor-sheet__head strong {
+    font-size: 0.9375rem !important;
+    line-height: 1.25;
+  }
+
+  .pf-os-floor-teach-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+
+  .pf-os-floor-sheet__hint {
+    display: none;
+  }
+
+  .pf-os-mirror-bar {
+    padding: 5px 10px;
+  }
+
+  .pf-os-floor-grid {
+    gap: 6px;
+  }
+
   .pf-os-floor-grid .pf-os-spot-tile {
-    padding: 11px;
-    border-radius: 12px;
+    padding: 9px 10px;
+    border-radius: 11px;
+  }
+
+  .pf-os-spot-tile__member {
+    font-size: 0.84375rem;
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .pf-os-spot-tile__foot {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+
+  /* Balanced 16:10 3D stage height on mobile so phase chips & cue stay above the fold */
+  .pf-os-3d-sheet .pf-orbit3d-canvas-wrap {
+    min-height: 204px !important;
+    height: 212px !important;
+    max-height: 36dvh !important;
   }
 
   .pf-os-sheet {
-    padding: 14px;
+    padding: 12px;
     border-radius: 14px;
   }
 
   .pf-os-well {
-    padding: 12px;
+    padding: 10px 12px;
     border-radius: 10px;
+  }
+
+  .pf-os-kakao-bubble {
+    font-size: 0.875rem;
+    line-height: 1.58;
+    padding: 12px;
+    max-height: 240px;
+    overflow-y: auto;
   }
 
   .pf-os-prop-grid {
@@ -578,14 +815,14 @@
     z-index: 36;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 10px 12px;
-    border-radius: 14px;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 13px;
     background-color: rgba(253, 251, 247, 0.98);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(30, 70, 54, 0.24);
-    box-shadow: 0 8px 24px rgba(31, 27, 22, 0.12);
+    border: 1px solid rgba(30, 70, 54, 0.26);
+    box-shadow: 0 8px 24px rgba(31, 27, 22, 0.14);
   }
 
   .pf-os-mobile-spot-dock__top {
@@ -605,23 +842,13 @@
   .pf-os-mobile-spot-dock__actions > button {
     flex: 1 1 0;
     min-height: 44px;
-    padding: 8px 10px;
+    padding: 6px 8px;
     font-size: 0.8125rem;
     white-space: nowrap;
   }
 }
 
-@media (max-width: 480px) {
-  .pf-os-kpi-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .pf-os-kpi-row > .pf-os-kpi:last-child {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    align-items: center;
-  }
-
+@media (max-width: 420px) {
   .pf-os-prop-grid,
   .pf-os-sim-grid {
     grid-template-columns: minmax(0, 1fr);

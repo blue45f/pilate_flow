@@ -491,7 +491,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
           </p>
         </div>
 
-        <div className="pf-os-seg" role="group" aria-label="스튜디오 허브 핵심 흐름">
+        <div className="pf-os-seg pf-os-hub__main-seg" role="group" aria-label="스튜디오 허브 핵심 흐름">
           <button
             type="button"
             className="pf-os-seg__btn"
@@ -596,16 +596,16 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 대기 {activeSlot.waitlist.length}명 자동승격 ON
               </span>
             </div>
-            <div className="pf-os-kpi">
+            <div className="pf-os-kpi pf-os-kpi--cutoff">
               <div>
-                <div className="pf-os-kpi__label">예약 · 취소 마감 기준</div>
-                <div style={{ fontSize: '1rem', fontWeight: 600, marginTop: '6px' }}>
+                <div className="pf-os-kpi__label">예약 · 취소 마감</div>
+                <div className="pf-os-kpi__cutoff-val">
                   {floorOps.cutoffRuleKo}
                 </div>
               </div>
               <select
                 aria-label="예약 마감 시각 설정"
-                className="pf-os-input"
+                className="pf-os-input pf-os-cutoff-select"
                 style={{ width: 'auto' }}
                 value={floorOps.cutoffRuleKo}
                 onChange={(e) =>
@@ -630,7 +630,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                     key={sl.id}
                     type="button"
                     data-testid={`os-slot-btn-${sl.id}`}
-                    className="pf-os-spot-tile"
+                    className={`pf-os-spot-tile pf-os-slot-tile ${isCur ? 'is-active-slot' : ''}`.trim()}
                     style={
                       isCur
                         ? { backgroundColor: '#1e4636', borderColor: '#1e4636', color: '#ffffff' }
@@ -644,16 +644,16 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                       })
                     }
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8125rem' }}>
+                    <div className="pf-os-slot-tile__meta">
                       <span style={{ fontWeight: 600 }}>{sl.timeKo}</span>
                       <span>
-                        {cnt}/{sl.capacity}석 · {sl.deductCredits}회 차감
+                        {cnt}/{sl.capacity}석 · {sl.deductCredits}회
                       </span>
                     </div>
-                    <div style={{ fontSize: '0.9375rem', fontWeight: 600, marginTop: '4px' }}>
+                    <div className="pf-os-slot-tile__title">
                       {sl.titleKo}
                     </div>
-                    <div style={{ fontSize: '0.8125rem', opacity: 0.85, marginTop: '2px' }}>
+                    <div className="pf-os-slot-tile__inst">
                       {sl.instructorNameKo}
                       {sl.waitlist.length > 0 ? ` · 대기 ${sl.waitlist.length}` : ''}
                     </div>
@@ -673,19 +673,19 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
             </div>
 
             {/* Center: 1~8 Machine Studio Floor Map */}
-            <div className="pf-os-col-5 pf-os-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '8px' }}>
+            <div className="pf-os-col-5 pf-os-sheet pf-os-floor-sheet">
+              <div className="pf-os-floor-sheet__head">
                 <div>
                   <strong style={{ fontSize: '1rem', fontWeight: 600 }}>
                     {activeSlot.timeKo} · {activeSlot.titleKo}
                   </strong>
-                  <div style={{ fontSize: '0.8125rem', color: '#5e554a' }}>
+                  <div className="pf-os-floor-sheet__hint">
                     기구를 클릭하면 회원 맞춤 스프링·헤드레스트 메모리와 출석을 처리합니다
                   </div>
                 </div>
                 <button
                   type="button"
-                  className="pf-os-btn-secondary"
+                  className="pf-os-btn-secondary pf-os-floor-teach-btn"
                   onClick={() => {
                     const matched =
                       CURATED_50MIN_MASTER_PRESETS.find((p) => p.id === activeSlot.presetId) ??
@@ -698,10 +698,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 </button>
               </div>
 
-              <div
-                className="pf-os-well"
-                style={{ textAlign: 'center', padding: '8px 12px', fontSize: '0.8125rem', color: '#5e554a' }}
-              >
+              <div className="pf-os-well pf-os-mirror-bar">
                 전면 거울 · 강사 티칭 스테이션
               </div>
 
@@ -710,6 +707,12 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                   const inClass = activeSlot.activeSpots.includes(sp.spotNumber);
                   const bk = activeSlot.bookings[String(sp.spotNumber)] ?? null;
                   const isSel = floorOps.selectedSpotNo === sp.spotNumber;
+                  const shortHeadrestKo =
+                    sp.headrestPref === 'up-neck-comfort'
+                      ? '헤드 살짝 올림'
+                      : sp.headrestPref === 'flat-neutral'
+                        ? '항상 평평하게'
+                        : '기본 헤드';
                   return (
                     <button
                       key={sp.spotNumber}
@@ -737,23 +740,11 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                         )}
                       </div>
 
-                      <div style={{ fontSize: '0.875rem', fontWeight: 500, marginTop: '6px' }}>
+                      <div className="pf-os-spot-tile__member">
                         {bk ? bk.memberAliasKo : inClass ? '예약 가능' : '정원 외 좌석'}
                       </div>
 
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          marginTop: '8px',
-                          paddingTop: '8px',
-                          borderTop: '1px solid rgba(31,27,22,0.07)',
-                          fontSize: '0.8125rem',
-                          color: '#5e554a',
-                        }}
-                      >
+                      <div className="pf-os-spot-tile__foot">
                         <span style={{ display: 'inline-flex', gap: '4px', flexShrink: 0 }}>
                           <span className="pf-os-spring-dot" style={{ backgroundColor: '#b83a2d' }} />
                           <span className="pf-os-spring-dot" style={{ backgroundColor: '#b83a2d' }} />
@@ -766,7 +757,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                           />
                         </span>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {HEADREST_PREF_LABELS[sp.headrestPref]}
+                          {shortHeadrestKo}
                         </span>
                       </div>
                     </button>
@@ -1015,11 +1006,11 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
 
           <div className="pf-os-grid-12">
             {/* Left 6 Cols: Real WebGPU/WebGL2 3D Viewport + Immediate 6-Phase Thumb Scrubber */}
-            <div className="pf-os-col-6 pf-os-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                <div>
+            <div className="pf-os-col-6 pf-os-sheet pf-os-3d-sheet">
+              <div className="pf-os-3d-sheet__head">
+                <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                   <span className="pf-os-tag pf-os-tag--sage">{activePreset.badgeKo}</span>
-                  <h2 style={{ margin: '6px 0 0', fontSize: '1.05rem', fontWeight: 600 }}>
+                  <h2 className="pf-os-3d-sheet__title">
                     {preview3dExercise.nameKo} · 실시간 3D 모델링
                   </h2>
                 </div>
@@ -1057,6 +1048,18 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                   </button>
                 ))}
               </div>
+
+              {(() => {
+                const curBlk = activePreset.blocks[selectedBlockIdx] ?? activePreset.blocks[0];
+                return curBlk ? (
+                  <div className="pf-os-well pf-os-3d-active-cue">
+                    <strong>
+                      {selectedBlockIdx + 1}구간 · {curBlk.nameKo} ({curBlk.durationMin}분)
+                    </strong>
+                    <span>{curBlk.setupKo} — {curBlk.cueKo}</span>
+                  </div>
+                ) : null;
+              })()}
 
               {activePreset.stationBroadcastCueSheetKo && (
                 <div className="pf-os-well" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1239,7 +1242,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
       {section === 'members' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
-            <div className="pf-os-seg" role="group" aria-label="회원 차트 세부 도구">
+            <div className="pf-os-seg pf-os-memsub-seg" role="group" aria-label="회원 차트 세부 도구">
               <button
                 type="button"
                 className="pf-os-seg__btn"
@@ -1247,7 +1250,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 aria-pressed={memberSubMode === 'observe'}
                 onClick={() => setMemberSubMode('observe')}
               >
-                1:1 체험 5분 관찰 · 전자동의
+                1:1 체험 5분 관찰
               </button>
               <button
                 type="button"
@@ -1256,7 +1259,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 aria-pressed={memberSubMode === 'renewal'}
                 onClick={() => setMemberSubMode('renewal')}
               >
-                만료 2주 전 성장 · 재등록 카톡
+                만료 2주 전 성장 카톡
               </button>
               <button
                 type="button"
@@ -1265,21 +1268,23 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 aria-pressed={memberSubMode === 'carecards'}
                 onClick={() => setMemberSubMode('carecards')}
               >
-                상황별 5분 홈 케어 4종 · 릴스
+                5분 홈 케어 · 릴스
               </button>
             </div>
 
-            <button
-              type="button"
-              className="pf-os-btn-secondary"
-              onClick={() => {
-                const md = buildSubstituteInstructorSpotBriefMarkdown('스튜디오 전체 좌석', 'mixed', spots);
-                downloadText('studio-spot-handover.md', md, 'text/markdown;charset=utf-8');
-                notify('1~8번 전체 기구 자리 인수인계표(.md)를 저장했습니다.');
-              }}
-            >
-              1~8번 전체 인수인계표 저장
-            </button>
+            {memberSubMode === 'observe' && (
+              <button
+                type="button"
+                className="pf-os-btn-secondary"
+                onClick={() => {
+                  const md = buildSubstituteInstructorSpotBriefMarkdown('스튜디오 전체 좌석', 'mixed', spots);
+                  downloadText('studio-spot-handover.md', md, 'text/markdown;charset=utf-8');
+                  notify('1~8번 전체 기구 자리 인수인계표(.md)를 저장했습니다.');
+                }}
+              >
+                1~8번 전체 인수인계표 저장
+              </button>
+            )}
           </div>
 
           {memberSubMode === 'observe' && (
@@ -1476,8 +1481,8 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
           )}
 
           {memberSubMode === 'renewal' && (
-            <div className="pf-os-grid-12">
-              <div className="pf-os-col-6 pf-os-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div className="pf-os-grid-12 pf-os-renewal-grid">
+              <div className="pf-os-col-6 pf-os-sheet pf-os-renewal-form-col" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
                   <span className="pf-os-tag pf-os-tag--gold">수강권 만료 2주 전 전용</span>
                   <h2 style={{ margin: '6px 0 0', fontSize: '1.05rem', fontWeight: 600 }}>
@@ -1574,7 +1579,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 </div>
               </div>
 
-              <div className="pf-os-col-6 pf-os-kakao-box" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div className="pf-os-col-6 pf-os-kakao-box pf-os-renewal-preview-col" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ fontSize: '0.9375rem', fontWeight: 600 }}>카카오톡 전송 미리보기</strong>
                   <span className="pf-os-tag pf-os-tag--sage">비의료 안전 표현 검증</span>
