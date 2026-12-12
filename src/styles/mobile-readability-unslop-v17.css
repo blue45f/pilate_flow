@@ -748,3 +748,139 @@ html body #root .pf-orbit3d-camera-settings .pf-orbit3d-zoom-controls {
   min-height: 44px !important;
   min-width: 44px;
 }
+
+/* ==========================================================================
+   Wave 27 — Mobile-First Above-the-Fold & Thumb-Zone Declutter (320px–767px)
+   - Compact workspace covers & single-row scrollable cover actions
+   - Single-row horizontal snap rails for Workbench & Member Booking filters
+   - Crisp 7-day swipeable week strip & full-width 48px primary booking CTAs
+   ========================================================================== */
+@media (max-width: 767px) {
+  /* 1. Compact MovementWorkspaceCover so sequence steps & slots appear above the fold */
+  html body #root .flow-app .pf-movement-workspace-cover,
+  html body #root .flow-app .workspace-cover {
+    padding: 14px !important;
+    border-radius: 14px !important;
+    gap: 10px !important;
+  }
+
+  html body #root .flow-app .pf-movement-workspace-cover p,
+  html body #root .flow-app .workspace-cover p {
+    font-size: 0.84375rem !important;
+    line-height: 1.45 !important;
+    margin: 2px 0 0 !important;
+  }
+
+  html body #root .flow-app .pf-movement-workspace-cover__actions,
+  html body #root .flow-app .workspace-cover__actions {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    gap: 8px !important;
+    padding-bottom: 2px;
+  }
+
+  html body #root .flow-app .pf-movement-workspace-cover__actions::-webkit-scrollbar,
+  html body #root .flow-app .workspace-cover__actions::-webkit-scrollbar {
+    display: none;
+  }
+
+  html body #root .flow-app .pf-movement-workspace-cover__actions > *,
+  html body #root .flow-app .workspace-cover__actions > * {
+    flex: 0 0 auto !important;
+    white-space: nowrap !important;
+  }
+
+  /* 2. Workbench filter chips: 1-row horizontal touch-scroll rails instead of 3-row chip walls */
+  html body #root .flow-app .flow-studio .flow-chips,
+  html body #root .flow-app .flow-studio .pf-difficulty-filter-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding-bottom: 4px !important;
+  }
+
+  html body #root .flow-app .flow-studio .flow-chips::-webkit-scrollbar,
+  html body #root .flow-app .flow-studio .pf-difficulty-filter-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  html body #root .flow-app .flow-studio .flow-chips > button,
+  html body #root .flow-app .flow-studio .pf-difficulty-filter-row > button {
+    flex: 0 0 auto !important;
+    scroll-snap-align: start;
+    white-space: nowrap !important;
+    min-height: 44px !important;
+  }
+
+  /* 3. Member Booking Portal: horizontal touch rails for week calendar, filters & quick spots */
+  html body #root .flow-app .pf-member-week-grid {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding-bottom: 4px;
+  }
+
+  html body #root .flow-app .pf-member-week-grid::-webkit-scrollbar,
+  html body #root .flow-app .pf-member-apparatus-chips::-webkit-scrollbar,
+  html body #root .flow-app .pf-member-focus-filter-row::-webkit-scrollbar,
+  html body #root .flow-app .pf-member-open-spots::-webkit-scrollbar {
+    display: none;
+  }
+
+  html body #root .flow-app .pf-member-week-grid > .pf-member-day-btn {
+    flex: 0 0 68px !important;
+    scroll-snap-align: start;
+    min-height: 68px !important;
+    padding: 8px 6px !important;
+    white-space: nowrap !important;
+  }
+
+  html body #root .flow-app .pf-member-apparatus-chips,
+  html body #root .flow-app .pf-member-focus-filter-row,
+  html body #root .flow-app .pf-member-open-spots {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding-bottom: 4px;
+  }
+
+  html body #root .flow-app .pf-member-apparatus-chips > button,
+  html body #root .flow-app .pf-member-focus-filter-row > button,
+  html body #root .flow-app .pf-member-open-spots > button {
+    flex: 0 0 auto !important;
+    scroll-snap-align: start;
+    white-space: nowrap !important;
+    min-height: 44px !important;
+  }
+
+  /* Full-width 48px primary thumb CTA on mobile booking cards */
+  html body #root .flow-app .pf-member-slot-actions {
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  html body #root .flow-app .pf-member-slot-cta {
+    width: 100% !important;
+    min-height: 48px !important;
+    font-size: 0.9375rem !important;
+    justify-content: center !important;
+  }
+}
+

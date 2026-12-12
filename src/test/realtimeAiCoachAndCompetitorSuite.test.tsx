@@ -646,7 +646,8 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     const os = render(<AtelierStudioOsWorkspace />);
     expect(screen.getByTestId('atelier-studio-os-workspace')).toBeTruthy();
 
-    // Flow 1: Floor check-in, cancel auto-promote, and undo
+    // Flow 1: Floor check-in, cancel auto-promote, mobile spot dock, and undo
+    expect(screen.getByTestId('os-mobile-spot-dock')).toBeTruthy();
     fireEvent.click(screen.getByTestId('os-floor-spot-2'));
     fireEvent.click(screen.getByTestId('os-checkin-spot-btn'));
     fireEvent.click(screen.getByTestId('os-cancel-autopromote-btn'));
@@ -656,17 +657,18 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     // Flow 2: 3D & 7 Master 50-Min Sequences + 4-week curriculum
     fireEvent.click(screen.getByTestId('os-tab-sequences'));
     fireEvent.change(screen.getByTestId('os-master-preset-select'), {
-      target: { value: 'preset-golf-thoracic-50' },
+      target: { value: 'preset-golfer-spiral-50' },
     });
     fireEvent.click(screen.getByTestId('os-copy-preset-json-btn'));
     fireEvent.click(screen.getByTestId('os-copy-4week-notice-btn'));
 
-    // Flow 3: Member Dossier — 5-min observation, renewal Kakao, 5-min care cards
+    // Flow 3: Member Dossier — 5-min observation, renewal Kakao + share, 5-min care cards
     fireEvent.click(screen.getByTestId('os-tab-members'));
     fireEvent.click(screen.getByTestId('os-apply-obs-to-spot-btn'));
     fireEvent.click(screen.getByTestId('os-confirm-waiver-btn'));
     fireEvent.click(screen.getByTestId('os-memsub-renewal'));
     expect(screen.getByTestId('os-renewal-kakao-preview').textContent?.length).toBeGreaterThan(50);
+    fireEvent.click(screen.getByTestId('os-share-renewal-kakao-btn'));
     fireEvent.click(screen.getByTestId('os-memsub-carecards'));
     fireEvent.click(screen.getByTestId(`os-copy-care-${SITUATIONAL_5MIN_CARE_CARDS[0]!.id}`));
 
@@ -675,9 +677,10 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(screen.getByText(/출석 연동 강사 급여/)).toBeTruthy();
     os.unmount();
 
-    // App topbar integration
+    // App topbar & mobile 3-mode quick switcher integration
     const app = render(<App />);
-    fireEvent.click(screen.getByTestId('open-studio-os-hub-btn'));
+    expect(screen.getByTestId('mobile-quick-mode-strip')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mobile-mode-hub-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('atelier-studio-os-workspace')).toBeTruthy();
     });

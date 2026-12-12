@@ -1,15 +1,64 @@
 /* ==========================================================================
-   Atelier Flow Studio OS v6 — Calm Wellness Atelier Re-Architected Surface
+   Atelier Flow Studio OS v6.5 — Mobile-First Calm Wellness Atelier Surface
    Complies strictly with Wave 18 & Wave 20 Typography & Unslop Gates:
    - Screen font-size >= 0.8125rem (13px) everywhere
    - Hangul font-weight <= 600 (zero 700/bold)
    - Zero italic, zero uppercase, zero transition:all, zero wide tracking
    ========================================================================== */
 
+.pf-mobile-mode-strip {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .pf-mobile-mode-strip {
+    position: sticky;
+    top: 52px;
+    z-index: 24;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px 12px;
+    background-color: rgba(247, 244, 238, 0.96);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid rgba(31, 27, 22, 0.08);
+  }
+
+  .pf-mobile-mode-strip__btn {
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 1px solid rgba(31, 27, 22, 0.1);
+    border-radius: 10px;
+    background-color: #ffffff;
+    color: #5e554a;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25;
+    white-space: nowrap;
+    word-break: keep-all;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .pf-mobile-mode-strip__btn[aria-pressed='true'] {
+    background-color: #1e4636;
+    border-color: #1e4636;
+    color: #ffffff;
+    font-weight: 600;
+  }
+}
+
 .pf-os-hub {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
   color: #1f1b16;
   word-break: keep-all;
   font-variant-numeric: tabular-nums;
@@ -20,8 +69,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 20px 24px;
+  gap: 14px;
+  padding: 18px 22px;
   background-color: #fdfbf7;
   border: 1px solid rgba(31, 27, 22, 0.09);
   border-radius: 16px;
@@ -39,7 +88,7 @@
 .pf-os-hub__subtitle {
   margin: 4px 0 0;
   font-size: 0.875rem;
-  line-height: 1.55;
+  line-height: 1.5;
   color: #5e554a;
 }
 
@@ -50,20 +99,23 @@
   padding: 4px;
   background-color: #efe9df;
   border-radius: 12px;
+  max-width: 100%;
 }
 
 .pf-os-seg__btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 40px;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
   padding: 8px 14px;
   border: none;
-  border-radius: 8px;
+  border-radius: 9px;
   background-color: transparent;
   color: #5e554a;
   font-size: 0.875rem;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
     color 150ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -82,19 +134,21 @@
 
 .pf-os-kpi-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
 .pf-os-kpi {
-  padding: 16px 18px;
+  padding: 14px 16px;
   background-color: #fdfbf7;
   border: 1px solid rgba(31, 27, 22, 0.09);
   border-radius: 14px;
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+  min-width: 0;
 }
 
 .pf-os-kpi__label {
@@ -103,10 +157,10 @@
 }
 
 .pf-os-kpi__val {
-  margin-top: 4px;
-  font-size: 1.5rem;
+  margin-top: 2px;
+  font-size: 1.375rem;
   line-height: 1.15;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: -0.02em;
   color: #1f1b16;
 }
@@ -115,7 +169,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 9px;
+  padding: 3px 8px;
   border-radius: 6px;
   font-size: 0.8125rem;
   font-weight: 500;
@@ -145,7 +199,7 @@
 .pf-os-grid-12 {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 18px;
+  gap: 16px;
   align-items: start;
 }
 
@@ -179,17 +233,65 @@
   }
 }
 
+.pf-os-slot-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pf-os-chip-rail {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-bottom: 4px;
+}
+
+.pf-os-chip-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.pf-os-chip-rail__btn {
+  flex: 0 0 auto;
+  scroll-snap-align: start;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(31, 27, 22, 0.14);
+  background-color: #ffffff;
+  color: #1f1b16;
+  font-size: 0.84375rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pf-os-chip-rail__btn[aria-pressed='true'] {
+  background-color: #1e4636;
+  border-color: #1e4636;
+  color: #ffffff;
+  font-weight: 600;
+}
+
 .pf-os-sheet {
   background-color: #fdfbf7;
   border: 1px solid rgba(31, 27, 22, 0.09);
   border-radius: 16px;
-  padding: 20px;
+  padding: 18px;
+  min-width: 0;
 }
 
 .pf-os-well {
   background-color: #f2ece1;
   border-radius: 12px;
   padding: 14px;
+  min-width: 0;
 }
 
 .pf-os-btn-primary {
@@ -197,8 +299,8 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 42px;
-  padding: 9px 16px;
+  min-height: 44px;
+  padding: 10px 16px;
   border: none;
   border-radius: 10px;
   background-color: #1e4636;
@@ -219,8 +321,8 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  min-height: 40px;
-  padding: 8px 14px;
+  min-height: 44px;
+  padding: 9px 14px;
   border: 1px solid rgba(31, 27, 22, 0.18);
   border-radius: 10px;
   background-color: #ffffff;
@@ -239,9 +341,9 @@
 
 .pf-os-input {
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 12px;
-  border-radius: 9px;
+  border-radius: 10px;
   border: 1px solid rgba(31, 27, 22, 0.18);
   background-color: #ffffff;
   color: #1f1b16;
@@ -257,10 +359,10 @@
 .pf-os-floor-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 339px) {
   .pf-os-floor-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -274,6 +376,7 @@
   background-color: #ffffff;
   text-align: left;
   cursor: pointer;
+  min-width: 0;
   transition: border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
     background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -303,14 +406,15 @@
   background-color: #f3eee3;
   border: 1px solid rgba(31, 27, 22, 0.1);
   border-radius: 14px;
-  padding: 18px;
+  padding: 16px;
+  min-width: 0;
 }
 
 .pf-os-kakao-bubble {
   background-color: #ffffff;
   border: 1px solid rgba(31, 27, 22, 0.08);
   border-radius: 12px;
-  padding: 16px;
+  padding: 14px;
   white-space: pre-wrap;
   font-size: 0.9375rem;
   line-height: 1.66;
@@ -322,10 +426,204 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  margin-bottom: 14px;
+  gap: 10px;
+  padding: 12px 16px;
   border-radius: 14px;
   background-color: #f2ece1;
   border: 1px solid rgba(30, 70, 54, 0.22);
+}
+
+.pf-os-sim-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pf-os-prop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Mobile Thumb-Zone Floating Spot Action Dock */
+.pf-os-mobile-spot-dock {
+  display: none;
+}
+
+/* ==========================================================================
+   Mobile-First Studio OS Ergonomics (320px – 768px)
+   ========================================================================== */
+@media (max-width: 768px) {
+  .pf-os-hub {
+    gap: 12px;
+    padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .pf-os-hub__header {
+    padding: 14px;
+    gap: 10px;
+    border-radius: 14px;
+  }
+
+  .pf-os-hub__title {
+    font-size: 1.125rem;
+  }
+
+  .pf-os-hub__subtitle {
+    display: none;
+  }
+
+  /* Single-row horizontal touch-scroll segmented bar on mobile */
+  .pf-os-seg {
+    display: flex;
+    flex-wrap: nowrap;
+    width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    padding: 4px;
+    gap: 4px;
+  }
+
+  .pf-os-seg::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pf-os-seg__btn {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.84375rem;
+  }
+
+  /* Compact 3-column above-the-fold KPI strip on mobile */
+  .pf-os-kpi-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .pf-os-kpi {
+    padding: 10px 10px;
+    border-radius: 12px;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .pf-os-kpi__val {
+    font-size: 1.1875rem;
+  }
+
+  /* Horizontal time-slot pill strip instead of 4 tall vertical cards */
+  .pf-os-slot-rail {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 8px;
+    padding-bottom: 4px;
+  }
+
+  .pf-os-slot-rail::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pf-os-slot-rail > .pf-os-spot-tile {
+    flex: 0 0 212px;
+    scroll-snap-align: start;
+    padding: 12px;
+  }
+
+  .pf-os-slot-rail > .pf-os-btn-secondary {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  /* Compact 2x4 physical floor tiles on phones so all 8 machines stay visible */
+  .pf-os-floor-grid {
+    gap: 8px;
+  }
+
+  .pf-os-floor-grid .pf-os-spot-tile {
+    padding: 11px;
+    border-radius: 12px;
+  }
+
+  .pf-os-sheet {
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .pf-os-well {
+    padding: 12px;
+    border-radius: 10px;
+  }
+
+  .pf-os-prop-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  /* Thumb-zone quick action dock right above bottom-nav when operating the floor */
+  .pf-os-mobile-spot-dock {
+    position: fixed;
+    left: 10px;
+    right: 10px;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+    z-index: 36;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background-color: rgba(253, 251, 247, 0.98);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(30, 70, 54, 0.24);
+    box-shadow: 0 8px 24px rgba(31, 27, 22, 0.12);
+  }
+
+  .pf-os-mobile-spot-dock__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.84375rem;
+  }
+
+  .pf-os-mobile-spot-dock__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .pf-os-mobile-spot-dock__actions > button {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .pf-os-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pf-os-kpi-row > .pf-os-kpi:last-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .pf-os-prop-grid,
+  .pf-os-sim-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

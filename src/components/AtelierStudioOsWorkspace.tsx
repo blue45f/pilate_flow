@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   Play,
   RotateCcw,
+  Share2,
   UserCheck,
 } from 'lucide-react';
 import { resolveFullUnifiedExercisePool } from '../data/completePilatesSpecialtyRepertoire';
@@ -218,6 +219,22 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
       await navigator.clipboard.writeText(text).catch(() => undefined);
     }
     notify(`${label} 클립보드에 복사되었습니다.`);
+  };
+
+  const shareOrCopyKakao = async (titleKo: string, text: string) => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: titleKo, text });
+        notify(`${titleKo} 공유 창을 열었습니다.`);
+        return;
+      } catch {
+        // User dismissed share sheet; clipboard copy is already ready
+      }
+    }
+    notify(`${titleKo} 문구가 복사되었습니다. 카카오톡에 바로 붙여넣으세요.`);
   };
 
   // Signature pad binding
@@ -603,8 +620,8 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
           </div>
 
           <div className="pf-os-grid-12">
-            {/* Left: Class Timeline */}
-            <div className="pf-os-col-3" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {/* Left / Mobile Top Rail: Class Timeline */}
+            <div className="pf-os-col-3 pf-os-slot-rail" role="group" aria-label="수업 시간대 빠른 선택">
               {floorOps.slots.map((sl) => {
                 const isCur = sl.id === activeSlot.id;
                 const cnt = Object.keys(sl.bookings).length;
@@ -759,7 +776,11 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
             </div>
 
             {/* Right: Spot Inspector + Waitlist Auto-Promotion */}
-            <div className="pf-os-col-4" style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <div
+              id="os-spot-inspector-panel"
+              className="pf-os-col-4"
+              style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+            >
               <div className="pf-os-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span className="pf-os-tag pf-os-tag--neutral">
@@ -902,6 +923,70 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
               </div>
             </div>
           </div>
+
+          {/* Mobile Thumb-Zone Floating Quick Spot Action Dock */}
+          <div
+            className="pf-os-mobile-spot-dock"
+            data-testid="os-mobile-spot-dock"
+            role="region"
+            aria-label="모바일 선택 기구 빠른 처리 바"
+          >
+            <div className="pf-os-mobile-spot-dock__top">
+              <strong>
+                Spot {floorOps.selectedSpotNo} ·{' '}
+                {selectedSpotBooking
+                  ? selectedSpotBooking.memberAliasKo
+                  : spotIsInActiveClass
+                    ? '예약 가능 공석'
+                    : '정원 외 좌석'}
+              </strong>
+              <span style={{ color: '#5e554a' }}>
+                {selectedSpotBooking
+                  ? `잔여 ${selectedSpotBooking.passRemaining}회`
+                  : SPRING_LOAD_PREF_LABELS[selectedSpotInfo.springLoadPref]}
+              </span>
+            </div>
+            <div className="pf-os-mobile-spot-dock__actions">
+              {spotIsInActiveClass && selectedSpotBooking && !selectedSpotBooking.checkedIn && (
+                <button
+                  type="button"
+                  className="pf-os-btn-primary"
+                  onClick={() => handleCheckInSpot(floorOps.selectedSpotNo)}
+                >
+                  출석 (-{activeSlot.deductCredits}회)
+                </button>
+              )}
+              {spotIsInActiveClass && selectedSpotBooking && (
+                <button
+                  type="button"
+                  className="pf-os-btn-secondary"
+                  onClick={() => handleCancelAndAutoPromote(floorOps.selectedSpotNo)}
+                >
+                  취소·자동승격
+                </button>
+              )}
+              {spotIsInActiveClass && !selectedSpotBooking && (
+                <button
+                  type="button"
+                  className="pf-os-btn-primary"
+                  onClick={() => handleAssignOpenSpot(floorOps.selectedSpotNo)}
+                >
+                  이 자리 배정
+                </button>
+              )}
+              <button
+                type="button"
+                className="pf-os-btn-secondary"
+                onClick={() => {
+                  document
+                    .getElementById('os-spot-inspector-panel')
+                    ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                }}
+              >
+                세팅 상세
+              </button>
+            </div>
+          </div>
         </>
       )}
 
@@ -909,9 +994,27 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
       {/* FLOW 2: 3D MODELING VIEWPORT + 7 MASTER 50-MIN SEQUENCES + 4W PROP  */}
       {/* =================================================================== */}
       {section === 'sequences' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {/* Mobile-First 1-Tap Horizontal 7-Preset Rail */}
+          <div className="pf-os-chip-rail" role="group" aria-label="50분 마스터 수업 7종 빠른 선택">
+            {CURATED_50MIN_MASTER_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="pf-os-chip-rail__btn"
+                aria-pressed={preset.id === activePreset.id}
+                onClick={() => {
+                  setSelectedPresetId(preset.id);
+                  setSelectedBlockIdx(0);
+                }}
+              >
+                {preset.badgeKo}
+              </button>
+            ))}
+          </div>
+
           <div className="pf-os-grid-12">
-            {/* Left 6 Cols: Real WebGPU/WebGL2 3D Viewport */}
+            {/* Left 6 Cols: Real WebGPU/WebGL2 3D Viewport + Immediate 6-Phase Thumb Scrubber */}
             <div className="pf-os-col-6 pf-os-sheet" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <div>
@@ -939,6 +1042,21 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
               >
                 <LazyStudio3DViewport exercise={preview3dExercise} compact />
               </Suspense>
+
+              {/* Thumb-Zone 6-Block Timeline Scrubber right below 3D Stage */}
+              <div className="pf-os-chip-rail" role="group" aria-label="3D 수업 구간 빠른 탐색">
+                {activePreset.blocks.map((blk, idx) => (
+                  <button
+                    key={`${blk.exerciseId}-scrub-${idx}`}
+                    type="button"
+                    className="pf-os-chip-rail__btn"
+                    aria-pressed={idx === selectedBlockIdx}
+                    onClick={() => setSelectedBlockIdx(idx)}
+                  >
+                    {idx + 1}. {blk.phaseKo} ({blk.durationMin}분)
+                  </button>
+                ))}
+              </div>
 
               {activePreset.stationBroadcastCueSheetKo && (
                 <div className="pf-os-well" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -1098,7 +1216,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
               </div>
             </div>
 
-            <div className="pf-os-kpi-row">
+            <div className="pf-os-prop-grid">
               {FOUR_WEEK_PROP_CURRICULUM.map((item) => (
                 <div key={item.weekKo} className="pf-os-well" style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1464,7 +1582,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                 <div className="pf-os-kakao-bubble" data-testid="os-renewal-kakao-preview">
                   {renewalKakaoText}
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                   <button
                     type="button"
                     className="pf-os-btn-primary"
@@ -1475,7 +1593,18 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                     }}
                   >
                     <Copy size={15} strokeWidth={1.6} aria-hidden="true" />
-                    <span>카카오톡 문구 복사</span>
+                    <span>문구 복사</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="pf-os-btn-secondary"
+                    data-testid="os-share-renewal-kakao-btn"
+                    onClick={() => {
+                      void shareOrCopyKakao(`${renMemberName} 성장 리포트`, renewalKakaoText);
+                    }}
+                  >
+                    <Share2 size={15} strokeWidth={1.6} aria-hidden="true" />
+                    <span>카톡 공유</span>
                   </button>
                   <button
                     type="button"
@@ -1524,18 +1653,30 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                       className="pf-os-col-6 pf-os-kakao-box"
                       style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
                         <span className="pf-os-tag pf-os-tag--sage">{card.badgeKo}</span>
-                        <button
-                          type="button"
-                          className="pf-os-btn-primary"
-                          data-testid={`os-copy-care-${card.id}`}
-                          onClick={() => {
-                            void copyToClipboard(text, `${card.titleKo} 문구가`);
-                          }}
-                        >
-                          카톡 복사
-                        </button>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            className="pf-os-btn-secondary"
+                            onClick={() => {
+                              void shareOrCopyKakao(card.titleKo, text);
+                            }}
+                          >
+                            <Share2 size={14} strokeWidth={1.6} aria-hidden="true" />
+                            <span>공유</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="pf-os-btn-primary"
+                            data-testid={`os-copy-care-${card.id}`}
+                            onClick={() => {
+                              void copyToClipboard(text, `${card.titleKo} 문구가`);
+                            }}
+                          >
+                            카톡 복사
+                          </button>
+                        </div>
                       </div>
                       <strong style={{ fontSize: '0.9375rem', fontWeight: 600 }}>{card.titleKo}</strong>
                       <div className="pf-os-kakao-bubble" style={{ fontSize: '0.875rem' }}>
@@ -1652,7 +1793,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
               <strong style={{ fontSize: '1rem', fontWeight: 600 }}>
                 만료 2주 전 성장 리포트 도입 시 매출 방어 시뮬레이터
               </strong>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+              <div className="pf-os-sim-grid">
                 <label style={{ fontSize: '0.8125rem' }}>
                   월 만료 예정(명)
                   <input
@@ -1727,7 +1868,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
                     <button
                       type="button"
                       className="pf-os-btn-secondary"
-                      style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.8125rem' }}
+                      style={{ minHeight: '44px', padding: '8px 12px', fontSize: '0.8125rem' }}
                       onClick={() => setSection(comp.targetSection)}
                     >
                       내재화 열기

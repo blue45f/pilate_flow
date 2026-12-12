@@ -64,6 +64,7 @@ import './styles/atelier-unslop-system.css';
 import './styles/pf-motion-studio.css';
 import './styles/rea-studio-advancement.css';
 import './styles/mobile-atelier-unslop-flagship.css';
+import './styles/atelier-studio-os-v6.css';
 import './styles/mobile-readability-unslop-v17.css';
 import { createEmptyInstructorStudyState } from './types/instructorStudy';
 import { isMovementIdeaExercise } from './utils/movementIdeaDraft';
@@ -1170,6 +1171,52 @@ export function App() {
             </button>
           </div>
         </header>
+        {state.activeTab !== 'stage' && (
+          <div
+            className="pf-mobile-mode-strip"
+            role="group"
+            aria-label="모바일 화면 빠른 전환"
+            data-testid="mobile-quick-mode-strip"
+          >
+            <button
+              type="button"
+              className="pf-mobile-mode-strip__btn"
+              data-testid="mobile-mode-hub-btn"
+              aria-pressed={portalRole === 'instructor' && studioHubOpen}
+              onClick={openStudioHub}
+            >
+              <span>스튜디오 허브</span>
+            </button>
+            <button
+              type="button"
+              className="pf-mobile-mode-strip__btn"
+              data-testid="mobile-mode-instructor-btn"
+              aria-pressed={portalRole === 'instructor' && !studioHubOpen}
+              onClick={() => {
+                if (portalRole !== 'instructor' || studioHubOpen) {
+                  runPageTransition(
+                    () => {
+                      setStudioHubOpen(false);
+                      setPortalRole('instructor');
+                    },
+                    { kind: 'portal' },
+                  );
+                }
+              }}
+            >
+              <span>강사 작업실</span>
+            </button>
+            <button
+              type="button"
+              className="pf-mobile-mode-strip__btn"
+              data-testid="mobile-mode-member-btn"
+              aria-pressed={portalRole === 'member'}
+              onClick={() => focusMemberSection('schedule')}
+            >
+              <span>회원 예약</span>
+            </button>
+          </div>
+        )}
         <main id="main-content" className="main-content" tabIndex={-1}>
           {state.persistenceError && (
             <p className="status error" role="alert" data-testid="global-persistence-alert">
