@@ -30,6 +30,7 @@ import {
   Plus,
   RotateCcw,
   Sun,
+  Video,
   Volume2,
 } from 'lucide-react';
 import {
@@ -106,6 +107,11 @@ import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntellige
 
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
+const LazyTeleCoPilotHub = lazy(() =>
+  import('./TelePilatesAndClassCoPilotHub').then((m) => ({
+    default: m.TelePilatesAndClassCoPilotHub,
+  })),
 );
 
 export const LIVE_STAGE_CHECKPOINT_KEY = 'pf_live_stage_checkpoint_v1';
@@ -616,6 +622,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const [standMode, setStandMode] = useState(false);
   const [poseMirrorOpen, setPoseMirrorOpen] = useState(false);
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
+  const [teleCoPilotOpen, setTeleCoPilotOpen] = useState(false);
   const [dualScreenOpen, setDualScreenOpen] = useState(false);
   const [voiceCoachOpen, setVoiceCoachOpen] = useState(false);
   const [feedbackCardOpen, setFeedbackCardOpen] = useState(false);
@@ -2102,6 +2109,14 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           onClick={() => setAiCoachOpen(true)}
         >
           <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치
+        </button>
+        <button
+          type="button"
+          data-testid="live-stage-tele-copilot-toggle"
+          aria-pressed={teleCoPilotOpen}
+          onClick={() => setTeleCoPilotOpen(true)}
+        >
+          <Video size={14} strokeWidth={1.6} aria-hidden="true" /> 원격 · 코파일럿
         </button>
         <button
           type="button"
@@ -3984,6 +3999,29 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             }}
           />
         </Suspense>
+      )}
+      {teleCoPilotOpen && (
+        <LightDismissDialog
+          open={teleCoPilotOpen}
+          onClose={() => setTeleCoPilotOpen(false)}
+          title="웹캠 동작 코칭 · 원격 라이브 룸 · 수업 보조 코파일럿"
+          maxWidth="1120px"
+        >
+          <Suspense fallback={null}>
+            <LazyTeleCoPilotHub
+              initialSubTab="copilot"
+              activeStepIndexOverride={clock.index}
+              onStepChange={(idx) => selectStep(idx)}
+              onApplyLayerToActiveStep={(stepIdx, layer) => {
+                applySteps((prev) =>
+                  prev.map((item, idx) =>
+                    idx === stepIdx ? { ...item, selectedLayer: layer } : item,
+                  ),
+                );
+              }}
+            />
+          </Suspense>
+        </LightDismissDialog>
       )}
       {feedbackCardOpen && (
         <MemberFeedbackCardModal

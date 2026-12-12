@@ -401,7 +401,8 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const view = params.get('view')?.trim().toLowerCase();
     const role = params.get('role')?.trim().toLowerCase();
-    return view === 'hub' || role === 'hub';
+    const sectionParam = params.get('section')?.trim().toLowerCase();
+    return view === 'hub' || role === 'hub' || params.has('teleRoom') || sectionParam === 'tele';
   });
   const [incomingSharedSequence, setIncomingSharedSequence] = useState(
     readSharedSequenceFromLocation,

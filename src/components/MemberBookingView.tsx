@@ -16,6 +16,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Ticket,
+  Video,
   WifiOff,
 } from 'lucide-react';
 import { PfBadge, type PfBadgeTone } from '../design-system';
@@ -28,6 +29,11 @@ import type { ApparatusType, PilatesExercise } from '../types/pilates';
 
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
+const LazyTeleCoPilotHub = lazy(() =>
+  import('./TelePilatesAndClassCoPilotHub').then((m) => ({
+    default: m.TelePilatesAndClassCoPilotHub,
+  })),
 );
 import {
   addScheduleDays,
@@ -354,6 +360,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   const [hasInteractedSchedule, setHasInteractedSchedule] = useState<boolean>(false);
   const [memberAiCoachOpen, setMemberAiCoachOpen] = useState<boolean>(false);
   const [memberAiCoachExercise, setMemberAiCoachExercise] = useState<PilatesExercise | null>(null);
+  const [memberTeleRoomOpen, setMemberTeleRoomOpen] = useState<boolean>(false);
   const [portalState, setPortalState] = useState<PersistedMemberBookingState>(() =>
     readPersistedMemberBookingState(todayIso),
   );
@@ -1167,6 +1174,14 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           }}
         >
           <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 홈케어 코치
+        </button>
+        <button
+          type="button"
+          className="pf-member-chip"
+          data-testid="member-open-tele-room-btn"
+          onClick={() => setMemberTeleRoomOpen(true)}
+        >
+          <Video size={14} strokeWidth={1.6} aria-hidden="true" /> 원격 라이브 수업 · 프라이버시 캠
         </button>
         {onSwitchToInstructor && (
           <button type="button" className="pf-member-chip" onClick={onSwitchToInstructor}>
@@ -2519,6 +2534,18 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             audienceMode="member"
           />
         </Suspense>
+      )}
+      {memberTeleRoomOpen && (
+        <LightDismissDialog
+          open={memberTeleRoomOpen}
+          onClose={() => setMemberTeleRoomOpen(false)}
+          title="원격 라이브 필라테스 참여 & 프라이버시 실루엣 카메라"
+          maxWidth="1100px"
+        >
+          <Suspense fallback={null}>
+            <LazyTeleCoPilotHub initialSubTab="tele-room" initialRole="member" />
+          </Suspense>
+        </LightDismissDialog>
       )}
     </section>
   );

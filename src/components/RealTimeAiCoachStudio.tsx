@@ -7,17 +7,23 @@ import {
   Camera,
   Check,
   ChevronDown,
+  Copy,
+  Crosshair,
   Download,
   Eye,
   Film,
+  Hand,
+  Maximize2,
   Orbit,
   Pause,
+  PenTool,
   Play,
   Plus,
   RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
   Video,
   Volume2,
@@ -41,8 +47,14 @@ import {
   POSE_ANALYSIS_WIDTH,
   analyzeSilhouetteRgbaFrame,
   analyzeVideoFrameToPose,
+  computePoseProtractorAngles,
   createSyntheticPoseFrame,
   drawPoseLandmarksOnCanvas,
+  drawPoseProtractorAndFramingOverlay,
+  evaluatePoseFramingCalibration,
+  renderPrivacyPoseBackdropOnCanvas,
+  type PoseFramingCalibrationResult,
+  type PoseProtractorAngles,
 } from '../utils/onDevicePoseAnalyzer';
 import {
   AI_COACH_NON_MEDICAL_NOTICE_KO,
@@ -70,19 +82,32 @@ import {
   playStudioBreathMetronomeChime,
   recordSkillMasteryAttempt,
 } from '../utils/competitorStudioOpsAndMastery';
+import {
+  buildTelestrationFeedbackKakaoText,
+  computeLineTiltDeg,
+  computeThreePointAngleDeg,
+  drawTelestrationShapesOnCanvas,
+  type TelestrationPoint,
+  type TelestrationShape,
+  type TelestrationToolKind,
+  type WebcamPrivacyFilterMode,
+} from '../utils/telePilatesAndCoPilotEngine';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import '../styles/realtime-ai-coach.css';
+import '../styles/tele-pilates-copilot.css';
+
+export type CoachMode = 'simulator' | 'camera' | 'recorded';
 
 export interface RealTimeAiCoachStudioProps {
   readonly initialExercise?: PilatesExercise | null;
+  readonly initialMode?: CoachMode;
+  readonly initialPrivacyMode?: WebcamPrivacyFilterMode;
   readonly activeStepIndex?: number;
   readonly audienceMode?: 'instructor' | 'member';
   readonly onApplyLayerToStep?: (stepIndex: number, layer: LayerMode) => void;
   readonly onAppendNoteToStep?: (stepIndex: number, noteLine: string) => void;
   readonly onSelectExercise?: (exercise: PilatesExercise) => void;
 }
-
-type CoachMode = 'simulator' | 'camera' | 'recorded';
 
 function speakKoreanCoachCue(text: string): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -126,7 +151,6 @@ function drawKineticMotionTrailOverlay(
   const archH = height * 0.34;
 
   ctx.save();
-  // Full dashed guide arc
   ctx.beginPath();
   for (let i = 0; i <= 24; i += 1) {
     const u = i / 24;
@@ -140,7 +164,6 @@ function drawKineticMotionTrailOverlay(
   ctx.setLineDash([5, 4]);
   ctx.stroke();
 
-  // Active glowing Champagne-Gold & Botanical-Sage dual ribbon
   ctx.setLineDash([]);
   const activeSteps = Math.max(2, Math.round(clamped * 24));
   ctx.beginPath();
@@ -164,7 +187,6 @@ function drawKineticMotionTrailOverlay(
   const headX = startX + headU * (endX - startX);
   const headY = baseY - Math.sin(headU * Math.PI) * archH;
 
-  // Joint Compass Ring at active trajectory head
   ctx.beginPath();
   ctx.arc(headX, headY, 13, 0, Math.PI * 2);
   ctx.strokeStyle = '#355441';
@@ -180,6 +202,8 @@ function drawKineticMotionTrailOverlay(
 
 export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   initialExercise,
+  initialMode = 'simulator',
+  initialPrivacyMode = 'mirror',
   activeStepIndex,
   audienceMode = 'instructor',
   onApplyLayerToStep,
@@ -203,7 +227,32 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     [selectedExercise],
   );
 
-  const [coachMode, setCoachMode] = useState<CoachMode>('simulator');
+  const [coachMode, setCoachMode] = useState<CoachMode>(initialMode);
+  const [privacyMode, setPrivacyMode] = useState<WebcamPrivacyFilterMode>(initialPrivacyMode);
+  const [showProtractor, setShowProtractor] = useState<boolean>(true);
+  const [framingGateEnabled, setFramingGateEnabled] = useState<boolean>(true);
+  const [airGestureEnabled, setAirGestureEnabled] = useState<boolean>(false);
+  const [pipHudOpen, setPipHudOpen] = useState<boolean>(false);
+
+  const [framingInfo, setFramingInfo] = useState<PoseFramingCalibrationResult>(() => ({
+    status: 'ready',
+    readinessPct: 96,
+    labelKo: '프레임 정렬 완료 · 바로 실시간 자세 코칭을 진행할 수 있어요',
+    guideBox: { x: 0.18, y: 0.06, width: 0.64, height: 0.88 },
+  }));
+  const [protractorAngles, setProtractorAngles] = useState<PoseProtractorAngles>({
+    spineVerticalDeg: 0.6,
+    leftHipAngleDeg: 176,
+    rightHipAngleDeg: 176,
+    ribPelvisStackDeltaDeg: 0.8,
+    airGestureRaised: false,
+  });
+
+  // Video Telestration state (Future / Kinovea style async frame drawing)
+  const [telestrationTool, setTelestrationTool] = useState<TelestrationToolKind>('plumb-line');
+  const [telestrationShapes, setTelestrationShapes] = useState<TelestrationShape[]>([]);
+  const pendingPointsRef = useRef<TelestrationPoint[]>([]);
+
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(false);
   const [metronomeEnabled, setMetronomeEnabled] = useState<boolean>(false);
@@ -213,7 +262,6 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const [targetSets, setTargetSets] = useState<number>(profile.recommendedSets);
   const [simFaultId, setSimFaultId] = useState<CoachSimFaultId>('ideal');
 
-  // Visual overlays & recorded video analysis controls
   const [showGhostGuide, setShowGhostGuide] = useState<boolean>(true);
   const [showTrailRibbon, setShowTrailRibbon] = useState<boolean>(true);
   const [recordedVideoUrl, setRecordedVideoUrl] = useState<string | null>(null);
@@ -259,8 +307,10 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const simStartMsRef = useRef<number | null>(null);
   const simElapsedOffsetSecRef = useRef<number>(0);
   const lastUiSyncMsRef = useRef<number>(0);
+  const lastAirGestureMsRef = useRef<number>(0);
   const voiceEnabledRef = useRef<boolean>(voiceEnabled);
   const metronomeEnabledRef = useRef<boolean>(metronomeEnabled);
+  const telestrationShapesRef = useRef<TelestrationShape[]>(telestrationShapes);
   const prevPhaseRef = useRef<string>('setup');
 
   useEffect(() => {
@@ -270,6 +320,10 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   useEffect(() => {
     metronomeEnabledRef.current = metronomeEnabled;
   }, [metronomeEnabled]);
+
+  useEffect(() => {
+    telestrationShapesRef.current = telestrationShapes;
+  }, [telestrationShapes]);
 
   const [snapshot, setSnapshot] = useState<LiveCoachSnapshot>(() =>
     new RealTimeKinematicCoachSession(profile, {
@@ -384,11 +438,10 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     }
   };
 
-  // Paint initial static pose + optional motion-trail ribbon on overlay canvas when paused
+  // Paint initial static pose + protractor + telestration on overlay canvas when paused
   useEffect(() => {
     const canvas = overlayCanvasRef.current;
     if (!canvas || isRunning) return;
-    if (coachMode === 'camera') return;
     const ctx = safeGet2dContext(canvas);
     if (!ctx) return;
 
@@ -405,18 +458,61 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       midlineShift: sim.midlineShift,
     });
     const pose = analyzeSilhouetteRgbaFrame(frame, POSE_ANALYSIS_WIDTH, POSE_ANALYSIS_HEIGHT);
-    drawPoseLandmarksOnCanvas(ctx, canvas.width, canvas.height, pose.landmarks, pose.metrics);
+    const angles = computePoseProtractorAngles(pose.landmarks, pose.metrics);
+    const framing = evaluatePoseFramingCalibration(pose.landmarks);
+
+    if (privacyMode !== 'mirror') {
+      renderPrivacyPoseBackdropOnCanvas(
+        ctx,
+        canvas.width,
+        canvas.height,
+        privacyMode,
+        coachMode === 'camera' ? videoRef.current : null,
+        scratchCanvasRef.current,
+      );
+      // Draw landmarks without clearing backdrop
+      const tmp = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+      if (tmp) {
+        tmp.width = canvas.width;
+        tmp.height = canvas.height;
+        const tctx = tmp.getContext('2d');
+        if (tctx) {
+          drawPoseLandmarksOnCanvas(tctx, tmp.width, tmp.height, pose.landmarks, pose.metrics);
+          ctx.drawImage(tmp, 0, 0);
+        }
+      }
+    } else {
+      drawPoseLandmarksOnCanvas(ctx, canvas.width, canvas.height, pose.landmarks, pose.metrics);
+    }
+
+    drawPoseProtractorAndFramingOverlay(
+      ctx,
+      canvas.width,
+      canvas.height,
+      pose.landmarks,
+      angles,
+      framingGateEnabled ? framing : null,
+      showProtractor,
+    );
+
     if (showTrailRibbon) {
       drawKineticMotionTrailOverlay(ctx, canvas.width, canvas.height, sim.excursion01);
     }
+    if (coachMode === 'recorded' && telestrationShapes.length > 0) {
+      drawTelestrationShapesOnCanvas(ctx, canvas.width, canvas.height, telestrationShapes);
+    }
   }, [
     coachMode,
+    privacyMode,
+    showProtractor,
+    framingGateEnabled,
     isRunning,
     tempoId,
     simFaultId,
     selectedExercise.id,
     recordedCursorSec,
     showTrailRibbon,
+    telestrationShapes,
   ]);
 
   // Real-time coaching loop across simulator, live camera, and recorded video playback
@@ -440,6 +536,71 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       speakKoreanCoachCue(profile.voiceScript.setupKo);
     }
 
+    const renderFrameOverlays = (
+      ctx: CanvasRenderingContext2D | null,
+      canvas: HTMLCanvasElement | null,
+      pose: ReturnType<typeof analyzeSilhouetteRgbaFrame>,
+      excursion01: number,
+      nowMs: number,
+    ) => {
+      const angles = computePoseProtractorAngles(pose.landmarks, pose.metrics);
+      const framing = evaluatePoseFramingCalibration(pose.landmarks);
+
+      if (airGestureEnabled && angles.airGestureRaised && nowMs - lastAirGestureMsRef.current > 2200) {
+        lastAirGestureMsRef.current = nowMs;
+        setStatusMessage('손들기 에어 제스처를 감지해 호흡 템포 북마크를 기록했습니다.');
+      }
+
+      if (ctx && canvas) {
+        if (privacyMode !== 'mirror') {
+          renderPrivacyPoseBackdropOnCanvas(
+            ctx,
+            canvas.width,
+            canvas.height,
+            privacyMode,
+            coachMode === 'camera' ? videoRef.current : null,
+            scratchCanvasRef.current,
+          );
+          const tmp = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+          if (tmp) {
+            tmp.width = canvas.width;
+            tmp.height = canvas.height;
+            const tctx = tmp.getContext('2d');
+            if (tctx) {
+              drawPoseLandmarksOnCanvas(tctx, tmp.width, tmp.height, pose.landmarks, pose.metrics);
+              ctx.drawImage(tmp, 0, 0);
+            }
+          }
+        } else {
+          drawPoseLandmarksOnCanvas(ctx, canvas.width, canvas.height, pose.landmarks, pose.metrics);
+        }
+
+        drawPoseProtractorAndFramingOverlay(
+          ctx,
+          canvas.width,
+          canvas.height,
+          pose.landmarks,
+          angles,
+          framingGateEnabled ? framing : null,
+          showProtractor,
+        );
+
+        if (showTrailRibbon) {
+          drawKineticMotionTrailOverlay(ctx, canvas.width, canvas.height, excursion01);
+        }
+        if (coachMode === 'recorded' && telestrationShapesRef.current.length > 0) {
+          drawTelestrationShapesOnCanvas(
+            ctx,
+            canvas.width,
+            canvas.height,
+            telestrationShapesRef.current,
+          );
+        }
+      }
+
+      return { angles, framing };
+    };
+
     const tick = (nowMs: number) => {
       if (!active) return;
 
@@ -456,18 +617,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         );
         if (pose) {
           const exc = normalizerRef.current.pushLandmarks(pose.landmarks);
-          if (ctx && canvas) {
-            drawPoseLandmarksOnCanvas(
-              ctx,
-              canvas.width,
-              canvas.height,
-              pose.landmarks,
-              pose.metrics,
-            );
-            if (showTrailRibbon) {
-              drawKineticMotionTrailOverlay(ctx, canvas.width, canvas.height, exc);
-            }
-          }
+          const { angles, framing } = renderFrameOverlays(ctx, canvas, pose, exc, nowMs);
           if (recordClipStartMsRef.current > 0) {
             liveRecordedSamplesRef.current.push({
               timestampSec: Number(((nowMs - recordClipStartMsRef.current) / 1000).toFixed(2)),
@@ -483,8 +633,10 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           } else if (outcome.sideSwitched && voiceEnabledRef.current) {
             speakKoreanCoachCue(profile.voiceScript.sideSwitchKo);
           }
-          if (nowMs - lastUiSyncMsRef.current >= 75 || outcome.repJustCompleted) {
+          if (nowMs - lastUiSyncMsRef.current >= 85 || outcome.repJustCompleted) {
             lastUiSyncMsRef.current = nowMs;
+            setFramingInfo(framing);
+            setProtractorAngles(angles);
             setSnapshot(outcome.snapshot);
           }
         }
@@ -498,27 +650,17 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         const curSec = vid.currentTime || 0;
         if (pose) {
           const exc = normalizerRef.current.pushLandmarks(pose.landmarks);
-          if (ctx && canvas) {
-            drawPoseLandmarksOnCanvas(
-              ctx,
-              canvas.width,
-              canvas.height,
-              pose.landmarks,
-              pose.metrics,
-            );
-            if (showTrailRibbon) {
-              drawKineticMotionTrailOverlay(ctx, canvas.width, canvas.height, exc);
-            }
-          }
+          const { angles, framing } = renderFrameOverlays(ctx, canvas, pose, exc, nowMs);
           const outcome = sessionRef.current.stepFrame(exc, nowMs, pose);
-          if (nowMs - lastUiSyncMsRef.current >= 80 || outcome.repJustCompleted) {
+          if (nowMs - lastUiSyncMsRef.current >= 85 || outcome.repJustCompleted) {
             lastUiSyncMsRef.current = nowMs;
             setRecordedCursorSec(Number(curSec.toFixed(1)));
+            setFramingInfo(framing);
+            setProtractorAngles(angles);
             setSnapshot(outcome.snapshot);
           }
         }
       } else {
-        // Simulator Mode OR Sample Recorded Replay Mode
         const startMs = simStartMsRef.current ?? nowMs;
         const speedFactor = coachMode === 'recorded' ? playbackSpeed : 1;
         const elapsedSec =
@@ -546,29 +688,26 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           POSE_ANALYSIS_WIDTH,
           POSE_ANALYSIS_HEIGHT,
         );
-        if (ctx && canvas) {
-          drawPoseLandmarksOnCanvas(
-            ctx,
-            canvas.width,
-            canvas.height,
-            pose.landmarks,
-            pose.metrics,
-          );
-          if (showTrailRibbon) {
-            drawKineticMotionTrailOverlay(ctx, canvas.width, canvas.height, sim.excursion01);
-          }
-        }
+        const { angles, framing } = renderFrameOverlays(
+          ctx,
+          canvas,
+          pose,
+          sim.excursion01,
+          nowMs,
+        );
         const outcome = sessionRef.current.stepFrame(sim.excursion01, nowMs, pose);
         if (outcome.repJustCompleted && voiceEnabledRef.current) {
           speakKoreanCoachCue(outcome.snapshot.primaryFeedbackKo);
         } else if (outcome.sideSwitched && voiceEnabledRef.current) {
           speakKoreanCoachCue(profile.voiceScript.sideSwitchKo);
         }
-        if (nowMs - lastUiSyncMsRef.current >= 75 || outcome.repJustCompleted) {
+        if (nowMs - lastUiSyncMsRef.current >= 85 || outcome.repJustCompleted) {
           lastUiSyncMsRef.current = nowMs;
           if (coachMode === 'recorded') {
             setRecordedCursorSec(Number((elapsedSec % activeRecordedReport.durationSec).toFixed(1)));
           }
+          setFramingInfo(framing);
+          setProtractorAngles(angles);
           setSnapshot(outcome.snapshot);
         }
       }
@@ -587,6 +726,10 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   }, [
     isRunning,
     coachMode,
+    privacyMode,
+    showProtractor,
+    framingGateEnabled,
+    airGestureEnabled,
     tempoId,
     simFaultId,
     profile,
@@ -614,7 +757,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       setCameraError(null);
       setRecordedCursorSec(0);
       setStatusMessage(
-        '녹화 영상 분석 모드입니다. 내 운동 영상을 올리거나 샘플 클립의 흔들림 핀을 눌러 슬로우 모션으로 확인해 보세요.',
+        '녹화 영상 분석 모드입니다. 화면 위에 정렬선·관절각·포커스 서클을 그리거나 흔들림 핀을 눌러 슬로우 모션으로 비교해 보세요.',
       );
     } else {
       stopCameraTracks();
@@ -640,6 +783,117 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       }
       setIsRunning(false);
     }
+  };
+
+  const handleCanvasPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (coachMode !== 'recorded') return;
+    const cv = overlayCanvasRef.current;
+    if (!cv) return;
+    const rect = cv.getBoundingClientRect();
+    const nx = rect.width > 0 ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0.5;
+    const ny = rect.height > 0 ? Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)) : 0.5;
+
+    const nextPts = [...pendingPointsRef.current, { x: nx, y: ny }];
+    if (telestrationTool === 'focus-circle') {
+      const shape: TelestrationShape = {
+        id: `tele-circle-${Date.now()}`,
+        kind: 'focus-circle',
+        timestampSec: recordedCursorSec,
+        points: [{ x: nx, y: ny }, { x: Math.min(0.95, nx + 0.08), y: ny }],
+        labelKo: `정렬 체크 포인트 (${recordedCursorSec.toFixed(1)}초)`,
+      };
+      pendingPointsRef.current = [];
+      setTelestrationShapes((prev) => [...prev, shape]);
+      setStatusMessage('영상 프레임에 원형 포커스 마커를 표시했습니다.');
+      return;
+    }
+
+    if (telestrationTool === 'plumb-line') {
+      if (nextPts.length < 2) {
+        pendingPointsRef.current = nextPts;
+        setStatusMessage('기준선 끝점을 한 번 더 클릭해 주세요.');
+        return;
+      }
+      const tilt = computeLineTiltDeg(nextPts[0]!, nextPts[1]!);
+      const shape: TelestrationShape = {
+        id: `tele-line-${Date.now()}`,
+        kind: 'plumb-line',
+        timestampSec: recordedCursorSec,
+        points: nextPts.slice(0, 2),
+        labelKo: `수평·수직 편차 ${tilt >= 0 ? `+${tilt}` : tilt}°`,
+        computedAngleDeg: tilt,
+      };
+      pendingPointsRef.current = [];
+      setTelestrationShapes((prev) => [...prev, shape]);
+      setStatusMessage(`정렬 기준선을 추가했습니다 (${shape.labelKo}).`);
+      return;
+    }
+
+    // angle-arc requires 3 clicks (A -> vertex B -> C)
+    if (nextPts.length < 3) {
+      pendingPointsRef.current = nextPts;
+      setStatusMessage(
+        nextPts.length === 1
+          ? '관절 꼭짓점(중심 관절)을 클릭해 주세요.'
+          : '마지막 연결 지점을 클릭하면 관절 각도가 계산됩니다.',
+      );
+      return;
+    }
+    const deg = computeThreePointAngleDeg(nextPts[0]!, nextPts[1]!, nextPts[2]!);
+    const shape: TelestrationShape = {
+      id: `tele-angle-${Date.now()}`,
+      kind: 'angle-arc',
+      timestampSec: recordedCursorSec,
+      points: nextPts.slice(0, 3),
+      labelKo: `관절각 ${deg}°`,
+      computedAngleDeg: deg,
+    };
+    pendingPointsRef.current = [];
+    setTelestrationShapes((prev) => [...prev, shape]);
+    setStatusMessage(`관절 각도기를 표시했습니다 (${deg}°).`);
+  };
+
+  const handleAddSampleTelestrationStamp = () => {
+    const lineShape: TelestrationShape = {
+      id: `stamp-line-${Date.now()}`,
+      kind: 'plumb-line',
+      timestampSec: recordedCursorSec,
+      points: [
+        { x: 0.34, y: 0.28 },
+        { x: 0.66, y: 0.3 },
+      ],
+      labelKo: '어깨 수평선 +2.1°',
+      computedAngleDeg: 2.1,
+    };
+    const angleShape: TelestrationShape = {
+      id: `stamp-ang-${Date.now() + 1}`,
+      kind: 'angle-arc',
+      timestampSec: recordedCursorSec,
+      points: [
+        { x: 0.42, y: 0.3 },
+        { x: 0.44, y: 0.55 },
+        { x: 0.46, y: 0.78 },
+      ],
+      labelKo: `고관절 정렬 ${Math.round(protractorAngles.leftHipAngleDeg)}°`,
+      computedAngleDeg: protractorAngles.leftHipAngleDeg,
+    };
+    setTelestrationShapes((prev) => [...prev, lineShape, angleShape]);
+    setStatusMessage('어깨 수평 기준선과 고관절 각도기 가이드를 프레임에 자동 배치했습니다.');
+  };
+
+  const handleCopyTelestrationKakao = async () => {
+    const text = buildTelestrationFeedbackKakaoText({
+      memberCallNameKo: '회원님',
+      exerciseNameKo: selectedExercise.nameKo,
+      symmetryScore: snapshot.symmetryScore,
+      tempoScore: snapshot.tempoScore,
+      shapes: telestrationShapes,
+      primaryCueKo: snapshot.primaryFeedbackKo,
+    });
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+    setStatusMessage('프레임 주석과 자세 피드백 카카오톡 노트를 클립보드에 복사했습니다.');
   };
 
   const handleToggleCameraClipRecord = () => {
@@ -669,7 +923,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       stopCameraTracks();
       setIsRunning(false);
       setCoachMode('recorded');
-      setStatusMessage('방금 녹화한 내 동작을 시간대별로 분석했습니다. 아래 핀을 눌러 확인해 보세요.');
+      setStatusMessage('방금 녹화한 내 동작을 시간대별로 분석했습니다. 아래 핀과 텔레스테이션 도구를 사용해 보세요.');
       return;
     }
 
@@ -724,7 +978,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     setSelectedPinId(report.pins[0]?.id ?? null);
     setCoachMode('recorded');
     setStatusMessage(
-      `‘${file.name}’ 영상을 불러왔습니다. 0.25배·0.5배 슬로우 모션과 모범 자세 겹쳐보기로 비교해 보세요.`,
+      `‘${file.name}’ 영상을 불러왔습니다. 0.25배·0.5배 슬로우 모션과 텔레스테이션 정렬선을 활용해 보세요.`,
     );
   };
 
@@ -774,6 +1028,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     normalizerRef.current.reset();
     simStartMsRef.current = null;
     simElapsedOffsetSecRef.current = 0;
+    pendingPointsRef.current = [];
     setRecordedCursorSec(0);
     setSelectedPinId(null);
     setSnapshot(sessionRef.current.getSnapshot(0.08));
@@ -793,6 +1048,8 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     setTargetReps(nextProfile.recommendedReps);
     setTargetSets(nextProfile.recommendedSets);
     setCustomRecordedReport(null);
+    setTelestrationShapes([]);
+    pendingPointsRef.current = [];
     setSelectedPinId(null);
     setRecordedCursorSec(0);
     sessionRef.current = nextSession;
@@ -856,6 +1113,17 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       );
     }
   };
+
+  const bestAndCautionReps = useMemo(() => {
+    if (snapshot.completedReps.length === 0) return null;
+    const sorted = [...snapshot.completedReps].sort(
+      (a, b) => b.symmetryScore + b.tempoScore - (a.symmetryScore + a.tempoScore),
+    );
+    return {
+      best: sorted[0]!,
+      caution: sorted[sorted.length - 1]!,
+    };
+  }, [snapshot.completedReps]);
 
   const matchedExercises = useMemo(() => {
     const q = searchQuery.trim();
@@ -956,7 +1224,79 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         </span>
       </div>
 
-      {/* Unified 2,600+ Exercise Switcher */}
+      {/* Benchmarked Vision HUD Bar: Privacy Silhouette Mode, Joint Protractor, Framing Gate & PiP */}
+      <div className="pf-ai-coach__vision-strip" data-testid="ai-coach-vision-benchmark-strip">
+        <div className="pf-tele-chip-row" role="group" aria-label="웹캠 프라이버시 및 비전 도구">
+          {(
+            [
+              ['mirror', '미러 원본'],
+              ['silhouette', '실루엣 보호 (배경 0%)'],
+              ['skeleton-only', '스켈레톤 전용'],
+            ] as const
+          ).map(([modeId, labelKo]) => (
+            <button
+              key={modeId}
+              type="button"
+              data-testid={`ai-coach-privacy-${modeId}`}
+              className={`pf-ai-coach__chip ${privacyMode === modeId ? 'is-active' : ''}`.trim()}
+              aria-pressed={privacyMode === modeId}
+              onClick={() => setPrivacyMode(modeId)}
+            >
+              {labelKo}
+            </button>
+          ))}
+
+          <button
+            type="button"
+            data-testid="ai-coach-protractor-toggle"
+            className={`pf-ai-coach__chip ${showProtractor ? 'is-active' : ''}`.trim()}
+            aria-pressed={showProtractor}
+            onClick={() => setShowProtractor((v) => !v)}
+          >
+            <Crosshair size={13} strokeWidth={1.6} aria-hidden="true" />
+            <span>관절 각도기</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="ai-coach-framing-toggle"
+            className={`pf-ai-coach__chip ${framingGateEnabled ? 'is-active' : ''}`.trim()}
+            aria-pressed={framingGateEnabled}
+            onClick={() => setFramingGateEnabled((v) => !v)}
+          >
+            <span>프레임 가이드 ({framingInfo.readinessPct}%)</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="ai-coach-air-gesture-toggle"
+            className={`pf-ai-coach__chip ${airGestureEnabled ? 'is-active' : ''}`.trim()}
+            aria-pressed={airGestureEnabled}
+            onClick={() => setAirGestureEnabled((v) => !v)}
+          >
+            <Hand size={13} strokeWidth={1.6} aria-hidden="true" />
+            <span>손들기 북마크</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="ai-coach-pip-hud-toggle"
+            className={`pf-ai-coach__chip ${pipHudOpen ? 'is-active' : ''}`.trim()}
+            aria-pressed={pipHudOpen}
+            onClick={() => setPipHudOpen((v) => !v)}
+          >
+            <Maximize2 size={13} strokeWidth={1.6} aria-hidden="true" />
+            <span>미니 PiP HUD</span>
+          </button>
+        </div>
+
+        <span data-testid="ai-coach-angle-summary">
+          척추축 {protractorAngles.spineVerticalDeg.toFixed(1)}° · 고관절{' '}
+          {Math.round(protractorAngles.leftHipAngleDeg)}°/{Math.round(protractorAngles.rightHipAngleDeg)}°
+        </span>
+      </div>
+
+      {/* Unified 3,000+ Exercise Switcher */}
       <div className="pf-ai-coach__switcher">
         <div className="pf-ai-coach__switcher-head">
           <div className="pf-ai-coach__ex-summary">
@@ -1068,7 +1408,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         </p>
       )}
 
-      {/* Recorded Video Upload, Slow-Motion, Ghost Comparison & Fault Timestamp Pins */}
+      {/* Recorded Video Upload, Slow-Motion, Telestration Drawing & Fault Timestamp Pins */}
       {coachMode === 'recorded' && (
         <div className="pf-ai-coach__recorded-bar" data-testid="ai-coach-recorded-panel">
           <div className="pf-ai-coach__recorded-top">
@@ -1143,6 +1483,72 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
             </div>
           </div>
 
+          {/* Interactive Video Telestration Toolbar (Future / Kinovea Benchmark) */}
+          <div className="pf-ai-coach__telestration-bar" data-testid="ai-coach-telestration-toolbar">
+            <span style={{ fontWeight: 600, color: '#1e4636' }}>
+              <PenTool size={13} strokeWidth={1.7} aria-hidden="true" style={{ verticalAlign: 'middle', marginRight: '4px' }} />
+              영상 텔레스테이션 첨삭:
+            </span>
+            {(
+              [
+                ['plumb-line', '정렬 기준선'],
+                ['angle-arc', '3점 각도기'],
+                ['focus-circle', '원형 포커스'],
+              ] as const
+            ).map(([toolId, labelKo]) => (
+              <button
+                key={toolId}
+                type="button"
+                data-testid={`ai-coach-tele-tool-${toolId}`}
+                className={`pf-ai-coach__chip ${telestrationTool === toolId ? 'is-active' : ''}`.trim()}
+                aria-pressed={telestrationTool === toolId}
+                onClick={() => {
+                  pendingPointsRef.current = [];
+                  setTelestrationTool(toolId);
+                }}
+              >
+                {labelKo}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              className="pf-ai-coach__btn-secondary"
+              data-testid="ai-coach-tele-auto-stamp"
+              onClick={handleAddSampleTelestrationStamp}
+            >
+              <span>자동 정렬선 스탬프</span>
+            </button>
+
+            {telestrationShapes.length > 0 && (
+              <button
+                type="button"
+                className="pf-ai-coach__btn-secondary"
+                data-testid="ai-coach-tele-clear"
+                onClick={() => {
+                  pendingPointsRef.current = [];
+                  setTelestrationShapes([]);
+                  setStatusMessage('프레임 위 텔레스테이션 주석을 모두 지웠습니다.');
+                }}
+              >
+                <Trash2 size={14} strokeWidth={1.6} aria-hidden="true" />
+                <span>주석 지우기 ({telestrationShapes.length})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="pf-ai-coach__btn-secondary"
+              data-testid="ai-coach-tele-copy-kakao"
+              onClick={() => {
+                void handleCopyTelestrationKakao();
+              }}
+            >
+              <Copy size={14} strokeWidth={1.6} aria-hidden="true" />
+              <span>첨삭 피드백 카톡 복사</span>
+            </button>
+          </div>
+
           <p className="pf-ai-coach__recorded-summary">{activeRecordedReport.summaryKo}</p>
 
           <div
@@ -1175,7 +1581,9 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
             {coachMode === 'camera' ? (
               <video
                 ref={videoRef}
-                className="pf-ai-coach__video"
+                className={`pf-ai-coach__video ${
+                  privacyMode !== 'mirror' ? 'pf-tele-stage-video is-hidden-for-privacy' : ''
+                }`.trim()}
                 playsInline
                 muted
                 aria-label="실시간 자세 관찰 카메라 화면"
@@ -1184,7 +1592,9 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
               <video
                 ref={recordedVideoRef}
                 src={recordedVideoUrl}
-                className="pf-ai-coach__video"
+                className={`pf-ai-coach__video ${
+                  privacyMode !== 'mirror' ? 'pf-tele-stage-video is-hidden-for-privacy' : ''
+                }`.trim()}
                 playsInline
                 muted
                 loop
@@ -1201,7 +1611,6 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
               </div>
             )}
 
-            {/* Translucent 3D Ideal Ghost Posture Overlay when comparing Camera or Uploaded Video */}
             {(coachMode === 'camera' || (coachMode === 'recorded' && Boolean(recordedVideoUrl))) &&
               showGhostGuide && (
                 <div className="pf-ai-coach__ghost-layer" data-testid="ai-coach-ghost-layer">
@@ -1218,9 +1627,12 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
               ref={overlayCanvasRef}
               width={480}
               height={300}
+              data-testid="ai-coach-overlay-canvas"
               className={`pf-ai-coach__overlay-canvas ${
-                coachMode === 'camera' ? 'is-mirrored' : ''
+                coachMode === 'camera' && privacyMode === 'mirror' ? 'is-mirrored' : ''
               }`.trim()}
+              style={coachMode === 'recorded' ? { pointerEvents: 'auto', cursor: 'crosshair' } : undefined}
+              onPointerDown={handleCanvasPointerDown}
               aria-hidden="true"
             />
 
@@ -1384,7 +1796,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           </div>
         </div>
 
-        {/* Right: Real-Time Readouts, Checkpoints & Difficulty Suggestion */}
+        {/* Right: Real-Time Readouts, Best vs Caution Rep Cards, Checkpoints & Difficulty */}
         <div className="pf-ai-coach__inspector">
           <div className="pf-ai-coach__metrics-strip">
             <div className="pf-ai-coach__metric-cell">
@@ -1439,6 +1851,30 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
             </p>
             <p className="pf-ai-coach__cue-secondary">{snapshot.secondaryFeedbackKo}</p>
           </div>
+
+          {/* Best Rep vs Caution Rep Automatic Snapshot Summary (Zing / Onyx Benchmark) */}
+          {bestAndCautionReps && (
+            <div className="pf-ai-coach__rep-snapshots" data-testid="ai-coach-rep-comparison">
+              <div className="pf-ai-coach__rep-card">
+                <strong style={{ color: '#1e4636' }}>
+                  베스트 반복 · {bestAndCautionReps.best.repNumber}회차
+                </strong>
+                <span>
+                  균형 {bestAndCautionReps.best.symmetryScore}점 · 복귀{' '}
+                  {bestAndCautionReps.best.eccentricSec.toFixed(1)}초
+                </span>
+              </div>
+              <div className="pf-ai-coach__rep-card">
+                <strong style={{ color: '#8a341e' }}>
+                  점검할 반복 · {bestAndCautionReps.caution.repNumber}회차
+                </strong>
+                <span>
+                  균형 {bestAndCautionReps.caution.symmetryScore}점 · 복귀{' '}
+                  {bestAndCautionReps.caution.eccentricSec.toFixed(1)}초
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="pf-ai-coach__checkpoints" aria-label="자세 체크 포인트">
             {profile.checkpoints.map((cp) => (
@@ -1605,6 +2041,38 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         </div>
       </div>
 
+      {/* Floating Mini Picture-in-Picture (PiP) Coach HUD Dock */}
+      {pipHudOpen && (
+        <aside
+          className="pf-ai-coach__pip-dock"
+          data-testid="ai-coach-pip-hud-dock"
+          aria-label="플로팅 미니 코치 HUD"
+        >
+          <div className="pf-tele-row-between">
+            <strong>{selectedExercise.nameKo}</strong>
+            <button
+              type="button"
+              className="pf-ai-coach__chip"
+              onClick={() => setPipHudOpen(false)}
+            >
+              닫기
+            </button>
+          </div>
+          <div>
+            반복 {snapshot.currentRep}/{snapshot.targetReps}회 · 균형 {snapshot.symmetryScore}점 · 템포{' '}
+            {snapshot.tempoScore}점
+          </div>
+          <div>
+            {snapshot.breathAction === 'inhale'
+              ? '코로 들숨'
+              : snapshot.breathAction === 'exhale'
+                ? '길게 날숨'
+                : '정점 유지'}{' '}
+            · {snapshot.primaryFeedbackKo}
+          </div>
+        </aside>
+      )}
+
       {/* Geometric Breath Dial, Return Velocity Waveform, Spring Force Vector & 3-Cut Filmstrip */}
       <CoachKineticSchematicStrip
         exercise={selectedExercise}
@@ -1636,12 +2104,12 @@ export const RealTimeAiCoachDialog: React.FC<RealTimeAiCoachDialogProps> = ({
     <LightDismissDialog
       open={open}
       onClose={onClose}
-      title="실시간 AI 자세 · 녹화 영상 슬로우 분석 코치"
-      subtitle="실시간 카메라와 녹화 영상에서 좌우 수평과 돌아오는 속도를 살피고 모범 자세와 겹쳐 비교합니다"
+      title="실시간 AI 웹캠 자세 코칭 · 텔레스테이션 슬로우 분석"
+      subtitle="방 배경 0% 노출 실루엣 프라이버시 모드, 관절 각도기, 3D 모범 자세 겹쳐보기 및 영상 첨삭을 지원합니다"
       maxWidth="1040px"
     >
       <RealTimeAiCoachStudio
-        key={studioProps.initialExercise?.id ?? 'default'}
+        key={`${studioProps.initialExercise?.id ?? 'default'}-${studioProps.initialMode ?? 'sim'}`}
         {...studioProps}
       />
     </LightDismissDialog>

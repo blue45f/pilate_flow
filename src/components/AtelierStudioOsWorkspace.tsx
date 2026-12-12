@@ -11,6 +11,7 @@ import {
   RotateCcw,
   Share2,
   UserCheck,
+  Video,
 } from 'lucide-react';
 import { resolveFullUnifiedExercisePool } from '../data/completePilatesSpecialtyRepertoire';
 import {
@@ -55,7 +56,13 @@ const LazyStudio3DViewport = lazy(() =>
   })),
 );
 
-export type StudioOsSection = 'floor' | 'sequences' | 'members' | 'insights';
+const LazyTeleCoPilotHub = lazy(() =>
+  import('./TelePilatesAndClassCoPilotHub').then((m) => ({
+    default: m.TelePilatesAndClassCoPilotHub,
+  })),
+);
+
+export type StudioOsSection = 'floor' | 'sequences' | 'tele' | 'members' | 'insights';
 
 export interface AtelierStudioOsWorkspaceProps {
   readonly initialSection?: StudioOsSection;
@@ -154,7 +161,15 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
     [storeExercises],
   );
 
-  const [section, setSection] = useState<StudioOsSection>(initialSection);
+  const [section, setSection] = useState<StudioOsSection>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('teleRoom') || params.get('section')?.trim().toLowerCase() === 'tele') {
+        return 'tele';
+      }
+    }
+    return initialSection;
+  });
   const [statusToast, setStatusToast] = useState<string>('');
   const [undoFloorSnapshot, setUndoFloorSnapshot] = useState<PersistedFloorOpsState | null>(null);
 
@@ -487,7 +502,7 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
             Atelier Flow 스튜디오 통합 허브
           </h1>
           <p className="pf-os-hub__subtitle">
-            플로어 기구 예약 · 차등 차감 · 3D 50분 마스터 수업 · 5분 관찰 · 만료 2주 전 성장 카톡 · 강사 정산
+            플로어 예약 · 3D 50분 마스터 수업 · 웹캠 코칭 · 원격 라이브 룸 · 수업 보조 코파일럿 · 성장 카톡 · 정산
           </p>
         </div>
 
@@ -511,6 +526,16 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
           >
             <Box size={15} strokeWidth={1.6} aria-hidden="true" />
             <span>3D · 50분 수업 7종</span>
+          </button>
+          <button
+            type="button"
+            className="pf-os-seg__btn"
+            data-testid="os-tab-tele"
+            aria-pressed={section === 'tele'}
+            onClick={() => setSection('tele')}
+          >
+            <Video size={15} strokeWidth={1.6} aria-hidden="true" />
+            <span>웹캠 · 원격 · 코파일럿</span>
           </button>
           <button
             type="button"
@@ -1888,6 +1913,18 @@ export const AtelierStudioOsWorkspace: React.FC<AtelierStudioOsWorkspaceProps> =
             </div>
           </div>
         </div>
+      )}
+
+      {section === 'tele' && (
+        <Suspense
+          fallback={
+            <div className="pf-os-well" style={{ fontSize: '0.875rem' }}>
+              웹캠 실시간 코칭 · 원격 라이브 룸 · 수업 보조 코파일럿을 불러오는 중입니다…
+            </div>
+          }
+        >
+          <LazyTeleCoPilotHub />
+        </Suspense>
       )}
     </section>
   );

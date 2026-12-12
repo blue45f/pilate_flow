@@ -1284,3 +1284,319 @@ export function drawPoseLandmarksOnCanvas(
 
   ctx.restore();
 }
+
+export type PoseFramingCalibrationStatus =
+  | 'ready'
+  | 'step-back'
+  | 'step-closer'
+  | 'center-body';
+
+export interface PoseFramingCalibrationResult {
+  readonly status: PoseFramingCalibrationStatus;
+  readonly readinessPct: number;
+  readonly labelKo: string;
+  readonly guideBox: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+}
+
+export interface PoseProtractorAngles {
+  /** 머리-척추-골반 중심축 수직 대비 기울기(도) */
+  readonly spineVerticalDeg: number;
+  /** 좌측 어깨-골반-무릎 연결 각도(도, 180° = 직선 정렬) */
+  readonly leftHipAngleDeg: number;
+  /** 우측 어깨-골반-무릎 연결 각도(도, 180° = 직선 정렬) */
+  readonly rightHipAngleDeg: number;
+  /** 양 어깨선과 양 골반선 사이 상대 비틀림/기울기 차이(도) */
+  readonly ribPelvisStackDeltaDeg: number;
+  /** 상단 손들기/어깨 위 제스처 감지 여부 */
+  readonly airGestureRaised: boolean;
+}
+
+/**
+ * Evaluate whether the user's silhouette fits inside the webcam framing calibration zone
+ * (Kemtai / Tempo / Zing 3-2-1 step-back distance & centering check).
+ */
+export function evaluatePoseFramingCalibration(
+  landmarks: EstimatedPoseLandmarks,
+): PoseFramingCalibrationResult {
+  const guideBox = { x: 0.18, y: 0.06, width: 0.64, height: 0.88 };
+  if (landmarks.coverageRatio < 0.03 || landmarks.head.confidence < 0.25) {
+    return {
+      status: 'step-closer',
+      readinessPct: 18,
+      labelKo: '카메라 앞 가이드 박스 안으로 들어와 상체와 골반을 비춰 주세요',
+      guideBox,
+    };
+  }
+
+  if (landmarks.coverageRatio > 0.62) {
+    return {
+      status: 'step-back',
+      readinessPct: 54,
+      labelKo: '한 걸음 뒤로 물러나 머리부터 무릎까지 화면에 들어오게 맞춰 주세요',
+      guideBox,
+    };
+  }
+
+  const centerX = (landmarks.leftShoulder.x + landmarks.rightShoulder.x + landmarks.spineMid.x) / 3;
+  if (centerX < 0.26 || centerX > 0.74) {
+    return {
+      status: 'center-body',
+      readinessPct: 68,
+      labelKo: '화면 중앙 수직 가이드선 쪽으로 반 걸음 이동해 주세요',
+      guideBox,
+    };
+  }
+
+  const verticalSpan =
+    Math.max(landmarks.leftKnee.y, landmarks.rightKnee.y) - landmarks.head.y;
+  if (verticalSpan < 0.34) {
+    return {
+      status: 'step-closer',
+      readinessPct: 64,
+      labelKo: '조금 더 가까이 서서 어깨와 골반 윤곽이 또렷하게 보이도록 해 주세요',
+      guideBox,
+    };
+  }
+
+  const confAvg =
+    (landmarks.head.confidence +
+      landmarks.leftShoulder.confidence +
+      landmarks.leftHip.confidence +
+      landmarks.leftKnee.confidence) /
+    4;
+  const readinessPct = Math.round(clamp(78 + confAvg * 22, 82, 100));
+
+  return {
+    status: 'ready',
+    readinessPct,
+    labelKo: '프레임 정렬 완료 · 바로 실시간 자세 코칭을 진행할 수 있어요',
+    guideBox,
+  };
+}
+
+function interiorJointAngleDeg(
+  a: NormalizedPoint,
+  vertex: NormalizedPoint,
+  c: NormalizedPoint,
+): number {
+  const v1x = a.x - vertex.x;
+  const v1y = a.y - vertex.y;
+  const v2x = c.x - vertex.x;
+  const v2y = c.y - vertex.y;
+  const n1 = Math.hypot(v1x, v1y);
+  const n2 = Math.hypot(v2x, v2y);
+  if (n1 < 1e-5 || n2 < 1e-5) return 180;
+  const cos = clamp((v1x * v2x + v1y * v2y) / (n1 * n2), -1, 1);
+  return round1((Math.acos(cos) * 180) / Math.PI);
+}
+
+/**
+ * Compute biomechanical joint protractor angles from estimated landmarks.
+ */
+export function computePoseProtractorAngles(
+  landmarks: EstimatedPoseLandmarks,
+  metrics: PoseSymmetryMetrics,
+): PoseProtractorAngles {
+  const shMidX = (landmarks.leftShoulder.x + landmarks.rightShoulder.x) / 2;
+  const shMidY = (landmarks.leftShoulder.y + landmarks.rightShoulder.y) / 2;
+  const hipMidX = (landmarks.leftHip.x + landmarks.rightHip.x) / 2;
+  const hipMidY = (landmarks.leftHip.y + landmarks.rightHip.y) / 2;
+
+  const dy = Math.max(0.05, hipMidY - shMidY);
+  const dx = hipMidX - shMidX;
+  const spineVerticalDeg = round1(Math.abs((Math.atan2(dx, dy) * 180) / Math.PI));
+
+  const leftHipAngleDeg = interiorJointAngleDeg(
+    landmarks.leftShoulder,
+    landmarks.leftHip,
+    landmarks.leftKnee,
+  );
+  const rightHipAngleDeg = interiorJointAngleDeg(
+    landmarks.rightShoulder,
+    landmarks.rightHip,
+    landmarks.rightKnee,
+  );
+  const ribPelvisStackDeltaDeg = round1(
+    Math.abs(metrics.shoulderTiltDeg - metrics.pelvisTiltDeg),
+  );
+
+  // Air-gesture trigger when head/upper contour rises high into top activation zone with strong confidence
+  const airGestureRaised =
+    landmarks.coverageRatio >= 0.05 &&
+    (landmarks.leftShoulder.y < 0.19 ||
+      landmarks.rightShoulder.y < 0.19 ||
+      Math.abs(metrics.shoulderTiltDeg) >= 13.5);
+
+  return {
+    spineVerticalDeg,
+    leftHipAngleDeg,
+    rightHipAngleDeg,
+    ribPelvisStackDeltaDeg,
+    airGestureRaised,
+  };
+}
+
+/**
+ * Render privacy-safe camera backdrop ('silhouette' or 'skeleton-only') onto a canvas
+ * so zero room background pixels are exposed during remote classes or webcam coaching.
+ */
+export function renderPrivacyPoseBackdropOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  mode: 'silhouette' | 'skeleton-only',
+  video?: HTMLVideoElement | null,
+  scratchCanvas?: HTMLCanvasElement | null,
+): void {
+  if (width <= 0 || height <= 0) return;
+
+  ctx.save();
+  // Warm Atelier Alabaster backdrop (#FAF8F4)
+  ctx.fillStyle = '#FAF8F4';
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle architectural grid lines
+  ctx.strokeStyle = 'rgba(53, 84, 65, 0.08)';
+  ctx.lineWidth = 1;
+  const stepX = Math.max(24, Math.round(width / 8));
+  const stepY = Math.max(24, Math.round(height / 6));
+  for (let x = stepX; x < width; x += stepX) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+  for (let y = stepY; y < height; y += stepY) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  if (mode === 'silhouette' && video && video.videoWidth > 0 && video.videoHeight > 0) {
+    try {
+      const sc =
+        scratchCanvas ??
+        (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+      if (sc) {
+        if (sc.width !== POSE_ANALYSIS_WIDTH) sc.width = POSE_ANALYSIS_WIDTH;
+        if (sc.height !== POSE_ANALYSIS_HEIGHT) sc.height = POSE_ANALYSIS_HEIGHT;
+        const sctx = sc.getContext('2d', { willReadFrequently: true });
+        if (sctx) {
+          sctx.drawImage(video, 0, 0, POSE_ANALYSIS_WIDTH, POSE_ANALYSIS_HEIGHT);
+          const img = sctx.getImageData(0, 0, POSE_ANALYSIS_WIDTH, POSE_ANALYSIS_HEIGHT);
+          const { mask } = buildForegroundMask(
+            img.data,
+            POSE_ANALYSIS_WIDTH,
+            POSE_ANALYSIS_HEIGHT,
+          );
+          const cellW = width / POSE_ANALYSIS_WIDTH;
+          const cellH = height / POSE_ANALYSIS_HEIGHT;
+          ctx.fillStyle = 'rgba(53, 84, 65, 0.24)';
+          for (let y = 0; y < POSE_ANALYSIS_HEIGHT; y += 1) {
+            const rowOff = y * POSE_ANALYSIS_WIDTH;
+            for (let x = 0; x < POSE_ANALYSIS_WIDTH; x += 1) {
+              if (mask[rowOff + x] === 1) {
+                ctx.fillRect(x * cellW, y * cellH, cellW + 0.6, cellH + 0.6);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Safe fallback to architectural grid + skeleton
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Overlay joint angle protractors and optional framing guide box on top of pose landmarks.
+ */
+export function drawPoseProtractorAndFramingOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  landmarks: EstimatedPoseLandmarks,
+  angles: PoseProtractorAngles,
+  framing?: PoseFramingCalibrationResult | null,
+  showProtractor = true,
+): void {
+  if (width <= 0 || height <= 0) return;
+
+  ctx.save();
+  ctx.font = '600 13px Pretendard, -apple-system, sans-serif';
+
+  if (framing) {
+    const bx = framing.guideBox.x * width;
+    const by = framing.guideBox.y * height;
+    const bw = framing.guideBox.width * width;
+    const bh = framing.guideBox.height * height;
+    const corner = 18;
+    ctx.strokeStyle =
+      framing.status === 'ready' ? 'rgba(30, 70, 54, 0.72)' : 'rgba(156, 74, 50, 0.75)';
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([]);
+
+    const corners: Array<[number, number, number, number]> = [
+      [bx, by, 1, 1],
+      [bx + bw, by, -1, 1],
+      [bx, by + bh, 1, -1],
+      [bx + bw, by + bh, -1, -1],
+    ];
+    for (const [cx, cy, sx, sy] of corners) {
+      ctx.beginPath();
+      ctx.moveTo(cx + sx * corner, cy);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx, cy + sy * corner);
+      ctx.stroke();
+    }
+  }
+
+  if (showProtractor && landmarks.coverageRatio >= 0.015) {
+    const lh = { x: landmarks.leftHip.x * width, y: landmarks.leftHip.y * height };
+    const rh = { x: landmarks.rightHip.x * width, y: landmarks.rightHip.y * height };
+    const sp = { x: landmarks.spineMid.x * width, y: landmarks.spineMid.y * height };
+
+    const drawAngleTag = (x: number, y: number, label: string, color: string) => {
+      const w = Math.max(46, label.length * 7.2 + 12);
+      const h = 21;
+      const rx = clamp(x - w / 2, 6, width - w - 6);
+      const ry = clamp(y - h / 2, 6, height - h - 6);
+      ctx.fillStyle = 'rgba(250, 248, 244, 0.92)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.rect(rx, ry, w, h);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1F1B16';
+      ctx.fillText(label, rx + 6, ry + 15);
+    };
+
+    ctx.beginPath();
+    ctx.arc(lh.x, lh.y, 14, -Math.PI * 0.5, Math.PI * 0.45);
+    ctx.strokeStyle = '#C89D54';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(rh.x, rh.y, 14, Math.PI * 0.55, Math.PI * 1.5);
+    ctx.strokeStyle = '#C89D54';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    drawAngleTag(lh.x - 32, lh.y, `${Math.round(angles.leftHipAngleDeg)}°`, '#1E4636');
+    drawAngleTag(rh.x + 32, rh.y, `${Math.round(angles.rightHipAngleDeg)}°`, '#1E4636');
+    drawAngleTag(sp.x + 38, sp.y - 10, `축 ${angles.spineVerticalDeg.toFixed(1)}°`, '#9C4A32');
+  }
+
+  ctx.restore();
+}
+

@@ -1,0 +1,359 @@
+/* ==========================================================================
+   Tele-Pilates Remote Class, Webcam Vision & Live Class Co-Pilot Center
+   Calm Wellness Atelier Design System — Wave 18 / Wave 20 Compliant:
+   - Minimum font-size >= 0.8125rem (13px)
+   - Maximum font-weight <= 600
+   - Zero italic, zero uppercase, zero transition: all, zero wide tracking
+   ========================================================================== */
+
+.pf-tele-hub {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: #1f1b16;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+.pf-tele-hub__subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 14px;
+  background-color: #f2ece1;
+  border: 1px solid rgba(31, 27, 22, 0.08);
+}
+
+.pf-tele-hub__subbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: #4f473e;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  flex: 1 1 180px;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+
+.pf-tele-hub__subbtn[aria-pressed='true'] {
+  background-color: #1e4636;
+  border-color: #1e4636;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pf-tele-card {
+  background-color: #fdfbf7;
+  border: 1px solid rgba(31, 27, 22, 0.1);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pf-tele-well {
+  background-color: #f4f0e7;
+  border: 1px solid rgba(31, 27, 22, 0.08);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pf-tele-row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pf-tele-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.pf-tele-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background-color: #e7efe9;
+  color: #1e4636;
+}
+
+.pf-tele-pill--terra {
+  background-color: #f7e9e4;
+  color: #8a341e;
+}
+
+.pf-tele-pill--gold {
+  background-color: #f6eedc;
+  color: #6d4f16;
+}
+
+.pf-tele-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(31, 27, 22, 0.16);
+  background-color: #ffffff;
+  color: #1f1b16;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+
+.pf-tele-btn:hover {
+  background-color: #f5f1e8;
+}
+
+.pf-tele-btn[aria-pressed='true'],
+.pf-tele-btn.is-active {
+  background-color: #e7efe9;
+  border-color: #1e4636;
+  color: #1e4636;
+  font-weight: 600;
+}
+
+.pf-tele-btn--primary {
+  background-color: #1e4636;
+  border-color: #1e4636;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.pf-tele-btn--primary:hover {
+  background-color: #17382b;
+}
+
+.pf-tele-btn--signal {
+  justify-content: flex-start;
+  text-align: left;
+  background-color: #faf8f4;
+}
+
+.pf-tele-input {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(31, 27, 22, 0.18);
+  background-color: #ffffff;
+  color: #1f1b16;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.pf-tele-split-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.pf-tele-three-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pf-tele-spot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pf-tele-stage-frame {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background-color: #faf8f4;
+  border: 1px solid rgba(31, 27, 22, 0.12);
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pf-tele-stage-frame > span,
+.pf-tele-stage-frame .exercise-motion-artwork {
+  width: 100%;
+  height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pf-tele-stage-frame img,
+.pf-tele-stage-frame svg {
+  width: 100%;
+  height: 240px;
+  object-fit: contain;
+  display: block;
+}
+
+.pf-tele-stage-video {
+  width: 100%;
+  height: 240px;
+  object-fit: cover;
+  transform: scaleX(-1);
+  display: block;
+}
+
+.pf-tele-stage-video.is-hidden-for-privacy {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pf-tele-stage-canvas {
+  width: 100%;
+  height: 240px;
+  display: block;
+}
+
+.pf-tele-stage-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.pf-tele-ticker {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background-color: #1e4636;
+  color: #ffffff;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pf-tele-home-prop-card {
+  background-color: #f3f7f4;
+  border: 1px solid rgba(30, 70, 54, 0.22);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.875rem;
+}
+
+.pf-tele-benchmark-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Webcam AI Coach Studio — Privacy, Protractor, Telestration & Floating PiP Bar */
+.pf-ai-coach__vision-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: #f4f0e7;
+  border: 1px solid rgba(31, 27, 22, 0.09);
+  font-size: 0.8125rem;
+}
+
+.pf-ai-coach__telestration-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: #fdfbf7;
+  border: 1px solid rgba(30, 70, 54, 0.22);
+  font-size: 0.8125rem;
+}
+
+.pf-ai-coach__pip-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 84px;
+  z-index: 60;
+  width: min(300px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background-color: #1e4636;
+  color: #ffffff;
+  box-shadow: 0 12px 28px rgba(20, 26, 22, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-ai-coach__rep-snapshots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pf-ai-coach__rep-card {
+  padding: 10px 12px;
+  border-radius: 11px;
+  background-color: #f4f0e7;
+  border: 1px solid rgba(31, 27, 22, 0.08);
+  font-size: 0.8125rem;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+@media (max-width: 900px) {
+  .pf-tele-split-grid,
+  .pf-tele-three-grid,
+  .pf-tele-spot-grid,
+  .pf-tele-benchmark-grid,
+  .pf-ai-coach__rep-snapshots {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pf-tele-hub__subnav {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .pf-tele-hub__subbtn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
