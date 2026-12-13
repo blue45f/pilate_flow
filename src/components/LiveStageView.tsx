@@ -118,6 +118,11 @@ const LazyLiveStageGlbMotionPip = lazy(() =>
     default: m.LiveStageGlbMotionPip,
   })),
 );
+const LazyAtelierGlbApparatusViewport = lazy(() =>
+  import('./AtelierGlbApparatusViewport').then((m) => ({
+    default: m.AtelierGlbApparatusViewport,
+  })),
+);
 
 export const LIVE_STAGE_CHECKPOINT_KEY = 'pf_live_stage_checkpoint_v1';
 
@@ -624,6 +629,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const next = steps[clock.index + 1];
   const nextExercise = next ? exerciseMap.get(next.exerciseId) : undefined;
   const [tvWidescreenMode, setTvWidescreenMode] = useState(false);
+  const [tvBoard3dOpen, setTvBoard3dOpen] = useState(false);
+  const [tvBoard3dTimerSync, setTvBoard3dTimerSync] = useState(false);
   const [glbPipOpen, setGlbPipOpen] = useState(false);
   const [standMode, setStandMode] = useState(false);
   const [poseMirrorOpen, setPoseMirrorOpen] = useState(false);
@@ -2164,6 +2171,16 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
         >
           TV 와이드 모드
         </button>
+        {tvWidescreenMode && (
+          <button
+            type="button"
+            data-testid="live-stage-tv-switch-3d-toggle"
+            aria-pressed={tvBoard3dOpen}
+            onClick={() => setTvBoard3dOpen((prev) => !prev)}
+          >
+            전광판 3D
+          </button>
+        )}
         <button
           type="button"
           data-testid="live-stage-glb-pip-toggle"
@@ -2517,74 +2534,149 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             </Suspense>
           )}
           {tvWidescreenMode &&
-            !currentIsRest &&
-            exercise &&
             (() => {
-              const activeLayer = current?.selectedLayer ?? 'standard';
+              const isTvRestPreview =
+                currentIsRest && !!next && !isRestStep(next) && !!nextExercise;
+              const tvTargetExercise = !currentIsRest
+                ? exercise
+                : isTvRestPreview
+                  ? nextExercise
+                  : undefined;
+              const tvTargetStep = !currentIsRest ? current : isTvRestPreview ? next : undefined;
+              if (!tvTargetExercise) return null;
+              const tvTargetSpringRaw = (
+                tvTargetStep?.customSpringOverride ||
+                tvTargetExercise.springs ||
+                ''
+              ).trim();
+              const activeLayer = tvTargetStep?.selectedLayer ?? 'standard';
               const layerLabelKo =
                 activeLayer === 'easy'
                   ? '완화 레이어'
                   : activeLayer === 'hard'
                     ? '심화 레이어'
                     : '기본 레이어';
-              const layerGuideKo = exercise.layers[activeLayer]?.trim() ?? '';
-              const primaryCoachCue =
-                current?.instructorNote?.trim() ||
-                exercise.cues[0] ||
-                '정렬과 호흡 리듬을 일정하게 유지하세요.';
-              const activePhaseSlot: 'start' | 'middle' | 'end' =
-                progress < 34 ? 'start' : progress < 68 ? 'middle' : 'end';
+              const layerGuideKo = tvTargetExercise.layers[activeLayer]?.trim() ?? '';
+              const primaryCoachCue = isTvRestPreview
+                ? `휴식 구간 · 다음 동작(${tvTargetExercise.nameKo}) 기구·스프링 세팅을 미리 확인해 주세요.`
+                : current?.instructorNote?.trim() ||
+                  tvTargetExercise.cues[0] ||
+                  '정렬과 호흡 리듬을 일정하게 유지하세요.';
+              const activePhaseSlot: 'start' | 'middle' | 'end' = isTvRestPreview
+                ? 'start'
+                : progress < 34
+                  ? 'start'
+                  : progress < 68
+                    ? 'middle'
+                    : 'end';
               return (
                 <section
-                  className="pf-live-tv-companion-board"
+                  className={`pf-live-tv-companion-board ${tvBoard3dOpen ? 'is-3d-split' : ''}`.trim()}
                   data-testid="live-stage-tv-companion-board"
+                  data-tv-3d-split={tvBoard3dOpen ? 'true' : 'false'}
+                  data-tv-rest-preview={isTvRestPreview ? 'next-step' : 'active-step'}
                   aria-label="스튜디오 TV 미러링 전광판 및 실시간 코칭 자막"
                 >
                   <div className="pf-live-tv-companion-board__top">
-                    <strong>TV 미러링 전광판 · 실시간 동작 가이드</strong>
-                    <span className="pf-live-tv-setup-pills">
-                      <span>{APPARATUS_LABELS[exercise.apparatus].ko}</span>
-                      {currentSpringRaw && <span>스프링 {currentSpringRaw}</span>}
-                      <span>{layerLabelKo}</span>
-                    </span>
-                  </div>
-                  <div className="pf-live-tv-frames" role="list" aria-label="동작 단계별 시각 전광판">
-                    <div
-                      role="listitem"
-                      className={`pf-live-tv-frame ${
-                        activePhaseSlot === 'start' ? 'is-active-phase' : ''
-                      }`}
-                    >
-                      <ExerciseMotionArtwork exercise={exercise} phase="start" />
-                      <span>1 · 시작 셋업</span>
-                    </div>
-                    <div
-                      role="listitem"
-                      className={`pf-live-tv-frame ${
-                        activePhaseSlot === 'middle' ? 'is-active-phase' : ''
-                      }`}
-                    >
-                      <ExerciseMotionArtwork exercise={exercise} phase="middle" />
-                      <span>2 · 정점 유지</span>
-                    </div>
-                    <div
-                      role="listitem"
-                      className={`pf-live-tv-frame ${
-                        activePhaseSlot === 'end' ? 'is-active-phase' : ''
-                      }`}
-                    >
-                      <ExerciseMotionArtwork exercise={exercise} phase="end" />
-                      <span>3 · 복귀·전환</span>
+                    <strong>
+                      {isTvRestPreview
+                        ? `TV 미러링 전광판 · 휴식 중 다음 동작 예고 (${tvTargetExercise.nameKo})`
+                        : 'TV 미러링 전광판 · 실시간 동작 가이드'}
+                    </strong>
+                    <div className="pf-live-tv-companion-board__controls">
+                      <span className="pf-live-tv-setup-pills">
+                        <span>{APPARATUS_LABELS[tvTargetExercise.apparatus].ko}</span>
+                        {tvTargetSpringRaw && <span>스프링 {tvTargetSpringRaw}</span>}
+                        <span>{layerLabelKo}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className={`pf-live-tv-action-chip ${tvBoard3dOpen ? 'is-active' : ''}`.trim()}
+                        data-testid="live-stage-tv-3d-toggle"
+                        aria-pressed={tvBoard3dOpen}
+                        onClick={() => setTvBoard3dOpen((prev) => !prev)}
+                      >
+                        {tvBoard3dOpen ? '전광판 3D 켜짐' : '전광판 3D 병렬 보기'}
+                      </button>
+                      {tvBoard3dOpen && (
+                        <button
+                          type="button"
+                          className={`pf-live-tv-action-chip ${tvBoard3dTimerSync ? 'is-active' : ''}`.trim()}
+                          data-testid="live-stage-tv-3d-timer-sync"
+                          aria-pressed={tvBoard3dTimerSync}
+                          onClick={() => setTvBoard3dTimerSync((prev) => !prev)}
+                        >
+                          {tvBoard3dTimerSync ? '타이머 연동 켜짐' : '타이머 연동'}
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <p
-                    className="pf-live-tv-coach-subtitle"
-                    data-testid="live-stage-tv-coach-subtitle"
-                  >
-                    <strong>실시간 코칭 자막</strong> · [{phase}] {primaryCoachCue}
-                    {exercise.breathPattern ? ` · 호흡: ${exercise.breathPattern}` : ''}
-                    {layerGuideKo ? ` · (${layerLabelKo}: ${layerGuideKo})` : ''}
-                  </p>
+                  <div className="pf-live-tv-companion-board__body">
+                    <div className="pf-live-tv-companion-board__main">
+                      <div
+                        className="pf-live-tv-frames"
+                        role="list"
+                        aria-label="동작 단계별 시각 전광판"
+                      >
+                        <div
+                          role="listitem"
+                          className={`pf-live-tv-frame ${
+                            activePhaseSlot === 'start' ? 'is-active-phase' : ''
+                          }`}
+                        >
+                          <ExerciseMotionArtwork exercise={tvTargetExercise} phase="start" />
+                          <span>1 · 시작 셋업</span>
+                        </div>
+                        <div
+                          role="listitem"
+                          className={`pf-live-tv-frame ${
+                            activePhaseSlot === 'middle' ? 'is-active-phase' : ''
+                          }`}
+                        >
+                          <ExerciseMotionArtwork exercise={tvTargetExercise} phase="middle" />
+                          <span>2 · 정점 유지</span>
+                        </div>
+                        <div
+                          role="listitem"
+                          className={`pf-live-tv-frame ${
+                            activePhaseSlot === 'end' ? 'is-active-phase' : ''
+                          }`}
+                        >
+                          <ExerciseMotionArtwork exercise={tvTargetExercise} phase="end" />
+                          <span>3 · 복귀·전환</span>
+                        </div>
+                      </div>
+                      <p
+                        className="pf-live-tv-coach-subtitle"
+                        data-testid="live-stage-tv-coach-subtitle"
+                      >
+                        <strong>실시간 코칭 자막</strong> · [{phase}] {primaryCoachCue}
+                        {tvTargetExercise.breathPattern
+                          ? ` · 호흡: ${tvTargetExercise.breathPattern}`
+                          : ''}
+                        {layerGuideKo ? ` · (${layerLabelKo}: ${layerGuideKo})` : ''}
+                      </p>
+                    </div>
+                    {tvBoard3dOpen && (
+                      <div
+                        className="pf-live-tv-3d-pane"
+                        data-testid="live-stage-tv-3d-pane"
+                        data-exercise-id={tvTargetExercise.id}
+                        data-rest-preview={isTvRestPreview ? 'next-step' : 'active-step'}
+                      >
+                        <Suspense fallback={<p role="status">전광판 3D 기구 모션을 불러오는 중…</p>}>
+                          <LazyAtelierGlbApparatusViewport
+                            exercise={tvTargetExercise}
+                            springOverride={tvTargetStep?.customSpringOverride}
+                            defaultAutoPlay
+                            externalAutoPlay={tvBoard3dTimerSync ? clock.running : undefined}
+                            pipMode
+                            dataTestId="live-stage-tv-3d-viewport"
+                          />
+                        </Suspense>
+                      </div>
+                    )}
+                  </div>
                 </section>
               );
             })()}

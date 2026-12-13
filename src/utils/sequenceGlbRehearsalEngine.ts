@@ -18,6 +18,7 @@ import {
   type AtelierExerciseMotionMatch,
   type AtelierMotionViewApparatus,
 } from './atelierSchematic3dOverlay';
+import { reconstructExerciseFromSnapshot } from './hierarchyModel';
 import { getStepTiming, isRestStep } from './sequenceEngine';
 import { getSequenceStepClassSection } from './sequenceMotionBinding';
 import {
@@ -27,6 +28,7 @@ import {
 } from './transitionSummary';
 
 export type RehearsalDwellSec = 4 | 7 | 14;
+export type RehearsalVoiceRate = 0.9 | 1.02 | 1.22;
 
 export const REHEARSAL_DWELL_OPTIONS: readonly {
   readonly sec: RehearsalDwellSec;
@@ -35,6 +37,16 @@ export const REHEARSAL_DWELL_OPTIONS: readonly {
   { sec: 4, labelKo: '4초 빠른 동선' },
   { sec: 7, labelKo: '7초 1주기(3-1-3)' },
   { sec: 14, labelKo: '14초 2주기 관찰' },
+];
+
+export const REHEARSAL_VOICE_RATE_OPTIONS: readonly {
+  readonly rate: RehearsalVoiceRate;
+  readonly key: 'slow' | 'normal' | 'fast';
+  readonly labelKo: string;
+}[] = [
+  { rate: 0.9, key: 'slow', labelKo: '0.9x 차분' },
+  { rate: 1.02, key: 'normal', labelKo: '1.0x 표준' },
+  { rate: 1.22, key: 'fast', labelKo: '1.2x 빠름' },
 ];
 
 const VIEW_APPARATUS_LABELS_KO: Readonly<Record<AtelierMotionViewApparatus, string>> = {
@@ -55,8 +67,8 @@ const SECTION_LABELS_KO: Readonly<Record<ClassSectionRole, string>> = {
 export interface SequenceGlbRehearsalFrame {
   readonly frameIndex: number;
   readonly stepIndex: number;
-  readonly stepNumber: number;
   readonly step: SequenceStep;
+  readonly stepNumber: number;
   readonly exercise: PilatesExercise;
   readonly effectiveExercise: PilatesExercise;
   readonly sectionRole: ClassSectionRole;
@@ -87,7 +99,7 @@ export interface SequenceGlbRehearsalPlan {
 
 export interface RehearsalSpeechBridge {
   readonly isAvailable: () => boolean;
-  readonly speak: (textKo: string) => boolean;
+  readonly speak: (textKo: string, rate?: number) => boolean;
   readonly cancel: () => void;
 }
 
@@ -215,7 +227,7 @@ export function createBrowserRehearsalSpeechBridge(
         // Ignore browser cancel errors
       }
     },
-    speak: (textKo: string) => {
+    speak: (textKo: string, rate = 1.02) => {
       const trimmed = textKo.trim();
       if (!trimmed) return false;
       const synth = resolveSynth();
@@ -238,13 +250,14 @@ export function createBrowserRehearsalSpeechBridge(
             }
           }
         }
+        const safeRate = Number.isFinite(rate) ? Math.min(1.6, Math.max(0.7, rate)) : 1.02;
         const UtteranceCtor = resolveUtteranceCtor();
         const utterance = UtteranceCtor
           ? new UtteranceCtor(trimmed)
           : ({
               text: trimmed,
               lang: 'ko-KR',
-              rate: 1.02,
+              rate: safeRate,
               voice: null,
             } as unknown as SpeechSynthesisUtterance);
         if (koreanVoice) {
@@ -253,7 +266,7 @@ export function createBrowserRehearsalSpeechBridge(
         } else {
           utterance.lang = 'ko-KR';
         }
-        utterance.rate = 1.02;
+        utterance.rate = safeRate;
         synth.speak(utterance);
         return true;
       } catch {
@@ -268,6 +281,19 @@ export function buildSequenceGlbRehearsalPlan(
   exercisesById: ReadonlyMap<string, PilatesExercise>,
   reformerBrand: ReformerBrand = 'balanced-body',
 ): SequenceGlbRehearsalPlan {
+  // Build an augmented exercise map that also restores embedded step.exerciseSnapshot entries
+  // so historical snapshots, QR-shared plans, and saved sequences rehearse with zero missing steps.
+  const augmentedExercises = new Map<string, PilatesExercise>(exercisesById);
+  for (const step of steps) {
+    if (isRestStep(step)) continue;
+    if (!augmentedExercises.has(step.exerciseId) && step.exerciseSnapshot) {
+      augmentedExercises.set(
+        step.exerciseId,
+        reconstructExerciseFromSnapshot(step.exerciseSnapshot),
+      );
+    }
+  }
+
   const frames: SequenceGlbRehearsalFrame[] = [];
   const seenApparatusLabels: string[] = [];
   let cumulativeSec = 0;
@@ -286,7 +312,7 @@ export function buildSequenceGlbRehearsalPlan(
       continue;
     }
 
-    const exercise = exercisesById.get(step.exerciseId);
+    const exercise = augmentedExercises.get(step.exerciseId);
     if (!exercise) {
       cumulativeSec += stepDurationSec;
       continue;
@@ -317,7 +343,7 @@ export function buildSequenceGlbRehearsalPlan(
     const transition = describeStepTransitionFromPrevious(
       steps,
       stepIndex,
-      exercisesById,
+      augmentedExercises,
       reformerBrand,
     );
 

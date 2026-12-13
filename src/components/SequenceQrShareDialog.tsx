@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useManagedTimeouts } from '../hooks/useManagedTimeouts';
-import { Check, Copy, Download, Printer, QrCode, ShieldCheck, Upload } from 'lucide-react';
+import { Check, Copy, Download, Orbit, Printer, QrCode, ShieldCheck, Upload } from 'lucide-react';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
 import { PfBadge, PfButton } from '../design-system';
 import {
@@ -25,6 +25,12 @@ import { formatDifficultyBadgeKo } from '../utils/memberBookingBridge';
 import { formatSecondsToMMSS, getSequenceDurations, isRestStep } from '../utils/sequenceEngine';
 import { reconstructExerciseFromSnapshot } from '../utils/hierarchyModel';
 import { LightDismissDialog } from './LightDismissDialog';
+
+const LazySequenceGlbRehearsalStudio = lazy(() =>
+  import('./SequenceGlbRehearsalStudio').then((m) => ({
+    default: m.SequenceGlbRehearsalStudio,
+  })),
+);
 
 export interface SequenceQrShareDialogProps {
   readonly open: boolean;
@@ -253,9 +259,19 @@ export const SequenceQrImportDialog: React.FC<SequenceQrImportDialogProps> = ({
 }) => {
   const [storageIssue, setStorageIssue] = useState<string | null>(null);
   const [backupFeedback, setBackupFeedback] = useState('');
+  const [qrRehearsalOpen, setQrRehearsalOpen] = useState(false);
   useEffect(() => (sharedSequence ? protectSharedSequenceReview() : undefined), [sharedSequence]);
   const exercises = usePilatesStore((s) => s.exercises);
   const exerciseMap = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
+  const rehearsalExercisesMap = useMemo(() => {
+    const next = new Map(exerciseMap);
+    for (const movement of sharedSequence?.restorableMovements ?? []) {
+      if (!next.has(movement.id)) {
+        next.set(movement.id, reconstructExerciseFromSnapshot(movement));
+      }
+    }
+    return next;
+  }, [exerciseMap, sharedSequence?.restorableMovements]);
 
   if (!sharedSequence || awaitingStageExit) return null;
 
@@ -344,7 +360,7 @@ export const SequenceQrImportDialog: React.FC<SequenceQrImportDialogProps> = ({
       onClose={onDismiss}
       title="QR·링크로 공유된 수업 시퀀스 확인"
       subtitle="내용을 먼저 확인한 뒤 현재 작업대에 안전하게 불러옵니다."
-      maxWidth="540px"
+      maxWidth={qrRehearsalOpen ? '980px' : '540px'}
     >
       <div className="pf-qr-share-modal" data-testid="sequence-qr-import-dialog">
         <div className="pf-class-badges-strip">
@@ -381,6 +397,32 @@ export const SequenceQrImportDialog: React.FC<SequenceQrImportDialogProps> = ({
             이 기기에서 찾을 수 없는 동작이 {missingCount}개 있습니다. 수업 시작 전에 작성 화면에서
             해당 순서를 확인해 주세요.
           </p>
+        )}
+
+        <div style={{ margin: '8px 0' }}>
+          <PfButton
+            variant="ghost"
+            data-testid="qr-import-3d-rehearsal-toggle"
+            aria-pressed={qrRehearsalOpen}
+            onClick={() => setQrRehearsalOpen((prev) => !prev)}
+          >
+            <Orbit size={15} aria-hidden="true" />{' '}
+            {qrRehearsalOpen ? '3D·음성 리허설 접기' : '불러오기 전 3D·음성 리허설'}
+          </PfButton>
+        </div>
+        {qrRehearsalOpen && (
+          <Suspense fallback={<p role="status">공유 시퀀스 3D 리허설을 준비하는 중…</p>}>
+            <LazySequenceGlbRehearsalStudio
+              sequenceTitle={sharedSequence.title}
+              steps={sharedSequence.steps}
+              exercisesById={rehearsalExercisesMap}
+              reformerBrand={sharedSequence.reformerBrand}
+              targetMinutes={sharedSequence.targetMinutes}
+              defaultVoiceEnabled
+              onClose={() => setQrRehearsalOpen(false)}
+              dataTestId="qr-import-glb-rehearsal"
+            />
+          </Suspense>
         )}
 
         <p className="pf-qr-share-modal__privacy">

@@ -39,13 +39,17 @@ import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
 } from '../components/AtelierGlbApparatusViewport';
+import { ClassBinderView } from '../components/ClassBinderView';
+import { InstructorScheduleView } from '../components/InstructorScheduleView';
 import { LiveStageView } from '../components/LiveStageView';
 import { SequenceGlbRehearsalStudio } from '../components/SequenceGlbRehearsalStudio';
+import { SequenceQrImportDialog } from '../components/SequenceQrShareDialog';
 import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { RealTimeAiCoachStudio } from '../components/RealTimeAiCoachStudio';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 import { usePilatesStore } from '../store/usePilatesStore';
+import type { MovementSnapshot } from '../types/hierarchy';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
@@ -1013,5 +1017,432 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     fireEvent.click(screen.getByTestId('live-stage-glb-pip-close-btn'));
     expect(screen.queryByTestId('live-stage-glb-pip')).not.toBeInTheDocument();
+  });
+
+  it('toggles side-by-side 3D Apparatus GLB Motion Viewer inside LiveStageView TV Widescreen Mode across active steps, rest next-step preview, and timer sync', async () => {
+    const storePool = usePilatesStore.getState().exercises;
+    const reformerEx =
+      storePool.find((item) => item.apparatus === 'reformer') ?? storePool[0]!;
+    const cadillacEx =
+      storePool.find((item) => item.apparatus === 'cadillac') ??
+      storePool.find((item) => item.apparatus !== reformerEx.apparatus) ??
+      storePool[1]!;
+
+    usePilatesStore.setState({
+      activeSequenceId: 'tv-3d-seq-1',
+      activeTitle: 'TV 전광판 3D 병렬 미러링 수업',
+      activeTargetMinutes: 50,
+      activeSteps: [
+        {
+          stepId: 'tv-3d-step-1',
+          order: 1,
+          exerciseId: reformerEx.id,
+          blockCategory: reformerEx.blockCategory,
+          durationMin: 10,
+          selectedLayer: 'standard',
+        },
+        {
+          stepId: 'tv-3d-step-rest',
+          order: 2,
+          exerciseId: '',
+          blockCategory: 'warmup',
+          durationMin: 2,
+          selectedLayer: 'standard',
+          kind: 'rest',
+        },
+        {
+          stepId: 'tv-3d-step-2',
+          order: 3,
+          exerciseId: cadillacEx.id,
+          blockCategory: cadillacEx.blockCategory,
+          durationMin: 10,
+          selectedLayer: 'standard',
+          customSpringOverride: '1B',
+        },
+      ],
+    });
+
+    render(<LiveStageView onOpenLogModal={vi.fn()} />);
+
+    // 1. Activate TV Widescreen Mode -> companion board starts with 3D split OFF
+    fireEvent.click(screen.getByTestId('live-stage-tv-mode-toggle'));
+    const tvBoard = screen.getByTestId('live-stage-tv-companion-board');
+    expect(tvBoard).toHaveAttribute('data-tv-3d-split', 'false');
+    expect(tvBoard).toHaveAttribute('data-tv-rest-preview', 'active-step');
+    expect(screen.getByTestId('live-stage-tv-switch-3d-toggle')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+
+    // 2. Toggle TV Board Side-by-Side 3D ON
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-toggle'));
+    expect(tvBoard).toHaveAttribute('data-tv-3d-split', 'true');
+    const tv3dPane = await screen.findByTestId('live-stage-tv-3d-pane');
+    expect(tv3dPane).toHaveAttribute('data-exercise-id', reformerEx.id);
+    const tv3dViewport = await screen.findByTestId('live-stage-tv-3d-viewport');
+    const tv3dCanvas = screen.getByTestId('live-stage-tv-3d-viewport-canvas');
+    expect(tv3dViewport).toHaveAttribute('data-pip-mode', 'true');
+    expect(tv3dCanvas).toHaveAttribute('data-apparatus', 'reformer');
+    expect(tv3dCanvas).toHaveAttribute('data-autoplay', 'playing');
+
+    // 3. Link TV 3D playback to stage timer
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-timer-sync'));
+    expect(tv3dCanvas).toHaveAttribute('data-autoplay', 'paused');
+    fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
+    expect(tv3dCanvas).toHaveAttribute('data-autoplay', 'playing');
+    fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
+    expect(tv3dCanvas).toHaveAttribute('data-autoplay', 'paused');
+
+    // 4. Advance to Rest Step -> TV board & 3D pane preview upcoming Cadillac exercise!
+    fireEvent.click(screen.getByTestId('live-thumb-next-step'));
+    expect(tvBoard).toHaveAttribute('data-tv-rest-preview', 'next-step');
+    expect(tv3dPane).toHaveAttribute('data-exercise-id', cadillacEx.id);
+    expect(tv3dCanvas).toHaveAttribute('data-apparatus', cadillacEx.apparatus);
+
+    // 5. Advance to Next Active Step -> restores active-step mode & top switch closes 3D pane
+    fireEvent.click(screen.getByTestId('live-thumb-next-step'));
+    expect(tvBoard).toHaveAttribute('data-tv-rest-preview', 'active-step');
+    expect(tv3dPane).toHaveAttribute('data-exercise-id', cadillacEx.id);
+
+    fireEvent.click(screen.getByTestId('live-stage-tv-switch-3d-toggle'));
+    expect(tvBoard).toHaveAttribute('data-tv-3d-split', 'false');
+    expect(screen.queryByTestId('live-stage-tv-3d-pane')).not.toBeInTheDocument();
+  });
+
+  it('launches zero-copy 50-minute 3D continuous rehearsal + TTS voice rate controls directly from ClassBinderView saved cards, preview modal, and teaching history without mutating Workbench draft or storage', async () => {
+    const pool = usePilatesStore.getState().exercises;
+    const reformerEx = pool.find((item) => item.apparatus === 'reformer') ?? pool[0]!;
+    const cadillacEx =
+      pool.find((item) => item.apparatus === 'cadillac') ??
+      pool.find((item) => item.apparatus !== reformerEx.apparatus) ??
+      pool[1]!;
+    const draftEx = pool.find((item) => item.apparatus === 'mat') ?? pool[2]!;
+
+    const savedSeqId = 'saved-zero-copy-3d-seq';
+    const historyLogId = 'hist-zero-copy-3d-log';
+    const deletedSnapshot: MovementSnapshot = {
+      id: 'deleted-chair-pike-snap',
+      nameKo: '삭제된 운다 체어 파이크 스냅샷',
+      nameEn: 'Deleted Wunda Chair Pike Snapshot',
+      apparatus: 'chair',
+      blockCategory: 'core',
+      spinalPlanes: ['flexion'],
+      bodyPosition: 'standing',
+      level: '1.5',
+      defaultDurationMin: 12,
+      isUnilateral: false,
+      springs: '1R 1B',
+      box: 'none',
+      footbar: 'none',
+      headrest: 'flat',
+      props: ['none'],
+      targetMuscles: ['코어'],
+      breathPattern: '내쉬며 페달을 끌어올립니다',
+      cues: ['정수리부터 꼬리뼈까지 길게 유지'],
+      precautions: '',
+      layers: { easy: '', standard: '기본 페달 컨트롤', hard: '' },
+      capturedAt: '2026-12-10T09:00:00.000Z',
+    };
+
+    usePilatesStore.setState({
+      activeSequenceId: 'unsaved-workbench-draft-id',
+      activeTitle: '작성 중인 미저장 워크벤치 초안',
+      activeSubtitle: '절대 덮어쓰면 안 되는 초안',
+      activeApparatus: 'mat',
+      activeLevel: '1.5',
+      activeTargetMinutes: 50,
+      activeSteps: [
+        {
+          stepId: 'unsaved-draft-step-1',
+          order: 1,
+          exerciseId: draftEx.id,
+          blockCategory: draftEx.blockCategory,
+          durationMin: 15,
+          selectedLayer: 'standard',
+        },
+      ],
+      savedSequences: [
+        {
+          id: savedSeqId,
+          title: '보관함 50분 리포머·캐딜락 시그니처',
+          subtitle: '무복사 3D 리허설 점검용',
+          apparatus: 'mixed',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['전신'],
+          createdAt: '2026-12-11T10:00:00.000Z',
+          updatedAt: '2026-12-11T10:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              stepId: 'saved-s1',
+              order: 1,
+              exerciseId: reformerEx.id,
+              blockCategory: reformerEx.blockCategory,
+              durationMin: 25,
+              selectedLayer: 'standard',
+            },
+            {
+              stepId: 'saved-s2',
+              order: 2,
+              exerciseId: cadillacEx.id,
+              blockCategory: cadillacEx.blockCategory,
+              durationMin: 25,
+              selectedLayer: 'standard',
+            },
+          ],
+        },
+      ],
+      historyLogs: [
+        {
+          id: historyLogId,
+          sequenceId: 'archived-seq',
+          sequenceTitle: '지난주 체어 스냅샷 기록 수업',
+          groupId: 'grp-1',
+          groupName: '오전 A반',
+          taughtAt: '2026-12-10T09:00:00.000Z',
+          apparatus: 'chair',
+          level: '1.5',
+          intensity: 'moderate',
+          rating: 5,
+          actualDurationSec: 3000,
+          instructorReflection: '페달 컨트롤 안정적',
+          exerciseIds: [deletedSnapshot.id],
+          stepsSnapshot: [
+            {
+              stepId: 'hist-snap-step-1',
+              order: 1,
+              exerciseId: deletedSnapshot.id,
+              blockCategory: 'core',
+              durationMin: 20,
+              selectedLayer: 'standard',
+              exerciseSnapshot: deletedSnapshot,
+            },
+          ],
+        },
+      ],
+    });
+
+    const beforeState = usePilatesStore.getState();
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    try {
+      const { unmount } = render(<ClassBinderView onOpenLogModal={vi.fn()} view="saved" />);
+      setItemSpy.mockClear();
+
+      // 1. Launch 3D + TTS rehearsal directly from saved card without copying to Workbench
+      fireEvent.click(screen.getByTestId(`binder-saved-3d-rehearsal-btn-${savedSeqId}`));
+      const rehearsalStudio = await screen.findByTestId('binder-sequence-glb-rehearsal');
+      expect(rehearsalStudio).toHaveAttribute('data-voice-rehearsal', 'on');
+      expect(rehearsalStudio).toHaveAttribute('data-voice-rate', '1.02');
+      expect(rehearsalStudio).toHaveAttribute('data-active-apparatus', 'reformer');
+      expect(screen.getByTestId('binder-sequence-glb-rehearsal-step-counter')).toHaveTextContent(
+        '1 / 2단계',
+      );
+
+      // Switch TTS voice rate to 0.9x calm and 1.2x fast
+      fireEvent.click(screen.getByTestId('binder-sequence-glb-rehearsal-voice-rate-slow'));
+      expect(rehearsalStudio).toHaveAttribute('data-voice-rate', '0.9');
+      fireEvent.click(screen.getByTestId('binder-sequence-glb-rehearsal-voice-rate-fast'));
+      expect(rehearsalStudio).toHaveAttribute('data-voice-rate', '1.22');
+
+      // Advance to Step 2 (Cadillac) inside zero-copy rehearsal modal
+      fireEvent.click(screen.getByTestId('binder-sequence-glb-rehearsal-next-step-btn'));
+      expect(rehearsalStudio).toHaveAttribute('data-active-apparatus', cadillacEx.apparatus);
+
+      // Verify ZERO store mutations and ZERO storage writes while unsaved Workbench draft stays intact!
+      expect(usePilatesStore.getState()).toBe(beforeState);
+      expect(usePilatesStore.getState().activeTitle).toBe('작성 중인 미저장 워크벤치 초안');
+      expect(setItemSpy).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId('binder-sequence-glb-rehearsal-close-btn'));
+      expect(screen.queryByTestId('binder-sequence-glb-rehearsal')).not.toBeInTheDocument();
+
+      // 2. Open Saved Sequence Preview Modal and toggle inline 3D rehearsal with zero store/storage mutation
+      fireEvent.click(
+        screen.getByRole('button', { name: '보관함 50분 리포머·캐딜락 시그니처 미리보기' }),
+      );
+      fireEvent.click(screen.getByTestId('binder-preview-3d-rehearsal-toggle'));
+      const previewRehearsal = await screen.findByTestId('binder-preview-glb-rehearsal');
+      expect(previewRehearsal).toHaveAttribute('data-voice-rehearsal', 'on');
+      expect(usePilatesStore.getState()).toBe(beforeState);
+      expect(setItemSpy).not.toHaveBeenCalled();
+      unmount();
+
+      // 3. Open Teaching History view and rehearse historical snapshot (even with deleted catalog exercise!)
+      render(<ClassBinderView onOpenLogModal={vi.fn()} view="history" />);
+      setItemSpy.mockClear();
+      fireEvent.click(screen.getByTestId(`binder-history-3d-rehearsal-btn-${historyLogId}`));
+      const historyRehearsal = await screen.findByTestId('binder-sequence-glb-rehearsal');
+      expect(historyRehearsal).toHaveAttribute('data-active-apparatus', 'chair');
+      expect(screen.getByTestId('binder-sequence-glb-rehearsal-voice-caption')).toHaveTextContent(
+        '삭제된 운다 체어 파이크 스냅샷',
+      );
+      expect(usePilatesStore.getState()).toBe(beforeState);
+      expect(setItemSpy).not.toHaveBeenCalled();
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
+
+  it('supports zero-copy 3D + TTS rehearsal from InstructorScheduleView scheduled classes, SequenceQrImportDialog shared links, and embedded step.exerciseSnapshot plans', async () => {
+    const pool = usePilatesStore.getState().exercises;
+    const reformerEx = pool.find((item) => item.apparatus === 'reformer') ?? pool[0]!;
+    const embeddedBarrelSnapshot: MovementSnapshot = {
+      id: 'qr-custom-barrel-side',
+      nameKo: 'QR 공유 래더 바렐 사이드 벤드',
+      nameEn: 'QR Shared Ladder Barrel Side Bend',
+      apparatus: 'barrel',
+      blockCategory: 'core',
+      spinalPlanes: ['lateral'],
+      bodyPosition: 'side-lying',
+      level: '1.5',
+      defaultDurationMin: 15,
+      isUnilateral: true,
+      springs: 'Bodyweight',
+      box: 'none',
+      footbar: 'none',
+      headrest: 'flat',
+      props: ['none'],
+      targetMuscles: ['복사근'],
+      breathPattern: '마시며 길어지고 내쉬며 측면 굴곡합니다',
+      cues: ['골반 수직 정렬 유지'],
+      precautions: '',
+      layers: { easy: '', standard: '', hard: '' },
+      capturedAt: '2026-12-12T08:00:00.000Z',
+    };
+
+    // 1. Direct engine check: buildSequenceGlbRehearsalPlan reconstructs missing step.exerciseSnapshot
+    const snapshotPlan = buildSequenceGlbRehearsalPlan(
+      [
+        {
+          stepId: 'snap-only-step',
+          order: 1,
+          exerciseId: embeddedBarrelSnapshot.id,
+          blockCategory: 'core',
+          durationMin: 15,
+          selectedLayer: 'standard',
+          exerciseSnapshot: embeddedBarrelSnapshot,
+        },
+      ],
+      new Map(),
+      'balanced-body',
+    );
+    expect(snapshotPlan.frames).toHaveLength(1);
+    expect(snapshotPlan.frames[0]?.viewApparatus).toBe('barrel');
+    expect(snapshotPlan.frames[0]?.exercise.nameKo).toBe('QR 공유 래더 바렐 사이드 벤드');
+
+    // 2. InstructorScheduleView scheduled class zero-copy 3D rehearsal
+    const scheduleDate = '2026-12-14';
+    const linkedSeqId = 'sched-linked-seq-1';
+    usePilatesStore.setState({
+      activeTitle: '유지되어야 하는 현재 작업대 초안',
+      savedSequences: [
+        {
+          id: linkedSeqId,
+          title: '월요일 오전 리포머 정규 50분',
+          subtitle: '강사 일정 연결 시퀀스',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['코어'],
+          createdAt: '2026-12-12T08:00:00.000Z',
+          updatedAt: '2026-12-12T08:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              stepId: 'sched-s1',
+              order: 1,
+              exerciseId: reformerEx.id,
+              blockCategory: reformerEx.blockCategory,
+              durationMin: 25,
+              selectedLayer: 'standard',
+            },
+          ],
+        },
+      ],
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-main',
+            alias: '아틀리에 메인 룸',
+            equipmentIds: ['reformer', 'cadillac', 'chair', 'ladder-barrel', 'mat'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-mon-9am',
+            title: '월요 모닝 리포머 그룹',
+            participantAlias: '오전 그룹',
+            locationId: 'loc-main',
+            startDate: scheduleDate,
+            startTime: '09:00',
+            endTime: '09:50',
+            recurrence: 'once',
+            weekdays: [],
+            linkSavedSequenceId: linkedSeqId,
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    const { unmount } = render(<InstructorScheduleView today={scheduleDate} />);
+    const scheduleRehearsalBtn = screen.getByRole('button', {
+      name: '월요 모닝 리포머 그룹 3D·음성 리허설',
+    });
+    fireEvent.click(scheduleRehearsalBtn);
+    const scheduleRehearsal = await screen.findByTestId('schedule-sequence-glb-rehearsal');
+    expect(scheduleRehearsal).toHaveAttribute('data-active-apparatus', 'reformer');
+    expect(scheduleRehearsal).toHaveAttribute('data-voice-rehearsal', 'on');
+    expect(usePilatesStore.getState().activeTitle).toBe('유지되어야 하는 현재 작업대 초안');
+    unmount();
+
+    // 3. SequenceQrImportDialog pre-import zero-copy 3D rehearsal
+    const stateBeforeQr = usePilatesStore.getState();
+    render(
+      <SequenceQrImportDialog
+        sharedSequence={{
+          title: '외부 강사 공유 바렐·리포머 시퀀스',
+          subtitle: '불러오기 전 3D 미리보기',
+          apparatus: 'mixed',
+          level: '1.5',
+          targetMinutes: 50,
+          reformerBrand: 'balanced-body',
+          notesIncluded: false,
+          restorableMovements: [embeddedBarrelSnapshot],
+          steps: [
+            {
+              stepId: 'qr-step-1',
+              order: 1,
+              exerciseId: embeddedBarrelSnapshot.id,
+              blockCategory: 'core',
+              durationMin: 25,
+              selectedLayer: 'standard',
+              exerciseSnapshot: embeddedBarrelSnapshot,
+            },
+            {
+              stepId: 'qr-step-2',
+              order: 2,
+              exerciseId: reformerEx.id,
+              blockCategory: reformerEx.blockCategory,
+              durationMin: 25,
+              selectedLayer: 'standard',
+            },
+          ],
+        }}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('qr-import-3d-rehearsal-toggle'));
+    const qrRehearsal = await screen.findByTestId('qr-import-glb-rehearsal');
+    expect(qrRehearsal).toHaveAttribute('data-active-apparatus', 'barrel');
+    expect(screen.getByTestId('qr-import-glb-rehearsal-step-counter')).toHaveTextContent(
+      '1 / 2단계',
+    );
+    expect(usePilatesStore.getState()).toBe(stateBeforeQr);
   });
 });

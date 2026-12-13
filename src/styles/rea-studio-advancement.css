@@ -423,6 +423,13 @@ html #root .vnext-shell .main-content:has(.live-stage-shell.is-tv-widescreen) {
   font-size: 0.85rem;
 }
 
+.pf-live-tv-companion-board__controls {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .pf-live-tv-setup-pills {
   display: inline-flex;
   flex-wrap: wrap;
@@ -436,6 +443,72 @@ html #root .vnext-shell .main-content:has(.live-stage-shell.is-tv-widescreen) {
   font-size: 0.8125rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.pf-live-tv-action-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(205, 232, 215, 0.34);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f6f8f4;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  word-break: keep-all;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 150ms var(--pf-rea-ease),
+    border-color 150ms var(--pf-rea-ease);
+}
+
+.pf-live-tv-action-chip:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: #9be0b8;
+}
+
+.pf-live-tv-action-chip.is-active {
+  background: #eaf3ed;
+  border-color: #9be0b8;
+  color: #172f25;
+}
+
+.pf-live-tv-companion-board__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pf-live-tv-companion-board.is-3d-split .pf-live-tv-companion-board__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.pf-live-tv-companion-board__main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pf-live-tv-3d-pane {
+  padding: 10px;
+  border-radius: 14px;
+  background: #faf8f4;
+  color: #1f1b16;
+  border: 1px solid rgba(205, 232, 215, 0.42);
+  min-width: 0;
+}
+
+@media (max-width: 920px) {
+  .pf-live-tv-companion-board.is-3d-split .pf-live-tv-companion-board__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .pf-live-tv-frames {

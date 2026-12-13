@@ -13,7 +13,7 @@ import {
   compareTeachingHistoryDates,
   getTeachingHistoryDateSource,
 } from '../utils/teachingHistoryDate';
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useId, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDownToLine,
@@ -26,6 +26,7 @@ import {
   FileText,
   FolderHeart,
   History,
+  Orbit,
   Play,
   Plus,
   Printer,
@@ -69,6 +70,7 @@ import type {
   ApparatusType,
   ClassHistoryLog,
   DifficultyLevel,
+  PilatesExercise,
   SavedSequence,
   SequenceStep,
 } from '../types/pilates';
@@ -124,6 +126,125 @@ import '../styles/teaching.css';
 import '../styles/rest.css';
 import './ClassBinderView.css';
 import './FlowBinder.css';
+
+const LazySequenceGlbRehearsalDialog = lazy(() =>
+  import('./SequenceGlbRehearsalDialog').then((m) => ({
+    default: m.SequenceGlbRehearsalDialog,
+  })),
+);
+const LazySequenceGlbRehearsalStudio = lazy(() =>
+  import('./SequenceGlbRehearsalStudio').then((m) => ({
+    default: m.SequenceGlbRehearsalStudio,
+  })),
+);
+
+interface BinderRehearsalTarget {
+  readonly sequenceTitle: string;
+  readonly sequenceSubtitle?: string;
+  readonly steps: readonly SequenceStep[];
+  readonly exercises: readonly PilatesExercise[];
+  readonly targetMinutes: number;
+  readonly savedSequence?: SavedSequence;
+  readonly historyLogId?: string;
+  readonly canCopyHistory?: boolean;
+}
+
+function buildHistoryRehearsalPayload(
+  log: ClassHistoryLog,
+  resolved: ResolvedTeachingHistoryView,
+  liveExercises: readonly PilatesExercise[],
+): { steps: SequenceStep[]; exercises: PilatesExercise[]; targetMinutes: number } {
+  const knownIds = new Set(liveExercises.map((ex) => ex.id));
+  const synthetic: PilatesExercise[] = [];
+  for (const step of resolved.steps) {
+    if (step.kind !== 'exercise' || !step.exerciseId || step.isMissingUnrecoverable) continue;
+    if (knownIds.has(step.exerciseId)) continue;
+    knownIds.add(step.exerciseId);
+    const resolvedApparatus: ApparatusType =
+      step.apparatus === 'mixed' ? 'reformer' : step.apparatus;
+    synthetic.push({
+      id: step.exerciseId,
+      nameKo: step.nameKo || '기록 동작',
+      nameEn: step.nameEn || step.nameKo || 'Recorded Movement',
+      apparatus: resolvedApparatus,
+      props: step.props.length > 0 ? step.props : ['none'],
+      blockCategory: step.blockCategory,
+      spinalPlanes: ['neutral'],
+      bodyPosition: 'supine',
+      level: resolved.level,
+      defaultDurationMin: step.durationMin,
+      isUnilateral: step.isUnilateral,
+      springs: step.effectiveSprings || 'Bodyweight',
+      box: step.box ?? 'none',
+      footbar: step.footbar ?? 'none',
+      headrest: step.headrest ?? 'flat',
+      targetMuscles: [],
+      breathPattern: step.breathPattern || '',
+      cues: step.cues.length > 0 ? step.cues : [],
+      precautions: step.precautions || '',
+      layers: {
+        easy: step.selectedLayer === 'easy' ? step.selectedLayerDescription : '',
+        standard: step.selectedLayer === 'standard' ? step.selectedLayerDescription : '',
+        hard: step.selectedLayer === 'hard' ? step.selectedLayerDescription : '',
+      },
+      youtube: {
+        videoId: '',
+        channelName: '',
+        videoTitle: '',
+        startSec: 0,
+        endSec: 30,
+        url: '',
+      },
+      favoriteTag: 'none',
+    });
+  }
+  const steps: SequenceStep[] =
+    log.stepsSnapshot && log.stepsSnapshot.length > 0
+      ? log.stepsSnapshot.map((step, idx) => ({
+          ...step,
+          order: idx + 1,
+          exerciseId: isRestStep(step) ? '' : step.exerciseId,
+        }))
+      : resolved.steps
+          .filter((step) => step.kind === 'rest' || !step.isMissingUnrecoverable)
+          .map((step, idx) =>
+            step.kind === 'rest'
+              ? {
+                  kind: 'rest',
+                  stepId: step.stepId || `hist-rest-${idx + 1}`,
+                  order: idx + 1,
+                  exerciseId: '',
+                  blockCategory: step.blockCategory,
+                  durationMin: Math.max(0.5, step.durationMin),
+                  explanationSec: 0,
+                  transitionSec: 0,
+                  selectedLayer: 'standard',
+                  instructorNote: step.instructorNote,
+                }
+              : {
+                  kind: 'exercise',
+                  stepId: step.stepId || `hist-step-${idx + 1}`,
+                  order: idx + 1,
+                  exerciseId: step.exerciseId,
+                  blockCategory: step.blockCategory,
+                  durationMin: Math.max(0.5, step.durationMin),
+                  explanationSec: step.explanationSec,
+                  transitionSec: step.transitionSec,
+                  selectedLayer: step.selectedLayer,
+                  customSpringOverride: step.effectiveSprings || undefined,
+                  repetitions: step.repetitions,
+                  sets: step.sets,
+                  sideMode: step.sideMode,
+                  instructorNote: step.instructorNote,
+                },
+          );
+  const plannedMin = Math.max(1, Math.round(resolved.timing.plannedTotalSec / 60));
+  return {
+    steps,
+    exercises: synthetic.length > 0 ? [...liveExercises, ...synthetic] : [...liveExercises],
+    targetMinutes: plannedMin,
+  };
+}
 
 interface ClassBinderViewProps {
   onOpenLogModal: (sequenceId: string, context?: TeachingLogContext) => void;
@@ -461,6 +582,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const [printSequence, setPrintSequence] = useState<SavedSequence | null>(null);
   const [savedPreview, setSavedPreview] = useState<SavedSequencePreviewState | null>(null);
   const [savedPreviewError, setSavedPreviewError] = useState('');
+  const [preview3dRehearsalOpen, setPreview3dRehearsalOpen] = useState(false);
+  const [rehearsalTarget, setRehearsalTarget] = useState<BinderRehearsalTarget | null>(null);
+  const rehearsalTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [qrShareSequence, setQrShareSequence] = useState<SavedSequence | null>(null);
   const [showBinderCueSheet, setShowBinderCueSheet] = useState(false);
   const [showBinderVisual3dSheet, setShowBinderVisual3dSheet] = useState(true);
@@ -1048,6 +1172,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     setPendingDelete(null);
     setPendingOverwrite(null);
     setSavedPreviewError('');
+    setPreview3dRehearsalOpen(false);
     setSavedPreview({ sequence: currentSource, expectedState, confirmCopy });
     if (confirmCopy) {
       scheduleRaf(() => savedPreviewConfirmRef.current?.focus());
@@ -1058,9 +1183,52 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     const trigger = savedPreviewTriggerRef.current;
     setSavedPreview(null);
     setSavedPreviewError('');
+    setPreview3dRehearsalOpen(false);
     scheduleRaf(() => {
       (trigger?.isConnected ? trigger : savedSearchInputRef.current)?.focus();
     });
+  };
+
+  const openSaved3dRehearsal = (
+    sequence: SavedSequence,
+    triggerEl?: HTMLButtonElement | null,
+  ) => {
+    rehearsalTriggerRef.current = triggerEl ?? null;
+    setRehearsalTarget({
+      sequenceTitle: sequence.title,
+      sequenceSubtitle: sequence.subtitle,
+      steps: sequence.steps,
+      exercises,
+      targetMinutes: sequence.targetMinutes,
+      savedSequence: sequence,
+    });
+  };
+
+  const openHistory3dRehearsal = (
+    log: ClassHistoryLog,
+    resolved: ResolvedTeachingHistoryView,
+    triggerEl?: HTMLButtonElement | null,
+  ) => {
+    const payload = buildHistoryRehearsalPayload(log, resolved, exercises);
+    if (payload.steps.length === 0) return;
+    rehearsalTriggerRef.current = triggerEl ?? null;
+    setRehearsalTarget({
+      sequenceTitle: resolved.sequenceTitle,
+      sequenceSubtitle: `${resolved.groupName} · ${formatDate(getTeachingHistoryDateSource(resolved))} 기록`,
+      steps: payload.steps,
+      exercises: payload.exercises,
+      targetMinutes: payload.targetMinutes,
+      historyLogId: log.id,
+      canCopyHistory: resolved.canCopyToNextClass,
+    });
+  };
+
+  const close3dRehearsal = () => {
+    const trigger = rehearsalTriggerRef.current;
+    setRehearsalTarget(null);
+    if (trigger?.isConnected) {
+      scheduleRaf(() => trigger.focus());
+    }
   };
 
   const executeOpenCopy = (
@@ -1894,6 +2062,14 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           onClick={(e) => openSavedPreview(sequence, e.currentTarget)}
                         >
                           <Eye size={16} /> 미리보기
+                        </PfButton>
+                        <PfButton
+                          variant="ghost"
+                          data-testid={`binder-saved-3d-rehearsal-btn-${sequence.id}`}
+                          aria-label={`${sequence.title} 3D·음성 리허설`}
+                          onClick={(e) => openSaved3dRehearsal(sequence, e.currentTarget)}
+                        >
+                          <Orbit size={15} /> 3D 리허설
                         </PfButton>
                         <PfButton
                           variant="ghost"
@@ -3004,6 +3180,17 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                               <Eye size={15} />
                               당시 시퀀스 보기
                             </PfButton>
+                            {validPreviewSteps.length > 0 && (
+                              <PfButton
+                                variant="ghost"
+                                data-testid={`binder-history-3d-rehearsal-btn-${log.id}`}
+                                aria-label={`${resolved.sequenceTitle} 당시 3D·음성 리허설`}
+                                onClick={(e) => openHistory3dRehearsal(log, resolved, e.currentTarget)}
+                              >
+                                <Orbit size={15} />
+                                당시 3D 리허설
+                              </PfButton>
+                            )}
                             <PfButton
                               variant="secondary"
                               disabled={missingExercise}
@@ -3288,6 +3475,15 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       닫기
                     </PfButton>
                     <PfButton
+                      variant="ghost"
+                      data-testid="binder-preview-3d-rehearsal-toggle"
+                      aria-pressed={preview3dRehearsalOpen}
+                      onClick={() => setPreview3dRehearsalOpen((prev) => !prev)}
+                    >
+                      <Orbit size={15} />
+                      {preview3dRehearsalOpen ? '3D·음성 리허설 접기' : '3D·음성 리허설 펼치기'}
+                    </PfButton>
+                    <PfButton
                       ref={savedPreviewCopyActionRef}
                       variant="primary"
                       disabled={savedPreviewIsStale}
@@ -3298,6 +3494,22 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   </div>
                 )}
               </div>
+              {preview3dRehearsalOpen && (
+                <Suspense fallback={<p role="status">3D 연속 리허설을 준비하는 중…</p>}>
+                  <LazySequenceGlbRehearsalStudio
+                    sequenceTitle={savedPreview.sequence.title}
+                    steps={savedPreview.sequence.steps}
+                    exercisesById={new Map(
+                      savedPreview.expectedState.exercises.map((item) => [item.id, item]),
+                    )}
+                    reformerBrand={savedPreview.expectedState.reformerBrand}
+                    targetMinutes={savedPreview.sequence.targetMinutes}
+                    defaultVoiceEnabled
+                    onClose={() => setPreview3dRehearsalOpen(false)}
+                    dataTestId="binder-preview-glb-rehearsal"
+                  />
+                </Suspense>
+              )}
               <ClassCueSheetPreview
                 key={savedPreview.sequence.id}
                 sourceInput={savedPreview.sequence}
@@ -3585,6 +3797,15 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
               <PfButton variant="secondary" onClick={closeReopenedModal}>
                 닫기
               </PfButton>
+              {reopenedLog && reopenedView.movementCount > 0 && (
+                <PfButton
+                  variant="ghost"
+                  data-testid="binder-history-modal-3d-rehearsal-btn"
+                  onClick={(e) => openHistory3dRehearsal(reopenedLog, reopenedView, e.currentTarget)}
+                >
+                  <Orbit size={16} /> 당시 3D 리허설
+                </PfButton>
+              )}
               <PfButton variant="ghost" onClick={() => exportHistorySnapshotText(reopenedView)}>
                 <ArrowDownToLine size={16} /> 스냅샷 텍스트 내보내기
               </PfButton>
@@ -3602,6 +3823,49 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
           </div>
         )}
       </LightDismissDialog>
+      {rehearsalTarget && (
+        <Suspense fallback={null}>
+          <LazySequenceGlbRehearsalDialog
+            open={Boolean(rehearsalTarget)}
+            onClose={close3dRehearsal}
+            sequenceTitle={rehearsalTarget.sequenceTitle}
+            sequenceSubtitle={rehearsalTarget.sequenceSubtitle}
+            steps={rehearsalTarget.steps}
+            exercises={rehearsalTarget.exercises}
+            reformerBrand={reformerBrand}
+            targetMinutes={rehearsalTarget.targetMinutes}
+            defaultVoiceEnabled
+            onOpenCopyInWorkbench={
+              rehearsalTarget.savedSequence
+                ? () => {
+                    const seq = rehearsalTarget.savedSequence!;
+                    const trigger = rehearsalTriggerRef.current;
+                    setRehearsalTarget(null);
+                    duplicateAndOpenInWorkbench(seq, trigger);
+                  }
+                : rehearsalTarget.historyLogId && rehearsalTarget.canCopyHistory
+                  ? () => {
+                      const logId = rehearsalTarget.historyLogId!;
+                      setRehearsalTarget(null);
+                      setReopenedHistoryId(null);
+                      copyHistory(logId);
+                    }
+                  : undefined
+            }
+            onStartLiveStage={
+              rehearsalTarget.savedSequence
+                ? () => {
+                    const seq = rehearsalTarget.savedSequence!;
+                    const trigger = rehearsalTriggerRef.current;
+                    setRehearsalTarget(null);
+                    requestOpenSavedSequence(seq, 'stage', trigger);
+                  }
+                : undefined
+            }
+            dataTestId="binder-sequence-glb-rehearsal"
+          />
+        </Suspense>
+      )}
       <RoutineTagSheetDialog
         open={Boolean(tagSheetTarget)}
         targetRoutineId={tagSheetTarget?.id ?? null}

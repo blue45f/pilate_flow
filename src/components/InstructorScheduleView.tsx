@@ -3,7 +3,7 @@ import { ClassMotionArtwork } from './ClassMotionArtwork';
 import { useManagedTimeouts } from '../hooks/useManagedTimeouts';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import { EquipmentChoice } from './EquipmentChoice';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
   ChevronRight,
   Clock3,
   MapPin,
+  Orbit,
   Plus,
 } from 'lucide-react';
 import { EQUIPMENT_OPTIONS, isEquipmentId, PROP_OPTIONS } from '../data/equipmentCatalog';
@@ -62,6 +63,12 @@ import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { analyzeHistoryLogsForNextClass } from '../utils/historyAdaptiveBridge';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
 import { StudioCarePlaybookPanel } from './StudioCarePlaybookPanel';
+
+const LazySequenceGlbRehearsalDialog = lazy(() =>
+  import('./SequenceGlbRehearsalDialog').then((m) => ({
+    default: m.SequenceGlbRehearsalDialog,
+  })),
+);
 
 type MoveDraft = {
   classId: string;
@@ -353,6 +360,13 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     reason: string;
   } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState('');
+  const [scheduleRehearsalTarget, setScheduleRehearsalTarget] = useState<{
+    sequenceTitle: string;
+    sequenceSubtitle?: string;
+    steps: readonly SequenceStep[];
+    targetMinutes: number;
+    onStartStage?: () => void;
+  } | null>(null);
   const [planningTarget, setPlanningTarget] = useState<{
     date: string;
     mode?: 'day' | 'week' | 'month';
@@ -1928,6 +1942,33 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                   <button
                                     type="button"
                                     className="btn-secondary"
+                                    data-testid={`schedule-3d-rehearsal-btn-${row.id}`}
+                                    aria-label={`${row.title} 3D·음성 리허설`}
+                                    onClick={() =>
+                                      setScheduleRehearsalTarget({
+                                        sequenceTitle: datedAssignment.sequenceSnapshot.title,
+                                        sequenceSubtitle: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)} · ${row.title}`,
+                                        steps: datedAssignment.sequenceSnapshot.steps,
+                                        targetMinutes: datedAssignment.sequenceSnapshot.targetMinutes,
+                                        onStartStage: prepInfo?.canStartDatedStage
+                                          ? () => {
+                                              setScheduleRehearsalTarget(null);
+                                              const result = loadDatedSequencePlanAsDraft(
+                                                datedAssignment.id,
+                                                datedAssignment.updatedAt,
+                                              );
+                                              setMessage(result.message);
+                                              if (result.success) setActiveTab('stage');
+                                            }
+                                          : undefined,
+                                      })
+                                    }
+                                  >
+                                    <Orbit size={15} aria-hidden="true" /> 3D 리허설
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
                                     onClick={openOccurrencePlanning}
                                   >
                                     날짜별 계획
@@ -1972,6 +2013,29 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                     바로 수업 시작
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  data-testid={`schedule-3d-rehearsal-btn-${row.id}`}
+                                  aria-label={`${row.title} 3D·음성 리허설`}
+                                  onClick={() =>
+                                    setScheduleRehearsalTarget({
+                                      sequenceTitle: linkedSequence.title,
+                                      sequenceSubtitle: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)} · ${row.title}`,
+                                      steps: linkedSequence.steps,
+                                      targetMinutes: linkedSequence.targetMinutes,
+                                      onStartStage: prepInfo?.canStartLinkedStage
+                                        ? () => {
+                                            setScheduleRehearsalTarget(null);
+                                            loadSequenceIntoWorkbench(linkedSequence.id);
+                                            setActiveTab('stage');
+                                          }
+                                        : undefined,
+                                    })
+                                  }
+                                >
+                                  <Orbit size={15} aria-hidden="true" /> 3D 리허설
+                                </button>
                                 <button
                                   type="button"
                                   className="btn-secondary"
@@ -2827,6 +2891,23 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           </form>
         )}
       </LightDismissDialog>
+      {scheduleRehearsalTarget && (
+        <Suspense fallback={null}>
+          <LazySequenceGlbRehearsalDialog
+            open={Boolean(scheduleRehearsalTarget)}
+            onClose={() => setScheduleRehearsalTarget(null)}
+            sequenceTitle={scheduleRehearsalTarget.sequenceTitle}
+            sequenceSubtitle={scheduleRehearsalTarget.sequenceSubtitle}
+            steps={scheduleRehearsalTarget.steps}
+            exercises={exercises}
+            reformerBrand={reformerBrand}
+            targetMinutes={scheduleRehearsalTarget.targetMinutes}
+            defaultVoiceEnabled
+            onStartLiveStage={scheduleRehearsalTarget.onStartStage}
+            dataTestId="schedule-sequence-glb-rehearsal"
+          />
+        </Suspense>
+      )}
     </section>
   );
 };
