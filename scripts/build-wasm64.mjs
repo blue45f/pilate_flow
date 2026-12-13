@@ -15,7 +15,7 @@ const env = {
   RUSTUP_HOME: process.env.RUSTUP_HOME || '/Users/hjunkim/.rustup',
   CARGO_HOME: process.env.CARGO_HOME || '/Users/hjunkim/.cargo',
   CARGO_TARGET_DIR: targetDir,
-  RUSTFLAGS: '-C panic=abort -C target-feature=+simd128,+bulk-memory',
+  RUSTFLAGS: '-C opt-level=s -C panic=abort -C strip=symbols -C target-feature=+simd128,+bulk-memory',
   PATH: `/Users/hjunkim/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${process.env.PATH || ''}`,
 };
 

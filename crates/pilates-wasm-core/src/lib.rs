@@ -659,6 +659,7 @@ pub unsafe extern "C" fn pf_optimize_spring_order_v1(
 }
 
 /// Branchless Structure-of-Arrays (SoA) 32-bit bitmask filter over 3,008+ exercises.
+/// Uses hardware WebAssembly `v128` SIMD128 4-wide vector instructions when compiled with `+simd128`.
 #[no_mangle]
 pub unsafe extern "C" fn pf_soa_filter_bitmask_v1(
     item_count: u32,
@@ -676,8 +677,61 @@ pub unsafe extern "C" fn pf_soa_filter_bitmask_v1(
     let masks = core::slice::from_raw_parts(masks_ptr as *const u32, n);
     let out = core::slice::from_raw_parts_mut(out_indices_ptr as *mut u32, n);
     let mut matched = 0usize;
+    let mut i = 0usize;
 
-    for i in 0..n {
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let req_v = u32x4_splat(required_all);
+        let ga_v = u32x4_splat(group_a_mask);
+        let gb_v = u32x4_splat(group_b_mask);
+        let gc_v = u32x4_splat(group_c_mask);
+        let zero_v = u32x4_splat(0);
+        let all_ones = u32x4_splat(u32::MAX);
+
+        while i + 4 <= n {
+            let m_v = v128_load(masks.as_ptr().add(i) as *const v128);
+            let ok_req = u32x4_eq(v128_and(m_v, req_v), req_v);
+            let ok_a = if group_a_mask == 0 {
+                all_ones
+            } else {
+                v128_not(u32x4_eq(v128_and(m_v, ga_v), zero_v))
+            };
+            let ok_b = if group_b_mask == 0 {
+                all_ones
+            } else {
+                v128_not(u32x4_eq(v128_and(m_v, gb_v), zero_v))
+            };
+            let ok_c = if group_c_mask == 0 {
+                all_ones
+            } else {
+                v128_not(u32x4_eq(v128_and(m_v, gc_v), zero_v))
+            };
+            let combined = v128_and(v128_and(ok_req, ok_a), v128_and(ok_b, ok_c));
+            let bitmask = u32x4_bitmask(combined);
+            if bitmask != 0 {
+                if (bitmask & 1) != 0 {
+                    out[matched] = i as u32;
+                    matched += 1;
+                }
+                if (bitmask & 2) != 0 {
+                    out[matched] = (i + 1) as u32;
+                    matched += 1;
+                }
+                if (bitmask & 4) != 0 {
+                    out[matched] = (i + 2) as u32;
+                    matched += 1;
+                }
+                if (bitmask & 8) != 0 {
+                    out[matched] = (i + 3) as u32;
+                    matched += 1;
+                }
+            }
+            i += 4;
+        }
+    }
+
+    while i < n {
         let m = masks[i];
         let ok_all = (m & required_all) == required_all;
         let ok_a = group_a_mask == 0 || (m & group_a_mask) != 0;
@@ -687,9 +741,210 @@ pub unsafe extern "C" fn pf_soa_filter_bitmask_v1(
             out[matched] = i as u32;
             matched += 1;
         }
+        i += 1;
     }
 
     matched as u32
+}
+
+/// SIMD128-accelerated 1-to-4 Phong-Curved Quad Tessellator + Analytical Cavity AO & Specular Sheen Boost.
+///
+/// Input layout per quad: `36 x f32` (`4 vertices x [px, py, pz, nx, ny, nz, r, g, b]`, colors in `0..=255`).
+/// Output layout per quad: `4` subdivided curved quads = `144 x f32` (`4 x 36 x f32`).
+/// Returns total subdivided quad count (`quad_count * 4`).
+#[inline(never)]
+fn phong_curved_edge_vertex(
+    va: &[f32; 9],
+    vb: &[f32; 9],
+    curvature: f32,
+    ao_intensity: f32,
+) -> [f32; 9] {
+    let mx = 0.5 * (va[0] + vb[0]);
+    let my = 0.5 * (va[1] + vb[1]);
+    let mz = 0.5 * (va[2] + vb[2]);
+
+    let dx = vb[0] - va[0];
+    let dy = vb[1] - va[1];
+    let dz = vb[2] - va[2];
+
+    let dot_a = dx * va[3] + dy * va[4] + dz * va[5];
+    let dot_b = dx * vb[3] + dy * vb[4] + dz * vb[5];
+
+    // Hermite/Phong normal-projected surface displacement lifts curved cylindrical rails, barrels & limbs
+    let disp_scale = -0.18 * curvature;
+    let px = mx + disp_scale * (dot_a * va[3] - dot_b * vb[3]);
+    let py = my + disp_scale * (dot_a * va[4] - dot_b * vb[4]);
+    let pz = mz + disp_scale * (dot_a * va[5] - dot_b * vb[5]);
+
+    let rnx = va[3] + vb[3];
+    let rny = va[4] + vb[4];
+    let rnz = va[5] + vb[5];
+    let n_len_sq = rnx * rnx + rny * rny + rnz * rnz;
+    let (nx, ny, nz) = if n_len_sq > 1e-12 {
+        let inv = 1.0 / sqrtf_nostd(n_len_sq);
+        (rnx * inv, rny * inv, rnz * inv)
+    } else {
+        (0.0, 0.0, 1.0)
+    };
+
+    // Normal divergence approximates local mean curvature -> micro-cavity AO + crest specular lift
+    let n_cos = (va[3] * vb[3] + va[4] * vb[4] + va[5] * vb[5]).clamp(-1.0, 1.0);
+    let ridge_factor = (1.0 - n_cos) * 0.5;
+    let sky_ao = (0.5 + 0.5 * nz).clamp(0.15, 1.0);
+    let shade_gain = (1.0 - ao_intensity * (1.0 - sky_ao) * 0.22 + ridge_factor * 0.08).clamp(0.76, 1.12);
+
+    let cr = ((0.5 * (va[6] + vb[6])) * shade_gain).clamp(0.0, 255.0);
+    let cg = ((0.5 * (va[7] + vb[7])) * shade_gain).clamp(0.0, 255.0);
+    let cb = ((0.5 * (va[8] + vb[8])) * shade_gain).clamp(0.0, 255.0);
+
+    [px, py, pz, nx, ny, nz, cr, cg, cb]
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn pf_simd_tessellate_pbr_quads(
+    quad_count: u32,
+    curvature_strength: f32,
+    ao_intensity: f32,
+    quads_in_ptr: usize,
+    quads_out_ptr: usize,
+) -> u32 {
+    let qc = quad_count as usize;
+    if qc == 0 || quads_in_ptr == 0 || quads_out_ptr == 0 {
+        return 0;
+    }
+    let curv = curvature_strength.clamp(0.0, 1.5);
+    let ao = ao_intensity.clamp(0.0, 1.0);
+    let src_ptr = quads_in_ptr as *const f32;
+    let dst_ptr = quads_out_ptr as *mut f32;
+
+    let read_v = |base: usize, vi: usize| -> [f32; 9] {
+        let o = base + vi * 9;
+        [
+            *src_ptr.add(o),
+            *src_ptr.add(o + 1),
+            *src_ptr.add(o + 2),
+            *src_ptr.add(o + 3),
+            *src_ptr.add(o + 4),
+            *src_ptr.add(o + 5),
+            *src_ptr.add(o + 6),
+            *src_ptr.add(o + 7),
+            *src_ptr.add(o + 8),
+        ]
+    };
+
+    let write_subquad =
+        |offset: usize, a: &[f32; 9], b: &[f32; 9], c: &[f32; 9], d: &[f32; 9]| {
+            let verts = [a, b, c, d];
+            let mut vi = 0usize;
+            while vi < 4 {
+                let v = verts[vi];
+                let base = offset + vi * 9;
+                let mut k = 0usize;
+                while k < 9 {
+                    *dst_ptr.add(base + k) = v[k];
+                    k += 1;
+                }
+                vi += 1;
+            }
+        };
+
+    let mut qi = 0usize;
+    while qi < qc {
+        let in_base = qi * 36;
+        let v0 = read_v(in_base, 0);
+        let v1 = read_v(in_base, 1);
+        let v2 = read_v(in_base, 2);
+        let v3 = read_v(in_base, 3);
+
+        let e01 = phong_curved_edge_vertex(&v0, &v1, curv, ao);
+        let e12 = phong_curved_edge_vertex(&v1, &v2, curv, ao);
+        let e23 = phong_curved_edge_vertex(&v2, &v3, curv, ao);
+        let e30 = phong_curved_edge_vertex(&v3, &v0, curv, ao);
+        let c_horiz = phong_curved_edge_vertex(&e30, &e12, curv, ao);
+        let c_vert = phong_curved_edge_vertex(&e01, &e23, curv, ao);
+        let center = phong_curved_edge_vertex(&c_horiz, &c_vert, curv * 0.5, ao);
+
+        let out_base = qi * 144;
+        write_subquad(out_base, &v0, &e01, &center, &e30);
+        write_subquad(out_base + 36, &e01, &v1, &e12, &center);
+        write_subquad(out_base + 72, &center, &e12, &v2, &e23);
+        write_subquad(out_base + 108, &e30, &center, &e23, &v3);
+        qi += 1;
+    }
+
+    (qc * 4) as u32
+}
+
+/// 4-Lane SIMD128 Helical Hooke Spring Tension, Elastic Potential Energy & Harmonic Recoil Solver.
+///
+/// Solves 4 spring configurations (`[Yellow, Blue, Red, HeavyCombo]`) simultaneously in 4-wide vector registers:
+/// - `stiffness_in_ptr`: `4 x f32` spring rates (`N/m`)
+/// - `out_metrics_ptr`: `16 x f32`:
+///   - `[0..4]`: Nonlinear progressive Hooke tension force (`N`)
+///   - `[4..8]`: Stored elastic potential energy (`J`)
+///   - `[8..12]`: Wire shear-stress utilization (`0.0 .. 1.0`) for physical PBR brass/steel sheen
+///   - `[12..16]`: Natural damped harmonic oscillation frequency (`Hz`)
+#[no_mangle]
+pub unsafe extern "C" fn pf_simd_spring_harmonic_boost(
+    travel_meters: f32,
+    velocity_mps: f32,
+    stiffness_in_ptr: usize,
+    out_metrics_ptr: usize,
+) -> u32 {
+    if stiffness_in_ptr == 0 || out_metrics_ptr == 0 {
+        return 0;
+    }
+    let x = travel_meters.clamp(0.0, 1.2);
+    let v = velocity_mps.clamp(-3.5, 3.5);
+    let k_slice = core::slice::from_raw_parts(stiffness_in_ptr as *const f32, 4);
+    let out = core::slice::from_raw_parts_mut(out_metrics_ptr as *mut f32, 16);
+
+    let nonlin_f = 1.0 + 0.18 * x * x;
+    let nonlin_e = 1.0 + 0.09 * x * x;
+    let damping_n = 14.5 * v;
+    let effective_mass_kg = 62.0f32;
+    let inv_two_pi = 0.159_154_94f32;
+
+    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+    {
+        use core::arch::wasm32::*;
+        let kv = v128_load(k_slice.as_ptr() as *const v128);
+        let xv = f32x4_splat(x);
+        let x2_half_v = f32x4_splat(0.5 * x * x * nonlin_e);
+        let nlf_v = f32x4_splat(nonlin_f);
+        let damp_v = f32x4_splat(damping_n);
+        let zero_v = f32x4_splat(0.0);
+        let one_v = f32x4_splat(1.0);
+        let inv_max_force = f32x4_splat(1.0 / 420.0);
+
+        let force_v = f32x4_max(zero_v, f32x4_add(f32x4_mul(f32x4_mul(kv, xv), nlf_v), damp_v));
+        let energy_v = f32x4_mul(kv, x2_half_v);
+        let stress_v = f32x4_min(one_v, f32x4_mul(force_v, inv_max_force));
+
+        v128_store(out.as_mut_ptr() as *mut v128, force_v);
+        v128_store(out.as_mut_ptr().add(4) as *mut v128, energy_v);
+        v128_store(out.as_mut_ptr().add(8) as *mut v128, stress_v);
+    }
+
+    #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+    {
+        for lane in 0..4 {
+            let k = k_slice[lane].max(0.0);
+            let force = (k * x * nonlin_f + damping_n).max(0.0);
+            let energy = 0.5 * k * x * x * nonlin_e;
+            let stress = (force / 420.0).clamp(0.0, 1.0);
+            out[lane] = force;
+            out[4 + lane] = energy;
+            out[8 + lane] = stress;
+        }
+    }
+
+    for lane in 0..4 {
+        let k = k_slice[lane].max(1.0);
+        out[12 + lane] = sqrtf_nostd(k / effective_mass_kg) * inv_two_pi;
+    }
+
+    4
 }
 
 /// Deterministic ACID booking state decision kernel.
@@ -914,5 +1169,59 @@ mod tests {
         assert_eq!(pf_booking_decide_v1(6, 3, 6, 0, 5, 0), 11);
         assert_eq!(pf_booking_decide_v1(6, 3, 6, 1, 5, 1), 2);
         assert_eq!(pf_booking_decide_v1(6, 3, 6, 3, 5, 1), 12);
+    }
+
+    #[test]
+    fn test_simd_tessellate_pbr_quads_and_spring_harmonic_boost() {
+        // Curved quad with tilted outward normals -> Phong midpoint lifts above flat Z=0 plane
+        let quad_in: [f32; 36] = [
+            -1.0, -1.0, 0.0, -0.4, -0.4, 0.8246211, 210.0, 195.0, 168.0,
+             1.0, -1.0, 0.0,  0.4, -0.4, 0.8246211, 210.0, 195.0, 168.0,
+             1.0,  1.0, 0.0,  0.4,  0.4, 0.8246211, 210.0, 195.0, 168.0,
+            -1.0,  1.0, 0.0, -0.4,  0.4, 0.8246211, 210.0, 195.0, 168.0,
+        ];
+        let mut quads_out = [0.0f32; 144];
+        let out_count = unsafe {
+            pf_simd_tessellate_pbr_quads(
+                1,
+                0.85,
+                0.55,
+                quad_in.as_ptr() as usize,
+                quads_out.as_mut_ptr() as usize,
+            )
+        };
+        assert_eq!(out_count, 4);
+        // Center vertex of subquad 0 is vertex 2 (offset 18..27): Z must lift positively due to outward convex normals
+        let center_z = quads_out[18 + 2];
+        assert!(center_z > 0.05, "Phong curvature lift expected > 0.05, got {center_z}");
+        // Every output vertex normal must remain unit-length
+        for sq in 0..4 {
+            for vi in 0..4 {
+                let base = sq * 36 + vi * 9;
+                let n_mag = (quads_out[base + 3].powi(2)
+                    + quads_out[base + 4].powi(2)
+                    + quads_out[base + 5].powi(2))
+                .sqrt();
+                assert!((n_mag - 1.0).abs() < 1e-4);
+                assert!(quads_out[base + 6] >= 0.0 && quads_out[base + 6] <= 255.0);
+            }
+        }
+
+        // 4-lane spring harmonic boost
+        let stiffness: [f32; 4] = [95.0, 145.0, 240.0, 480.0];
+        let mut metrics = [0.0f32; 16];
+        let lanes = unsafe {
+            pf_simd_spring_harmonic_boost(
+                0.42,
+                0.15,
+                stiffness.as_ptr() as usize,
+                metrics.as_mut_ptr() as usize,
+            )
+        };
+        assert_eq!(lanes, 4);
+        assert!(metrics[3] > metrics[2] && metrics[2] > metrics[1] && metrics[1] > metrics[0]);
+        assert!(metrics[7] > metrics[4] && metrics[4] > 5.0);
+        assert!(metrics[11] > 0.4 && metrics[11] <= 1.0);
+        assert!(metrics[15] > metrics[12] && metrics[12] > 0.15);
     }
 }

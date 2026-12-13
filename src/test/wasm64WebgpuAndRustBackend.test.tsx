@@ -10,10 +10,12 @@ import {
   WebGpuComputeSkinningEngine,
 } from '../gpu/webgpuComputeSkinningEngine';
 import {
+  analyzeSequenceQualityViaRustGrid,
   appendRawBytesToWalForTests,
   commitSequenceToRustDb,
   executeBookingViaRustEngine,
   readLocalRustWalStats,
+  readRustGridTelemetry,
   resetLocalRustWalForTests,
 } from '../lib/rustBackendClient';
 import { executeAtelierComputeJob } from '../workers/atelierComputeWorker';
@@ -22,6 +24,7 @@ import {
   queryExercisesViaUltraFastSoa,
 } from '../utils/ultraFastSoaIndex';
 import {
+  computeSpringHarmonicBoostViaWasm64Simd,
   computeWalCrc32ViaWasm64,
   decideBookingViaWasm64,
   filterSoaBitmaskViaWasm64,
@@ -30,6 +33,7 @@ import {
   optimizeSpringOrderViaWasm64,
   resetPilatesWasmBridgeForTests,
   skinHumanoidViaWasm64,
+  tessellatePackedPbrQuadsViaWasm64Simd,
 } from '../wasm/pilatesWasm64Bridge';
 
 const PROHIBITED_CLINICAL_RE =
@@ -372,5 +376,63 @@ describe('WASM64 + SIMD128 + WebGPU 64-Workgroup Compute + Rust WAL-MVCC + Ultra
     });
 
     expect(PROHIBITED_CLINICAL_RE.test(container.textContent ?? '')).toBe(false);
+  });
+
+  it('executes compiled SIMD128 4x Phong-curved PBR quad tessellation, 4-lane spring harmonics, and 16-shard Rust in-memory grid boost scoring', async () => {
+    const wasm32Bytes = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/wasm/pilates_core_wasm32.wasm'),
+    );
+    const wasmBuf = wasm32Bytes.buffer.slice(
+      wasm32Bytes.byteOffset,
+      wasm32Bytes.byteOffset + wasm32Bytes.byteLength,
+    );
+    const status = await initPilatesWasmFromBuffer(wasmBuf);
+    expect(status.ready).toBe(true);
+
+    const quadIn = new Float32Array([
+      -1, -1, 0, -0.4, -0.4, 0.8246211, 212, 196, 168,
+       1, -1, 0,  0.4, -0.4, 0.8246211, 212, 196, 168,
+       1,  1, 0,  0.4,  0.4, 0.8246211, 212, 196, 168,
+      -1,  1, 0, -0.4,  0.4, 0.8246211, 212, 196, 168,
+    ]);
+    const tess = tessellatePackedPbrQuadsViaWasm64Simd(quadIn, 1, 0.85, 0.52);
+    expect(tess.tier).toBe('wasm32');
+    expect(tess.outQuadCount).toBe(4);
+    expect(tess.packedQuadsOut.length).toBe(144);
+    // Phong curvature lifts center vertex positively above flat Z=0
+    expect(tess.packedQuadsOut[18 + 2]!).toBeGreaterThan(0.05);
+
+    const harm = computeSpringHarmonicBoostViaWasm64Simd(0.44, 0.12);
+    expect(harm.tier).toBe('wasm32');
+    expect(harm.forcesNewtons[3]).toBeGreaterThan(harm.forcesNewtons[2]);
+    expect(harm.elasticEnergyJoules[2]).toBeGreaterThan(15);
+    expect(harm.recoilFrequencyHz[3]).toBeGreaterThan(harm.recoilFrequencyHz[0]);
+
+    const gridFirst = await analyzeSequenceQualityViaRustGrid({
+      id: 'seq-grid-simd-1',
+      title: '리포머 50분 초고품질 흐름',
+      apparatus: 'reformer',
+      targetMinutes: 50,
+      stepIds: ['footwork', 'swan', 'mermaid', 'twist', 'breath'],
+      springs: ['2R', '1R 1B', '2R', '1R 1B', '1B'],
+    });
+    expect(gridFirst.cacheHit).toBe(false);
+    expect(gridFirst.ultraQualityScore).toBeGreaterThanOrEqual(70);
+    expect(gridFirst.afterTransitions).toBeLessThan(gridFirst.beforeTransitions);
+    expect(PROHIBITED_CLINICAL_RE.test(gridFirst.recommendationKo)).toBe(false);
+
+    const gridSecond = await analyzeSequenceQualityViaRustGrid({
+      id: 'seq-grid-simd-1',
+      title: '리포머 50분 초고품질 흐름',
+      apparatus: 'reformer',
+      targetMinutes: 50,
+      stepIds: ['footwork', 'swan', 'mermaid', 'twist', 'breath'],
+      springs: ['2R', '1R 1B', '2R', '1R 1B', '1B'],
+    });
+    expect(gridSecond.cacheHit).toBe(true);
+
+    const tel = await readRustGridTelemetry();
+    expect(tel.shardCount).toBe(16);
+    expect(tel.cacheHits).toBeGreaterThanOrEqual(1);
   });
 });

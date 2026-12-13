@@ -1495,6 +1495,29 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           ),
         );
       if (isInteractive(event.target) || isInteractive(document.activeElement)) return;
+      if (tvWidescreenMode && tvBoard3dOpen) {
+        const directPresetMap: Readonly<Record<string, AtelierCameraAnglePresetId>> = {
+          '1': 'auto',
+          '2': 'front',
+          '3': 'side',
+          '4': 'top',
+        };
+        const directAngle = directPresetMap[event.key];
+        if (directAngle) {
+          event.preventDefault();
+          setTvBoard3dAngle(directAngle);
+          return;
+        }
+        if (event.key === 'v' || event.key === 'V' || event.key === 'b' || event.key === 'B') {
+          event.preventDefault();
+          const cycleOrder: readonly AtelierCameraAnglePresetId[] = ['auto', 'front', 'side', 'top'];
+          setTvBoard3dAngle((prev) => {
+            const idx = cycleOrder.indexOf(prev);
+            return cycleOrder[(idx + 1) % cycleOrder.length] ?? 'auto';
+          });
+          return;
+        }
+      }
       const parsed = parseLiveRemoteKey({ key: event.key, code: event.code });
       if (!parsed) return;
       if (parsed.kind === 'undo' && !undoRef.current) return;
@@ -2618,18 +2641,22 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                             role="group"
                             aria-label="전광판 3D 회원 시야 카메라 앵글"
                             data-testid="live-stage-tv-3d-angle-group"
+                            data-shortcut-keys="1,2,3,4,v,b"
                             style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '4px' }}
                           >
-                            {ATELIER_CAMERA_ANGLE_PRESETS.map((anglePreset) => {
+                            {ATELIER_CAMERA_ANGLE_PRESETS.map((anglePreset, presetIdx) => {
                               const isSel = tvBoard3dAngle === anglePreset.id;
+                              const shortcutKey = String(presetIdx + 1);
                               return (
                                 <button
                                   key={anglePreset.id}
                                   type="button"
                                   className={`pf-live-tv-action-chip ${isSel ? 'is-active' : ''}`.trim()}
                                   data-testid={`live-stage-tv-3d-angle-${anglePreset.id}`}
+                                  data-shortcut-key={shortcutKey}
+                                  aria-keyshortcuts={shortcutKey}
                                   aria-pressed={isSel}
-                                  title={anglePreset.memberSightlineHintKo}
+                                  title={`${anglePreset.memberSightlineHintKo} (단축키 ${shortcutKey} 또는 리모컨 B/V 순환)`}
                                   onClick={() => setTvBoard3dAngle(anglePreset.id)}
                                 >
                                   {anglePreset.labelKo}

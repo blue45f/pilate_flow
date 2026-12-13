@@ -7,11 +7,14 @@ import {
   Copy,
   Edit3,
   ExternalLink,
+  FileText,
   MapPin,
   Orbit,
   Pause,
   Play,
+  Printer,
   Repeat,
+  Share2,
   Volume2,
   VolumeX,
   X,
@@ -23,9 +26,11 @@ import {
   REHEARSAL_VOICE_RATE_OPTIONS,
   buildRehearsalStepVoiceBriefingKo,
   buildSequenceGlbRehearsalPlan,
+  buildTransitionCheatSheetModel,
   createBrowserRehearsalSpeechBridge,
   filterRehearsalFramesByMode,
   formatRehearsalTimestampMMSS,
+  formatTransitionCheatSheetTextKo,
   resolveNextRehearsalFrameIndex,
   type RehearsalDwellSec,
   type RehearsalFilterMode,
@@ -107,7 +112,54 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
       ? '현재 브라우저에서 Web Speech 음성 합성을 사용할 수 없어 화면 브리핑 자막만 표시합니다.'
       : '',
   );
+  const [cheatSheetOpen, setCheatSheetOpen] = useState<boolean>(false);
+  const [cheatSheetFeedbackKo, setCheatSheetFeedbackKo] = useState<string>('');
   const lastAnnouncedStepIdRef = useRef<string | null>(null);
+
+  const cheatSheetModel = useMemo(
+    () => buildTransitionCheatSheetModel(sequenceTitle, plan, targetMinutes),
+    [plan, sequenceTitle, targetMinutes],
+  );
+
+  const handlePrintCheatSheet = useCallback(() => {
+    setCheatSheetOpen(true);
+    setCheatSheetFeedbackKo('1페이지 기구·스프링 전환 요약표 인쇄 창을 열었습니다.');
+    if (typeof window !== 'undefined' && typeof window.print === 'function') {
+      try {
+        window.print();
+      } catch {
+        // Ignore headless print errors in test environments
+      }
+    }
+  }, []);
+
+  const handleShareOrCopyCheatSheet = useCallback(async () => {
+    const text = formatTransitionCheatSheetTextKo(cheatSheetModel);
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    if (nav && typeof nav.share === 'function') {
+      try {
+        await nav.share({
+          title: `${cheatSheetModel.titleKo} · 기구·스프링 전환 치트시트`,
+          text,
+        });
+        setCheatSheetFeedbackKo('기구·스프링 전환 치트시트를 공유했습니다.');
+        return;
+      } catch {
+        // Fall back to clipboard copy when share sheet is dismissed or unsupported
+      }
+    }
+    if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+      try {
+        await nav.clipboard.writeText(text);
+        setCheatSheetFeedbackKo('기구·스프링 전환 치트시트를 클립보드에 복사했습니다.');
+        return;
+      } catch {
+        // Fall back to visible status
+      }
+    }
+    setCheatSheetOpen(true);
+    setCheatSheetFeedbackKo('아래 1페이지 전환 요약표를 직접 선택해 복사하거나 인쇄할 수 있습니다.');
+  }, [cheatSheetModel]);
 
   const activeVisibleIndex = useMemo(() => {
     if (visibleFrames.length === 0) return 0;
@@ -487,6 +539,18 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                 ? `전환 집중 켜짐 (${plan.apparatusOrSpringSwitchCount})`
                 : `전환 집중 (${plan.apparatusOrSpringSwitchCount})`}
             </span>
+          </button>
+
+          <button
+            type="button"
+            className={cheatSheetOpen ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+            data-testid={`${dataTestId}-cheatsheet-toggle`}
+            aria-expanded={cheatSheetOpen}
+            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+            onClick={() => setCheatSheetOpen((prev) => !prev)}
+          >
+            <FileText size={13} strokeWidth={1.7} aria-hidden="true" />
+            <span>1페이지 전환 치트시트</span>
           </button>
 
           <button
@@ -907,6 +971,165 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
           )}
         </div>
       </div>
+
+      {/* 1-Page Printable & Shareable Instructor Apparatus-Spring Transition Cheat Sheet */}
+      {cheatSheetOpen && (
+        <div
+          className="pf-rehearsal-transition-cheatsheet"
+          data-testid={`${dataTestId}-cheatsheet-panel`}
+          role="region"
+          aria-label="강사용 1페이지 기구 및 스프링 전환 치트시트"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            padding: '14px 16px',
+            borderRadius: '12px',
+            background: '#FFFFFF',
+            border: '1px solid rgba(30, 70, 54, 0.22)',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          <style>{`
+            @media print {
+              body * { visibility: hidden; }
+              .pf-rehearsal-transition-cheatsheet,
+              .pf-rehearsal-transition-cheatsheet * { visibility: visible; }
+              .pf-rehearsal-transition-cheatsheet {
+                position: fixed;
+                inset: 0;
+                z-index: 99999;
+                border: none !important;
+                padding: 16mm !important;
+                background: #FFFFFF !important;
+              }
+              .pf-rehearsal-cheatsheet-no-print { display: none !important; }
+            }
+          `}</style>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px 12px',
+            }}
+          >
+            <div>
+              <strong style={{ fontSize: '0.9375rem', color: '#1C1B18', fontWeight: 600 }}>
+                {cheatSheetModel.titleKo} · 1페이지 기구·스프링 전환 치트시트
+              </strong>
+              <p style={{ margin: '2px 0 0', fontSize: '0.8125rem', color: '#585248' }}>
+                총 계획 {cheatSheetModel.totalPlannedMMSS} (목표 {cheatSheetModel.targetMinutes}분) · 기구 전환{' '}
+                {cheatSheetModel.apparatusSwitchCount}회 · 스프링 전환 {cheatSheetModel.springSwitchCount}회 · 핵심 전환{' '}
+                {cheatSheetModel.rows.length}개 구간
+              </p>
+            </div>
+            <div
+              className="pf-rehearsal-cheatsheet-no-print"
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
+            >
+              <button
+                type="button"
+                className="pf-atelier-btn-primary"
+                data-testid={`${dataTestId}-cheatsheet-print-btn`}
+                style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
+                onClick={handlePrintCheatSheet}
+              >
+                <Printer size={13} strokeWidth={1.7} aria-hidden="true" />
+                <span>1페이지 인쇄</span>
+              </button>
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid={`${dataTestId}-cheatsheet-share-btn`}
+                style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
+                onClick={() => void handleShareOrCopyCheatSheet()}
+              >
+                <Share2 size={13} strokeWidth={1.7} aria-hidden="true" />
+                <span>요약 복사·공유</span>
+              </button>
+            </div>
+          </div>
+
+          {cheatSheetFeedbackKo && (
+            <p
+              role="status"
+              aria-live="polite"
+              data-testid={`${dataTestId}-cheatsheet-status`}
+              className="pf-rehearsal-cheatsheet-no-print"
+              style={{
+                margin: 0,
+                padding: '6px 10px',
+                borderRadius: '8px',
+                background: '#EEF3ED',
+                color: '#1E4636',
+                fontSize: '0.8125rem',
+                fontWeight: 500,
+              }}
+            >
+              {cheatSheetFeedbackKo}
+            </p>
+          )}
+
+          <div style={{ overflowX: 'auto' }}>
+            <table
+              data-testid={`${dataTestId}-cheatsheet-table`}
+              style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                fontSize: '0.8125rem',
+                color: '#1C1B18',
+                wordBreak: 'keep-all',
+              }}
+            >
+              <thead>
+                <tr style={{ borderBottom: '1.5px solid rgba(28, 27, 24, 0.16)', textAlign: 'left' }}>
+                  <th style={{ padding: '6px 8px' }}>순서 · 시각</th>
+                  <th style={{ padding: '6px 8px' }}>전환 구분 · 동작명</th>
+                  <th style={{ padding: '6px 8px' }}>기구 · 스프링 세팅</th>
+                  <th style={{ padding: '6px 8px' }}>박스 · 풋바 · 호흡 큐</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cheatSheetModel.rows.map((row) => (
+                  <tr
+                    key={`${row.stepNumber}-${row.timeWindowMMSS}`}
+                    style={{ borderBottom: '1px solid rgba(28, 27, 24, 0.08)' }}
+                  >
+                    <td style={{ padding: '6px 8px', whiteSpace: 'nowrap', fontWeight: 600 }}>
+                      #{row.stepNumber} · {row.timeWindowMMSS}
+                    </td>
+                    <td style={{ padding: '6px 8px' }}>
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          marginRight: '6px',
+                          padding: '1px 6px',
+                          borderRadius: '5px',
+                          background: row.transitionBadgeKo.includes('기구') ? '#9C4A32' : '#1E4636',
+                          color: '#F8F6F0',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {row.transitionBadgeKo}
+                      </span>
+                      <strong>{row.exerciseNameKo}</strong>
+                    </td>
+                    <td style={{ padding: '6px 8px', fontWeight: 500 }}>
+                      {row.apparatusSummaryKo} · {row.springSummaryKo}
+                    </td>
+                    <td style={{ padding: '6px 8px', color: '#3C3A34' }}>
+                      {row.accessorySummaryKo} — {row.primaryCueKo}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Synchronized 12-Node 3D GLB Apparatus & Articulated Keyframe Viewport */}
       <AtelierGlbApparatusViewport

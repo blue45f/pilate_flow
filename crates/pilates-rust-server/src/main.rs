@@ -21,6 +21,7 @@
 pub mod wal_backup_scheduler;
 pub mod webrtc_signaling;
 
+use pilates_rust_db::biomechanics_grid::{InMemoryBiomechanicsGrid, SequenceBoostCandidate};
 use pilates_rust_db::fast_query_index::RevisionMemoCache;
 use pilates_rust_db::wal_snapshot::restore_latest_snapshot_if_wal_empty;
 use pilates_rust_db::{
@@ -32,7 +33,12 @@ use std::fs::OpenOptions;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+
+pub fn global_biomechanics_grid() -> &'static InMemoryBiomechanicsGrid {
+    static GRID: OnceLock<InMemoryBiomechanicsGrid> = OnceLock::new();
+    GRID.get_or_init(InMemoryBiomechanicsGrid::new)
+}
 use std::thread;
 use std::time::Duration;
 use wal_backup_scheduler::{
@@ -341,6 +347,47 @@ pub fn handle_http_request(
                 JsonValue::Array(dates.into_iter().map(JsonValue::Str).collect()),
             );
             (200, JsonValue::Object(obj).to_json_string())
+        }
+        ("GET", "/api/v1/grid/telemetry") => {
+            let snap = global_biomechanics_grid().telemetry();
+            (200, snap.to_json().to_json_string())
+        }
+        ("POST", "/api/v1/grid/boost-analyze") => {
+            let parsed = match parse_json(body) {
+                Ok(v) => v,
+                Err(e) => return json_error(400, "invalid_json", &e),
+            };
+            let grid = global_biomechanics_grid();
+            if let Some(arr) = parsed.get("candidates").and_then(|v| v.as_array()) {
+                let batch: Vec<SequenceBoostCandidate> =
+                    arr.iter().map(SequenceBoostCandidate::from_json).collect();
+                let evaluated = grid.evaluate_batch_parallel(&batch);
+                let items: Vec<JsonValue> = evaluated
+                    .into_iter()
+                    .map(|(rep, hit)| rep.to_json(hit))
+                    .collect();
+                let mut obj = BTreeMap::new();
+                obj.insert("ok".into(), JsonValue::Bool(true));
+                obj.insert(
+                    "engine".into(),
+                    JsonValue::Str("pilates-rust-simd-inmemory-grid".into()),
+                );
+                obj.insert("items".into(), JsonValue::Array(items));
+                obj.insert("telemetry".into(), grid.telemetry().to_json());
+                (200, JsonValue::Object(obj).to_json_string())
+            } else {
+                let candidate = SequenceBoostCandidate::from_json(&parsed);
+                let (report, hit) = grid.evaluate_one(&candidate);
+                let mut obj = BTreeMap::new();
+                obj.insert("ok".into(), JsonValue::Bool(true));
+                obj.insert(
+                    "engine".into(),
+                    JsonValue::Str("pilates-rust-simd-inmemory-grid".into()),
+                );
+                obj.insert("report".into(), report.to_json(hit));
+                obj.insert("telemetry".into(), grid.telemetry().to_json());
+                (200, JsonValue::Object(obj).to_json_string())
+            }
         }
         _ => json_error(404, "not_found", "요청한 경로를 찾을 수 없습니다."),
     }
@@ -871,5 +918,28 @@ mod tests {
             opt_json.get("afterTransitions").and_then(|v| v.as_u32()),
             Some(2)
         );
+
+        let (st_grid, grid_body) = handle_http_request(
+            &db,
+            "POST",
+            "/api/v1/grid/boost-analyze",
+            r#"{"id":"seq-boost-1","apparatus":"reformer","targetMinutes":50,"stepIds":["footwork","swan","mermaid","twist","breath"],"springs":["2R","1R 1B","2R","1R 1B","1B"]}"#,
+        );
+        assert_eq!(st_grid, 200);
+        let grid_json = parse_json(&grid_body).unwrap();
+        assert_eq!(grid_json.get("ok").and_then(|v| v.as_bool()), Some(true));
+        assert!(
+            grid_json
+                .get("report")
+                .and_then(|r| r.get("ultraQualityScore"))
+                .and_then(|v| v.as_u32())
+                .unwrap_or(0)
+                >= 70
+        );
+
+        let (st_tel, tel_body) = handle_http_request(&db, "GET", "/api/v1/grid/telemetry", "");
+        assert_eq!(st_tel, 200);
+        let tel_json = parse_json(&tel_body).unwrap();
+        assert_eq!(tel_json.get("shardCount").and_then(|v| v.as_u32()), Some(16));
     }
 }

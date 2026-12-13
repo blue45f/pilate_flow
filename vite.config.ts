@@ -207,6 +207,61 @@ function createCompactArtworkManifestPlugin(): Plugin {
   };
 }
 
+function createSplitApparatusEvidencePlugin(): Plugin {
+  const VIRTUAL_PART_A = '\0virtual:track-d-apparatus-evidence-part-a';
+  const VIRTUAL_PART_B = '\0virtual:track-d-apparatus-evidence-part-b';
+  let partACode = 'export const PART_A = [];';
+  let partBCode = 'export const PART_B = [];';
+
+  return {
+    name: 'pilates-flow-split-apparatus-evidence',
+    enforce: 'pre',
+    apply: 'build',
+    resolveId(id) {
+      if (id === VIRTUAL_PART_A || id === VIRTUAL_PART_B) {
+        return id;
+      }
+      return null;
+    },
+    load(id) {
+      if (id === VIRTUAL_PART_A) return partACode;
+      if (id === VIRTUAL_PART_B) return partBCode;
+      return null;
+    },
+    transform(code, id) {
+      if (
+        !id
+          .replace(/\\/g, '/')
+          .endsWith('/src/features/motionEvidenceReview/trackDExtendedApparatusEvidence.ts')
+      ) {
+        return null;
+      }
+      const arrStart = code.indexOf('[\n');
+      const arrEnd = code.lastIndexOf('\n]');
+      if (arrStart < 0 || arrEnd < 0) return null;
+      const body = code.slice(arrStart + 2, arrEnd);
+      const records = body
+        .split(/(?=^ {2}\{\n {4}"exerciseId":)/m)
+        .filter((item) => item.trim().length > 0)
+        .map((item) => item.trimEnd().replace(/,\s*$/, ''));
+      if (records.length < 4) return null;
+      const mid = Math.ceil(records.length / 2);
+      const preamble =
+        "import { HONEST_DEFAULT_TRUTHFULNESS_FLAGS } from '/src/features/motionEvidenceReview/trackAMatEvidence';\n";
+      partACode = `${preamble}export const PART_A = [\n${records.slice(0, mid).join(',\n')}\n];\n`;
+      partBCode = `${preamble}export const PART_B = [\n${records.slice(mid).join(',\n')}\n];\n`;
+      return {
+        code: [
+          `import { PART_A } from ${JSON.stringify(VIRTUAL_PART_A)};`,
+          `import { PART_B } from ${JSON.stringify(VIRTUAL_PART_B)};`,
+          `export const TRACK_D_EXTENDED_APPARATUS_EVIDENCE_RECORDS = [...PART_A, ...PART_B];`,
+        ].join('\n'),
+        map: null,
+      };
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
   base: './',
   esbuild: {
@@ -214,6 +269,7 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     createCompactArtworkManifestPlugin(),
+    createSplitApparatusEvidencePlugin(),
     react(),
     pwaBuild(),
     createStudioAiServerPlugin(mode),
@@ -235,6 +291,12 @@ export default defineConfig(({ mode }) => ({
       output: {
         manualChunks(id) {
           const norm = id.replace(/\\/g, '/');
+          if (id === '\0virtual:track-d-apparatus-evidence-part-a') {
+            return 'data-evidence-apparatus-a';
+          }
+          if (id === '\0virtual:track-d-apparatus-evidence-part-b') {
+            return 'data-evidence-apparatus-b';
+          }
           if (norm.includes('/node_modules/@firebase/') || norm.includes('/node_modules/firebase/')) {
             return 'vendor-firebase';
           }
@@ -273,12 +335,14 @@ export default defineConfig(({ mode }) => ({
             return 'engine-wasm64-webgpu';
           }
 
-          // Co-located Specialty Pilates Repertoire aggregator + seed shards (acyclic leaf data -> types + data-world-repertoire)
+          // Split Specialty vs Competitor Repertoire shards so both stay well under 500 kB (acyclic leaf data)
           if (
-            norm.includes('/src/data/completePilatesSpecialtyRepertoire') ||
             norm.includes('/src/data/directCompetitorExtendedRepertoire') ||
             norm.includes('/src/data/globalBenchmarkCompetitorRepertoire')
           ) {
+            return 'data-competitor-repertoire';
+          }
+          if (norm.includes('/src/data/completePilatesSpecialtyRepertoire')) {
             return 'data-specialty-repertoire';
           }
 
@@ -324,6 +388,17 @@ export default defineConfig(({ mode }) => ({
           }
           if (norm.includes('/src/features/motionEvidenceReview/trackCExtendedMatEvidence.ts')) {
             return 'data-evidence-mat';
+          }
+          if (
+            norm.includes('/src/data/coreAbdominalDiagrams') ||
+            norm.includes('/src/data/extensionMovementData') ||
+            norm.includes('/src/data/hip-leg-diagram-data') ||
+            norm.includes('/src/data/pelvisHipDiagramData') ||
+            norm.includes('/src/data/rotationDiagramData') ||
+            norm.includes('/src/data/shoulderSupportDiagrams') ||
+            norm.includes('/src/data/spineArticulationDiagramData')
+          ) {
+            return 'data-visual-rig-archetypes';
           }
           if (norm.includes('/src/data/movementVisualRigCatalog.ts')) {
             return 'data-visual-rigs';
@@ -426,6 +501,22 @@ export default defineConfig(({ mode }) => ({
             norm.includes('/src/utils/teachingHistorySnapshot.ts')
           ) {
             return 'core-store';
+          }
+          if (
+            norm.includes('/src/components/AiQuickSequenceBar.tsx') ||
+            norm.includes('/src/components/ExerciseKinesiologyCard.tsx') ||
+            norm.includes('/src/components/IntuitiveAnatomyGuideCard.tsx') ||
+            norm.includes('/src/components/ZeroTransitionNextStrip.tsx') ||
+            norm.includes('/src/components/QuickRemixSheet.tsx') ||
+            norm.includes('/src/components/RoutineTagManagerDialog.tsx') ||
+            norm.includes('/src/components/StudioQuickFlowBar.tsx') ||
+            norm.includes('/src/components/ApparatusLoadDiagramCard.tsx') ||
+            norm.includes('/src/components/GroupStationWorkbenchSetupCard.tsx') ||
+            norm.includes('/src/utils/pilatesKinesiologyIntelligence.ts') ||
+            norm.includes('/src/utils/sequenceGapFill.ts') ||
+            norm.includes('/src/utils/studioRoutineTags.ts')
+          ) {
+            return 'feature-workbench-panels';
           }
           if (norm.includes('/src/components/SequenceStudioWorkbench.tsx')) {
             return 'feature-studio-workbench';

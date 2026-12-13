@@ -34,10 +34,17 @@ import {
 } from '../utils/apparatusDynamicGlbLoader';
 import {
   Studio3DWebGL2Renderer,
+  type Studio3DGpuRenderer,
   type StudioQuadFace,
   type StudioWebGLCameraParams,
   type Vec3,
 } from '../utils/studio3dWebgl2Renderer';
+import { Studio3DWebGPURenderer } from '../utils/studio3dWebgpuRenderer';
+import {
+  computeSpringHarmonicBoostViaWasm64Simd,
+  initPilatesWasm64Bridge,
+  tessellatePackedPbrQuadsViaWasm64Simd,
+} from '../wasm/pilatesWasm64Bridge';
 
 /**
  * Optional runtime Three.js WebGL bridge contract so externally injected `window.THREE`
@@ -102,6 +109,7 @@ export interface AtelierGlbApparatusViewportProps {
   readonly cameraAnglePreset?: AtelierCameraAnglePresetId;
   readonly onCameraAnglePresetChange?: (preset: AtelierCameraAnglePresetId) => void;
   readonly showPipCameraChips?: boolean;
+  readonly defaultUltraQualityBoost?: boolean;
   readonly coachTempoId?: AtelierCoachTempoBridgeId | null;
   readonly liveExcursionPct?: number;
   readonly compact?: boolean;
@@ -289,12 +297,91 @@ function appendDynamicSpringCoilQuads(
   }
 }
 
+function packQuadsForSimdTessellation(quads: readonly StudioQuadFace[]): Float32Array {
+  const buf = new Float32Array(quads.length * 36);
+  for (let qi = 0; qi < quads.length; qi += 1) {
+    const q = quads[qi]!;
+    const e1x = q.verts[1][0] - q.verts[0][0];
+    const e1y = q.verts[1][1] - q.verts[0][1];
+    const e1z = q.verts[1][2] - q.verts[0][2];
+    const e2x = q.verts[2][0] - q.verts[0][0];
+    const e2y = q.verts[2][1] - q.verts[0][1];
+    const e2z = q.verts[2][2] - q.verts[0][2];
+    const fnx = e1y * e2z - e1z * e2y;
+    const fny = e1z * e2x - e1x * e2z;
+    const fnz = e1x * e2y - e1y * e2x;
+    const fnl = Math.hypot(fnx, fny, fnz) || 1;
+    const flatNorm: Vec3 = [fnx / fnl, fny / fnl, fnz / fnl];
+    const base = qi * 36;
+    for (let vi = 0; vi < 4; vi += 1) {
+      const v = q.verts[vi]!;
+      const n = q.vNormals?.[vi] ?? flatNorm;
+      const c = q.vColors?.[vi] ?? q.baseRgb;
+      const off = base + vi * 9;
+      buf[off] = v[0];
+      buf[off + 1] = v[1];
+      buf[off + 2] = v[2];
+      buf[off + 3] = n[0];
+      buf[off + 4] = n[1];
+      buf[off + 5] = n[2];
+      buf[off + 6] = c[0];
+      buf[off + 7] = c[1];
+      buf[off + 8] = c[2];
+    }
+  }
+  return buf;
+}
+
+function unpackSimdTessellatedQuads(
+  packedOut: Float32Array,
+  sourceQuads: readonly StudioQuadFace[],
+): StudioQuadFace[] {
+  const out: StudioQuadFace[] = [];
+  for (let qi = 0; qi < sourceQuads.length; qi += 1) {
+    const src = sourceQuads[qi]!;
+    const enhancedSpec = Math.min(0.92, (src.spec ?? 0.24) * 1.28 + 0.08);
+    for (let sq = 0; sq < 4; sq += 1) {
+      const base = (qi * 4 + sq) * 36;
+      const readV = (vi: number): Vec3 => [
+        packedOut[base + vi * 9]!,
+        packedOut[base + vi * 9 + 1]!,
+        packedOut[base + vi * 9 + 2]!,
+      ];
+      const readN = (vi: number): Vec3 => [
+        packedOut[base + vi * 9 + 3]!,
+        packedOut[base + vi * 9 + 4]!,
+        packedOut[base + vi * 9 + 5]!,
+      ];
+      const readC = (vi: number): readonly [number, number, number] => [
+        Math.round(packedOut[base + vi * 9 + 6]!),
+        Math.round(packedOut[base + vi * 9 + 7]!),
+        Math.round(packedOut[base + vi * 9 + 8]!),
+      ];
+      const c0 = readC(0);
+      const c1 = readC(1);
+      const c2 = readC(2);
+      const c3 = readC(3);
+      out.push({
+        verts: [readV(0), readV(1), readV(2), readV(3)],
+        vNormals: [readN(0), readN(1), readN(2), readN(3)],
+        vColors: [c0, c1, c2, c3],
+        baseRgb: c0,
+        alpha: src.alpha,
+        spec: enhancedSpec,
+        materialRole: src.materialRole,
+      });
+    }
+  }
+  return out;
+}
+
 function buildOrbitalCamera(
   yawDeg: number,
   pitchDeg: number,
   zoomScale: number,
   width: number,
   height: number,
+  dpr = 1,
 ): StudioWebGLCameraParams {
   const yaw = (yawDeg * Math.PI) / 180;
   const pitch = (Math.max(-5, Math.min(72, pitchDeg)) * Math.PI) / 180;
@@ -333,7 +420,7 @@ function buildOrbitalCamera(
     focal: Math.min(width, height) * 1.48,
     width,
     height,
-    dpr: 1,
+    dpr,
   };
 }
 
@@ -649,6 +736,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   cameraAnglePreset,
   onCameraAnglePresetChange,
   showPipCameraChips = false,
+  defaultUltraQualityBoost = false,
   coachTempoId,
   liveExcursionPct,
   compact = false,
@@ -805,6 +893,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   const [manualTravelCm, setManualTravelCm] = useState<number>(24);
   const [showMannequin, setShowMannequin] = useState<boolean>(true);
+  const [ultraQualityBoost, setUltraQualityBoost] = useState<boolean>(defaultUltraQualityBoost);
+  const [gpuBackendTier, setGpuBackendTier] = useState<'webgpu' | 'webgl2' | 'canvas2d'>('webgl2');
   const [loadedGlb, setLoadedGlb] = useState<ApparatusDynamicAsset | null>(
     () => customGlbAsset ?? getCachedAtelierApparatusSuiteGlb(),
   );
@@ -864,7 +954,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   const activeAsset = customGlbAsset ?? loadedGlb;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const webglRendererRef = useRef<Studio3DWebGL2Renderer | null>(null);
+  const gpuRendererRef = useRef<Studio3DGpuRenderer | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -1001,9 +1091,41 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   }, [customFetch, customGlbAsset]);
 
   useEffect(() => {
+    if (!ultraQualityBoost) return;
+    void initPilatesWasm64Bridge();
+  }, [ultraQualityBoost]);
+
+  useEffect(() => {
+    const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+    if (isJsdom) return;
+    let cancelled = false;
+    const canvas = canvasRef.current;
+    if (canvas && typeof navigator !== 'undefined' && 'gpu' in navigator) {
+      void Studio3DWebGPURenderer.create({
+        targetCanvas: canvas,
+        onDeviceLost: () => {
+          if (!cancelled) {
+            gpuRendererRef.current?.dispose();
+            gpuRendererRef.current = null;
+            setGpuBackendTier('webgl2');
+          }
+        },
+      }).then((webgpu) => {
+        if (cancelled) {
+          webgpu?.dispose();
+          return;
+        }
+        if (webgpu && webgpu.isAvailable()) {
+          gpuRendererRef.current?.dispose();
+          gpuRendererRef.current = webgpu;
+          setGpuBackendTier('webgpu');
+        }
+      });
+    }
     return () => {
-      webglRendererRef.current?.dispose();
-      webglRendererRef.current = null;
+      cancelled = true;
+      gpuRendererRef.current?.dispose();
+      gpuRendererRef.current = null;
     };
   }, []);
 
@@ -1015,9 +1137,15 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   const activeBackendLabel = useMemo(() => {
     if (resolvedThree) return 'Three.js GLB WebGL';
+    if (ultraQualityBoost) {
+      return gpuBackendTier === 'webgpu'
+        ? 'WebGPU · SIMD128 4x PBR 부스트'
+        : 'SIMD128 4x 폴리곤 · PBR 부스트';
+    }
+    if (gpuBackendTier === 'webgpu') return 'GLB 2.0 WebGPU 4x MSAA';
     if (activeAsset) return 'GLB 2.0 WebGL2 3D';
     return '3D 스키매틱 프리뷰';
-  }, [activeAsset, resolvedThree]);
+  }, [activeAsset, gpuBackendTier, resolvedThree, ultraQualityBoost]);
 
   const quads = useMemo(() => {
     if (!activeAsset) {
@@ -1065,6 +1193,36 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     showMannequin,
     travelMeters,
   ]);
+
+  const renderedQuads = useMemo(() => {
+    if (!ultraQualityBoost || quads.length === 0) return quads;
+    const packedIn = packQuadsForSimdTessellation(quads);
+    const { packedQuadsOut, outQuadCount } = tessellatePackedPbrQuadsViaWasm64Simd(
+      packedIn,
+      quads.length,
+      0.76,
+      0.52,
+    );
+    if (outQuadCount !== quads.length * 4) return quads;
+    return unpackSimdTessellatedQuads(packedQuadsOut, quads);
+  }, [quads, ultraQualityBoost]);
+
+  const simdSpringHarmonics = useMemo(
+    () => computeSpringHarmonicBoostViaWasm64Simd(travelMeters),
+    [travelMeters],
+  );
+
+  const activeSpringElasticJoules = useMemo(() => {
+    const laneIdx =
+      activeSpringToken === '1Y'
+        ? 0
+        : activeSpringToken === '1B'
+          ? 1
+          : activeSpringToken === '1R'
+            ? 2
+            : 3;
+    return Math.round((simdSpringHarmonics.elasticEnergyJoules[laneIdx] ?? 0) * 10) / 10;
+  }, [activeSpringToken, simdSpringHarmonics.elasticEnergyJoules]);
 
   const schematic = useMemo(
     () =>
@@ -1198,13 +1356,17 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
     if (isJsdom) return;
 
-    const camera = buildOrbitalCamera(yawDeg, pitchDeg, zoomScale, width, height);
-    if (!webglRendererRef.current) {
-      webglRendererRef.current = Studio3DWebGL2Renderer.create(canvas);
+    const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const targetDpr = ultraQualityBoost
+      ? Math.min(3, Math.max(2, nativeDpr * 1.5))
+      : Math.min(2, Math.max(1, nativeDpr));
+    const camera = buildOrbitalCamera(yawDeg, pitchDeg, zoomScale, width, height, targetDpr);
+    if (!gpuRendererRef.current && gpuBackendTier !== 'webgpu') {
+      gpuRendererRef.current = Studio3DWebGL2Renderer.create(canvas);
     }
-    if (webglRendererRef.current && webglRendererRef.current.isAvailable()) {
-      const res = webglRendererRef.current.render({
-        quads,
+    if (gpuRendererRef.current && gpuRendererRef.current.isAvailable()) {
+      const res = gpuRendererRef.current.render({
+        quads: renderedQuads,
         camera,
         keyDir: [0.44, -0.38, 0.81],
         fillDir: [-0.52, 0.42, 0.74],
@@ -1216,7 +1378,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     try {
       const ctx2d = canvas.getContext('2d');
       if (ctx2d) {
-        paintSoftware2dProjection(ctx2d, quads, camera);
+        paintSoftware2dProjection(ctx2d, renderedQuads, camera);
       }
     } catch {
       // Safe headless fallback
@@ -1227,13 +1389,15 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     compact,
     effectivePedalDeg,
     effectivePtbDeg,
+    gpuBackendTier,
     mannequinPose,
     pitchDeg,
-    quads,
+    renderedQuads,
     resolvedThree,
     showMannequin,
     springStretchRatio,
     travelMeters,
+    ultraQualityBoost,
     yawDeg,
     zoomScale,
   ]);
@@ -1340,6 +1504,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       data-testid={dataTestId}
       data-pip-mode={pipMode ? 'true' : 'false'}
       data-camera-preset={effectiveCameraPreset}
+      data-quality-tier={ultraQualityBoost ? 'ultra-simd-pbr' : 'standard'}
+      data-tessellated-quads={String(renderedQuads.length)}
       aria-label="아틀리에 3D 기구 GLB 인터랙티브 회전 관찰 뷰포트"
       style={{
         display: 'flex',
@@ -1460,6 +1626,17 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
               >
                 <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
                 <span>55mm 에디토리얼</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={ultraQualityBoost}
+                className={ultraQualityBoost ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+                data-testid={`${dataTestId}-ultra-boost-toggle`}
+                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                onClick={() => setUltraQualityBoost((prev) => !prev)}
+              >
+                <Sparkles size={13} strokeWidth={1.7} aria-hidden="true" />
+                <span>{ultraQualityBoost ? 'SIMD 4x · PBR 부스트 켜짐' : '초고화질 SIMD · PBR 부스트'}</span>
               </button>
               <button
                 type="button"
@@ -1859,7 +2036,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             {activePlaybackRate}x
           </span>
           <span style={{ color: '#1E4636', fontWeight: 600 }}>
-            {activeSpringToken} ({schematic.estimatedForceNewtons} N) · {kinematicDetailReadout}
+            {activeSpringToken} ({schematic.estimatedForceNewtons} N
+            {ultraQualityBoost ? ` · 탄성 ${activeSpringElasticJoules.toFixed(1)} J` : ''}) · {kinematicDetailReadout}
             {' · '}이동 {effectiveTravelCm} cm · {schematic.tempoRingArcs.labelKo}
           </span>
         </div>

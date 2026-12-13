@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { parseApparatusDynamicGlb } from '../utils/apparatusDynamicGlbLoader';
@@ -1674,5 +1674,142 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('switches TV Widescreen 3D camera angles via 1~4 number keys and Bluetooth presenter B/V keys while ignoring focused inputs', () => {
+    const store = usePilatesStore.getState();
+    const reformerEx = store.exercises.find((item) => item.apparatus === 'reformer') ?? store.exercises[0]!;
+    const steps: SequenceStep[] = [
+      {
+        stepId: 'tv-key-1',
+        order: 1,
+        blockCategory: 'warmup',
+        exerciseId: reformerEx.id,
+        durationMin: 5,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+    ];
+
+    usePilatesStore.setState({
+      activeTitle: '전광판 단축키 검증 수업',
+      activeTargetMinutes: 50,
+      activeSteps: steps,
+    });
+
+    render(<LiveStageView onOpenLogModal={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('live-stage-tv-mode-toggle'));
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-toggle'));
+
+    const pane = screen.getByTestId('live-stage-tv-3d-pane');
+    expect(pane).toHaveAttribute('data-camera-angle', 'auto');
+
+    fireEvent.keyDown(window, { key: '2' });
+    expect(pane).toHaveAttribute('data-camera-angle', 'front');
+
+    fireEvent.keyDown(window, { key: '3' });
+    expect(pane).toHaveAttribute('data-camera-angle', 'side');
+
+    fireEvent.keyDown(window, { key: '4' });
+    expect(pane).toHaveAttribute('data-camera-angle', 'top');
+
+    fireEvent.keyDown(window, { key: '1' });
+    expect(pane).toHaveAttribute('data-camera-angle', 'auto');
+
+    fireEvent.keyDown(window, { key: 'b' });
+    expect(pane).toHaveAttribute('data-camera-angle', 'front');
+
+    fireEvent.keyDown(window, { key: 'v' });
+    expect(pane).toHaveAttribute('data-camera-angle', 'side');
+
+    const dummyInput = document.createElement('input');
+    document.body.appendChild(dummyInput);
+    dummyInput.focus();
+    fireEvent.keyDown(dummyInput, { key: '1', bubbles: true });
+    expect(pane).toHaveAttribute('data-camera-angle', 'side');
+    document.body.removeChild(dummyInput);
+  });
+
+  it('opens 1-page apparatus & spring transition cheat sheet for print/share and activates SIMD 4x Ultra PBR Boost in AtelierGlbApparatusViewport', async () => {
+    const store = usePilatesStore.getState();
+    const reformerEx = store.exercises.find((item) => item.apparatus === 'reformer') ?? store.exercises[0]!;
+    const cadillacEx = store.exercises.find((item) => item.apparatus === 'cadillac') ?? store.exercises[1]!;
+    const byId = new Map(store.exercises.map((item) => [item.id, item]));
+
+    const steps: SequenceStep[] = [
+      {
+        stepId: 'cs-1',
+        order: 1,
+        blockCategory: 'warmup',
+        exerciseId: reformerEx.id,
+        durationMin: 5,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'cs-2',
+        order: 2,
+        blockCategory: 'lower-body',
+        exerciseId: reformerEx.id,
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R 1B',
+      },
+      {
+        stepId: 'cs-3',
+        order: 3,
+        blockCategory: 'upper-body',
+        exerciseId: cadillacEx.id,
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '1Y',
+      },
+    ];
+
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    render(
+      <SequenceGlbRehearsalStudio
+        sequenceTitle="강사 전환 치트시트 검증"
+        steps={steps}
+        exercisesById={byId}
+        reformerBrand="balanced-body"
+        targetMinutes={50}
+        dataTestId="test-cheatsheet"
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('test-cheatsheet-cheatsheet-toggle'));
+    expect(screen.getByTestId('test-cheatsheet-cheatsheet-panel')).toBeInTheDocument();
+    const table = screen.getByTestId('test-cheatsheet-cheatsheet-table');
+    expect(table).toHaveTextContent('시작 세팅');
+    expect(table).toHaveTextContent('스프링 전환');
+    expect(table).toHaveTextContent('기구');
+
+    fireEvent.click(screen.getByTestId('test-cheatsheet-cheatsheet-print-btn'));
+    expect(printSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByTestId('test-cheatsheet-cheatsheet-share-btn'));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledTimes(1);
+    });
+    expect(writeTextMock.mock.calls[0]?.[0]).toContain('[강사용 1페이지 기구·스프링 전환 치트시트]');
+
+    const viewport = screen.getByTestId('test-cheatsheet-viewport');
+    expect(viewport).toHaveAttribute('data-quality-tier', 'standard');
+    const baseQuads = Number(viewport.getAttribute('data-tessellated-quads') ?? '0');
+    expect(baseQuads).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByTestId('test-cheatsheet-viewport-ultra-boost-toggle'));
+    expect(viewport).toHaveAttribute('data-quality-tier', 'ultra-simd-pbr');
+    const boostedQuads = Number(viewport.getAttribute('data-tessellated-quads') ?? '0');
+    expect(boostedQuads).toBe(baseQuads * 4);
+    expect(screen.getByTestId('test-cheatsheet-viewport-hud-readout')).toHaveTextContent('탄성');
   });
 });

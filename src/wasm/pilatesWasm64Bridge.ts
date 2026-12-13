@@ -73,6 +73,19 @@ interface PilatesWasmRawExports {
     allowWaitlist: number,
   ) => number;
   readonly pf_crc32_ieee: (dataPtr: AbiPtr, byteLen: number) => number;
+  readonly pf_simd_tessellate_pbr_quads?: (
+    quadCount: number,
+    curvatureStrength: number,
+    aoIntensity: number,
+    quadsInPtr: AbiPtr,
+    quadsOutPtr: AbiPtr,
+  ) => number;
+  readonly pf_simd_spring_harmonic_boost?: (
+    travelMeters: number,
+    velocityMps: number,
+    stiffnessInPtr: AbiPtr,
+    outMetricsPtr: AbiPtr,
+  ) => number;
 }
 
 export interface PilatesWasmStatus {
@@ -868,4 +881,181 @@ export function computeWalCrc32ViaWasm64(bytes: Uint8Array): number {
     crc = (crc >>> 8) ^ JS_CRC32_TABLE[idx]!;
   }
   return (~crc) >>> 0;
+}
+
+export interface SimdSpringHarmonicBoostMetrics {
+  readonly forcesNewtons: readonly [number, number, number, number];
+  readonly elasticEnergyJoules: readonly [number, number, number, number];
+  readonly shearStressRatio01: readonly [number, number, number, number];
+  readonly recoilFrequencyHz: readonly [number, number, number, number];
+  readonly tier: WasmComputeTier;
+}
+
+const DEFAULT_FOUR_LANE_STIFFNESS = new Float32Array([95, 145, 240, 480]);
+
+export function computeSpringHarmonicBoostViaWasm64Simd(
+  travelMeters: number,
+  velocityMps = 0,
+  stiffnessNPerM: Float32Array = DEFAULT_FOUR_LANE_STIFFNESS,
+): SimdSpringHarmonicBoostMetrics {
+  const clampedX = Math.max(0, Math.min(1.2, travelMeters));
+  const clampedV = Math.max(-3.5, Math.min(3.5, velocityMps));
+
+  if (
+    activeExports?.pf_simd_spring_harmonic_boost &&
+    activeScratchCapacity >= 256
+  ) {
+    const inOff = align16(activeScratchBase);
+    const outOff = align16(inOff + 32);
+    const kView = new Float32Array(activeExports.memory.buffer, inOff, 4);
+    for (let i = 0; i < 4; i += 1) {
+      kView[i] = stiffnessNPerM[i] ?? DEFAULT_FOUR_LANE_STIFFNESS[i]!;
+    }
+    const is64 = activeAbiBits === 64;
+    activeExports.pf_simd_spring_harmonic_boost(
+      clampedX,
+      clampedV,
+      toAbiPtr(inOff, is64),
+      toAbiPtr(outOff, is64),
+    );
+    const out = new Float32Array(activeExports.memory.buffer, outOff, 16);
+    return {
+      forcesNewtons: [out[0]!, out[1]!, out[2]!, out[3]!],
+      elasticEnergyJoules: [out[4]!, out[5]!, out[6]!, out[7]!],
+      shearStressRatio01: [out[8]!, out[9]!, out[10]!, out[11]!],
+      recoilFrequencyHz: [out[12]!, out[13]!, out[14]!, out[15]!],
+      tier: activeTier,
+    };
+  }
+
+  const nonlinF = 1 + 0.18 * clampedX * clampedX;
+  const nonlinE = 1 + 0.09 * clampedX * clampedX;
+  const dampN = 14.5 * clampedV;
+  const forces: [number, number, number, number] = [0, 0, 0, 0];
+  const energy: [number, number, number, number] = [0, 0, 0, 0];
+  const stress: [number, number, number, number] = [0, 0, 0, 0];
+  const freq: [number, number, number, number] = [0, 0, 0, 0];
+  for (let i = 0; i < 4; i += 1) {
+    const k = Math.max(1, stiffnessNPerM[i] ?? DEFAULT_FOUR_LANE_STIFFNESS[i]!);
+    const f = Math.max(0, k * clampedX * nonlinF + dampN);
+    forces[i] = f;
+    energy[i] = 0.5 * k * clampedX * clampedX * nonlinE;
+    stress[i] = Math.min(1, f / 420);
+    freq[i] = Math.sqrt(k / 62) / (2 * Math.PI);
+  }
+  return {
+    forcesNewtons: forces,
+    elasticEnergyJoules: energy,
+    shearStressRatio01: stress,
+    recoilFrequencyHz: freq,
+    tier: 'js-typedarray',
+  };
+}
+
+export function tessellatePackedPbrQuadsViaWasm64Simd(
+  packedQuadsIn: Float32Array,
+  quadCount: number,
+  curvatureStrength = 0.72,
+  aoIntensity = 0.48,
+): { readonly packedQuadsOut: Float32Array; readonly outQuadCount: number; readonly tier: WasmComputeTier } {
+  if (quadCount <= 0 || packedQuadsIn.length < quadCount * 36) {
+    return { packedQuadsOut: new Float32Array(0), outQuadCount: 0, tier: activeTier };
+  }
+
+  const result = new Float32Array(quadCount * 144);
+
+  if (
+    activeExports?.pf_simd_tessellate_pbr_quads &&
+    activeScratchCapacity >= 65_536
+  ) {
+    const maxBatch = Math.max(1, Math.floor((activeScratchCapacity - 128) / 720));
+    const is64 = activeAbiBits === 64;
+    let processed = 0;
+    while (processed < quadCount) {
+      const batch = Math.min(maxBatch, quadCount - processed);
+      const inBytes = batch * 36 * 4;
+      const inOff = align16(activeScratchBase);
+      const outOff = align16(inOff + inBytes);
+      new Float32Array(activeExports.memory.buffer, inOff, batch * 36).set(
+        packedQuadsIn.subarray(processed * 36, (processed + batch) * 36),
+      );
+      activeExports.pf_simd_tessellate_pbr_quads(
+        batch,
+        curvatureStrength,
+        aoIntensity,
+        toAbiPtr(inOff, is64),
+        toAbiPtr(outOff, is64),
+      );
+      result.set(
+        new Float32Array(activeExports.memory.buffer, outOff, batch * 144),
+        processed * 144,
+      );
+      processed += batch;
+    }
+    return { packedQuadsOut: result, outQuadCount: quadCount * 4, tier: activeTier };
+  }
+
+  const curv = Math.max(0, Math.min(1.5, curvatureStrength));
+  const ao = Math.max(0, Math.min(1, aoIntensity));
+  const midEdge = (aOff: number, bOff: number, src: Float32Array, scaleCurv: number): number[] => {
+    const ax = src[aOff]!, ay = src[aOff + 1]!, az = src[aOff + 2]!;
+    const anx = src[aOff + 3]!, any = src[aOff + 4]!, anz = src[aOff + 5]!;
+    const ar = src[aOff + 6]!, ag = src[aOff + 7]!, ab = src[aOff + 8]!;
+    const bx = src[bOff]!, by = src[bOff + 1]!, bz = src[bOff + 2]!;
+    const bnx = src[bOff + 3]!, bny = src[bOff + 4]!, bnz = src[bOff + 5]!;
+    const br = src[bOff + 6]!, bg = src[bOff + 7]!, bb = src[bOff + 8]!;
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const dotA = dx * anx + dy * any + dz * anz;
+    const dotB = dx * bnx + dy * bny + dz * bnz;
+    const disp = -0.18 * scaleCurv;
+    const px = 0.5 * (ax + bx) + disp * (dotA * anx - dotB * bnx);
+    const py = 0.5 * (ay + by) + disp * (dotA * any - dotB * bny);
+    const pz = 0.5 * (az + bz) + disp * (dotA * anz - dotB * bnz);
+    const rnx = anx + bnx, rny = any + bny, rnz = anz + bnz;
+    const nl = Math.hypot(rnx, rny, rnz) || 1;
+    const nx = rnx / nl, ny = rny / nl, nz = rnz / nl;
+    const nCos = Math.max(-1, Math.min(1, anx * bnx + any * bny + anz * bnz));
+    const ridge = (1 - nCos) * 0.5;
+    const skyAo = Math.max(0.15, Math.min(1, 0.5 + 0.5 * nz));
+    const gain = Math.max(0.76, Math.min(1.12, 1 - ao * (1 - skyAo) * 0.22 + ridge * 0.08));
+    return [
+      px, py, pz, nx, ny, nz,
+      Math.min(255, Math.max(0, 0.5 * (ar + br) * gain)),
+      Math.min(255, Math.max(0, 0.5 * (ag + bg) * gain)),
+      Math.min(255, Math.max(0, 0.5 * (ab + bb) * gain)),
+    ];
+  };
+  const midArr = (va: readonly number[], vb: readonly number[], scaleCurv: number): number[] => {
+    const tmp = new Float32Array(18);
+    tmp.set(va, 0);
+    tmp.set(vb, 9);
+    return midEdge(0, 9, tmp, scaleCurv);
+  };
+  const writeSub = (dstOff: number, vA: ArrayLike<number>, vB: ArrayLike<number>, vC: ArrayLike<number>, vD: ArrayLike<number>) => {
+    result.set(vA, dstOff);
+    result.set(vB, dstOff + 9);
+    result.set(vC, dstOff + 18);
+    result.set(vD, dstOff + 27);
+  };
+
+  for (let qi = 0; qi < quadCount; qi += 1) {
+    const base = qi * 36;
+    const v0 = packedQuadsIn.subarray(base, base + 9);
+    const v1 = packedQuadsIn.subarray(base + 9, base + 18);
+    const v2 = packedQuadsIn.subarray(base + 18, base + 27);
+    const v3 = packedQuadsIn.subarray(base + 27, base + 36);
+    const e01 = midEdge(base, base + 9, packedQuadsIn, curv);
+    const e12 = midEdge(base + 9, base + 18, packedQuadsIn, curv);
+    const e23 = midEdge(base + 18, base + 27, packedQuadsIn, curv);
+    const e30 = midEdge(base + 27, base, packedQuadsIn, curv);
+    const cH = midArr(e30, e12, curv);
+    const cV = midArr(e01, e23, curv);
+    const center = midArr(cH, cV, curv * 0.5);
+    const outBase = qi * 144;
+    writeSub(outBase, v0, e01, center, e30);
+    writeSub(outBase + 36, e01, v1, e12, center);
+    writeSub(outBase + 72, center, e12, v2, e23);
+    writeSub(outBase + 108, e30, center, e23, v3);
+  }
+  return { packedQuadsOut: result, outQuadCount: quadCount * 4, tier: 'js-typedarray' };
 }

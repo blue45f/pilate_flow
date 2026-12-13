@@ -451,3 +451,107 @@ export function buildSequenceGlbRehearsalPlan(
     distinctApparatusLabelsKo: seenApparatusLabels,
   };
 }
+
+export interface TransitionCheatSheetRow {
+  readonly rowNumber: number;
+  readonly stepNumber: number;
+  readonly timeWindowMMSS: string;
+  readonly exerciseNameKo: string;
+  readonly sectionLabelKo: string;
+  readonly transitionBadgeKo: string;
+  readonly apparatusSummaryKo: string;
+  readonly springSummaryKo: string;
+  readonly accessorySummaryKo: string;
+  readonly primaryCueKo: string;
+}
+
+export interface TransitionCheatSheetModel {
+  readonly titleKo: string;
+  readonly totalPlannedMMSS: string;
+  readonly targetMinutes: number;
+  readonly apparatusSwitchCount: number;
+  readonly springSwitchCount: number;
+  readonly rows: readonly TransitionCheatSheetRow[];
+}
+
+/**
+ * Builds a concise 1-page instructor apparatus & spring transition cheat sheet
+ * covering the opening setup plus every apparatus/spring/accessory switch step.
+ */
+export function buildTransitionCheatSheetModel(
+  sequenceTitle: string,
+  plan: SequenceGlbRehearsalPlan,
+  targetMinutes: number,
+): TransitionCheatSheetModel {
+  const keyFrames = plan.frames.filter(
+    (frame, idx) =>
+      idx === 0 || frame.hasApparatusOrSpringSwitch || frame.transitionChangesKo.length > 0,
+  );
+  const sourceFrames = keyFrames.length > 0 ? keyFrames : plan.frames.slice(0, 1);
+
+  const rows: TransitionCheatSheetRow[] = sourceFrames.map((frame, index) => {
+    const transitionBadgeKo =
+      frame.frameIndex === 0
+        ? '시작 세팅'
+        : frame.hasApparatusSwitch && frame.hasSpringSwitch
+          ? '기구 + 스프링 전환'
+          : frame.hasApparatusSwitch
+            ? '기구 전환'
+            : frame.hasSpringSwitch
+              ? '스프링 전환'
+              : '보조 세팅 전환';
+
+    const apparatusSummaryKo =
+      frame.hasApparatusSwitch && frame.previousApparatusLabelKo
+        ? `${frame.previousApparatusLabelKo} → ${frame.viewApparatusLabelKo}`
+        : frame.viewApparatusLabelKo;
+
+    const springChangeLine = frame.transitionChangesKo.find((line) => line.includes('스프링'));
+    const springSummaryKo = springChangeLine ?? frame.setup.springLabelKo;
+    const accessorySummaryKo = `${frame.setup.boxLabelKo} · ${frame.setup.footbarLabelKo} · 헤드레스트 ${frame.setup.headrestLabelKo}`;
+    const rawCue =
+      frame.step.instructorNote?.trim() ||
+      frame.effectiveExercise.breathPattern?.trim() ||
+      frame.effectiveExercise.cues[0]?.trim() ||
+      frame.layerCueKo?.trim() ||
+      '호흡과 척추 정렬을 확인하며 전환합니다.';
+
+    return {
+      rowNumber: index + 1,
+      stepNumber: frame.stepNumber,
+      timeWindowMMSS: `${formatRehearsalTimestampMMSS(frame.cumulativeStartSec)}–${formatRehearsalTimestampMMSS(frame.cumulativeEndSec)}`,
+      exerciseNameKo: frame.exercise.nameKo,
+      sectionLabelKo: frame.sectionLabelKo,
+      transitionBadgeKo,
+      apparatusSummaryKo,
+      springSummaryKo,
+      accessorySummaryKo,
+      primaryCueKo: rawCue,
+    };
+  });
+
+  return {
+    titleKo: sequenceTitle.trim() || '50분 정규 시퀀스',
+    totalPlannedMMSS: formatRehearsalTimestampMMSS(plan.totalPlannedSec),
+    targetMinutes,
+    apparatusSwitchCount: plan.apparatusSwitchCount,
+    springSwitchCount: plan.springSwitchCount,
+    rows,
+  };
+}
+
+/**
+ * Formats the 1-page apparatus & spring transition cheat sheet into clean Korean plain text
+ * suitable for clipboard copy, KakaoTalk/Slack paste, or Web Share API handoff.
+ */
+export function formatTransitionCheatSheetTextKo(sheet: TransitionCheatSheetModel): string {
+  const header = [
+    `[강사용 1페이지 기구·스프링 전환 치트시트] ${sheet.titleKo}`,
+    `총 계획 ${sheet.totalPlannedMMSS} (목표 ${sheet.targetMinutes}분) · 기구 전환 ${sheet.apparatusSwitchCount}회 · 스프링 전환 ${sheet.springSwitchCount}회`,
+  ];
+  const lines = sheet.rows.map(
+    (row) =>
+      `${row.stepNumber}번 (${row.timeWindowMMSS}) [${row.transitionBadgeKo}] ${row.exerciseNameKo} | ${row.apparatusSummaryKo} · ${row.springSummaryKo} (${row.accessorySummaryKo}) — 큐: ${row.primaryCueKo}`,
+  );
+  return [...header, ...lines].join('\n');
+}

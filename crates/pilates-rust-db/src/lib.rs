@@ -9,6 +9,7 @@
 //! - Forme-style spring transition minimizer & KST Gregorian recurrence expander.
 //! - Built-in RFC-8259 JSON parser and serializer.
 
+pub mod biomechanics_grid;
 pub mod fast_query_index;
 pub mod wal_snapshot;
 
