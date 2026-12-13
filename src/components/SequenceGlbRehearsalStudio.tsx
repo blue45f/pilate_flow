@@ -1,0 +1,579 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
+  Clock3,
+  Edit3,
+  ExternalLink,
+  MapPin,
+  Orbit,
+  Pause,
+  Play,
+  Repeat,
+  X,
+} from 'lucide-react';
+import type { PilatesExercise, ReformerBrand, SequenceStep } from '../types/pilates';
+import type { ApparatusDynamicAsset } from '../utils/apparatusDynamicGlbLoader';
+import {
+  REHEARSAL_DWELL_OPTIONS,
+  buildSequenceGlbRehearsalPlan,
+  formatRehearsalTimestampMMSS,
+  resolveNextRehearsalFrameIndex,
+  type RehearsalDwellSec,
+} from '../utils/sequenceGlbRehearsalEngine';
+import {
+  AtelierGlbApparatusViewport,
+  type MinimalThreeRuntime,
+} from './AtelierGlbApparatusViewport';
+
+export interface SequenceGlbRehearsalStudioProps {
+  readonly sequenceTitle: string;
+  readonly steps: readonly SequenceStep[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly reformerBrand: ReformerBrand;
+  readonly targetMinutes: number;
+  readonly customGlbAsset?: ApparatusDynamicAsset | null;
+  readonly threeRuntime?: MinimalThreeRuntime | null;
+  readonly onEditStep?: (stepId: string) => void;
+  readonly onRevealStep?: (stepId: string) => void;
+  readonly onOpenExerciseDetail?: (exercise: PilatesExercise) => void;
+  readonly onClose?: () => void;
+  readonly dataTestId?: string;
+}
+
+export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProps> = ({
+  sequenceTitle,
+  steps,
+  exercisesById,
+  reformerBrand,
+  targetMinutes,
+  customGlbAsset,
+  threeRuntime,
+  onEditStep,
+  onRevealStep,
+  onOpenExerciseDetail,
+  onClose,
+  dataTestId = 'sequence-glb-rehearsal-studio',
+}) => {
+  const plan = useMemo(
+    () => buildSequenceGlbRehearsalPlan(steps, exercisesById, reformerBrand),
+    [exercisesById, reformerBrand, steps],
+  );
+
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(
+    () => plan.frames[0]?.step.stepId ?? null,
+  );
+  const [isSequencePlaying, setIsSequencePlaying] = useState<boolean>(true);
+  const [dwellSec, setDwellSec] = useState<RehearsalDwellSec>(7);
+  const [loopEnabled, setLoopEnabled] = useState<boolean>(true);
+  const [stepElapsedMs, setStepElapsedMs] = useState<number>(0);
+
+  const activeFrameIndex = useMemo(() => {
+    if (plan.frames.length === 0) return 0;
+    if (!selectedStepId) return 0;
+    const found = plan.frames.findIndex((item) => item.step.stepId === selectedStepId);
+    return found >= 0 ? found : 0;
+  }, [plan.frames, selectedStepId]);
+
+  const activeFrame = plan.frames[activeFrameIndex] ?? null;
+
+  const jumpToFrameIndex = useCallback(
+    (index: number) => {
+      const target = plan.frames[index];
+      if (!target) return;
+      setSelectedStepId(target.step.stepId);
+      setStepElapsedMs(0);
+    },
+    [plan.frames],
+  );
+
+  const handleStepDirection = useCallback(
+    (direction: 'next' | 'prev') => {
+      const { nextIndex } = resolveNextRehearsalFrameIndex(
+        activeFrameIndex,
+        plan.frames.length,
+        direction,
+        true,
+      );
+      jumpToFrameIndex(nextIndex);
+    },
+    [activeFrameIndex, jumpToFrameIndex, plan.frames.length],
+  );
+
+  // Automatic step-to-step rehearsal progression timer
+  useEffect(() => {
+    if (!isSequencePlaying || plan.frames.length === 0) return;
+    const dwellMs = dwellSec * 1000;
+    const tickMs = 200;
+
+    const timerId = window.setInterval(() => {
+      setStepElapsedMs((prev) => {
+        const nextMs = prev + tickMs;
+        if (nextMs < dwellMs) {
+          return nextMs;
+        }
+        const { nextIndex, reachedEnd } = resolveNextRehearsalFrameIndex(
+          activeFrameIndex,
+          plan.frames.length,
+          'next',
+          loopEnabled,
+        );
+        if (reachedEnd && !loopEnabled) {
+          setIsSequencePlaying(false);
+          return dwellMs;
+        }
+        const nextFrame = plan.frames[nextIndex];
+        if (nextFrame) {
+          setSelectedStepId(nextFrame.step.stepId);
+        }
+        return 0;
+      });
+    }, tickMs);
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [activeFrameIndex, dwellSec, isSequencePlaying, loopEnabled, plan.frames]);
+
+  if (!activeFrame) {
+    return (
+      <section
+        className="pf-atelier-card"
+        data-testid={dataTestId}
+        aria-label="시퀀스 3D 연속 리허설"
+        style={{ padding: '14px 16px', marginBottom: '12px' }}
+      >
+        <p style={{ margin: 0, fontSize: '0.875rem', color: '#585248' }}>
+          수업 순서에 동작을 1개 이상 추가하면 50분 시퀀스 3D 기구 리허설을 바로 재생할 수 있습니다.
+        </p>
+      </section>
+    );
+  }
+
+  const dwellProgressPct = Math.min(
+    100,
+    Math.round((stepElapsedMs / Math.max(1, dwellSec * 1000)) * 100),
+  );
+
+  return (
+    <section
+      className="pf-atelier-card"
+      data-testid={dataTestId}
+      data-active-step-index={activeFrame.stepIndex}
+      data-active-apparatus={activeFrame.viewApparatus}
+      data-sequence-playing={isSequencePlaying ? 'playing' : 'paused'}
+      aria-label="50분 수업 시퀀스 3D 기구 전환 및 키프레임 연속 리허설"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '12px',
+        padding: '16px 18px',
+        marginBottom: '14px',
+        border: '1.5px solid rgba(30, 70, 54, 0.24)',
+        background: '#FAF8F3',
+      }}
+    >
+      {/* Top Rehearsal Header & Transport Bar */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '10px 16px',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+            <Orbit size={16} strokeWidth={1.7} aria-hidden="true" color="#1E4636" />
+            <strong style={{ fontSize: '1rem', fontWeight: 600, color: '#1C1B18' }}>
+              {sequenceTitle || '50분 정규 시퀀스'} · 3D 연속 리허설
+            </strong>
+            <span
+              data-testid={`${dataTestId}-step-counter`}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '8px',
+                background: '#1E4636',
+                color: '#F8F6F0',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              {activeFrameIndex + 1} / {plan.frames.length}단계 ({activeFrame.sectionLabelKo})
+            </span>
+            <span
+              data-testid={`${dataTestId}-timeline-pill`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '3px 9px',
+                borderRadius: '8px',
+                background: '#EEF3ED',
+                color: '#1E4636',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              <Clock3 size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>
+                {formatRehearsalTimestampMMSS(activeFrame.cumulativeStartSec)}–
+                {formatRehearsalTimestampMMSS(activeFrame.cumulativeEndSec)} / 총{' '}
+                {formatRehearsalTimestampMMSS(plan.totalPlannedSec)} (목표 {targetMinutes}분)
+              </span>
+            </span>
+            <span
+              data-testid={`${dataTestId}-switch-summary`}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '8px',
+                background: '#F4EFE4',
+                color: '#5B4631',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              기구 전환 {plan.apparatusSwitchCount}회 · 세팅 전환 {plan.setupTransitionCount}회
+            </span>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+          <button
+            type="button"
+            className="pf-atelier-btn-secondary"
+            data-testid={`${dataTestId}-prev-step-btn`}
+            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+            onClick={() => handleStepDirection('prev')}
+          >
+            <ChevronLeft size={14} strokeWidth={1.7} aria-hidden="true" />
+            <span>이전 단계</span>
+          </button>
+
+          <button
+            type="button"
+            className={isSequencePlaying ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+            data-testid={`${dataTestId}-sequence-play-toggle`}
+            aria-pressed={isSequencePlaying}
+            style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
+            onClick={() => setIsSequencePlaying((v) => !v)}
+          >
+            {isSequencePlaying ? (
+              <Pause size={13} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Play size={13} strokeWidth={1.8} aria-hidden="true" />
+            )}
+            <span>{isSequencePlaying ? '연속 전환 일시정지' : '시퀀스 연속 재생'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="pf-atelier-btn-secondary"
+            data-testid={`${dataTestId}-next-step-btn`}
+            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+            onClick={() => handleStepDirection('next')}
+          >
+            <span>다음 단계</span>
+            <ChevronRight size={14} strokeWidth={1.7} aria-hidden="true" />
+          </button>
+
+          <div
+            role="group"
+            aria-label="단계별 미리보기 체류 시간"
+            style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '4px' }}
+          >
+            {REHEARSAL_DWELL_OPTIONS.map((opt) => (
+              <button
+                key={opt.sec}
+                type="button"
+                data-testid={`${dataTestId}-dwell-${opt.sec}s`}
+                aria-pressed={dwellSec === opt.sec}
+                className={
+                  dwellSec === opt.sec ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'
+                }
+                style={{ minHeight: '36px', padding: '5px 9px', fontSize: '0.8125rem' }}
+                onClick={() => {
+                  setDwellSec(opt.sec);
+                  setStepElapsedMs(0);
+                }}
+              >
+                {opt.labelKo}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className={loopEnabled ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+            data-testid={`${dataTestId}-loop-toggle`}
+            aria-pressed={loopEnabled}
+            style={{ minHeight: '36px', padding: '5px 9px', fontSize: '0.8125rem' }}
+            onClick={() => setLoopEnabled((v) => !v)}
+          >
+            <Repeat size={13} strokeWidth={1.6} aria-hidden="true" />
+            <span>루프</span>
+          </button>
+
+          {onClose && (
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid={`${dataTestId}-close-btn`}
+              aria-label="3D 시퀀스 리허설 닫기"
+              style={{ minHeight: '36px', padding: '5px 9px', fontSize: '0.8125rem' }}
+              onClick={onClose}
+            >
+              <X size={14} strokeWidth={1.7} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Horizontal 50-Minute Step Filmstrip with Apparatus-Switch Markers */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+        <div
+          role="progressbar"
+          aria-label="현재 단계 미리보기 전환 진행률"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={dwellProgressPct}
+          style={{
+            height: '4px',
+            width: '100%',
+            borderRadius: '4px',
+            background: '#E5E1D5',
+            overflow: 'hidden',
+          }}
+        >
+          <div
+            style={{
+              height: '100%',
+              width: `${dwellProgressPct}%`,
+              background: '#1E4636',
+              transition: 'width 180ms linear',
+            }}
+          />
+        </div>
+
+        <div
+          role="list"
+          aria-label="수업 시퀀스 단계 필름스트립"
+          data-testid={`${dataTestId}-filmstrip`}
+          style={{
+            display: 'flex',
+            gap: '6px',
+            overflowX: 'auto',
+            paddingBottom: '4px',
+            overscrollBehavior: 'contain',
+          }}
+        >
+          {plan.frames.map((frame) => {
+            const isCurrent = frame.frameIndex === activeFrameIndex;
+            return (
+              <button
+                key={frame.step.stepId}
+                type="button"
+                role="listitem"
+                data-testid={`${dataTestId}-step-chip-${frame.frameIndex}`}
+                aria-current={isCurrent ? 'step' : undefined}
+                onClick={() => jumpToFrameIndex(frame.frameIndex)}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: '3px',
+                  minWidth: '148px',
+                  minHeight: '58px',
+                  padding: '8px 10px',
+                  borderRadius: '10px',
+                  border: isCurrent
+                    ? '1.5px solid #1E4636'
+                    : frame.hasApparatusSwitch
+                      ? '1px solid rgba(156, 74, 50, 0.45)'
+                      : '1px solid rgba(28, 27, 24, 0.1)',
+                  background: isCurrent ? '#EEF3ED' : '#FFFFFF',
+                  color: '#1C1B18',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    width: '100%',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '4px',
+                    fontSize: '0.75rem',
+                  }}
+                >
+                  <span style={{ fontWeight: 600, color: isCurrent ? '#1E4636' : '#585248' }}>
+                    {String(frame.stepNumber).padStart(2, '0')} · {frame.viewApparatusLabelKo}
+                  </span>
+                  {frame.hasApparatusSwitch && (
+                    <span
+                      style={{
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        background: '#FAEAE5',
+                        color: '#9C4A32',
+                        fontSize: '0.6875rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      기구 전환
+                    </span>
+                  )}
+                </div>
+                <strong
+                  style={{
+                    fontSize: '0.8125rem',
+                    fontWeight: 600,
+                    lineHeight: 1.25,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 1,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
+                  {frame.exercise.nameKo}
+                </strong>
+                <span style={{ fontSize: '0.75rem', color: '#585248' }}>
+                  {frame.setup.springLabelKo} · {Math.round(frame.plannedDurationSec / 60)}분
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Live Apparatus & Setup Transition Briefing Strip */}
+      <div
+        data-testid={`${dataTestId}-transition-banner`}
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px 14px',
+          padding: '10px 12px',
+          borderRadius: '10px',
+          background: activeFrame.hasApparatusSwitch ? '#FDF3EF' : '#F4F1E8',
+          border: activeFrame.hasApparatusSwitch
+            ? '1px solid rgba(156, 74, 50, 0.32)'
+            : '1px solid rgba(28, 27, 24, 0.08)',
+          fontSize: '0.8125rem',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '4px',
+                padding: '2px 8px',
+                borderRadius: '6px',
+                background: activeFrame.hasApparatusSwitch ? '#9C4A32' : '#1E4636',
+                color: '#F8F6F0',
+                fontWeight: 600,
+                fontSize: '0.75rem',
+              }}
+            >
+              <ArrowLeftRight size={12} strokeWidth={1.7} aria-hidden="true" />
+              <span>
+                {activeFrame.hasApparatusSwitch
+                  ? `기구 전환 · ${activeFrame.previousApparatusLabelKo} → ${activeFrame.viewApparatusLabelKo}`
+                  : activeFrame.transitionChangesKo.length > 0
+                    ? '기구 유지 · 세팅 전환'
+                    : activeFrameIndex === 0
+                      ? '오프닝 시작 세팅'
+                      : '무전환 연속 흐름'}
+              </span>
+            </span>
+
+            <strong style={{ color: '#1C1B18', fontWeight: 600 }}>
+              {activeFrame.stepNumber}번 · {activeFrame.exercise.nameKo} ({activeFrame.layerLabelKo})
+            </strong>
+
+            {activeFrame.precedingRestSec > 0 && (
+              <span style={{ color: '#585248', fontWeight: 500 }}>
+                (직전 휴식 {Math.round(activeFrame.precedingRestSec / 60)}분 포함)
+              </span>
+            )}
+          </div>
+
+          <div style={{ color: '#3C3A34' }}>
+            {activeFrame.transitionChangesKo.length > 0
+              ? `전환 체크: ${activeFrame.transitionChangesKo.join(' · ')}`
+              : `세팅 요약: ${activeFrame.viewApparatusLabelKo} · ${activeFrame.setup.springLabelKo} · ${activeFrame.setup.boxLabelKo} · ${activeFrame.setup.footbarLabelKo}`}
+            {activeFrame.unknownSetupNoticeKo ? ` · ${activeFrame.unknownSetupNoticeKo}` : ''}
+          </div>
+
+          {(activeFrame.step.instructorNote || activeFrame.layerCueKo) && (
+            <div style={{ color: '#1E4636', fontWeight: 500 }}>
+              티칭 메모: {activeFrame.step.instructorNote || activeFrame.layerCueKo}
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          {onRevealStep && (
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid={`${dataTestId}-reveal-step-btn`}
+              style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
+              onClick={() => onRevealStep(activeFrame.step.stepId)}
+            >
+              <MapPin size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>순서 위치 보기</span>
+            </button>
+          )}
+          {onEditStep && (
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid={`${dataTestId}-edit-step-btn`}
+              style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
+              onClick={() => onEditStep(activeFrame.step.stepId)}
+            >
+              <Edit3 size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>이 단계 세팅 편집</span>
+            </button>
+          )}
+          {onOpenExerciseDetail && (
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid={`${dataTestId}-open-detail-btn`}
+              style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
+              onClick={() => onOpenExerciseDetail(activeFrame.exercise)}
+            >
+              <ExternalLink size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>동작 상세 카드</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Synchronized 12-Node 3D GLB Apparatus & Articulated Keyframe Viewport */}
+      <AtelierGlbApparatusViewport
+        exercise={activeFrame.effectiveExercise}
+        springOverride={activeFrame.step.customSpringOverride}
+        defaultAutoPlay
+        compact
+        customGlbAsset={customGlbAsset}
+        threeRuntime={threeRuntime}
+        dataTestId={`${dataTestId}-viewport`}
+      />
+    </section>
+  );
+};

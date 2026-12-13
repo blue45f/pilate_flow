@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { PilatesExercise } from '../types/pilates';
+import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { parseApparatusDynamicGlb } from '../utils/apparatusDynamicGlbLoader';
 import {
   ATELIER_HOLD_SNAP_ELAPSED_MS,
@@ -15,6 +15,11 @@ import {
   matchExerciseToAtelierMotionProfile,
   normalizeSpringTextToToken,
 } from '../utils/atelierSchematic3dOverlay';
+import {
+  buildSequenceGlbRehearsalPlan,
+  formatRehearsalTimestampMMSS,
+  resolveNextRehearsalFrameIndex,
+} from '../utils/sequenceGlbRehearsalEngine';
 import { buildGroupStationWorkbenchRecommendations } from '../utils/groupStationSetupRecommender';
 import {
   CONSOLIDATED_SETTINGS_SECTIONS,
@@ -32,9 +37,12 @@ import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
 } from '../components/AtelierGlbApparatusViewport';
+import { SequenceGlbRehearsalStudio } from '../components/SequenceGlbRehearsalStudio';
+import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { RealTimeAiCoachStudio } from '../components/RealTimeAiCoachStudio';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
+import { usePilatesStore } from '../store/usePilatesStore';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
@@ -429,5 +437,333 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     fireEvent.click(screen.getByTestId('floor-telemetry-qr-btn-station-1'));
     expect(screen.getByTestId('floor-telemetry-qr-svg')).toBeInTheDocument();
+  });
+
+  it('builds a 50-minute multi-apparatus 3D rehearsal plan and continuously previews apparatus transitions & keyframes in SequenceGlbRehearsalStudio', () => {
+    const baseEx = INITIAL_EXERCISES[0]!;
+    const exReformer: PilatesExercise = {
+      ...baseEx,
+      id: 'reh-reformer-fw',
+      nameKo: '리포머 풋워크 패러렐',
+      nameEn: 'Reformer Footwork Parallel',
+      apparatus: 'reformer',
+      blockCategory: 'footwork',
+      springs: '2R 1B',
+      tempo: 'moderate-flow',
+    };
+    const exCadillac: PilatesExercise = {
+      ...baseEx,
+      id: 'reh-cadillac-ptb',
+      nameKo: '캐딜락 푸시스루 바 분절',
+      nameEn: 'Cadillac Push-Through Articulation',
+      apparatus: 'cadillac',
+      springs: '1B',
+      tempo: 'slow-precise',
+      spinalPlanes: ['flexion'],
+    };
+    const exChair: PilatesExercise = {
+      ...baseEx,
+      id: 'reh-chair-pike',
+      nameKo: '운다 체어 파이크 코어',
+      nameEn: 'Wunda Chair Pike Core',
+      apparatus: 'chair',
+      springs: '1R 1B',
+      tempo: 'moderate-flow',
+      spinalPlanes: ['flexion'],
+    };
+    const exSpineCorrector: PilatesExercise = {
+      ...baseEx,
+      id: 'reh-sc-swan',
+      nameKo: '스파인 코렉터 스완 신전',
+      nameEn: 'Spine Corrector Swan Extension',
+      apparatus: 'barrel',
+      requiredEquipment: ['spine-corrector'],
+      springs: 'Bodyweight',
+      tempo: 'moderate-flow',
+      spinalPlanes: ['extension'],
+    };
+    const exBarrel: PilatesExercise = {
+      ...baseEx,
+      id: 'reh-barrel-side',
+      nameKo: '래더 바렐 사이드 벤드',
+      nameEn: 'Ladder Barrel Side Bend',
+      apparatus: 'barrel',
+      bodyPosition: 'side-lying',
+      springs: 'Bodyweight',
+      tempo: 'slow-precise',
+      spinalPlanes: ['lateral'],
+    };
+    const exMat: PilatesExercise = {
+      ...baseEx,
+      id: 'reh-mat-hundred',
+      nameKo: '매트 헌드레드 마무리',
+      nameEn: 'Mat Hundred Finish',
+      apparatus: 'mat',
+      springs: 'Bodyweight',
+      tempo: 'athletic-burn',
+    };
+
+    const exercisesById = new Map<string, PilatesExercise>([
+      [exReformer.id, exReformer],
+      [exCadillac.id, exCadillac],
+      [exChair.id, exChair],
+      [exSpineCorrector.id, exSpineCorrector],
+      [exBarrel.id, exBarrel],
+      [exMat.id, exMat],
+    ]);
+
+    const steps: SequenceStep[] = [
+      {
+        stepId: 'step-1',
+        order: 1,
+        exerciseId: exReformer.id,
+        blockCategory: 'warmup',
+        durationMin: 10,
+        selectedLayer: 'standard',
+        classSection: 'preparation',
+      },
+      {
+        stepId: 'step-rest',
+        order: 2,
+        exerciseId: '__rest__',
+        blockCategory: 'warmup',
+        durationMin: 2,
+        selectedLayer: 'standard',
+        kind: 'rest',
+      },
+      {
+        stepId: 'step-2',
+        order: 3,
+        exerciseId: exCadillac.id,
+        blockCategory: 'core',
+        durationMin: 9,
+        selectedLayer: 'easy',
+        classSection: 'main',
+        instructorNote: '견갑 하강을 유지하며 바를 밀어냅니다.',
+      },
+      {
+        stepId: 'step-3',
+        order: 4,
+        exerciseId: exChair.id,
+        blockCategory: 'core',
+        durationMin: 9,
+        selectedLayer: 'hard',
+        classSection: 'main',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'step-4',
+        order: 5,
+        exerciseId: exSpineCorrector.id,
+        blockCategory: 'upper-body',
+        durationMin: 7,
+        selectedLayer: 'standard',
+        classSection: 'main',
+      },
+      {
+        stepId: 'step-5',
+        order: 6,
+        exerciseId: exBarrel.id,
+        blockCategory: 'core',
+        durationMin: 7,
+        selectedLayer: 'standard',
+        classSection: 'main',
+      },
+      {
+        stepId: 'step-6',
+        order: 7,
+        exerciseId: exMat.id,
+        blockCategory: 'cooldown',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        classSection: 'cooldown',
+      },
+    ];
+
+    const plan = buildSequenceGlbRehearsalPlan(steps, exercisesById, 'balanced-body');
+    expect(plan.frames).toHaveLength(6);
+    expect(plan.totalPlannedSec).toBe(50 * 60);
+    expect(formatRehearsalTimestampMMSS(plan.totalPlannedSec)).toBe('50:00');
+    expect(plan.apparatusSwitchCount).toBe(5);
+    expect(plan.distinctApparatusLabelsKo).toEqual([
+      '리포머',
+      '캐딜락',
+      '운다 체어',
+      '스파인 코렉터',
+      '래더 바렐',
+      '매트',
+    ]);
+    expect(plan.frames[1]?.precedingRestSec).toBe(120);
+    expect(plan.frames[1]?.cumulativeStartSec).toBe(12 * 60);
+    expect(plan.frames[1]?.hasApparatusSwitch).toBe(true);
+    expect(plan.frames[2]?.motionMatch.springToken).toBe('2R');
+    expect(resolveNextRehearsalFrameIndex(5, 6, 'next', false)).toEqual({
+      nextIndex: 5,
+      reachedEnd: true,
+    });
+    expect(resolveNextRehearsalFrameIndex(5, 6, 'next', true)).toEqual({
+      nextIndex: 0,
+      reachedEnd: false,
+    });
+
+    const glbPath = path.join(
+      PROJECT_ROOT,
+      'public/models/atelier/pilates_atelier_apparatus_suite.glb',
+    );
+    const raw = fs.readFileSync(glbPath);
+    const parsedGlb = parseApparatusDynamicGlb(
+      raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength),
+    );
+
+    vi.useFakeTimers();
+    try {
+      const onEdit = vi.fn();
+      const onReveal = vi.fn();
+      const onDetail = vi.fn();
+      const onClose = vi.fn();
+
+      render(
+        <SequenceGlbRehearsalStudio
+          sequenceTitle="50분 전 기구 통합 시퀀스"
+          steps={steps}
+          exercisesById={exercisesById}
+          reformerBrand="balanced-body"
+          targetMinutes={50}
+          customGlbAsset={parsedGlb}
+          onEditStep={onEdit}
+          onRevealStep={onReveal}
+          onOpenExerciseDetail={onDetail}
+          onClose={onClose}
+          dataTestId="test-seq-rehearsal"
+        />,
+      );
+
+      const root = screen.getByTestId('test-seq-rehearsal');
+      const canvas = screen.getByTestId('test-seq-rehearsal-viewport-canvas');
+      expect(root).toHaveAttribute('data-active-apparatus', 'reformer');
+      expect(root).toHaveAttribute('data-sequence-playing', 'playing');
+      expect(canvas).toHaveAttribute('data-autoplay', 'playing');
+      expect(canvas).toHaveAttribute('data-apparatus', 'reformer');
+      expect(screen.getByTestId('test-seq-rehearsal-step-counter')).toHaveTextContent(
+        '1 / 6단계 (준비)',
+      );
+      expect(screen.getByTestId('test-seq-rehearsal-timeline-pill')).toHaveTextContent(
+        '00:00–10:00 / 총 50:00 (목표 50분)',
+      );
+
+      // Switch dwell to 4s fast flow and verify automatic timer progression to step 2 (Cadillac 0.5x!)
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-dwell-4s'));
+      act(() => {
+        vi.advanceTimersByTime(4200);
+      });
+
+      expect(root).toHaveAttribute('data-active-apparatus', 'cadillac');
+      expect(canvas).toHaveAttribute('data-apparatus', 'cadillac');
+      expect(canvas).toHaveAttribute('data-motion-preset', 'cadillac-push-through');
+      expect(canvas).toHaveAttribute('data-playback-rate', '0.5');
+      expect(screen.getByTestId('test-seq-rehearsal-transition-banner')).toHaveTextContent(
+        '기구 전환 · 리포머 → 캐딜락',
+      );
+      expect(screen.getByTestId('test-seq-rehearsal-transition-banner')).toHaveTextContent(
+        '직전 휴식 2분 포함',
+      );
+
+      // Advance timer again -> Step 3 (Wunda Chair Pike with custom 2R spring override)
+      act(() => {
+        vi.advanceTimersByTime(4200);
+      });
+      expect(root).toHaveAttribute('data-active-apparatus', 'chair');
+      expect(canvas).toHaveAttribute('data-apparatus', 'chair');
+      expect(canvas).toHaveAttribute('data-motion-preset', 'chair-pike');
+
+      // Jump directly via filmstrip chip to Spine Corrector (index 3) and Mat (index 5)
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-step-chip-3'));
+      expect(canvas).toHaveAttribute('data-apparatus', 'spine-corrector');
+      expect(canvas).toHaveAttribute('data-motion-preset', 'spine-corrector-swan');
+
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-step-chip-5'));
+      expect(canvas).toHaveAttribute('data-apparatus', 'mat');
+      expect(canvas).toHaveAttribute('data-playback-rate', '1.5');
+
+      // Verify non-loop stop at final step
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-loop-toggle'));
+      act(() => {
+        vi.advanceTimersByTime(4200);
+      });
+      expect(root).toHaveAttribute('data-sequence-playing', 'paused');
+
+      // Action callbacks
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-reveal-step-btn'));
+      expect(onReveal).toHaveBeenCalledWith('step-6');
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-edit-step-btn'));
+      expect(onEdit).toHaveBeenCalledWith('step-6');
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-open-detail-btn'));
+      expect(onDetail).toHaveBeenCalledWith(exMat);
+      fireEvent.click(screen.getByTestId('test-seq-rehearsal-close-btn'));
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('toggles Sequence 3D Rehearsal Mode directly inside SequenceStudioWorkbench', async () => {
+    const firstEx = INITIAL_EXERCISES[0]!;
+    const secondEx =
+      INITIAL_EXERCISES.find((item) => item.apparatus !== firstEx.apparatus) ??
+      INITIAL_EXERCISES[1]!;
+    usePilatesStore.setState({
+      activeTitle: '워크벤치 50분 3D 리허설 점검',
+      activeTargetMinutes: 50,
+      activeSteps: [
+        {
+          stepId: 'wb-step-1',
+          order: 1,
+          exerciseId: firstEx.id,
+          blockCategory: firstEx.blockCategory,
+          durationMin: 25,
+          selectedLayer: 'standard',
+        },
+        {
+          stepId: 'wb-step-2',
+          order: 2,
+          exerciseId: secondEx.id,
+          blockCategory: secondEx.blockCategory,
+          durationMin: 25,
+          selectedLayer: 'standard',
+        },
+      ],
+    });
+
+    render(
+      <SequenceStudioWorkbench
+        onOpenYouTubePreview={() => {}}
+        onOpenClipper={() => {}}
+        onOpenLogModal={() => {}}
+        onOpenInventory={() => {}}
+        onStartClass={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId('quick-flow-3d-rehearsal-btn')).toHaveTextContent(
+      '3D 시퀀스 리허설',
+    );
+    expect(screen.getByTestId('flow-open-3d-glb-rehearsal-btn')).toHaveTextContent(
+      '3D 기구 연속 리허설',
+    );
+
+    fireEvent.click(screen.getByTestId('quick-flow-3d-rehearsal-btn'));
+    const studio = await screen.findByTestId('sequence-glb-rehearsal-studio');
+    expect(studio).toBeInTheDocument();
+    expect(screen.getByTestId('sequence-glb-rehearsal-studio-step-counter')).toHaveTextContent(
+      '1 / 2단계',
+    );
+
+    fireEvent.click(screen.getByTestId('sequence-glb-rehearsal-studio-next-step-btn'));
+    expect(screen.getByTestId('sequence-glb-rehearsal-studio-step-counter')).toHaveTextContent(
+      '2 / 2단계',
+    );
+
+    fireEvent.click(screen.getByTestId('sequence-glb-rehearsal-studio-close-btn'));
+    expect(screen.queryByTestId('sequence-glb-rehearsal-studio')).not.toBeInTheDocument();
   });
 });

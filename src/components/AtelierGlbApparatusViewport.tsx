@@ -92,6 +92,8 @@ export type AtelierGlbViewApparatus = AtelierMotionViewApparatus;
 export interface AtelierGlbApparatusViewportProps {
   readonly exercise?: PilatesExercise | null;
   readonly initialApparatus?: AtelierGlbViewApparatus;
+  readonly springOverride?: string;
+  readonly defaultAutoPlay?: boolean;
   readonly coachTempoId?: AtelierCoachTempoBridgeId | null;
   readonly liveExcursionPct?: number;
   readonly compact?: boolean;
@@ -632,6 +634,8 @@ function computeManualMannequinPose(
 export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportProps> = ({
   exercise,
   initialApparatus,
+  springOverride,
+  defaultAutoPlay = false,
   coachTempoId,
   liveExcursionPct,
   compact = false,
@@ -640,17 +644,26 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   threeRuntime,
   dataTestId = 'atelier-glb-apparatus-viewport',
 }) => {
+  const effectiveExercise = useMemo(() => {
+    if (!exercise) return null;
+    if (!springOverride || !springOverride.trim()) return exercise;
+    return {
+      ...exercise,
+      springs: springOverride.trim(),
+    };
+  }, [exercise, springOverride]);
+
   const autoMatch = useMemo(
     () =>
       matchExerciseToAtelierMotionProfile(
-        exercise,
+        effectiveExercise,
         initialApparatus ?? 'reformer',
         coachTempoId,
       ),
-    [coachTempoId, exercise, initialApparatus],
+    [coachTempoId, effectiveExercise, initialApparatus],
   );
 
-  const exerciseKey = exercise?.id ?? '__standalone__';
+  const exerciseKey = `${effectiveExercise?.id ?? '__standalone__'}::${springOverride?.trim() ?? ''}`;
   const tempoContextKey = `${exerciseKey}::${coachTempoId ?? 'auto'}`;
 
   const [manualApparatus, setManualApparatus] = useState<{
@@ -673,7 +686,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       ? manualSpring.token
       : autoMatch.springToken;
 
-  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(defaultAutoPlay);
   const [manualMotionPreset, setManualMotionPreset] = useState<{
     readonly forExerciseId: string;
     readonly presetId: AtelierMotionPresetId;
@@ -685,6 +698,34 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       : manualApparatus && manualApparatus.forExerciseId === exerciseKey
         ? inferDefaultMotionPresetForApparatus(manualApparatus.apparatus)
         : autoMatch.presetId;
+
+  const matchedPresetSpec = useMemo(
+    () =>
+      ATELIER_MOTION_KEYFRAME_PRESETS.find((item) => item.id === activeMotionPreset) ??
+      ATELIER_MOTION_KEYFRAME_PRESETS[0]!,
+    [activeMotionPreset],
+  );
+
+  const orbitContextKey = `${exerciseKey}::${activeMotionPreset}`;
+  const [manualOrbit, setManualOrbit] = useState<{
+    readonly forContextKey: string;
+    readonly yawDeg: number;
+    readonly pitchDeg: number;
+    readonly zoomScale: number;
+  } | null>(null);
+
+  const yawDeg =
+    manualOrbit && manualOrbit.forContextKey === orbitContextKey
+      ? manualOrbit.yawDeg
+      : matchedPresetSpec.camera.yawDeg;
+  const pitchDeg =
+    manualOrbit && manualOrbit.forContextKey === orbitContextKey
+      ? manualOrbit.pitchDeg
+      : matchedPresetSpec.camera.pitchDeg;
+  const zoomScale =
+    manualOrbit && manualOrbit.forContextKey === orbitContextKey
+      ? manualOrbit.zoomScale
+      : matchedPresetSpec.camera.zoomScale;
 
   const [manualPlaybackRate, setManualPlaybackRate] = useState<{
     readonly forContextKey: string;
@@ -715,9 +756,6 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   }, [activePlaybackRate]);
 
   const [manualTravelCm, setManualTravelCm] = useState<number>(24);
-  const [yawDeg, setYawDeg] = useState<number>(-38);
-  const [pitchDeg, setPitchDeg] = useState<number>(20);
-  const [zoomScale, setZoomScale] = useState<number>(1.05);
   const [showMannequin, setShowMannequin] = useState<boolean>(true);
   const [loadedGlb, setLoadedGlb] = useState<ApparatusDynamicAsset | null>(
     () => customGlbAsset ?? getCachedAtelierApparatusSuiteGlb(),
@@ -784,6 +822,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     startY: number;
     baseYaw: number;
     basePitch: number;
+    baseZoom: number;
   } | null>(null);
 
   // Continuous 60fps delta-accumulated 3s-1s-3s keyframe loop (zero jump on 0.5x/1x/1.5x switch)
@@ -820,16 +859,18 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [activeMotionPreset, isAutoPlaying]);
+  }, [activeMotionPreset, exerciseKey, isAutoPlaying]);
 
   const applyMotionPreset = useCallback(
-    (spec: AtelierMotionPresetSpec, startPlaying: boolean, targetElapsedMs = AUTOPLAY_INITIAL_SEED_MS) => {
+    (
+      spec: AtelierMotionPresetSpec,
+      startPlaying: boolean,
+      targetElapsedMs = AUTOPLAY_INITIAL_SEED_MS,
+    ) => {
       setManualMotionPreset({ forExerciseId: exerciseKey, presetId: spec.id });
       setManualApparatus({ forExerciseId: exerciseKey, apparatus: spec.apparatus });
       setManualSpring({ forExerciseId: exerciseKey, token: spec.springToken });
-      setYawDeg(spec.camera.yawDeg);
-      setPitchDeg(spec.camera.pitchDeg);
-      setZoomScale(spec.camera.zoomScale);
+      setManualOrbit(null);
       setShowMannequin(true);
       setSnappedTarget(null);
       setAnimElapsedMs(targetElapsedMs);
@@ -1155,6 +1196,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         startY: event.clientY,
         baseYaw: yawDeg,
         basePitch: pitchDeg,
+        baseZoom: zoomScale,
       };
       try {
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -1162,26 +1204,41 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         // Ignore in synthetic test events
       }
     },
-    [pitchDeg, yawDeg],
+    [pitchDeg, yawDeg, zoomScale],
   );
 
-  const handlePointerMove = useCallback((event: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    setYawDeg(Math.round((drag.baseYaw + dx * 0.55) * 10) / 10);
-    setPitchDeg(Math.max(-4, Math.min(72, Math.round((drag.basePitch + dy * 0.35) * 10) / 10)));
-  }, []);
+  const handlePointerMove = useCallback(
+    (event: React.PointerEvent<HTMLCanvasElement>) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      setManualOrbit({
+        forContextKey: orbitContextKey,
+        yawDeg: Math.round((drag.baseYaw + dx * 0.55) * 10) / 10,
+        pitchDeg: Math.max(-4, Math.min(72, Math.round((drag.basePitch + dy * 0.35) * 10) / 10)),
+        zoomScale: drag.baseZoom,
+      });
+    },
+    [orbitContextKey],
+  );
 
   const handlePointerUp = useCallback(() => {
     dragRef.current = null;
   }, []);
 
-  const handleWheel = useCallback((event: React.WheelEvent<HTMLCanvasElement>) => {
-    const delta = event.deltaY > 0 ? -0.08 : 0.08;
-    setZoomScale((prev) => Math.max(0.7, Math.min(1.65, Math.round((prev + delta) * 100) / 100)));
-  }, []);
+  const handleWheel = useCallback(
+    (event: React.WheelEvent<HTMLCanvasElement>) => {
+      const delta = event.deltaY > 0 ? -0.08 : 0.08;
+      setManualOrbit({
+        forContextKey: orbitContextKey,
+        yawDeg,
+        pitchDeg,
+        zoomScale: Math.max(0.7, Math.min(1.65, Math.round((zoomScale + delta) * 100) / 100)),
+      });
+    },
+    [orbitContextKey, pitchDeg, yawDeg, zoomScale],
+  );
 
   const kinematicDetailReadout = useMemo(() => {
     if (activeApparatus === 'cadillac') {
@@ -1250,7 +1307,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
           <Box size={16} strokeWidth={1.6} aria-hidden="true" color="#1E4636" />
           <strong style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#1C1B18' }}>
-            {exercise ? `${exercise.nameKo} · 3D 기구 GLB 관찰` : '아틀리에 3D 기구 스위트'}
+            {effectiveExercise
+              ? `${effectiveExercise.nameKo} · 3D 기구 GLB 관찰`
+              : '아틀리에 3D 기구 스위트'}
           </strong>
           <span
             data-testid={`${dataTestId}-backend-badge`}
@@ -1267,7 +1326,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             {activeBackendLabel}
             {activeAsset ? ` · ${activeAsset.totalTriangles.toLocaleString('ko-KR')} tris` : ''}
           </span>
-          {exercise && (
+          {effectiveExercise && (
             <span
               data-testid={`${dataTestId}-auto-match-badge`}
               style={{
@@ -1295,11 +1354,14 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             className="pf-atelier-btn-secondary"
             data-testid={`${dataTestId}-preset-side`}
             style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-            onClick={() => {
-              setYawDeg(-90);
-              setPitchDeg(8);
-              setZoomScale(1.08);
-            }}
+            onClick={() =>
+              setManualOrbit({
+                forContextKey: orbitContextKey,
+                yawDeg: -90,
+                pitchDeg: 8,
+                zoomScale: 1.08,
+              })
+            }
           >
             <span>측면 정렬</span>
           </button>
@@ -1308,11 +1370,14 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             className="pf-atelier-btn-secondary"
             data-testid={`${dataTestId}-preset-editorial`}
             style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-            onClick={() => {
-              setYawDeg(-38);
-              setPitchDeg(20);
-              setZoomScale(1.05);
-            }}
+            onClick={() =>
+              setManualOrbit({
+                forContextKey: orbitContextKey,
+                yawDeg: -38,
+                pitchDeg: 20,
+                zoomScale: 1.05,
+              })
+            }
           >
             <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
             <span>55mm 에디토리얼</span>
@@ -1325,9 +1390,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             onClick={() => {
               setIsAutoPlaying(false);
               setSnappedTarget(null);
-              setYawDeg(-38);
-              setPitchDeg(20);
-              setZoomScale(1.05);
+              setManualOrbit(null);
               setManualTravelCm(24);
             }}
           >
@@ -1369,6 +1432,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
                     forExerciseId: exerciseKey,
                     presetId: matchedPreset,
                   });
+                  setManualOrbit(null);
                   setSnappedTarget(null);
                   const currentSpec = ATELIER_MOTION_KEYFRAME_PRESETS.find(
                     (item) => item.id === activeMotionPreset,

@@ -180,6 +180,11 @@ const LazyStartupEcosystemMegaHub = lazy(() =>
     default: m.StartupEcosystemMegaHub,
   })),
 );
+const LazySequenceGlbRehearsalStudio = lazy(() =>
+  import('./SequenceGlbRehearsalStudio').then((m) => ({
+    default: m.SequenceGlbRehearsalStudio,
+  })),
+);
 
 interface Props {
   onOpenYouTubePreview: (exercise: PilatesExercise) => void;
@@ -841,6 +846,7 @@ export function SequenceStudioWorkbench(props: Props) {
   const [transitionDiffPlan, setTransitionDiffPlan] =
     useState<SafeTransitionOptimizationPlan | null>(null);
   const [quickRehearsalOpen, setQuickRehearsalOpen] = useState(false);
+  const [glbRehearsalOpen, setGlbRehearsalOpen] = useState(false);
   const [repertoireScope, setRepertoireScope] = useState<'studio' | 'all-2130' | 'care-gentle'>(
     'studio',
   );
@@ -1834,7 +1840,25 @@ export function SequenceStudioWorkbench(props: Props) {
         springSwitchCount={spinalBalanceSummary.springChangeCount}
         canStartLiveStage={simulation.gate.canRehearse}
         onStartLiveStage={start}
+        is3dRehearsalOpen={glbRehearsalOpen}
+        onToggle3dRehearsal={() => setGlbRehearsalOpen((v) => !v)}
       />
+
+      {glbRehearsalOpen && (
+        <Suspense fallback={<p role="status">3D 시퀀스 리허설을 준비하는 중…</p>}>
+          <LazySequenceGlbRehearsalStudio
+            sequenceTitle={s.activeTitle}
+            steps={s.activeSteps}
+            exercisesById={byId}
+            reformerBrand={s.reformerBrand}
+            targetMinutes={s.activeTargetMinutes}
+            onEditStep={(stepId) => setEditingId(stepId)}
+            onRevealStep={(stepId) => revealStep(stepId)}
+            onOpenExerciseDetail={(ex) => props.onOpenYouTubePreview(ex)}
+            onClose={() => setGlbRehearsalOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {lastExerciseInPlan && (
         <ApparatusLoadDiagramCard
@@ -2267,14 +2291,25 @@ export function SequenceStudioWorkbench(props: Props) {
                   </button>
                 )}
                 {exerciseCount > 0 && (
-                  <button
-                    type="button"
-                    className="flow-text-button"
-                    data-testid="flow-open-quick-rehearsal-btn"
-                    onClick={() => setQuickRehearsalOpen(true)}
-                  >
-                    수업 미리 연습하기
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="flow-text-button"
+                      data-testid="flow-open-quick-rehearsal-btn"
+                      onClick={() => setQuickRehearsalOpen(true)}
+                    >
+                      수업 미리 연습하기
+                    </button>
+                    <button
+                      type="button"
+                      className="flow-text-button"
+                      data-testid="flow-open-3d-glb-rehearsal-btn"
+                      aria-pressed={glbRehearsalOpen}
+                      onClick={() => setGlbRehearsalOpen((v) => !v)}
+                    >
+                      {glbRehearsalOpen ? '3D 기구 리허설 닫기' : '3D 기구 연속 리허설'}
+                    </button>
+                  </>
                 )}
               </div>
               <div

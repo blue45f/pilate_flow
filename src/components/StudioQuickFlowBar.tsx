@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock3, Layers, Play, Sparkles } from 'lucide-react';
+import { Clock3, Layers, Orbit, Play, Sparkles } from 'lucide-react';
 
 export interface StudioQuickFlowBarProps {
   readonly sequenceTitle: string;
@@ -8,6 +8,8 @@ export interface StudioQuickFlowBarProps {
   readonly targetMinutes: number;
   readonly springSwitchCount: number;
   readonly canStartLiveStage: boolean;
+  readonly is3dRehearsalOpen?: boolean;
+  readonly onToggle3dRehearsal?: () => void;
   readonly onAutoBalance50Min?: () => void;
   readonly onStartLiveStage: () => void;
 }
@@ -19,6 +21,8 @@ export const StudioQuickFlowBar: React.FC<StudioQuickFlowBarProps> = ({
   targetMinutes,
   springSwitchCount,
   canStartLiveStage,
+  is3dRehearsalOpen = false,
+  onToggle3dRehearsal,
   onAutoBalance50Min,
   onStartLiveStage,
 }) => {
@@ -107,6 +111,19 @@ export const StudioQuickFlowBar: React.FC<StudioQuickFlowBarProps> = ({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        {onToggle3dRehearsal && (
+          <button
+            type="button"
+            className={is3dRehearsalOpen ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+            data-testid="quick-flow-3d-rehearsal-btn"
+            aria-pressed={is3dRehearsalOpen}
+            disabled={activeStepCount === 0}
+            onClick={onToggle3dRehearsal}
+          >
+            <Orbit size={15} strokeWidth={1.6} aria-hidden="true" />
+            <span>{is3dRehearsalOpen ? '3D 리허설 닫기' : '3D 시퀀스 리허설'}</span>
+          </button>
+        )}
         {onAutoBalance50Min && (
           <button
             type="button"
