@@ -10,6 +10,7 @@ import {
   type SpringToken,
 } from './atelierSchematic3dOverlay';
 import {
+  DEFAULT_APPARATUS_PIVOTS,
   buildDynamicApparatusQuads,
   type ApparatusDynamicAsset,
   type ApparatusDynamicNode,
@@ -19,7 +20,20 @@ import {
   hasPrefetchedTessellation,
   prefetchSimdTessellatedMeshOffThread,
 } from './atelierWorkerClient';
-import type { StudioMaterialRole, StudioQuadFace, Vec3 } from './studio3dWebgl2Renderer';
+import type {
+  StudioComputeRigKinematics,
+  StudioMaterialRole,
+  StudioQuadFace,
+  Vec3,
+} from './studio3dWebgl2Renderer';
+import {
+  WGSL_DEFORM_TAG_CARRIAGE_X,
+  WGSL_DEFORM_TAG_MANNEQUIN,
+  WGSL_DEFORM_TAG_ROTARY_PIVOT_Y,
+  WGSL_DEFORM_TAG_SPRING_COIL,
+  WGSL_DEFORM_TAG_STATIC,
+  WGSL_DEFORM_TAG_STRIDE,
+} from './studio3dWebgpuRenderer';
 
 export interface MannequinArticulatedPose {
   readonly offsetX: number;
@@ -797,4 +811,265 @@ export function prefetchSequenceLeadMeshesOffThread(params: {
   }
 
   return scheduledKeys;
+}
+
+export interface StaticGpuRigComputePayload {
+  readonly staticRigKey: string;
+  readonly baseQuadsIn: Float32Array;
+  readonly baseQuadMatIn: Float32Array;
+  readonly baseQuadCount: number;
+  readonly translucentQuads: readonly StudioQuadFace[];
+  readonly rotaryPivotX: number;
+  readonly rotaryPivotZ: number;
+  readonly rotaryRestAngleDeg: number;
+  readonly rotaryAxisSign: number;
+}
+
+const staticGpuRigPayloadCache = new Map<string, StaticGpuRigComputePayload>();
+const MAX_STATIC_GPU_RIG_CACHE_SLOTS = 8;
+
+export function clearStaticGpuRigCacheForTests(): void {
+  staticGpuRigPayloadCache.clear();
+}
+
+/**
+ * Builds and caches a rest-pose 1x base quad + tagged deformation material payload ONCE per
+ * `(asset, apparatus, springToken, showMannequin)` so carriage travel, spring coil stretching,
+ * porcelain mannequin articulation, and pedal/PTB pivots execute 100% inside WGSL `@compute`
+ * with zero CPU per-frame vertex recalculation and zero per-frame base-quad GPUBuffer upload.
+ */
+export function buildStaticGpuRigComputePayload(params: {
+  readonly asset: ApparatusDynamicAsset | null;
+  readonly apparatus: AtelierMotionViewApparatus;
+  readonly springToken: SpringToken;
+  readonly showMannequin: boolean;
+}): StaticGpuRigComputePayload {
+  const staticRigKey = `rig|${params.apparatus}|${params.springToken}|${params.showMannequin ? 'm1' : 'm0'}|${params.asset ? 'glb' : 'proc'}`;
+  const cached = staticGpuRigPayloadCache.get(staticRigKey);
+  if (cached) {
+    return cached;
+  }
+
+  const taggedQuads: StudioQuadFace[] = [];
+  const deformTags: number[] = [];
+  const translucentQuads: StudioQuadFace[] = [];
+
+  const pushTaggedRange = (quadsSlice: readonly StudioQuadFace[], tag: number) => {
+    for (let i = 0; i < quadsSlice.length; i += 1) {
+      const q = quadsSlice[i]!;
+      if (q.alpha >= 0.995) {
+        taggedQuads.push(q);
+        deformTags.push(tag);
+      } else {
+        translucentQuads.push(q);
+      }
+    }
+  };
+
+  let rotaryPivotX = 0;
+  let rotaryPivotZ = 0;
+  let rotaryRestAngleDeg = 0;
+  let rotaryAxisSign = 1;
+
+  if (!params.asset) {
+    const procRest = buildFallbackProceduralQuads(params.apparatus, 0, 18, -18);
+    for (const q of procRest) {
+      const isCarriageOrSpring =
+        params.apparatus === 'reformer' && q.verts[0]![2] >= 0.3 && q.verts[0]![0] > -0.95;
+      pushTaggedRange(
+        [q],
+        isCarriageOrSpring ? WGSL_DEFORM_TAG_CARRIAGE_X : WGSL_DEFORM_TAG_STATIC,
+      );
+    }
+  } else {
+    const asset = params.asset;
+    if (params.apparatus === 'reformer') {
+      const carriageOnly = buildDynamicApparatusQuads(asset, {
+        apparatus: 'reformer',
+        carriageX: 0,
+        footbar: 'high',
+        shader: 'studio-pbr',
+      });
+      const carriageShiftedProbe = buildDynamicApparatusQuads(asset, {
+        apparatus: 'reformer',
+        carriageX: 1,
+        footbar: 'high',
+        shader: 'studio-pbr',
+      });
+      for (let qi = 0; qi < carriageOnly.length; qi += 1) {
+        const restQ = carriageOnly[qi]!;
+        const probeQ = carriageShiftedProbe[qi];
+        const movesWithCarriage =
+          Boolean(probeQ) && Math.abs(probeQ!.verts[0]![0] - restQ.verts[0]![0] - 1) < 1e-3;
+        pushTaggedRange(
+          [restQ],
+          movesWithCarriage ? WGSL_DEFORM_TAG_CARRIAGE_X : WGSL_DEFORM_TAG_STATIC,
+        );
+      }
+      const restSprings: StudioQuadFace[] = [];
+      appendDynamicSpringCoilQuads(
+        asset.nodes.get('reformer_springs'),
+        0,
+        params.springToken,
+        restSprings,
+      );
+      // Compute rest-pose (travel = 0 -> stretchRatio = computeSpringStretchRatio(0) = 1.0) coil quads
+      pushTaggedRange(restSprings, WGSL_DEFORM_TAG_SPRING_COIL);
+    } else if (params.apparatus === 'chair') {
+      const pedalNode = asset.nodes.get('chair_pedal');
+      const pedalPivot =
+        pedalNode?.pivotMeta ??
+        asset.pivots.get('chair_pedal') ??
+        DEFAULT_APPARATUS_PIVOTS.chair_pedal!;
+      rotaryPivotX = pedalPivot.pivot[0];
+      rotaryPivotZ = pedalPivot.pivot[2];
+      rotaryRestAngleDeg = pedalPivot.restAngleDeg;
+      rotaryAxisSign = pedalPivot.axis === '-Y' ? -1 : 1;
+
+      const restChair = buildDynamicApparatusQuads(asset, {
+        apparatus: 'chair',
+        pedalDeg: rotaryRestAngleDeg,
+        shader: 'studio-pbr',
+      });
+      const rotatedChairProbe = buildDynamicApparatusQuads(asset, {
+        apparatus: 'chair',
+        pedalDeg: rotaryRestAngleDeg + 20,
+        shader: 'studio-pbr',
+      });
+      for (let qi = 0; qi < restChair.length; qi += 1) {
+        const restQ = restChair[qi]!;
+        const probeQ = rotatedChairProbe[qi];
+        const movesWithPedal =
+          Boolean(probeQ) &&
+          (Math.abs(probeQ!.verts[0]![0] - restQ.verts[0]![0]) > 1e-4 ||
+            Math.abs(probeQ!.verts[0]![2] - restQ.verts[0]![2]) > 1e-4);
+        pushTaggedRange(
+          [restQ],
+          movesWithPedal ? WGSL_DEFORM_TAG_ROTARY_PIVOT_Y : WGSL_DEFORM_TAG_STATIC,
+        );
+      }
+    } else if (params.apparatus === 'cadillac') {
+      const ptbNode = asset.nodes.get('cadillac_ptb');
+      const ptbPivot =
+        ptbNode?.pivotMeta ??
+        asset.pivots.get('cadillac_ptb') ??
+        DEFAULT_APPARATUS_PIVOTS.cadillac_ptb!;
+      rotaryPivotX = ptbPivot.pivot[0];
+      rotaryPivotZ = ptbPivot.pivot[2];
+      rotaryRestAngleDeg = ptbPivot.restAngleDeg;
+      rotaryAxisSign = ptbPivot.axis === '-Y' ? -1 : 1;
+
+      const restCad = buildDynamicApparatusQuads(asset, {
+        apparatus: 'cadillac',
+        ptbDeg: rotaryRestAngleDeg,
+        showPtb: true,
+        shader: 'studio-pbr',
+      });
+      const rotatedCadProbe = buildDynamicApparatusQuads(asset, {
+        apparatus: 'cadillac',
+        ptbDeg: rotaryRestAngleDeg + 20,
+        showPtb: true,
+        shader: 'studio-pbr',
+      });
+      for (let qi = 0; qi < restCad.length; qi += 1) {
+        const restQ = restCad[qi]!;
+        const probeQ = rotatedCadProbe[qi];
+        const movesWithPtb =
+          Boolean(probeQ) &&
+          (Math.abs(probeQ!.verts[0]![0] - restQ.verts[0]![0]) > 1e-4 ||
+            Math.abs(probeQ!.verts[0]![2] - restQ.verts[0]![2]) > 1e-4);
+        pushTaggedRange(
+          [restQ],
+          movesWithPtb ? WGSL_DEFORM_TAG_ROTARY_PIVOT_Y : WGSL_DEFORM_TAG_STATIC,
+        );
+      }
+    } else {
+      const baseApparatus: ApparatusType =
+        params.apparatus === 'spine-corrector' ? 'barrel' : params.apparatus;
+      const staticBuilt = buildDynamicApparatusQuads(asset, {
+        apparatus: baseApparatus,
+        useSpineCorrector: params.apparatus === 'spine-corrector',
+        shader: 'studio-pbr',
+      });
+      pushTaggedRange(staticBuilt, WGSL_DEFORM_TAG_STATIC);
+    }
+
+    if (params.showMannequin) {
+      const restMannequin: StudioQuadFace[] = [];
+      appendMannequinNodeQuads(
+        asset.nodes.get('mannequin_porcelain'),
+        { offsetX: 0, offsetZ: 0, pitchDeg: 0, rollDeg: 0 },
+        restMannequin,
+      );
+      pushTaggedRange(restMannequin, WGSL_DEFORM_TAG_MANNEQUIN);
+    }
+  }
+
+  const baseQuadsIn = packQuadsForSimdTessellation(taggedQuads);
+  const baseQuadMatIn = packQuadMaterialMetaForSimd(taggedQuads);
+  for (let qi = 0; qi < taggedQuads.length; qi += 1) {
+    const roleId = baseQuadMatIn[qi * 4 + 1]!;
+    const tag = deformTags[qi] ?? WGSL_DEFORM_TAG_STATIC;
+    baseQuadMatIn[qi * 4 + 1] = roleId + tag * WGSL_DEFORM_TAG_STRIDE;
+  }
+
+  const payload: StaticGpuRigComputePayload = {
+    staticRigKey,
+    baseQuadsIn,
+    baseQuadMatIn,
+    baseQuadCount: taggedQuads.length,
+    translucentQuads,
+    rotaryPivotX,
+    rotaryPivotZ,
+    rotaryRestAngleDeg,
+    rotaryAxisSign,
+  };
+
+  if (staticGpuRigPayloadCache.size >= MAX_STATIC_GPU_RIG_CACHE_SLOTS) {
+    const oldest = staticGpuRigPayloadCache.keys().next().value;
+    if (oldest !== undefined) {
+      staticGpuRigPayloadCache.delete(oldest);
+    }
+  }
+  staticGpuRigPayloadCache.set(staticRigKey, payload);
+  return payload;
+}
+
+export function resolveStaticGpuRigKinematics(params: {
+  readonly rigPayload: StaticGpuRigComputePayload;
+  readonly apparatus: AtelierMotionViewApparatus;
+  readonly travelMeters: number;
+  readonly springStretchRatio: number;
+  readonly pedalDeg: number;
+  readonly ptbDeg: number;
+  readonly mannequinPose: MannequinArticulatedPose;
+}): StudioComputeRigKinematics {
+  const baseSpringRatio = Math.max(0.25, computeSpringStretchRatio(0));
+  const relativeSpringStretch = params.springStretchRatio / baseSpringRatio;
+  const activeAngleDeg =
+    params.apparatus === 'chair'
+      ? params.pedalDeg
+      : params.apparatus === 'cadillac'
+        ? params.ptbDeg
+        : params.rigPayload.rotaryRestAngleDeg;
+  const pivotThetaRad =
+    (params.rigPayload.rotaryAxisSign *
+      (activeAngleDeg - params.rigPayload.rotaryRestAngleDeg) *
+      Math.PI) /
+    180;
+
+  return {
+    carriageTravelM: params.apparatus === 'reformer' ? params.travelMeters : 0,
+    springStretchRatio: params.apparatus === 'reformer' ? relativeSpringStretch : 1,
+    springAnchorX: ATELIER_SPRING_ANCHOR_X,
+    pivotThetaRad,
+    mannequinOffsetX: params.mannequinPose.offsetX,
+    mannequinOffsetZ: params.mannequinPose.offsetZ,
+    mannequinPitchRad: (params.mannequinPose.pitchDeg * Math.PI) / 180,
+    mannequinRollRad: (params.mannequinPose.rollDeg * Math.PI) / 180,
+    mannequinPivotX: ATELIER_MANNEQUIN_PIVOT_X,
+    mannequinPivotZ: ATELIER_MANNEQUIN_PIVOT_Z,
+    rotaryPivotX: params.rigPayload.rotaryPivotX,
+    rotaryPivotZ: params.rigPayload.rotaryPivotZ,
+  };
 }

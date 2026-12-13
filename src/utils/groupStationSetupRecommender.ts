@@ -3,11 +3,13 @@
  * spring adjustments, and supportive prop setups from longitudinal non-medical group alignment observation history.
  */
 
-import type { LayerMode } from '../types/pilates';
+import type { ApparatusType, LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
 import {
   loadGroupObservationLocalHistory,
   type GroupSessionObservationReport,
 } from './groupSessionSummaryNote';
+import { classifyExerciseMuscleChains } from './pilatesKinesiologyIntelligence';
+import { isRestStep } from './sequenceEngine';
 
 export interface StationWorkbenchSetupRecommendation {
   readonly stationId: 'station-1' | 'station-2' | 'station-3' | 'station-4';
@@ -124,5 +126,378 @@ export function buildGroupStationWorkbenchRecommendations(
     overallDeltaScore,
     stations,
     oneLineStepMemoKo: `[기구별 맞춤 레이어] ${summaryTokens}`,
+  };
+}
+
+export interface GroupStationJointReorderPlan {
+  readonly canOptimize: boolean;
+  readonly beforeApparatusSwitches: number;
+  readonly afterApparatusSwitches: number;
+  readonly beforeSpringSwitches: number;
+  readonly afterSpringSwitches: number;
+  readonly beforeTotalSwitches: number;
+  readonly afterTotalSwitches: number;
+  readonly beforeChainStreakCount: number;
+  readonly afterChainStreakCount: number;
+  readonly beforeJointScore: number;
+  readonly afterJointScore: number;
+  readonly anteriorCount: number;
+  readonly posteriorCount: number;
+  readonly unilateralCount: number;
+  readonly summaryBadgeKo: string;
+  readonly improvementHintKo: string;
+  readonly optimizedSteps: SequenceStep[];
+}
+
+type StepChainPolarity = 'anterior' | 'posterior' | 'balanced';
+
+interface EvaluatedStepMeta {
+  readonly step: SequenceStep;
+  readonly apparatus: ApparatusType | 'unknown';
+  readonly springKey: string;
+  readonly polarity: StepChainPolarity;
+  readonly anterior: boolean;
+  readonly posterior: boolean;
+  readonly unilateral: boolean;
+}
+
+function normalizeSpringSwitchKey(raw: string | undefined, apparatus: ApparatusType | 'unknown'): string {
+  if (apparatus === 'mat' || apparatus === 'barrel') return 'bodyweight';
+  const cleaned = (raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
+  return cleaned || 'default';
+}
+
+function evaluateSequenceJointCost(
+  steps: readonly SequenceStep[],
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): {
+  readonly apparatusSwitches: number;
+  readonly springSwitches: number;
+  readonly totalSwitches: number;
+  readonly chainStreakCount: number;
+  readonly anteriorCount: number;
+  readonly posteriorCount: number;
+  readonly unilateralCount: number;
+  readonly rawPenalty: number;
+  readonly jointScore: number;
+} {
+  let apparatusSwitches = 0;
+  let springSwitches = 0;
+  let chainStreakCount = 0;
+  let anteriorCount = 0;
+  let posteriorCount = 0;
+  let unilateralCount = 0;
+
+  let prevApparatus: ApparatusType | 'unknown' | null = null;
+  let prevSpringKey: string | null = null;
+  let prevPolarity: StepChainPolarity | null = null;
+
+  for (const st of steps) {
+    if (isRestStep(st)) continue;
+    const ex = exercisesById.get(st.exerciseId);
+    const apparatus: ApparatusType | 'unknown' = ex?.apparatus ?? 'unknown';
+    const springKey = normalizeSpringSwitchKey(
+      st.customSpringOverride ?? ex?.springs,
+      apparatus,
+    );
+    const chains = ex
+      ? classifyExerciseMuscleChains(ex)
+      : { anterior: false, posterior: false, unilateral: false };
+    if (chains.anterior) anteriorCount += 1;
+    if (chains.posterior) posteriorCount += 1;
+    if (chains.unilateral || st.sideMode) unilateralCount += 1;
+
+    const polarity: StepChainPolarity =
+      chains.anterior && !chains.posterior
+        ? 'anterior'
+        : chains.posterior && !chains.anterior
+          ? 'posterior'
+          : 'balanced';
+
+    if (prevApparatus !== null) {
+      if (apparatus !== prevApparatus) {
+        apparatusSwitches += 1;
+      } else if (prevSpringKey !== null && springKey !== prevSpringKey) {
+        springSwitches += 1;
+      }
+    }
+    if (
+      prevPolarity !== null &&
+      polarity !== 'balanced' &&
+      polarity === prevPolarity
+    ) {
+      chainStreakCount += 1;
+    }
+
+    prevApparatus = apparatus;
+    prevSpringKey = springKey;
+    prevPolarity = polarity;
+  }
+
+  const totalSwitches = apparatusSwitches + springSwitches;
+  const rawPenalty = apparatusSwitches * 16 + springSwitches * 11 + chainStreakCount * 9;
+  const chainRatioPenalty = Math.abs(anteriorCount - posteriorCount) * 2;
+  const jointScore = Math.max(18, Math.min(100, Math.round(100 - rawPenalty - chainRatioPenalty)));
+
+  return {
+    apparatusSwitches,
+    springSwitches,
+    totalSwitches,
+    chainStreakCount,
+    anteriorCount,
+    posteriorCount,
+    unilateralCount,
+    rawPenalty,
+    jointScore,
+  };
+}
+
+function isMovableMainStep(
+  step: SequenceStep,
+  index: number,
+  totalLen: number,
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): boolean {
+  if (isRestStep(step)) return false;
+  if (step.locked) return false;
+  if (step.classSection === 'preparation' || step.classSection === 'cooldown') return false;
+  const ex = exercisesById.get(step.exerciseId);
+  if (index === 0 && ex?.blockCategory === 'warmup') return false;
+  if (index === totalLen - 1 && ex?.blockCategory === 'cooldown') return false;
+  if (step.blockCategory === 'warmup' || step.blockCategory === 'cooldown') return false;
+  return true;
+}
+
+function buildStepMeta(
+  step: SequenceStep,
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): EvaluatedStepMeta {
+  const ex = exercisesById.get(step.exerciseId);
+  const apparatus: ApparatusType | 'unknown' = ex?.apparatus ?? 'unknown';
+  const springKey = normalizeSpringSwitchKey(step.customSpringOverride ?? ex?.springs, apparatus);
+  const chains = ex
+    ? classifyExerciseMuscleChains(ex)
+    : { anterior: false, posterior: false, unilateral: false };
+  const polarity: StepChainPolarity =
+    chains.anterior && !chains.posterior
+      ? 'anterior'
+      : chains.posterior && !chains.anterior
+        ? 'posterior'
+        : 'balanced';
+  return {
+    step,
+    apparatus,
+    springKey,
+    polarity,
+    anterior: chains.anterior,
+    posterior: chains.posterior,
+    unilateral: chains.unilateral || Boolean(step.sideMode),
+  };
+}
+
+function reorderLargeSegmentDeterministically(
+  segment: readonly EvaluatedStepMeta[],
+  leftAnchor: EvaluatedStepMeta | null,
+  rightAnchor: EvaluatedStepMeta | null,
+): SequenceStep[] {
+  const groups = new Map<string, EvaluatedStepMeta[]>();
+  for (const item of segment) {
+    const key = `${item.apparatus}::${item.springKey}`;
+    const bucket = groups.get(key);
+    if (bucket) bucket.push(item);
+    else groups.set(key, [item]);
+  }
+
+  const leftKey = leftAnchor ? `${leftAnchor.apparatus}::${leftAnchor.springKey}` : null;
+  const rightKey = rightAnchor ? `${rightAnchor.apparatus}::${rightAnchor.springKey}` : null;
+  const orderedKeys = [...groups.keys()].sort((a, b) => {
+    if (a === leftKey && b !== leftKey) return -1;
+    if (b === leftKey && a !== leftKey) return 1;
+    if (a === rightKey && b !== rightKey) return 1;
+    if (b === rightKey && a !== rightKey) return -1;
+    const appA = a.split('::')[0]!;
+    const appB = b.split('::')[0]!;
+    if (leftAnchor && appA === leftAnchor.apparatus && appB !== leftAnchor.apparatus) return -1;
+    if (leftAnchor && appB === leftAnchor.apparatus && appA !== leftAnchor.apparatus) return 1;
+    return a.localeCompare(b);
+  });
+
+  const out: SequenceStep[] = [];
+  let lastPolarity: StepChainPolarity | null = leftAnchor?.polarity ?? null;
+  for (const key of orderedKeys) {
+    const pool = [...(groups.get(key) ?? [])];
+    while (pool.length > 0) {
+      let pickIdx = 0;
+      if (lastPolarity === 'anterior') {
+        const opp = pool.findIndex((m) => m.polarity === 'posterior');
+        const bal = pool.findIndex((m) => m.polarity === 'balanced');
+        if (opp >= 0) pickIdx = opp;
+        else if (bal >= 0) pickIdx = bal;
+      } else if (lastPolarity === 'posterior') {
+        const opp = pool.findIndex((m) => m.polarity === 'anterior');
+        const bal = pool.findIndex((m) => m.polarity === 'balanced');
+        if (opp >= 0) pickIdx = opp;
+        else if (bal >= 0) pickIdx = bal;
+      }
+      const chosen = pool.splice(pickIdx, 1)[0]!;
+      out.push(chosen.step);
+      lastPolarity = chosen.polarity;
+    }
+  }
+  return out;
+}
+
+/**
+ * Simultaneously optimizes inter-apparatus & spring transition counts AND anterior/posterior
+ * muscle-chain alternation across movable Main-section steps for multi-station group classes,
+ * preserving Warm-up head, Cool-down tail, locked steps, and rest slots.
+ */
+export function optimizeGroupStationChainAndSpringOrder(params: {
+  readonly steps: readonly SequenceStep[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+}): GroupStationJointReorderPlan {
+  const { steps, exercisesById } = params;
+  const before = evaluateSequenceJointCost(steps, exercisesById);
+
+  const working: SequenceStep[] = [...steps];
+  let idx = 0;
+  while (idx < working.length) {
+    if (!isMovableMainStep(working[idx]!, idx, working.length, exercisesById)) {
+      idx += 1;
+      continue;
+    }
+    let end = idx + 1;
+    while (
+      end < working.length &&
+      isMovableMainStep(working[end]!, end, working.length, exercisesById)
+    ) {
+      end += 1;
+    }
+    const segLen = end - idx;
+    if (segLen >= 2) {
+      const segmentMeta = working.slice(idx, end).map((st) => buildStepMeta(st, exercisesById));
+      let leftAnchor: EvaluatedStepMeta | null = null;
+      for (let li = idx - 1; li >= 0; li -= 1) {
+        if (!isRestStep(working[li]!)) {
+          leftAnchor = buildStepMeta(working[li]!, exercisesById);
+          break;
+        }
+      }
+      let rightAnchor: EvaluatedStepMeta | null = null;
+      for (let ri = end; ri < working.length; ri += 1) {
+        if (!isRestStep(working[ri]!)) {
+          rightAnchor = buildStepMeta(working[ri]!, exercisesById);
+          break;
+        }
+      }
+
+      if (segLen <= 7) {
+        // Exact branch-and-bound permutation solver over hardware switches + chain streak penalty
+        let bestOrder: SequenceStep[] = segmentMeta.map((m) => m.step);
+        let bestCost = Number.POSITIVE_INFINITY;
+        const used = new Array<boolean>(segLen).fill(false);
+        const picked = new Array<EvaluatedStepMeta>(segLen);
+
+        const pairCost = (a: EvaluatedStepMeta, b: EvaluatedStepMeta): number => {
+          let c = 0;
+          if (a.apparatus !== b.apparatus) c += 160;
+          else if (a.springKey !== b.springKey) c += 110;
+          if (a.polarity !== 'balanced' && a.polarity === b.polarity) c += 85;
+          return c;
+        };
+
+        // Seed with current order cost so ties preserve author step stability
+        let currentOrderCost = 0;
+        if (leftAnchor) currentOrderCost += pairCost(leftAnchor, segmentMeta[0]!);
+        for (let k = 0; k < segLen - 1; k += 1) {
+          currentOrderCost += pairCost(segmentMeta[k]!, segmentMeta[k + 1]!);
+        }
+        if (rightAnchor) currentOrderCost += pairCost(segmentMeta[segLen - 1]!, rightAnchor);
+        bestCost = currentOrderCost;
+
+        const dfs = (depth: number, runningCost: number) => {
+          if (runningCost >= bestCost) return;
+          if (depth === segLen) {
+            const total = runningCost + (rightAnchor ? pairCost(picked[segLen - 1]!, rightAnchor) : 0);
+            if (total < bestCost) {
+              bestCost = total;
+              bestOrder = picked.map((m) => m.step);
+            }
+            return;
+          }
+          for (let i = 0; i < segLen; i += 1) {
+            if (used[i]) continue;
+            const cand = segmentMeta[i]!;
+            const stepAdd =
+              depth === 0
+                ? leftAnchor
+                  ? pairCost(leftAnchor, cand)
+                  : 0
+                : pairCost(picked[depth - 1]!, cand);
+            used[i] = true;
+            picked[depth] = cand;
+            dfs(depth + 1, runningCost + stepAdd);
+            used[i] = false;
+          }
+        };
+
+        dfs(0, 0);
+        for (let k = 0; k < segLen; k += 1) {
+          working[idx + k] = bestOrder[k]!;
+        }
+      } else {
+        const heuristic = reorderLargeSegmentDeterministically(segmentMeta, leftAnchor, rightAnchor);
+        for (let k = 0; k < segLen; k += 1) {
+          working[idx + k] = heuristic[k]!;
+        }
+      }
+    }
+    idx = end;
+  }
+
+  const renumbered = working.map((st, i) => ({ ...st, order: i + 1 }));
+  const after = evaluateSequenceJointCost(renumbered, exercisesById);
+  const orderChanged = renumbered.some((st, i) => st.stepId !== steps[i]?.stepId);
+  const paretoImproved =
+    orderChanged &&
+    after.totalSwitches <= before.totalSwitches &&
+    (after.totalSwitches < before.totalSwitches ||
+      after.chainStreakCount < before.chainStreakCount);
+
+  const finalSteps = paretoImproved ? renumbered : steps.map((st, i) => ({ ...st, order: i + 1 }));
+  const finalEval = paretoImproved ? after : before;
+
+  const switchDelta = before.totalSwitches - finalEval.totalSwitches;
+  const streakDelta = before.chainStreakCount - finalEval.chainStreakCount;
+  const hintParts: string[] = [];
+  if (switchDelta > 0) {
+    hintParts.push(`기구·스프링 전환 -${switchDelta}회`);
+  }
+  if (streakDelta > 0) {
+    hintParts.push(`전후면 연속 편중 -${streakDelta}구간`);
+  }
+  const improvementHintKo =
+    hintParts.length > 0 ? hintParts.join(' · ') : '현재 스테이션 전환·전후면 교차 흐름 최적';
+
+  return {
+    canOptimize: paretoImproved,
+    beforeApparatusSwitches: before.apparatusSwitches,
+    afterApparatusSwitches: finalEval.apparatusSwitches,
+    beforeSpringSwitches: before.springSwitches,
+    afterSpringSwitches: finalEval.springSwitches,
+    beforeTotalSwitches: before.totalSwitches,
+    afterTotalSwitches: finalEval.totalSwitches,
+    beforeChainStreakCount: before.chainStreakCount,
+    afterChainStreakCount: finalEval.chainStreakCount,
+    beforeJointScore: before.jointScore,
+    afterJointScore: finalEval.jointScore,
+    anteriorCount: before.anteriorCount,
+    posteriorCount: before.posteriorCount,
+    unilateralCount: before.unilateralCount,
+    summaryBadgeKo: paretoImproved
+      ? `전면 ${before.anteriorCount} · 후면 ${before.posteriorCount} · 전환 ${before.totalSwitches}→${finalEval.totalSwitches}회`
+      : `전면 ${before.anteriorCount} · 후면 ${before.posteriorCount} · 전환 ${before.totalSwitches}회`,
+    improvementHintKo,
+    optimizedSteps: finalSteps,
   };
 }

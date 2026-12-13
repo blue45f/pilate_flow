@@ -17,6 +17,10 @@ import {
   STUDIO_3D_WGSL_SHADER,
   STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER,
   Studio3DWebGPURenderer,
+  WGSL_DEFORM_TAG_CARRIAGE_X,
+  WGSL_DEFORM_TAG_MANNEQUIN,
+  WGSL_DEFORM_TAG_SPRING_COIL,
+  WGSL_DEFORM_TAG_STRIDE,
   type MinimalGPUDeviceLostInfo,
   type MinimalNavigatorGPU,
 } from './studio3dWebgpuRenderer';
@@ -734,6 +738,159 @@ describe('Priority-1 WebGPU -> Priority-2 WebGL2 -> Priority-3 Canvas2D Studio 3
       expect(normLen).toBeGreaterThan(0.99);
       expect(normLen).toBeLessThan(1.01);
     }
+
+    renderer!.dispose();
+  });
+
+  it('deforms reformer carriage, spring coils, and articulated mannequin inside WGSL @compute while uploading static rig buffers only once across 30 animation frames', async () => {
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain('carriageTravelM: f32');
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain('springStretchRatio: f32');
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain('mannequinPitchRad: f32');
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain('fn readDeformedCorner');
+
+    const {
+      buildStaticGpuRigComputePayload,
+      clearStaticGpuRigCacheForTests,
+      resolveStaticGpuRigKinematics,
+      buildContactSoftShadowFloorQuad,
+    } = await import('./atelierGlbViewportGeometry');
+    const { parseApparatusDynamicGlb } = await import('./apparatusDynamicGlbLoader');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+
+    clearStaticGpuRigCacheForTests();
+    const glbBytes = fs.readFileSync(
+      path.resolve(__dirname, '../../public/models/atelier/pilates_atelier_apparatus_suite.glb'),
+    );
+    const glbAsset = parseApparatusDynamicGlb(
+      glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength),
+    );
+
+    const rigPayload = buildStaticGpuRigComputePayload({
+      asset: glbAsset,
+      apparatus: 'reformer',
+      springToken: '2R',
+      showMannequin: true,
+    });
+    expect(rigPayload.baseQuadCount).toBeGreaterThan(20);
+
+    // Confirm deform tags (carriage = 1, spring coil = 2, mannequin = 3) are encoded in mat.y
+    const seenTags = new Set<number>();
+    for (let qi = 0; qi < rigPayload.baseQuadCount; qi += 1) {
+      const rawRole = rigPayload.baseQuadMatIn[qi * 4 + 1]!;
+      seenTags.add(Math.floor(rawRole / WGSL_DEFORM_TAG_STRIDE));
+    }
+    expect(seenTags.has(WGSL_DEFORM_TAG_CARRIAGE_X)).toBe(true);
+    expect(seenTags.has(WGSL_DEFORM_TAG_SPRING_COIL)).toBe(true);
+    expect(seenTags.has(WGSL_DEFORM_TAG_MANNEQUIN)).toBe(true);
+
+    const webgpuHarness = createMockWebGPUHarness();
+    const renderer = await Studio3DWebGPURenderer.create({
+      targetCanvas: webgpuHarness.canvas,
+      gpu: webgpuHarness.gpu,
+    });
+    expect(renderer).not.toBeNull();
+
+    const floorShadow = buildContactSoftShadowFloorQuad('reformer');
+    const camera = {
+      camPos: [0, -2.4, 1.3] as const,
+      camFwd: [0, 0.92, -0.39] as const,
+      camRight: [1, 0, 0] as const,
+      camUp: [0, 0.39, 0.92] as const,
+      focal: 540,
+      width: 560,
+      height: 292,
+      dpr: 2,
+    };
+
+    // Animate 30 carriage + spring + mannequin frames: static rig storage buffers upload ONLY on frame 0!
+    for (let frame = 0; frame < 30; frame += 1) {
+      const t = frame / 29;
+      const travelMeters = 0.44 * t;
+      const kinematics = resolveStaticGpuRigKinematics({
+        rigPayload,
+        apparatus: 'reformer',
+        travelMeters,
+        springStretchRatio: 1 + 0.85 * t,
+        pedalDeg: 0,
+        ptbDeg: 0,
+        mannequinPose: {
+          offsetX: travelMeters,
+          offsetZ: 0.03 * Math.sin(t * Math.PI),
+          pitchDeg: 18 * t,
+          rollDeg: 6 * t,
+        },
+      });
+      const res = renderer!.render({
+        quads: [floorShadow],
+        computeBaseQuadsIn: rigPayload.baseQuadsIn,
+        computeBaseQuadMatIn: rigPayload.baseQuadMatIn,
+        computeBaseQuadCount: rigPayload.baseQuadCount,
+        computeStaticRigKey: rigPayload.staticRigKey,
+        computeKinematics: kinematics,
+        computeCurvatureStrength: 0.76,
+        computeAoIntensity: 0.52,
+        camera,
+        keyDir: [0.44, -0.38, 0.81],
+        fillDir: [-0.52, 0.42, 0.74],
+        shader: 'studio-ultra-aniso-pbr',
+      });
+      expect(res.ok).toBe(true);
+    }
+
+    expect(renderer!.getComputeStaticRigStats()).toEqual({
+      uploads: 1,
+      reusedFrames: 29,
+      activeKey: rigPayload.staticRigKey,
+    });
+    expect(webgpuHarness.encoder.beginComputePass).toHaveBeenCalledTimes(30);
+
+    // Verify deformed vertex displacement & clean unpacked material roleId (0..10) between rest and extended carriage
+    const restVerts = evaluateWgslComputeTessellationCpuReference({
+      baseQuadsIn: rigPayload.baseQuadsIn,
+      baseQuadMatIn: rigPayload.baseQuadMatIn,
+      baseQuadCount: rigPayload.baseQuadCount,
+      kinematics: resolveStaticGpuRigKinematics({
+        rigPayload,
+        apparatus: 'reformer',
+        travelMeters: 0,
+        springStretchRatio: 1,
+        pedalDeg: 0,
+        ptbDeg: 0,
+        mannequinPose: { offsetX: 0, offsetZ: 0, pitchDeg: 0, rollDeg: 0 },
+      }),
+    });
+    const movedVerts = evaluateWgslComputeTessellationCpuReference({
+      baseQuadsIn: rigPayload.baseQuadsIn,
+      baseQuadMatIn: rigPayload.baseQuadMatIn,
+      baseQuadCount: rigPayload.baseQuadCount,
+      kinematics: resolveStaticGpuRigKinematics({
+        rigPayload,
+        apparatus: 'reformer',
+        travelMeters: 0.42,
+        springStretchRatio: 1.78,
+        pedalDeg: 0,
+        ptbDeg: 0,
+        mannequinPose: { offsetX: 0.42, offsetZ: 0.04, pitchDeg: 22, rollDeg: 8 },
+      }),
+    });
+
+    let displacedVertices = 0;
+    let minRole = Number.POSITIVE_INFINITY;
+    let maxRole = Number.NEGATIVE_INFINITY;
+    const totalVerts = rigPayload.baseQuadCount * 24;
+    for (let v = 0; v < totalVerts; v += 1) {
+      const base = v * FLOATS_PER_VERTEX;
+      const unpackedRole = movedVerts[base + 10]!;
+      if (unpackedRole < minRole) minRole = unpackedRole;
+      if (unpackedRole > maxRole) maxRole = unpackedRole;
+      if (Math.abs(movedVerts[base]! - restVerts[base]!) > 0.05) {
+        displacedVertices += 1;
+      }
+    }
+    expect(minRole).toBeGreaterThanOrEqual(0);
+    expect(maxRole).toBeLessThanOrEqual(10);
+    expect(displacedVertices).toBeGreaterThan(40);
 
     renderer!.dispose();
   });

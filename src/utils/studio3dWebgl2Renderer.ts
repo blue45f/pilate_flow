@@ -77,6 +77,21 @@ export type StudioGpuUploadMode =
   | 'direct-packed-quads'
   | 'welded-quads';
 
+export interface StudioComputeRigKinematics {
+  readonly carriageTravelM?: number;
+  readonly springStretchRatio?: number;
+  readonly springAnchorX?: number;
+  readonly pivotThetaRad?: number;
+  readonly mannequinOffsetX?: number;
+  readonly mannequinOffsetZ?: number;
+  readonly mannequinPitchRad?: number;
+  readonly mannequinRollRad?: number;
+  readonly mannequinPivotX?: number;
+  readonly mannequinPivotZ?: number;
+  readonly rotaryPivotX?: number;
+  readonly rotaryPivotZ?: number;
+}
+
 export interface StudioWebGLRenderParams {
   readonly quads: readonly StudioQuadFace[];
   readonly physicalLines?: readonly StudioRibbonLine[];
@@ -90,6 +105,8 @@ export interface StudioWebGLRenderParams {
   readonly computeBaseQuadCount?: number;
   readonly computeCurvatureStrength?: number;
   readonly computeAoIntensity?: number;
+  readonly computeStaticRigKey?: string;
+  readonly computeKinematics?: StudioComputeRigKinematics;
   /**
    * Zero-copy pre-assembled 16-float-stride (`64` B/vertex) hardware VBO stream
    * transferred from `atelierComputeWorker` (`gpuOpaqueVerticesOut`). Uploaded straight

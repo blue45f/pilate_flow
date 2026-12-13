@@ -23,7 +23,10 @@ import {
   formatRehearsalTimestampMMSS,
   resolveNextRehearsalFrameIndex,
 } from '../utils/sequenceGlbRehearsalEngine';
-import { buildGroupStationWorkbenchRecommendations } from '../utils/groupStationSetupRecommender';
+import {
+  buildGroupStationWorkbenchRecommendations,
+  optimizeGroupStationChainAndSpringOrder,
+} from '../utils/groupStationSetupRecommender';
 import {
   CONSOLIDATED_SETTINGS_SECTIONS,
   PRIMARY_INSTRUCTOR_SURFACES,
@@ -2610,6 +2613,176 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
       expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
         skewedSteps.map((st) => st.stepId),
+      );
+    } finally {
+      usePilatesStore.setState({
+        activeSteps: prevActiveSteps,
+        undoStack: prevUndoStack,
+      });
+    }
+  });
+
+  it('simultaneously optimizes anterior/posterior chain alternation and inter-apparatus spring transitions in 1 tap from GroupStationWorkbenchSetupCard with single-step Undo', async () => {
+    const fullCatalog = usePilatesStore.getState().exercises;
+    const refAnt = fullCatalog.find((ex) => {
+      if (ex.apparatus !== 'reformer' || ex.blockCategory === 'warmup' || ex.blockCategory === 'cooldown') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.anterior && !c.posterior;
+    })!;
+    const refPost = fullCatalog.find((ex) => {
+      if (
+        ex.apparatus !== 'reformer' ||
+        ex.blockCategory === 'warmup' ||
+        ex.blockCategory === 'cooldown' ||
+        ex.springs !== refAnt.springs
+      )
+        return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.posterior && !c.anterior;
+    }) ?? fullCatalog.find((ex) => {
+      if (ex.apparatus !== 'reformer' || ex.blockCategory === 'warmup' || ex.blockCategory === 'cooldown') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.posterior && !c.anterior;
+    })!;
+    const chairAnt = fullCatalog.find((ex) => {
+      if (ex.apparatus !== 'chair' || ex.blockCategory === 'warmup' || ex.blockCategory === 'cooldown') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.anterior && !c.posterior;
+    })!;
+    const chairPost = fullCatalog.find((ex) => {
+      if (ex.apparatus !== 'chair' || ex.blockCategory === 'warmup' || ex.blockCategory === 'cooldown') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.posterior && !c.anterior;
+    })!;
+    const warmRef = fullCatalog.find((ex) => ex.apparatus === 'reformer' && ex.blockCategory === 'warmup')!;
+    const coolChair = fullCatalog.find((ex) => ex.apparatus === 'chair' && ex.blockCategory === 'cooldown') ??
+      fullCatalog.find((ex) => ex.blockCategory === 'cooldown')!;
+
+    // Deliberately ping-pong apparatus (reformer -> chair -> reformer -> chair) AND stack Anterior back-to-back then Posterior back-to-back
+    const pingPongSteps: SequenceStep[] = [
+      {
+        stepId: 'gs-warm-0',
+        order: 1,
+        exerciseId: warmRef.id,
+        blockCategory: 'warmup',
+        classSection: 'preparation',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'gs-main-ref-ant',
+        order: 2,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 9,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'gs-main-chair-ant',
+        order: 3,
+        exerciseId: chairAnt.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 9,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R',
+      },
+      {
+        stepId: 'gs-main-ref-post',
+        order: 4,
+        exerciseId: refPost.id,
+        blockCategory: 'lower-body',
+        classSection: 'main',
+        durationMin: 9,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'gs-main-chair-post',
+        order: 5,
+        exerciseId: chairPost.id,
+        blockCategory: 'lower-body',
+        classSection: 'main',
+        durationMin: 9,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R',
+      },
+      {
+        stepId: 'gs-cool-5',
+        order: 6,
+        exerciseId: coolChair.id,
+        blockCategory: 'cooldown',
+        classSection: 'cooldown',
+        durationMin: 8,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R',
+      },
+    ];
+
+    const fullMap = new Map(fullCatalog.map((ex) => [ex.id, ex]));
+    const plan = optimizeGroupStationChainAndSpringOrder({
+      steps: pingPongSteps,
+      exercisesById: fullMap,
+    });
+    expect(plan.canOptimize).toBe(true);
+    expect(plan.afterTotalSwitches).toBeLessThan(plan.beforeTotalSwitches);
+    expect(plan.afterChainStreakCount).toBeLessThanOrEqual(plan.beforeChainStreakCount);
+    expect(plan.afterJointScore).toBeGreaterThan(plan.beforeJointScore);
+    expect(plan.optimizedSteps[0]?.stepId).toBe('gs-warm-0');
+    expect(plan.optimizedSteps.at(-1)?.stepId).toBe('gs-cool-5');
+
+    const prevActiveSteps = usePilatesStore.getState().activeSteps;
+    const prevUndoStack = usePilatesStore.getState().undoStack;
+    usePilatesStore.setState({
+      activeSteps: pingPongSteps,
+      ownedEquipment: ['reformer', 'chair', 'mat'],
+      undoStack: [],
+      redoStack: [],
+    });
+
+    try {
+      render(
+        <SequenceStudioWorkbench
+          onOpenYouTubePreview={() => {}}
+          onOpenClipper={() => {}}
+          onOpenLogModal={() => {}}
+          onOpenInventory={() => {}}
+          onStartClass={() => {}}
+        />,
+      );
+
+      const jointPill = await screen.findByTestId('group-station-joint-balance-pill');
+      expect(jointPill.getAttribute('data-can-optimize')).toBe('true');
+
+      const reorderBtn = await screen.findByTestId('group-station-joint-reorder-btn');
+      expect(reorderBtn).toHaveTextContent('체인·스프링 동시 1탭 재배치');
+      expect(Number(reorderBtn.getAttribute('data-switch-delta'))).toBeGreaterThan(0);
+
+      act(() => {
+        fireEvent.click(reorderBtn);
+      });
+
+      const reordered = usePilatesStore.getState().activeSteps;
+      expect(reordered).toHaveLength(pingPongSteps.length);
+      expect(reordered[0]?.stepId).toBe('gs-warm-0');
+      expect(reordered.at(-1)?.stepId).toBe('gs-cool-5');
+
+      const afterPlan = optimizeGroupStationChainAndSpringOrder({
+        steps: reordered,
+        exercisesById: fullMap,
+      });
+      expect(afterPlan.beforeTotalSwitches).toBe(plan.afterTotalSwitches);
+      expect(afterPlan.canOptimize).toBe(false);
+
+      // Single Undo restores exact original 6-step ping-pong order
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: '마지막 편집 되돌리기' }));
+      });
+      expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
+        pingPongSteps.map((st) => st.stepId),
       );
     } finally {
       usePilatesStore.setState({

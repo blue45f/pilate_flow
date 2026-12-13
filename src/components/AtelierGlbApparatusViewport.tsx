@@ -38,10 +38,12 @@ import {
   buildContactSoftShadowFloorQuad,
   buildFallbackProceduralQuads,
   buildRotatedPivotBuffers,
+  buildStaticGpuRigComputePayload,
   buildStretchedSpringPositions,
   computeManualMannequinPose,
   packQuadMaterialMetaForSimd,
   packQuadsForSimdTessellation,
+  resolveStaticGpuRigKinematics,
   unpackSimdTessellatedQuads,
   type MannequinArticulatedPose,
 } from '../utils/atelierGlbViewportGeometry';
@@ -760,7 +762,51 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     return '3D 스키매틱 프리뷰';
   }, [activeAsset, gpuBackendTier, resolvedThree, ultraQualityBoost]);
 
+  const gpuComputeRigActive =
+    ultraQualityBoost && gpuBackendTier === 'webgpu' && webgpuHasCompute && !resolvedThree;
+
+  const staticGpuRigPayload = useMemo(
+    () =>
+      gpuComputeRigActive
+        ? buildStaticGpuRigComputePayload({
+            asset: activeAsset,
+            apparatus: activeApparatus,
+            springToken: activeSpringToken,
+            showMannequin,
+          })
+        : null,
+    [activeApparatus, activeAsset, activeSpringToken, gpuComputeRigActive, showMannequin],
+  );
+
+  const computeKinematics = useMemo(
+    () =>
+      staticGpuRigPayload
+        ? resolveStaticGpuRigKinematics({
+            rigPayload: staticGpuRigPayload,
+            apparatus: activeApparatus,
+            travelMeters,
+            springStretchRatio,
+            pedalDeg: effectivePedalDeg,
+            ptbDeg: effectivePtbDeg,
+            mannequinPose,
+          })
+        : undefined,
+    [
+      activeApparatus,
+      effectivePedalDeg,
+      effectivePtbDeg,
+      mannequinPose,
+      springStretchRatio,
+      staticGpuRigPayload,
+      travelMeters,
+    ],
+  );
+
   const quads = useMemo(() => {
+    if (staticGpuRigPayload) {
+      // Zero CPU per-frame vertex recalculation: carriage, spring coil & mannequin deform in WGSL @compute
+      return staticGpuRigPayload.translucentQuads;
+    }
     if (!activeAsset) {
       return buildFallbackProceduralQuads(
         activeApparatus,
@@ -804,6 +850,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     effectivePtbDeg,
     mannequinPose,
     showMannequin,
+    staticGpuRigPayload,
     travelMeters,
   ]);
 
@@ -834,6 +881,23 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   );
 
   const tessellatedMeshState = useMemo(() => {
+    if (staticGpuRigPayload && staticGpuRigPayload.baseQuadCount > 0) {
+      return {
+        cacheSource: 'gpu-compute' as const,
+        uploadPath: 'wgsl-compute-tessellation' as const,
+        tessellatedQuadCount: staticGpuRigPayload.baseQuadCount * 4,
+        prepackedOpaqueVertices: undefined,
+        prepackedOpaqueVertexCount: 0,
+        prepackedOpaqueTriangles: 0,
+        packedTessellatedQuads: undefined,
+        packedTessellatedQuadCount: 0,
+        packedSourceQuadMeta: undefined,
+        computeBaseQuadsIn: staticGpuRigPayload.baseQuadsIn,
+        computeBaseQuadMatIn: staticGpuRigPayload.baseQuadMatIn,
+        computeBaseQuadCount: staticGpuRigPayload.baseQuadCount,
+        computeStaticRigKey: staticGpuRigPayload.staticRigKey,
+      };
+    }
     if (!ultraQualityBoost || quads.length === 0) {
       return {
         cacheSource: 'bypass' as const,
@@ -848,26 +912,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         computeBaseQuadsIn: undefined,
         computeBaseQuadMatIn: undefined,
         computeBaseQuadCount: 0,
+        computeStaticRigKey: undefined,
       };
-    }
-    if (gpuBackendTier === 'webgpu' && webgpuHasCompute) {
-      const opaqueBaseQuads = quads.filter((q) => q.alpha >= 0.995);
-      if (opaqueBaseQuads.length > 0) {
-        return {
-          cacheSource: 'gpu-compute' as const,
-          uploadPath: 'wgsl-compute-tessellation' as const,
-          tessellatedQuadCount: opaqueBaseQuads.length * 4,
-          prepackedOpaqueVertices: undefined,
-          prepackedOpaqueVertexCount: 0,
-          prepackedOpaqueTriangles: 0,
-          packedTessellatedQuads: undefined,
-          packedTessellatedQuadCount: 0,
-          packedSourceQuadMeta: undefined,
-          computeBaseQuadsIn: packQuadsForSimdTessellation(opaqueBaseQuads),
-          computeBaseQuadMatIn: packQuadMaterialMetaForSimd(opaqueBaseQuads),
-          computeBaseQuadCount: opaqueBaseQuads.length,
-        };
-      }
     }
     const prefetched = getCachedPrefetchedTessellation(meshCacheKey);
     if (prefetched && prefetched.outQuadCount === quads.length * 4) {
@@ -885,6 +931,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           computeBaseQuadsIn: undefined,
           computeBaseQuadMatIn: undefined,
           computeBaseQuadCount: 0,
+          computeStaticRigKey: undefined,
         };
       }
       return {
@@ -900,6 +947,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         computeBaseQuadsIn: undefined,
         computeBaseQuadMatIn: undefined,
         computeBaseQuadCount: 0,
+        computeStaticRigKey: undefined,
       };
     }
     const packedIn = packQuadsForSimdTessellation(quads);
@@ -932,6 +980,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         computeBaseQuadsIn: undefined,
         computeBaseQuadMatIn: undefined,
         computeBaseQuadCount: 0,
+        computeStaticRigKey: undefined,
       };
     }
     return {
@@ -947,8 +996,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       computeBaseQuadsIn: undefined,
       computeBaseQuadMatIn: undefined,
       computeBaseQuadCount: 0,
+      computeStaticRigKey: undefined,
     };
-  }, [gpuBackendTier, meshCacheKey, quads, ultraQualityBoost, webgpuHasCompute]);
+  }, [meshCacheKey, quads, staticGpuRigPayload, ultraQualityBoost]);
 
   const gpuAuxQuads = useMemo(() => {
     if (tessellatedMeshState.uploadPath === 'standard-quads') {
@@ -1122,6 +1172,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         computeBaseQuadsIn: tessellatedMeshState.computeBaseQuadsIn,
         computeBaseQuadMatIn: tessellatedMeshState.computeBaseQuadMatIn,
         computeBaseQuadCount: tessellatedMeshState.computeBaseQuadCount,
+        computeStaticRigKey: tessellatedMeshState.computeStaticRigKey,
+        computeKinematics,
         computeCurvatureStrength: 0.76,
         computeAoIntensity: 0.52,
         prepackedOpaqueVertices: tessellatedMeshState.prepackedOpaqueVertices,
@@ -1165,6 +1217,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     activeAsset,
     activeShaderMode,
     compact,
+    computeKinematics,
     effectivePedalDeg,
     effectivePtbDeg,
     gpuAuxQuads,
@@ -1289,6 +1342,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       data-contact-shadow={ultraQualityBoost ? 'wgsl-soft-umbra-penumbra' : 'ambient-ao'}
       data-prefetch-cache={tessellatedMeshState.cacheSource}
       data-gpu-upload-path={tessellatedMeshState.uploadPath}
+      data-gpu-deform-mode={staticGpuRigPayload ? 'wgsl-compute-rig' : 'cpu-rig'}
       data-tessellated-quads={String(tessellatedMeshState.tessellatedQuadCount)}
       aria-label="아틀리에 3D 기구 GLB 인터랙티브 회전 관찰 뷰포트"
       style={{

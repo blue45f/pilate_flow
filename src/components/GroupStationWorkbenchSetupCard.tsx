@@ -1,24 +1,32 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Copy, Sliders } from 'lucide-react';
+import { ArrowUpDown, Check, Copy, Sliders } from 'lucide-react';
 import {
   buildGroupStationWorkbenchRecommendations,
+  optimizeGroupStationChainAndSpringOrder,
+  type GroupStationJointReorderPlan,
   type GroupWorkbenchSetupBundle,
 } from '../utils/groupStationSetupRecommender';
 import type { GroupSessionObservationReport } from '../utils/groupSessionSummaryNote';
 import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
-import type { LayerMode } from '../types/pilates';
+import type { LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
 
 export interface GroupStationWorkbenchSetupCardProps {
   readonly customReports?: readonly GroupSessionObservationReport[];
+  readonly activeSteps?: readonly SequenceStep[];
+  readonly exercisesById?: ReadonlyMap<string, PilatesExercise>;
   readonly onApplyRecommendedLayerToActiveSteps?: (
     dominantLayer: LayerMode,
     oneLineMemoKo: string,
   ) => void;
+  readonly onApplyJointChainSpringReorder?: (plan: GroupStationJointReorderPlan) => void;
 }
 
 export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetupCardProps> = ({
   customReports,
+  activeSteps,
+  exercisesById,
   onApplyRecommendedLayerToActiveSteps,
+  onApplyJointChainSpringReorder,
 }) => {
   const [feedbackKo, setFeedbackKo] = useState<string | null>(null);
 
@@ -26,6 +34,14 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
     () => buildGroupStationWorkbenchRecommendations(customReports),
     [customReports],
   );
+
+  const jointReorderPlan: GroupStationJointReorderPlan | null = useMemo(() => {
+    if (!activeSteps || !exercisesById || activeSteps.length < 2) return null;
+    return optimizeGroupStationChainAndSpringOrder({
+      steps: activeSteps,
+      exercisesById,
+    });
+  }, [activeSteps, exercisesById]);
 
   const dominantLayer: LayerMode = useMemo(() => {
     const counts: Record<LayerMode, number> = { easy: 0, standard: 0, hard: 0 };
@@ -45,6 +61,14 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
   const handleApplyToSteps = () => {
     onApplyRecommendedLayerToActiveSteps?.(dominantLayer, bundle.oneLineStepMemoKo);
     setFeedbackKo(`첫 본운동 단계에 기구별 추천 메모(${dominantLayer})를 반영했습니다.`);
+  };
+
+  const handleApplyJointReorder = () => {
+    if (!jointReorderPlan || !jointReorderPlan.canOptimize) return;
+    onApplyJointChainSpringReorder?.(jointReorderPlan);
+    setFeedbackKo(
+      `그룹 스테이션 동시 재배치 완료 (${jointReorderPlan.improvementHintKo} · 균형 ${jointReorderPlan.afterJointScore}점).`,
+    );
   };
 
   return (
@@ -85,9 +109,55 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
               ? ` · 평균 정렬 ${bundle.overallAvgBalanceScore}점`
               : ''}
           </div>
+          {jointReorderPlan && (
+            <div
+              data-testid="group-station-joint-balance-pill"
+              data-can-optimize={String(jointReorderPlan.canOptimize)}
+              data-before-switches={String(jointReorderPlan.beforeTotalSwitches)}
+              data-after-switches={String(jointReorderPlan.afterTotalSwitches)}
+              style={{
+                marginTop: '4px',
+                fontSize: '0.78125rem',
+                color: '#1E4636',
+                fontWeight: 500,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              스테이션 흐름 · {jointReorderPlan.summaryBadgeKo} · {jointReorderPlan.improvementHintKo}
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+          {jointReorderPlan?.canOptimize && onApplyJointChainSpringReorder && (
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid="group-station-joint-reorder-btn"
+              data-switch-delta={String(
+                jointReorderPlan.beforeTotalSwitches - jointReorderPlan.afterTotalSwitches,
+              )}
+              data-chain-streak-delta={String(
+                jointReorderPlan.beforeChainStreakCount - jointReorderPlan.afterChainStreakCount,
+              )}
+              data-joint-score-after={String(jointReorderPlan.afterJointScore)}
+              style={{
+                borderColor: 'rgba(30, 70, 54, 0.34)',
+                background: '#EEF3ED',
+                color: '#1E4636',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+              onClick={handleApplyJointReorder}
+            >
+              <ArrowUpDown size={14} strokeWidth={1.7} aria-hidden="true" />
+              <span>
+                체인·스프링 동시 1탭 재배치 ({jointReorderPlan.beforeTotalSwitches}→
+                {jointReorderPlan.afterTotalSwitches}회)
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className="pf-atelier-btn-secondary"

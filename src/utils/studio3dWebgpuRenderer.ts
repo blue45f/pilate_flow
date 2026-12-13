@@ -19,6 +19,7 @@ import {
   triangulateAndWeldQuads,
   type Studio3DGpuRenderer,
   type Studio3DRenderBackend,
+  type StudioComputeRigKinematics,
   type StudioGpuUploadMode,
   type StudioQuadFace,
   type StudioWebGLRenderParams,
@@ -34,8 +35,14 @@ const GPU_TEXTURE_USAGE_COPY_SRC = 0x0001;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x0010;
 
 export const WGSL_COMPUTE_WORKGROUP_SIZE = 64;
+export const WGSL_DEFORM_TAG_STATIC = 0;
+export const WGSL_DEFORM_TAG_CARRIAGE_X = 1;
+export const WGSL_DEFORM_TAG_SPRING_COIL = 2;
+export const WGSL_DEFORM_TAG_MANNEQUIN = 3;
+export const WGSL_DEFORM_TAG_ROTARY_PIVOT_Y = 4;
+export const WGSL_DEFORM_TAG_STRIDE = 32;
 const VERTICES_PER_TESSELLATED_QUAD = 24; // 4 sub-quads * 2 triangles * 3 vertices
-const COMPUTE_PARAMS_BYTES = 16; // u32 baseQuadCount, u32 vertexBaseOffset, f32 curvatureStrength, f32 aoIntensity
+const COMPUTE_PARAMS_BYTES = 64; // 16 x 32-bit uniform slots (4 x 16B aligned rows: tess params + live rig kinematics)
 
 export interface MinimalGPUAdapter {
   requestDevice(descriptor?: Record<string, unknown>): Promise<MinimalGPUDevice>;
@@ -187,6 +194,18 @@ struct TessComputeParams {
   vertexBaseOffset: u32,
   curvatureStrength: f32,
   aoIntensity: f32,
+  carriageTravelM: f32,
+  springStretchRatio: f32,
+  springAnchorX: f32,
+  pivotThetaRad: f32,
+  mannequinOffsetX: f32,
+  mannequinOffsetZ: f32,
+  mannequinPitchRad: f32,
+  mannequinRollRad: f32,
+  mannequinPivotX: f32,
+  mannequinPivotZ: f32,
+  rotaryPivotX: f32,
+  rotaryPivotZ: f32,
 };
 
 struct TessVert {
@@ -200,13 +219,65 @@ struct TessVert {
 @group(0) @binding(2) var<storage, read> baseQuadMatIn: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> verticesOut: array<f32>;
 
-fn readCorner(quadIdx: u32, cornerIdx: u32) -> TessVert {
+fn readDeformedCorner(quadIdx: u32, cornerIdx: u32, deformTag: u32) -> TessVert {
   let off = quadIdx * 36u + cornerIdx * 9u;
+  var pos = vec3<f32>(baseQuadsIn[off], baseQuadsIn[off + 1u], baseQuadsIn[off + 2u]);
   let rawN = vec3<f32>(baseQuadsIn[off + 3u], baseQuadsIn[off + 4u], baseQuadsIn[off + 5u]);
   let nLen = length(rawN);
-  let unitN = select(vec3<f32>(0.0, 0.0, 1.0), rawN / nLen, nLen > 1e-7);
+  var unitN = select(vec3<f32>(0.0, 0.0, 1.0), rawN / nLen, nLen > 1e-7);
+
+  if (deformTag == 1u) {
+    // Reformer carriage & mounted box translation along +X rail
+    pos.x = pos.x + params.carriageTravelM;
+  } else if (deformTag == 2u) {
+    // Reformer spring coil dynamic stretch from anchor X + inverse-transpose coil normal
+    let rel = pos.x - params.springAnchorX;
+    let stretch = max(0.25, params.springStretchRatio);
+    if (rel > 0.0) {
+      pos.x = params.springAnchorX + rel * stretch;
+      let scaledN = vec3<f32>(unitN.x / stretch, unitN.y, unitN.z);
+      let sLen = length(scaledN);
+      unitN = select(unitN, scaledN / sLen, sLen > 1e-7);
+    }
+  } else if (deformTag == 3u) {
+    // Articulated porcelain mannequin pelvis roll + pitch + carriage-coupled translation
+    let cosR = cos(params.mannequinRollRad);
+    let sinR = sin(params.mannequinRollRad);
+    let cosP = cos(params.mannequinPitchRad);
+    let sinP = sin(params.mannequinPitchRad);
+    let lx = pos.x - params.mannequinPivotX;
+    let ly = pos.y;
+    let lz = pos.z - params.mannequinPivotZ;
+    let ry = ly * cosR - lz * sinR;
+    let rz = ly * sinR + lz * cosR;
+    pos = vec3<f32>(
+      params.mannequinPivotX + lx * cosP + rz * sinP + params.mannequinOffsetX,
+      ry,
+      params.mannequinPivotZ - lx * sinP + rz * cosP + params.mannequinOffsetZ,
+    );
+    let rny = unitN.y * cosR - unitN.z * sinR;
+    let rnz = unitN.y * sinR + unitN.z * cosR;
+    let rotN = vec3<f32>(unitN.x * cosP + rnz * sinP, rny, -unitN.x * sinP + rnz * cosP);
+    let rLen = length(rotN);
+    unitN = select(unitN, rotN / rLen, rLen > 1e-7);
+  } else if (deformTag == 4u) {
+    // Chair pedal & Cadillac push-through-bar rotary Y-axis pivot
+    let cosY = cos(params.pivotThetaRad);
+    let sinY = sin(params.pivotThetaRad);
+    let lx = pos.x - params.rotaryPivotX;
+    let lz = pos.z - params.rotaryPivotZ;
+    pos = vec3<f32>(
+      params.rotaryPivotX + lx * cosY + lz * sinY,
+      pos.y,
+      params.rotaryPivotZ - lx * sinY + lz * cosY,
+    );
+    let rotN = vec3<f32>(unitN.x * cosY + unitN.z * sinY, unitN.y, -unitN.x * sinY + unitN.z * cosY);
+    let rLen = length(rotN);
+    unitN = select(unitN, rotN / rLen, rLen > 1e-7);
+  }
+
   var v: TessVert;
-  v.pos = vec3<f32>(baseQuadsIn[off], baseQuadsIn[off + 1u], baseQuadsIn[off + 2u]);
+  v.pos = pos;
   v.norm = unitN;
   v.rgb255 = vec3<f32>(baseQuadsIn[off + 6u], baseQuadsIn[off + 7u], baseQuadsIn[off + 8u]);
   return v;
@@ -282,10 +353,16 @@ fn csTessellateMain(@builtin(global_invocation_id) gid: vec3<u32>) {
   let curv = clamp(params.curvatureStrength, 0.0, 1.5);
   let ao = clamp(params.aoIntensity, 0.0, 1.0);
 
-  let v0 = readCorner(qi, 0u);
-  let v1 = readCorner(qi, 1u);
-  let v2 = readCorner(qi, 2u);
-  let v3 = readCorner(qi, 3u);
+  let rawMat = baseQuadMatIn[qi];
+  let rawRole = max(0.0, rawMat.y);
+  let deformTag = u32(floor(rawRole / 32.0));
+  let cleanRole = rawRole - f32(deformTag) * 32.0;
+  let cleanMat = vec4<f32>(rawMat.x, cleanRole, rawMat.z, rawMat.w);
+
+  let v0 = readDeformedCorner(qi, 0u, deformTag);
+  let v1 = readDeformedCorner(qi, 1u, deformTag);
+  let v2 = readDeformedCorner(qi, 2u, deformTag);
+  let v3 = readDeformedCorner(qi, 3u, deformTag);
 
   let e01 = midEdge(v0, v1, curv, ao);
   let e12 = midEdge(v1, v2, curv, ao);
@@ -296,12 +373,11 @@ fn csTessellateMain(@builtin(global_invocation_id) gid: vec3<u32>) {
   let cV = midEdge(e01, e23, curv, ao);
   let center = midEdge(cH, cV, curv * 0.5, ao);
 
-  let mat = baseQuadMatIn[qi];
   let outVert0 = params.vertexBaseOffset + qi * 24u;
-  emitSubQuad(outVert0, v0, e01, center, e30, mat);
-  emitSubQuad(outVert0 + 6u, e01, v1, e12, center, mat);
-  emitSubQuad(outVert0 + 12u, center, e12, v2, e23, mat);
-  emitSubQuad(outVert0 + 18u, e30, center, e23, v3, mat);
+  emitSubQuad(outVert0, v0, e01, center, e30, cleanMat);
+  emitSubQuad(outVert0 + 6u, e01, v1, e12, center, cleanMat);
+  emitSubQuad(outVert0 + 12u, center, e12, v2, e23, cleanMat);
+  emitSubQuad(outVert0 + 18u, e30, center, e23, v3, cleanMat);
 }
 `;
 
@@ -315,6 +391,7 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
   readonly baseQuadCount: number;
   readonly curvatureStrength?: number;
   readonly aoIntensity?: number;
+  readonly kinematics?: StudioComputeRigKinematics;
 }): Float32Array {
   const safeCount = Math.max(
     0,
@@ -322,6 +399,19 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
   );
   const curv = Math.max(0, Math.min(1.5, params.curvatureStrength ?? 0.76));
   const ao = Math.max(0, Math.min(1, params.aoIntensity ?? 0.52));
+  const kin = params.kinematics;
+  const carriageTravelM = kin?.carriageTravelM ?? 0;
+  const springStretchRatio = Math.max(0.25, kin?.springStretchRatio ?? 1);
+  const springAnchorX = kin?.springAnchorX ?? -0.98;
+  const pivotThetaRad = kin?.pivotThetaRad ?? 0;
+  const mannequinOffsetX = kin?.mannequinOffsetX ?? 0;
+  const mannequinOffsetZ = kin?.mannequinOffsetZ ?? 0;
+  const mannequinPitchRad = kin?.mannequinPitchRad ?? 0;
+  const mannequinRollRad = kin?.mannequinRollRad ?? 0;
+  const mannequinPivotX = kin?.mannequinPivotX ?? -0.04;
+  const mannequinPivotZ = kin?.mannequinPivotZ ?? 0.46;
+  const rotaryPivotX = kin?.rotaryPivotX ?? 0;
+  const rotaryPivotZ = kin?.rotaryPivotZ ?? 0;
   const out = new Float32Array(safeCount * VERTICES_PER_TESSELLATED_QUAD * FLOATS_PER_VERTEX);
 
   interface CpuTessVert {
@@ -336,20 +426,81 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
     readonly b: number;
   }
 
-  const readCorner = (qi: number, ci: number): CpuTessVert => {
+  const readDeformedCorner = (qi: number, ci: number, deformTag: number): CpuTessVert => {
     const off = qi * 36 + ci * 9;
+    let px = params.baseQuadsIn[off]!;
+    let py = params.baseQuadsIn[off + 1]!;
+    let pz = params.baseQuadsIn[off + 2]!;
     const rnx = params.baseQuadsIn[off + 3]!;
     const rny = params.baseQuadsIn[off + 4]!;
     const rnz = params.baseQuadsIn[off + 5]!;
     const nLen = Math.hypot(rnx, rny, rnz);
     const inv = nLen > 1e-7 ? 1 / nLen : 0;
+    let nx = nLen > 1e-7 ? rnx * inv : 0;
+    let ny = nLen > 1e-7 ? rny * inv : 0;
+    let nz = nLen > 1e-7 ? rnz * inv : 1;
+
+    if (deformTag === WGSL_DEFORM_TAG_CARRIAGE_X) {
+      px += carriageTravelM;
+    } else if (deformTag === WGSL_DEFORM_TAG_SPRING_COIL) {
+      const rel = px - springAnchorX;
+      if (rel > 0) {
+        px = springAnchorX + rel * springStretchRatio;
+        const sx = nx / springStretchRatio;
+        const sLen = Math.hypot(sx, ny, nz);
+        if (sLen > 1e-7) {
+          nx = sx / sLen;
+          ny /= sLen;
+          nz /= sLen;
+        }
+      }
+    } else if (deformTag === WGSL_DEFORM_TAG_MANNEQUIN) {
+      const cosR = Math.cos(mannequinRollRad);
+      const sinR = Math.sin(mannequinRollRad);
+      const cosP = Math.cos(mannequinPitchRad);
+      const sinP = Math.sin(mannequinPitchRad);
+      const lx = px - mannequinPivotX;
+      const ly = py;
+      const lz = pz - mannequinPivotZ;
+      const ry = ly * cosR - lz * sinR;
+      const rz = ly * sinR + lz * cosR;
+      px = mannequinPivotX + lx * cosP + rz * sinP + mannequinOffsetX;
+      py = ry;
+      pz = mannequinPivotZ - lx * sinP + rz * cosP + mannequinOffsetZ;
+      const rny = ny * cosR - nz * sinR;
+      const rnz = ny * sinR + nz * cosR;
+      const rotX = nx * cosP + rnz * sinP;
+      const rotZ = -nx * sinP + rnz * cosP;
+      const rLen = Math.hypot(rotX, rny, rotZ);
+      if (rLen > 1e-7) {
+        nx = rotX / rLen;
+        ny = rny / rLen;
+        nz = rotZ / rLen;
+      }
+    } else if (deformTag === WGSL_DEFORM_TAG_ROTARY_PIVOT_Y) {
+      const cosY = Math.cos(pivotThetaRad);
+      const sinY = Math.sin(pivotThetaRad);
+      const lx = px - rotaryPivotX;
+      const lz = pz - rotaryPivotZ;
+      px = rotaryPivotX + lx * cosY + lz * sinY;
+      pz = rotaryPivotZ - lx * sinY + lz * cosY;
+      const rotX = nx * cosY + nz * sinY;
+      const rotZ = -nx * sinY + nz * cosY;
+      const rLen = Math.hypot(rotX, ny, rotZ);
+      if (rLen > 1e-7) {
+        nx = rotX / rLen;
+        ny /= rLen;
+        nz = rotZ / rLen;
+      }
+    }
+
     return {
-      px: params.baseQuadsIn[off]!,
-      py: params.baseQuadsIn[off + 1]!,
-      pz: params.baseQuadsIn[off + 2]!,
-      nx: nLen > 1e-7 ? rnx * inv : 0,
-      ny: nLen > 1e-7 ? rny * inv : 0,
-      nz: nLen > 1e-7 ? rnz * inv : 1,
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
       r: params.baseQuadsIn[off + 6]!,
       g: params.baseQuadsIn[off + 7]!,
       b: params.baseQuadsIn[off + 8]!,
@@ -443,10 +594,19 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
   };
 
   for (let qi = 0; qi < safeCount; qi += 1) {
-    const v0 = readCorner(qi, 0);
-    const v1 = readCorner(qi, 1);
-    const v2 = readCorner(qi, 2);
-    const v3 = readCorner(qi, 3);
+    const matOff = qi * 4;
+    const hasMeta = Boolean(params.baseQuadMatIn && matOff + 3 < params.baseQuadMatIn.length);
+    const m0 = hasMeta ? params.baseQuadMatIn![matOff]! : 1;
+    const rawRole = Math.max(0, hasMeta ? params.baseQuadMatIn![matOff + 1]! : 0);
+    const deformTag = Math.floor(rawRole / WGSL_DEFORM_TAG_STRIDE);
+    const cleanRole = rawRole - deformTag * WGSL_DEFORM_TAG_STRIDE;
+    const m2 = hasMeta ? params.baseQuadMatIn![matOff + 2]! : 0.38;
+    const m3 = hasMeta ? params.baseQuadMatIn![matOff + 3]! : 0;
+
+    const v0 = readDeformedCorner(qi, 0, deformTag);
+    const v1 = readDeformedCorner(qi, 1, deformTag);
+    const v2 = readDeformedCorner(qi, 2, deformTag);
+    const v3 = readDeformedCorner(qi, 3, deformTag);
 
     const e01 = midEdge(v0, v1, curv);
     const e12 = midEdge(v1, v2, curv);
@@ -457,18 +617,11 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
     const cV = midEdge(e01, e23, curv);
     const center = midEdge(cH, cV, curv * 0.5);
 
-    const matOff = qi * 4;
-    const hasMeta = Boolean(params.baseQuadMatIn && matOff + 3 < params.baseQuadMatIn.length);
-    const m0 = hasMeta ? params.baseQuadMatIn![matOff]! : 1;
-    const m1 = hasMeta ? params.baseQuadMatIn![matOff + 1]! : 0;
-    const m2 = hasMeta ? params.baseQuadMatIn![matOff + 2]! : 0.38;
-    const m3 = hasMeta ? params.baseQuadMatIn![matOff + 3]! : 0;
-
     const outVert0 = qi * VERTICES_PER_TESSELLATED_QUAD;
-    emitSubQuad(outVert0, v0, e01, center, e30, m0, m1, m2, m3);
-    emitSubQuad(outVert0 + 6, e01, v1, e12, center, m0, m1, m2, m3);
-    emitSubQuad(outVert0 + 12, center, e12, v2, e23, m0, m1, m2, m3);
-    emitSubQuad(outVert0 + 18, e30, center, e23, v3, m0, m1, m2, m3);
+    emitSubQuad(outVert0, v0, e01, center, e30, m0, cleanRole, m2, m3);
+    emitSubQuad(outVert0 + 6, e01, v1, e12, center, m0, cleanRole, m2, m3);
+    emitSubQuad(outVert0 + 12, center, e12, v2, e23, m0, cleanRole, m2, m3);
+    emitSubQuad(outVert0 + 18, e30, center, e23, v3, m0, cleanRole, m2, m3);
   }
 
   return out;
@@ -890,6 +1043,10 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
   private deviceLost = false;
   private lastUploadMode: StudioGpuUploadMode = 'welded-quads';
   private lastComputeWorkgroups = 0;
+  private uploadedStaticRigKey = '';
+  private uploadedStaticRigQuadCount = 0;
+  private staticRigUploadCount = 0;
+  private staticRigReuseFrameCount = 0;
 
   getLastUploadMode(): StudioGpuUploadMode {
     return this.lastUploadMode;
@@ -897,6 +1054,18 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
 
   getLastComputeWorkgroups(): number {
     return this.lastComputeWorkgroups;
+  }
+
+  getComputeStaticRigStats(): {
+    readonly uploads: number;
+    readonly reusedFrames: number;
+    readonly activeKey: string;
+  } {
+    return {
+      uploads: this.staticRigUploadCount,
+      reusedFrames: this.staticRigReuseFrameCount,
+      activeKey: this.uploadedStaticRigKey,
+    };
   }
 
   hasComputeTessellation(): boolean {
@@ -1337,6 +1506,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     readonly quadBuf: MinimalGPUBuffer;
     readonly matBuf: MinimalGPUBuffer;
     readonly bindGroup: MinimalGPUBindGroup;
+    readonly reallocatedInputBuffers: boolean;
   } {
     const alignedQuad = Math.max(256, Math.ceil(quadByteLength / 16) * 16);
     const alignedMat = Math.max(64, Math.ceil(matByteLength / 16) * 16);
@@ -1383,6 +1553,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       quadBuf: this.computeQuadInBuf,
       matBuf: this.computeMatInBuf,
       bindGroup: this.computeBindGroup,
+      reallocatedInputBuffers: invalidated,
     };
   }
 
@@ -1516,13 +1687,42 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
           matSlice.byteLength,
           opaqueBuf,
         );
-        this.device.queue.writeBuffer(computeIo.quadBuf, 0, quadSlice);
-        this.device.queue.writeBuffer(computeIo.matBuf, 0, matSlice);
+        const rigKey = params.computeStaticRigKey?.trim() ?? '';
+        const canReuseStaticRigBuffers =
+          rigKey.length > 0 &&
+          !computeIo.reallocatedInputBuffers &&
+          this.uploadedStaticRigKey === rigKey &&
+          this.uploadedStaticRigQuadCount === requestedComputeQuads;
 
+        if (canReuseStaticRigBuffers) {
+          this.staticRigReuseFrameCount += 1;
+        } else {
+          this.device.queue.writeBuffer(computeIo.quadBuf, 0, quadSlice);
+          this.device.queue.writeBuffer(computeIo.matBuf, 0, matSlice);
+          this.uploadedStaticRigKey = rigKey;
+          this.uploadedStaticRigQuadCount = requestedComputeQuads;
+          if (rigKey.length > 0) {
+            this.staticRigUploadCount += 1;
+          }
+        }
+
+        const kin = params.computeKinematics;
         this.computeParamsU32[0] = requestedComputeQuads >>> 0;
         this.computeParamsU32[1] = auxPacked.opaqueVertexCount >>> 0;
         this.computeParamsF32[2] = params.computeCurvatureStrength ?? 0.76;
         this.computeParamsF32[3] = params.computeAoIntensity ?? 0.52;
+        this.computeParamsF32[4] = kin?.carriageTravelM ?? 0;
+        this.computeParamsF32[5] = kin?.springStretchRatio ?? 1;
+        this.computeParamsF32[6] = kin?.springAnchorX ?? -0.98;
+        this.computeParamsF32[7] = kin?.pivotThetaRad ?? 0;
+        this.computeParamsF32[8] = kin?.mannequinOffsetX ?? 0;
+        this.computeParamsF32[9] = kin?.mannequinOffsetZ ?? 0;
+        this.computeParamsF32[10] = kin?.mannequinPitchRad ?? 0;
+        this.computeParamsF32[11] = kin?.mannequinRollRad ?? 0;
+        this.computeParamsF32[12] = kin?.mannequinPivotX ?? -0.04;
+        this.computeParamsF32[13] = kin?.mannequinPivotZ ?? 0.46;
+        this.computeParamsF32[14] = kin?.rotaryPivotX ?? 0;
+        this.computeParamsF32[15] = kin?.rotaryPivotZ ?? 0;
         this.device.queue.writeBuffer(this.computeParamsBuffer, 0, this.computeParamsF32);
 
         const workgroups = Math.ceil(requestedComputeQuads / WGSL_COMPUTE_WORKGROUP_SIZE);
@@ -1542,6 +1742,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
           baseQuadCount: requestedComputeQuads,
           curvatureStrength: params.computeCurvatureStrength,
           aoIntensity: params.computeAoIntensity,
+          kinematics: params.computeKinematics,
         });
         const auxOpaqueBytes =
           auxPacked.opaqueVertexCount > 0 ? auxPacked.opaqueData.byteLength : 0;

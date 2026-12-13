@@ -2231,6 +2231,22 @@ export function SequenceStudioWorkbench(props: Props) {
       )}
 
       <GroupStationWorkbenchSetupCard
+        activeSteps={s.activeSteps}
+        exercisesById={byId}
+        onApplyJointChainSpringReorder={(plan) => {
+          const cur = usePilatesStore.getState();
+          usePilatesStore.setState({
+            undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
+            redoStack: [],
+            activeSteps: plan.optimizedSteps,
+            generationError: null,
+            saveFeedback: null,
+          });
+          setMobilePane('plan');
+          setNotice(
+            `그룹 스테이션 체인·스프링 동시 재배치를 적용했습니다 (${plan.improvementHintKo} · 균형 ${plan.afterJointScore}점 · 되돌리기 가능).`,
+          );
+        }}
         onApplyRecommendedLayerToActiveSteps={(dominantLayer, oneLineMemoKo) => {
           const cur = usePilatesStore.getState();
           const firstIdx = cur.activeSteps.findIndex((st) => !isRestStep(st));
