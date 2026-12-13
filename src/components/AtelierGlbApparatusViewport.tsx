@@ -50,12 +50,16 @@ import {
 import {
   Studio3DWebGL2Renderer,
   type Studio3DGpuRenderer,
+  type StudioContactShadowKinematics,
   type StudioQuadFace,
   type StudioWebGLCameraParams,
   type StudioWebGLShaderMode,
   type Vec3,
 } from '../utils/studio3dWebgl2Renderer';
-import { Studio3DWebGPURenderer } from '../utils/studio3dWebgpuRenderer';
+import {
+  Studio3DWebGPURenderer,
+  evaluateDynamicContactShadowProfile,
+} from '../utils/studio3dWebgpuRenderer';
 import {
   getCachedPrefetchedTessellation,
   prefetchSimdTessellatedMeshOffThread,
@@ -802,6 +806,21 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     ],
   );
 
+  const contactShadowKinematics = useMemo<StudioContactShadowKinematics>(
+    () => ({
+      carriageTravelM: activeApparatus === 'reformer' ? travelMeters : 0,
+      mannequinPitchRad: (mannequinPose.pitchDeg * Math.PI) / 180,
+      springStretchDelta: activeApparatus === 'reformer' ? springStretchRatio - 1 : 0,
+      mannequinLiftZ: mannequinPose.offsetZ,
+    }),
+    [activeApparatus, mannequinPose.offsetZ, mannequinPose.pitchDeg, springStretchRatio, travelMeters],
+  );
+
+  const contactShadowProfile = useMemo(
+    () => evaluateDynamicContactShadowProfile(contactShadowKinematics),
+    [contactShadowKinematics],
+  );
+
   const quads = useMemo(() => {
     if (staticGpuRigPayload) {
       // Zero CPU per-frame vertex recalculation: carriage, spring coil & mannequin deform in WGSL @compute
@@ -1174,6 +1193,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         computeBaseQuadCount: tessellatedMeshState.computeBaseQuadCount,
         computeStaticRigKey: tessellatedMeshState.computeStaticRigKey,
         computeKinematics,
+        contactShadowKinematics,
         computeCurvatureStrength: 0.76,
         computeAoIntensity: 0.52,
         prepackedOpaqueVertices: tessellatedMeshState.prepackedOpaqueVertices,
@@ -1218,6 +1238,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     activeShaderMode,
     compact,
     computeKinematics,
+    contactShadowKinematics,
     effectivePedalDeg,
     effectivePtbDeg,
     gpuAuxQuads,
@@ -1340,6 +1361,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       data-quality-tier={ultraQualityBoost ? 'ultra-simd-pbr' : 'standard'}
       data-shader-mode={activeShaderMode}
       data-contact-shadow={ultraQualityBoost ? 'wgsl-soft-umbra-penumbra' : 'ambient-ao'}
+      data-shadow-coupling="wgsl-carriage-pitch-ellipse"
+      data-shadow-shift-x={contactShadowProfile.centerShiftX.toFixed(3)}
+      data-shadow-major-scale={contactShadowProfile.majorRadiusScale.toFixed(3)}
       data-prefetch-cache={tessellatedMeshState.cacheSource}
       data-gpu-upload-path={tessellatedMeshState.uploadPath}
       data-gpu-deform-mode={staticGpuRigPayload ? 'wgsl-compute-rig' : 'cpu-rig'}

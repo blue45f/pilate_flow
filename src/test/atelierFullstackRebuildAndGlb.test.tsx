@@ -25,6 +25,7 @@ import {
 } from '../utils/sequenceGlbRehearsalEngine';
 import {
   buildGroupStationWorkbenchRecommendations,
+  buildLiveStageTvGroupStationHudModel,
   optimizeGroupStationChainAndSpringOrder,
 } from '../utils/groupStationSetupRecommender';
 import {
@@ -2788,6 +2789,139 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       usePilatesStore.setState({
         activeSteps: prevActiveSteps,
         undoStack: prevUndoStack,
+      });
+    }
+  });
+
+  it('renders real-time 4-station anterior/posterior chain activation badge and next spring transition preview HUD in LiveStageView TV Widescreen group class mode and couples viewport floor shadow to carriage/pitch', async () => {
+    const fullCatalog = usePilatesStore.getState().exercises;
+    const refAnt = fullCatalog.find((ex) => {
+      if (ex.apparatus !== 'reformer') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.anterior && !c.posterior;
+    })!;
+    const refPost = fullCatalog.find((ex) => {
+      if (ex.apparatus !== 'reformer') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.posterior && !c.anterior;
+    })!;
+
+    const stageSteps: SequenceStep[] = [
+      {
+        stepId: 'tv-hud-step-1',
+        order: 1,
+        exerciseId: refAnt.id,
+        blockCategory: refAnt.blockCategory,
+        durationMin: 10,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'tv-hud-step-2',
+        order: 2,
+        exerciseId: refPost.id,
+        blockCategory: refPost.blockCategory,
+        durationMin: 10,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+    ];
+
+    const hudModel = buildLiveStageTvGroupStationHudModel({
+      activeStep: stageSteps[0]!,
+      activeExercise: refAnt,
+      upcomingStep: stageSteps[1]!,
+      upcomingExercise: refPost,
+      remainingSec: 14,
+    });
+    expect(hudModel.chainKind).toBe('anterior');
+    expect(hudModel.chainBadgeKo).toContain('전면 체인 활성');
+    expect(hudModel.nextSwitchChanged).toBe(true);
+    expect(hudModel.nextSwitchUrgent).toBe(true);
+    expect(hudModel.nextSwitchHeadlineKo).toContain('2R → 1B');
+    expect(hudModel.stations).toHaveLength(4);
+
+    const prevState = usePilatesStore.getState();
+    window.sessionStorage.clear();
+    usePilatesStore.setState({
+      activeSequenceId: 'tv-group-hud-seq',
+      activeTitle: '그룹 4스테이션 전광판 HUD 수업',
+      activeSteps: stageSteps,
+      activeTargetGroupId: 'grp-tv-4station',
+      classGroups: [
+        {
+          id: 'grp-tv-4station',
+          name: '오전 4:1 기구 그룹반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '월·수·금 10:00',
+          notes: '',
+        },
+        ...prevState.classGroups,
+      ],
+    });
+
+    try {
+      const { unmount: unmountStage } = render(<LiveStageView onOpenLogModal={() => {}} />);
+      const tvToggle = await screen.findByTestId('live-stage-tv-mode-toggle');
+      fireEvent.click(tvToggle);
+
+      const hudRoot = await screen.findByTestId('live-stage-tv-group-station-hud');
+      expect(hudRoot.getAttribute('data-chain-kind')).toBe('anterior');
+      expect(hudRoot.getAttribute('data-next-spring-changed')).toBe('true');
+
+      const chainBadge = screen.getByTestId('live-stage-tv-active-chain-badge');
+      expect(chainBadge).toHaveTextContent('전면 체인 활성');
+
+      const nextSpringHud = screen.getByTestId('live-stage-tv-next-spring-hud');
+      expect(nextSpringHud.getAttribute('data-switch-changed')).toBe('true');
+      expect(nextSpringHud).toHaveTextContent('2R → 1B');
+
+      const stationGrid = screen.getByTestId('live-stage-tv-group-4station-grid');
+      expect(stationGrid).toBeInTheDocument();
+      expect(screen.getByTestId('live-stage-tv-station-card-station-1')).toHaveTextContent(
+        '1번 기구',
+      );
+      expect(screen.getByTestId('live-stage-tv-station-card-station-4')).toHaveTextContent(
+        '4번 기구',
+      );
+
+      // Toggling 4-station HUD button collapses/expands the 4-station cards while keeping top chain & spring HUD
+      fireEvent.click(screen.getByTestId('live-stage-tv-group-hud-toggle'));
+      expect(screen.queryByTestId('live-stage-tv-group-4station-grid')).toBeNull();
+      expect(screen.getByTestId('live-stage-tv-active-chain-badge')).toBeInTheDocument();
+      unmountStage();
+
+      // Verify AtelierGlbApparatusViewport dynamic shadow coupling attributes update between Start and Hold snaps
+      const { unmount: unmountVp } = render(
+        <AtelierGlbApparatusViewport
+          exercise={refAnt}
+          defaultUltraQualityBoost
+          dataTestId="dynamic-shadow-vp"
+        />,
+      );
+      const vp = screen.getByTestId('dynamic-shadow-vp');
+      expect(vp.getAttribute('data-contact-shadow')).toBe('wgsl-soft-umbra-penumbra');
+      expect(vp.getAttribute('data-shadow-coupling')).toBe('wgsl-carriage-pitch-ellipse');
+
+      fireEvent.click(screen.getByTestId('dynamic-shadow-vp-snap-start-btn'));
+      const startShift = Number(vp.getAttribute('data-shadow-shift-x'));
+      const startMajor = Number(vp.getAttribute('data-shadow-major-scale'));
+
+      fireEvent.click(screen.getByTestId('dynamic-shadow-vp-snap-hold-btn'));
+      const holdShift = Number(vp.getAttribute('data-shadow-shift-x'));
+      const holdMajor = Number(vp.getAttribute('data-shadow-major-scale'));
+
+      expect(holdShift).toBeGreaterThan(startShift);
+      expect(holdMajor).toBeGreaterThan(startMajor);
+      unmountVp();
+    } finally {
+      usePilatesStore.setState({
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSteps: prevState.activeSteps,
+        activeTargetGroupId: prevState.activeTargetGroupId,
+        classGroups: prevState.classGroups,
       });
     }
   });

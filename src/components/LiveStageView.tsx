@@ -103,6 +103,10 @@ import {
   computeBilateralStageProgress,
   summarizeStageSections,
 } from '../utils/liveStageBilateralTracker';
+import {
+  buildGroupStationWorkbenchRecommendations,
+  buildLiveStageTvGroupStationHudModel,
+} from '../utils/groupStationSetupRecommender';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 import {
   ATELIER_CAMERA_ANGLE_PRESETS,
@@ -292,6 +296,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     activeTitle,
     activeSteps,
     activeTargetMinutes,
+    activeTargetGroupId,
+    classGroups,
     reformerBrand,
     setReformerBrand,
     exercises,
@@ -634,11 +640,21 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const exercise = current ? exerciseMap.get(current.exerciseId) : undefined;
   const next = steps[clock.index + 1];
   const nextExercise = next ? exerciseMap.get(next.exerciseId) : undefined;
+  const activeGroupProfile = useMemo(
+    () => classGroups.find((g) => g.id === activeTargetGroupId) ?? null,
+    [activeTargetGroupId, classGroups],
+  );
   const [tvWidescreenMode, setTvWidescreenMode] = useState(false);
   const [tvBoard3dOpen, setTvBoard3dOpen] = useState(false);
   const [tvBoard3dTimerSync, setTvBoard3dTimerSync] = useState(false);
   const [tvBoard3dUltraBoost, setTvBoard3dUltraBoost] = useState(false);
   const [tvBoard3dAngle, setTvBoard3dAngle] = useState<AtelierCameraAnglePresetId>('auto');
+  const [tvGroupStationGridOverride, setTvGroupStationGridOverride] = useState<boolean | null>(
+    null,
+  );
+  const tvGroupStationGridOpen =
+    tvGroupStationGridOverride ?? (activeGroupProfile?.type !== 'private');
+  const tvStationSetupBundle = useMemo(() => buildGroupStationWorkbenchRecommendations(), []);
   const [glbPipOpen, setGlbPipOpen] = useState(false);
 
   const upcomingNonRest3dTargets = useMemo(() => {
@@ -2634,12 +2650,24 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                   : progress < 68
                     ? 'middle'
                     : 'end';
+              const upcomingForTvHud = isTvRestPreview
+                ? upcomingNonRest3dTargets[1]
+                : upcomingNonRest3dTargets[0];
+              const tvGroupHud = buildLiveStageTvGroupStationHudModel({
+                activeStep: tvTargetStep ?? current,
+                activeExercise: tvTargetExercise,
+                upcomingStep: upcomingForTvHud?.step,
+                upcomingExercise: upcomingForTvHud?.exercise,
+                remainingSec: Math.ceil(clock.remainingMs / 1000),
+                stationBundle: tvStationSetupBundle,
+              });
               return (
                 <section
                   className={`pf-live-tv-companion-board ${tvBoard3dOpen ? 'is-3d-split' : ''}`.trim()}
                   data-testid="live-stage-tv-companion-board"
                   data-tv-3d-split={tvBoard3dOpen ? 'true' : 'false'}
                   data-tv-rest-preview={isTvRestPreview ? 'next-step' : 'active-step'}
+                  data-tv-group-hud={tvGroupStationGridOpen ? 'expanded' : 'compact'}
                   aria-label="스튜디오 TV 미러링 전광판 및 실시간 코칭 자막"
                 >
                   <div className="pf-live-tv-companion-board__top">
@@ -2654,6 +2682,15 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                         {tvTargetSpringRaw && <span>스프링 {tvTargetSpringRaw}</span>}
                         <span>{layerLabelKo}</span>
                       </span>
+                      <button
+                        type="button"
+                        className={`pf-live-tv-action-chip ${tvGroupStationGridOpen ? 'is-active' : ''}`.trim()}
+                        data-testid="live-stage-tv-group-hud-toggle"
+                        aria-pressed={tvGroupStationGridOpen}
+                        onClick={() => setTvGroupStationGridOverride(!tvGroupStationGridOpen)}
+                      >
+                        {tvGroupStationGridOpen ? '그룹 4스테이션 HUD 켜짐' : '그룹 4스테이션 HUD'}
+                      </button>
                       <button
                         type="button"
                         className={`pf-live-tv-action-chip ${tvBoard3dOpen ? 'is-active' : ''}`.trim()}
@@ -2714,6 +2751,144 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                         </>
                       )}
                     </div>
+                  </div>
+                  <div
+                    data-testid="live-stage-tv-group-station-hud"
+                    data-chain-kind={tvGroupHud.chainKind}
+                    data-next-spring-changed={String(tvGroupHud.nextSwitchChanged)}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      background: '#F8F6F0',
+                      border: '1px solid rgba(28, 27, 24, 0.08)',
+                      marginBottom: '10px',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                        <span
+                          data-testid="live-stage-tv-active-chain-badge"
+                          data-chain-kind={tvGroupHud.chainKind}
+                          data-unilateral={String(tvGroupHud.isUnilateral)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            fontSize: '0.8125rem',
+                            fontWeight: 600,
+                            background:
+                              tvGroupHud.chainKind === 'anterior'
+                                ? '#F6EAE4'
+                                : '#EEF3ED',
+                            color:
+                              tvGroupHud.chainKind === 'anterior'
+                                ? '#9C4A32'
+                                : '#1E4636',
+                          }}
+                        >
+                          <span>{tvGroupHud.chainBadgeKo}</span>
+                          <span style={{ opacity: 0.84, fontWeight: 500 }}>
+                            · {tvGroupHud.targetMusclesSummaryKo}
+                          </span>
+                        </span>
+                      </div>
+                      <span
+                        data-testid="live-stage-tv-next-spring-hud"
+                        data-switch-changed={String(tvGroupHud.nextSwitchChanged)}
+                        data-switch-urgent={String(tvGroupHud.nextSwitchUrgent)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          padding: '4px 10px',
+                          borderRadius: '8px',
+                          fontSize: '0.8125rem',
+                          fontWeight: 600,
+                          background: tvGroupHud.nextSwitchUrgent
+                            ? '#9C4A32'
+                            : tvGroupHud.nextSwitchChanged
+                              ? '#F6EAE4'
+                              : '#EEF3ED',
+                          color: tvGroupHud.nextSwitchUrgent
+                            ? '#FFFFFF'
+                            : tvGroupHud.nextSwitchChanged
+                              ? '#9C4A32'
+                              : '#1E4636',
+                        }}
+                      >
+                        {tvGroupHud.nextSwitchHeadlineKo}
+                      </span>
+                    </div>
+                    {tvGroupStationGridOpen && (
+                      <div
+                        data-testid="live-stage-tv-group-4station-grid"
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+                          gap: '8px',
+                        }}
+                      >
+                        {tvGroupHud.stations.map((st) => (
+                          <div
+                            key={st.stationId}
+                            data-testid={`live-stage-tv-station-card-${st.stationId}`}
+                            data-station-layer={st.recommendedLayer}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: '8px',
+                              background: '#FFFFFF',
+                              border: '1px solid rgba(28, 27, 24, 0.08)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '3px',
+                              fontSize: '0.78125rem',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <strong style={{ color: '#1C1B18', fontWeight: 600 }}>
+                                {st.stationLabelKo}
+                              </strong>
+                              <span
+                                style={{
+                                  color:
+                                    st.recommendedLayer === 'easy'
+                                      ? '#9C4A32'
+                                      : '#1E4636',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {st.activeChainBadgeKo}
+                              </span>
+                            </div>
+                            <div style={{ color: '#1C1B18', fontWeight: 500 }}>
+                              현재: {st.activeSpringKo} · {st.layerBadgeKo}
+                            </div>
+                            <div style={{ color: '#585248' }}>{st.nextSpringReadinessKo}</div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <div className="pf-live-tv-companion-board__body">
                     <div className="pf-live-tv-companion-board__main">

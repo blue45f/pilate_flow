@@ -3,11 +3,13 @@
  * spring adjustments, and supportive prop setups from longitudinal non-medical group alignment observation history.
  */
 
+import { APPARATUS_LABELS } from '../data/pilatesCatalog';
 import type { ApparatusType, LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
 import {
   loadGroupObservationLocalHistory,
   type GroupSessionObservationReport,
 } from './groupSessionSummaryNote';
+import { computeSpringTransitionDelta } from './liveStageSensoryCueEngine';
 import { classifyExerciseMuscleChains } from './pilatesKinesiologyIntelligence';
 import { isRestStep } from './sequenceEngine';
 
@@ -499,5 +501,143 @@ export function optimizeGroupStationChainAndSpringOrder(params: {
       : `전면 ${before.anteriorCount} · 후면 ${before.posteriorCount} · 전환 ${before.totalSwitches}회`,
     improvementHintKo,
     optimizedSteps: finalSteps,
+  };
+}
+
+export type LiveStageChainActivationKind = 'anterior' | 'posterior' | 'co-activation';
+
+export interface LiveStageTvStationHudTile {
+  readonly stationId: StationWorkbenchSetupRecommendation['stationId'];
+  readonly stationLabelKo: string;
+  readonly recommendedLayer: LayerMode;
+  readonly layerBadgeKo: string;
+  readonly activeChainBadgeKo: string;
+  readonly activeSpringKo: string;
+  readonly nextSpringReadinessKo: string;
+}
+
+export interface LiveStageTvGroupStationHudModel {
+  readonly chainKind: LiveStageChainActivationKind;
+  readonly isUnilateral: boolean;
+  readonly chainBadgeKo: string;
+  readonly targetMusclesSummaryKo: string;
+  readonly currentApparatusKo: string;
+  readonly currentSpringKo: string;
+  readonly nextSwitchChanged: boolean;
+  readonly nextSwitchUrgent: boolean;
+  readonly nextExerciseNameKo: string | null;
+  readonly nextApparatusKo: string | null;
+  readonly nextSpringKo: string | null;
+  readonly nextSwitchHeadlineKo: string;
+  readonly stations: readonly LiveStageTvStationHudTile[];
+}
+
+/**
+ * Builds the real-time TV Widescreen Group Class 4-Station HUD model displaying
+ * active anterior/posterior/unilateral chain engagement and upcoming spring/apparatus
+ * transition preview across stations 1~4.
+ */
+export function buildLiveStageTvGroupStationHudModel(params: {
+  readonly activeStep: SequenceStep;
+  readonly activeExercise: PilatesExercise;
+  readonly upcomingStep?: SequenceStep;
+  readonly upcomingExercise?: PilatesExercise;
+  readonly remainingSec: number;
+  readonly stationBundle?: GroupWorkbenchSetupBundle;
+}): LiveStageTvGroupStationHudModel {
+  const { activeStep, activeExercise, upcomingStep, upcomingExercise, remainingSec } = params;
+  const bundle = params.stationBundle ?? buildGroupStationWorkbenchRecommendations();
+
+  const chains = classifyExerciseMuscleChains(activeExercise);
+  const isUnilateral = chains.unilateral || Boolean(activeStep.sideMode);
+  const chainKind: LiveStageChainActivationKind =
+    chains.anterior && !chains.posterior
+      ? 'anterior'
+      : chains.posterior && !chains.anterior
+        ? 'posterior'
+        : 'co-activation';
+  const baseChainKo =
+    chainKind === 'anterior'
+      ? '전면 체인 활성'
+      : chainKind === 'posterior'
+        ? '후면 체인 활성'
+        : '전·후면 동시 협응';
+  const chainBadgeKo = isUnilateral ? `${baseChainKo} · 좌우 단측성` : baseChainKo;
+  const targetMusclesSummaryKo =
+    activeExercise.targetMuscles.slice(0, 2).join(' · ') || '코어·골반 안정근';
+
+  const currentApparatusKo = APPARATUS_LABELS[activeExercise.apparatus].ko;
+  const currentSpringRaw = (
+    activeStep.customSpringOverride ||
+    activeExercise.springs ||
+    ''
+  ).trim();
+  const currentSpringKo =
+    !currentSpringRaw || currentSpringRaw === 'Bodyweight' ? '맨몸' : currentSpringRaw;
+
+  let nextSwitchChanged = false;
+  let nextSwitchUrgent = false;
+  let nextExerciseNameKo: string | null = null;
+  let nextApparatusKo: string | null = null;
+  let nextSpringKo: string | null = null;
+  let nextSwitchHeadlineKo = '다음 전환 없음 · 마지막 동작 구간';
+
+  if (upcomingExercise) {
+    nextExerciseNameKo = upcomingExercise.nameKo;
+    nextApparatusKo = APPARATUS_LABELS[upcomingExercise.apparatus].ko;
+    const rawNextSpring = (
+      upcomingStep?.customSpringOverride ||
+      upcomingExercise.springs ||
+      ''
+    ).trim();
+    nextSpringKo = !rawNextSpring || rawNextSpring === 'Bodyweight' ? '맨몸' : rawNextSpring;
+    const delta = computeSpringTransitionDelta(
+      currentSpringRaw,
+      rawNextSpring,
+      activeExercise.apparatus,
+      upcomingExercise.apparatus,
+    );
+    nextSwitchChanged = delta.changed;
+    nextSwitchUrgent = delta.changed && Math.max(0, remainingSec) <= 20;
+    nextSwitchHeadlineKo = delta.changed
+      ? `다음 전환 예고 · ${delta.summaryKo} (${upcomingExercise.nameKo})`
+      : `다음 동작 · ${delta.summaryKo} (${upcomingExercise.nameKo})`;
+  }
+
+  const stations: LiveStageTvStationHudTile[] = bundle.stations.map((st) => {
+    const activeSpringForStation =
+      st.recommendedLayer === 'standard'
+        ? currentSpringKo
+        : `${currentSpringKo} (${st.springHintKo.split(' ')[0]})`;
+    const nextSpringReadinessKo = !upcomingExercise
+      ? '마무리 정렬 유지'
+      : nextSwitchChanged
+        ? `다음: ${nextApparatusKo} · ${nextSpringKo}`
+        : `다음 스프링 유지 (${nextSpringKo})`;
+    return {
+      stationId: st.stationId,
+      stationLabelKo: st.stationLabelKo,
+      recommendedLayer: st.recommendedLayer,
+      layerBadgeKo: st.layerBadgeKo,
+      activeChainBadgeKo: chainBadgeKo,
+      activeSpringKo: activeSpringForStation,
+      nextSpringReadinessKo,
+    };
+  });
+
+  return {
+    chainKind,
+    isUnilateral,
+    chainBadgeKo,
+    targetMusclesSummaryKo,
+    currentApparatusKo,
+    currentSpringKo,
+    nextSwitchChanged,
+    nextSwitchUrgent,
+    nextExerciseNameKo,
+    nextApparatusKo,
+    nextSpringKo,
+    nextSwitchHeadlineKo,
+    stations,
   };
 }

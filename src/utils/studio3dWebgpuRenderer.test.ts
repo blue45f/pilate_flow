@@ -12,6 +12,7 @@ import {
 } from './studio3dWebgl2Renderer';
 import {
   acquirePreferredStudio3DBackend,
+  evaluateDynamicContactShadowProfile,
   evaluateWgslComputeTessellationCpuReference,
   resetSharedStudio3DWebGPURendererForTests,
   STUDIO_3D_WGSL_SHADER,
@@ -893,5 +894,91 @@ describe('Priority-1 WebGPU -> Priority-2 WebGL2 -> Priority-3 Canvas2D Studio 3
     expect(displacedVertices).toBeGreaterThan(40);
 
     renderer!.dispose();
+  });
+
+  it('couples WGSL and WebGL2 floor Contact Soft Shadow (role 10) umbra/penumbra center and elliptical radii in real time to carriage travel and mannequin pitch', async () => {
+    expect(STUDIO_3D_WGSL_SHADER).toContain('let shadowTravelM = clamp(u.camFwd.w');
+    expect(STUDIO_3D_WGSL_SHADER).toContain('let shadowPitchRad = clamp(u.camRight.w');
+    expect(STUDIO_3D_WGSL_SHADER).toContain('let majorRadiusScale = clamp(');
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('uniform vec4 uShadowKinematics;');
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('float majorRadiusScale = clamp(');
+
+    const restProfile = evaluateDynamicContactShadowProfile();
+    expect(restProfile.centerShiftX).toBe(0);
+    expect(restProfile.majorRadiusScale).toBe(1);
+    expect(restProfile.minorRadiusScale).toBe(1);
+    expect(restProfile.liftAttenuation).toBe(1);
+
+    const extendedProfile = evaluateDynamicContactShadowProfile({
+      carriageTravelM: 0.44,
+      mannequinPitchRad: 0.36,
+      springStretchDelta: 0.82,
+      mannequinLiftZ: 0.14,
+    });
+    expect(extendedProfile.centerShiftX).toBeGreaterThan(0.22);
+    expect(extendedProfile.majorRadiusScale).toBeGreaterThan(1.28);
+    expect(extendedProfile.penumbraSpread).toBeGreaterThan(1.08);
+    expect(extendedProfile.liftAttenuation).toBeLessThan(0.96);
+
+    const { buildContactSoftShadowFloorQuad } = await import('./atelierGlbViewportGeometry');
+    const floorShadow = buildContactSoftShadowFloorQuad('reformer');
+    const camera = {
+      camPos: [0, -2.4, 1.3] as const,
+      camFwd: [0, 0.92, -0.39] as const,
+      camRight: [1, 0, 0] as const,
+      camUp: [0, 0.39, 0.92] as const,
+      focal: 540,
+      width: 560,
+      height: 292,
+      dpr: 2,
+    };
+
+    const webgpuHarness = createMockWebGPUHarness();
+    const webgpuRenderer = await Studio3DWebGPURenderer.create({
+      targetCanvas: webgpuHarness.canvas,
+      gpu: webgpuHarness.gpu,
+    });
+    expect(webgpuRenderer).not.toBeNull();
+
+    const gpuRes = webgpuRenderer!.render({
+      quads: [floorShadow],
+      contactShadowKinematics: {
+        carriageTravelM: 0.44,
+        mannequinPitchRad: 0.36,
+        springStretchDelta: 0.82,
+        mannequinLiftZ: 0.14,
+      },
+      camera,
+      keyDir: [0.44, -0.38, 0.81],
+      fillDir: [-0.52, 0.42, 0.74],
+      shader: 'studio-ultra-aniso-pbr',
+    });
+    expect(gpuRes.ok).toBe(true);
+    const uFloats = webgpuHarness.queue.writeBuffer.mock.calls[0]?.[2] as Float32Array;
+    expect(uFloats[7]).toBeCloseTo(0.44, 4);
+    expect(uFloats[11]).toBeCloseTo(0.36, 4);
+    expect(uFloats[15]).toBeCloseTo(0.82, 4);
+    expect(uFloats[23]).toBeCloseTo(0.14, 4);
+    webgpuRenderer!.dispose();
+
+    const webglHarness = createMockWebGL2Canvas();
+    const webglRenderer = Studio3DWebGL2Renderer.create(webglHarness.canvas);
+    expect(webglRenderer).not.toBeNull();
+    const glRes = webglRenderer!.render({
+      quads: [floorShadow],
+      contactShadowKinematics: {
+        carriageTravelM: 0.38,
+        mannequinPitchRad: -0.24,
+        springStretchDelta: 0.65,
+        mannequinLiftZ: 0.08,
+      },
+      camera,
+      keyDir: [0.44, -0.38, 0.81],
+      fillDir: [-0.52, 0.42, 0.74],
+      shader: 'studio-ultra-aniso-pbr',
+    });
+    expect(glRes.ok).toBe(true);
+    expect(webglHarness.gl.uniform4f).toHaveBeenCalledTimes(2);
+    webglRenderer!.dispose();
   });
 });

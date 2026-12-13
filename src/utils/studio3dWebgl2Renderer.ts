@@ -92,6 +92,13 @@ export interface StudioComputeRigKinematics {
   readonly rotaryPivotZ?: number;
 }
 
+export interface StudioContactShadowKinematics {
+  readonly carriageTravelM?: number;
+  readonly mannequinPitchRad?: number;
+  readonly springStretchDelta?: number;
+  readonly mannequinLiftZ?: number;
+}
+
 export interface StudioWebGLRenderParams {
   readonly quads: readonly StudioQuadFace[];
   readonly physicalLines?: readonly StudioRibbonLine[];
@@ -107,6 +114,7 @@ export interface StudioWebGLRenderParams {
   readonly computeAoIntensity?: number;
   readonly computeStaticRigKey?: string;
   readonly computeKinematics?: StudioComputeRigKinematics;
+  readonly contactShadowKinematics?: StudioContactShadowKinematics;
   /**
    * Zero-copy pre-assembled 16-float-stride (`64` B/vertex) hardware VBO stream
    * transferred from `atelierComputeWorker` (`gpuOpaqueVerticesOut`). Uploaded straight
@@ -852,6 +860,7 @@ uniform vec3 uCamRight;
 uniform vec3 uCamUp;
 uniform vec3 uKeyDir;
 uniform vec3 uFillDir;
+uniform vec4 uShadowKinematics;
 uniform int uShaderMode;
 
 out vec4 fragColor;
@@ -953,13 +962,24 @@ void main() {
   vec3 col;
 
   if (role == 10) {
-    // Ground-plane Contact Soft Shadow receiver (key-light-shifted elliptical umbra + penumbra)
-    vec2 uvCentered = (vQuadUv - vec2(0.5)) * 2.0;
-    vec2 lightShift = -keyDir.xy * 0.14;
-    vec2 pUmbra = (uvCentered - lightShift * 0.45) * vec2(1.04, 1.28);
-    vec2 pPenumbra = (uvCentered - lightShift) * vec2(0.88, 1.06);
-    float umbra = (1.0 - smoothstep(0.12, 0.68, length(pUmbra))) * 0.62;
-    float penumbra = (1.0 - smoothstep(0.24, 0.98, length(pPenumbra))) * 0.38;
+    // Dynamic carriage-travel & mannequin-pitch coupled Ground-plane Contact Soft Shadow (role 10)
+    float shadowTravelM = clamp(uShadowKinematics.x, -0.35, 0.75);
+    float shadowPitchRad = clamp(uShadowKinematics.y, -1.05, 1.05);
+    float shadowStretchDelta = clamp(uShadowKinematics.z, -0.35, 1.25);
+    float shadowLiftZ = clamp(uShadowKinematics.w, -0.15, 0.45);
+    float absPitch = abs(sin(shadowPitchRad));
+    float dynamicShiftX = shadowTravelM * 0.46 + sin(shadowPitchRad) * 0.14;
+    vec2 uvCentered = (vQuadUv - vec2(0.5)) * 2.0 - vec2(dynamicShiftX, 0.0);
+    vec2 lightShift = -keyDir.xy * (0.14 + max(0.0, shadowLiftZ) * 0.22);
+    float majorRadiusScale = clamp(1.0 + shadowTravelM * 0.34 + shadowStretchDelta * 0.12 + absPitch * 0.22, 0.78, 1.58);
+    float minorRadiusScale = clamp(1.0 - absPitch * 0.08 + max(0.0, shadowLiftZ) * 0.14, 0.82, 1.28);
+    vec2 invRadii = vec2(1.0 / majorRadiusScale, 1.0 / minorRadiusScale);
+    float penumbraSpread = 1.0 + max(0.0, shadowLiftZ) * 0.36 + absPitch * 0.12;
+    vec2 pUmbra = (uvCentered - lightShift * 0.45) * vec2(1.04, 1.28) * invRadii;
+    vec2 pPenumbra = (uvCentered - lightShift) * vec2(0.88, 1.06) * (invRadii / penumbraSpread);
+    float liftAtten = clamp(1.0 - max(0.0, shadowLiftZ) * 0.42, 0.62, 1.0);
+    float umbra = (1.0 - smoothstep(0.12, 0.68, length(pUmbra))) * 0.62 * liftAtten;
+    float penumbra = (1.0 - smoothstep(0.24, 0.98, length(pPenumbra))) * (0.38 + (1.0 - liftAtten) * 0.18);
     float shadowMask = clamp(umbra + penumbra, 0.0, 1.0);
     col = base;
     alpha = clamp(alpha * shadowMask * (uShaderMode == 5 ? 1.18 : 1.0), 0.0, 0.52);
@@ -1120,6 +1140,7 @@ interface ProgramUniforms {
   readonly uProj: WebGLUniformLocation | null;
   readonly uKeyDir: WebGLUniformLocation | null;
   readonly uFillDir: WebGLUniformLocation | null;
+  readonly uShadowKinematics: WebGLUniformLocation | null;
   readonly uShaderMode: WebGLUniformLocation | null;
 }
 
@@ -1290,6 +1311,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
       uProj: gl.getUniformLocation(program, 'uProj'),
       uKeyDir: gl.getUniformLocation(program, 'uKeyDir'),
       uFillDir: gl.getUniformLocation(program, 'uFillDir'),
+      uShadowKinematics: gl.getUniformLocation(program, 'uShadowKinematics'),
       uShaderMode: gl.getUniformLocation(program, 'uShaderMode'),
     };
 
@@ -1429,6 +1451,18 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
     );
     gl.uniform3f(this.uniforms.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
     gl.uniform3f(this.uniforms.uFillDir, fillDir[0], fillDir[1], fillDir[2]);
+    const shadowKin = params.contactShadowKinematics;
+    const fallbackKin = params.computeKinematics;
+    gl.uniform4f(
+      this.uniforms.uShadowKinematics,
+      shadowKin?.carriageTravelM ?? fallbackKin?.carriageTravelM ?? 0,
+      shadowKin?.mannequinPitchRad ?? fallbackKin?.mannequinPitchRad ?? 0,
+      shadowKin?.springStretchDelta ??
+        (typeof fallbackKin?.springStretchRatio === 'number'
+          ? fallbackKin.springStretchRatio - 1
+          : 0),
+      shadowKin?.mannequinLiftZ ?? fallbackKin?.mannequinOffsetZ ?? 0,
+    );
     gl.uniform1i(this.uniforms.uShaderMode, SHADER_MODE_TO_ID[shader]);
 
     // Pass 1: Opaque geometry with hardware depth writes (zero-copy direct upload when prepacked)

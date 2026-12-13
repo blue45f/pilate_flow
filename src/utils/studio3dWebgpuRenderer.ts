@@ -20,6 +20,7 @@ import {
   type Studio3DGpuRenderer,
   type Studio3DRenderBackend,
   type StudioComputeRigKinematics,
+  type StudioContactShadowKinematics,
   type StudioGpuUploadMode,
   type StudioQuadFace,
   type StudioWebGLRenderParams,
@@ -627,6 +628,52 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
   return out;
 }
 
+export interface DynamicContactShadowProfile {
+  readonly centerShiftX: number;
+  readonly lightShiftScale: number;
+  readonly majorRadiusScale: number;
+  readonly minorRadiusScale: number;
+  readonly penumbraSpread: number;
+  readonly liftAttenuation: number;
+}
+
+/**
+ * Exact closed-form profile of WGSL & WebGL2 `role == 10` ground-plane Contact Soft Shadow
+ * coupled in real time to carriage travel, spring stretch, and mannequin torso pitch/lift.
+ */
+export function evaluateDynamicContactShadowProfile(
+  kin?: StudioContactShadowKinematics,
+): DynamicContactShadowProfile {
+  const shadowTravelM = Math.max(-0.35, Math.min(0.75, kin?.carriageTravelM ?? 0));
+  const shadowPitchRad = Math.max(-1.05, Math.min(1.05, kin?.mannequinPitchRad ?? 0));
+  const shadowStretchDelta = Math.max(-0.35, Math.min(1.25, kin?.springStretchDelta ?? 0));
+  const shadowLiftZ = Math.max(-0.15, Math.min(0.45, kin?.mannequinLiftZ ?? 0));
+  const posLift = Math.max(0, shadowLiftZ);
+  const absPitch = Math.abs(Math.sin(shadowPitchRad));
+
+  const centerShiftX = shadowTravelM * 0.46 + Math.sin(shadowPitchRad) * 0.14;
+  const lightShiftScale = 0.14 + posLift * 0.22;
+  const majorRadiusScale = Math.max(
+    0.78,
+    Math.min(1.58, 1 + shadowTravelM * 0.34 + shadowStretchDelta * 0.12 + absPitch * 0.22),
+  );
+  const minorRadiusScale = Math.max(
+    0.82,
+    Math.min(1.28, 1 - absPitch * 0.08 + posLift * 0.14),
+  );
+  const penumbraSpread = 1 + posLift * 0.36 + absPitch * 0.12;
+  const liftAttenuation = Math.max(0.62, Math.min(1, 1 - posLift * 0.42));
+
+  return {
+    centerShiftX,
+    lightShiftScale,
+    majorRadiusScale,
+    minorRadiusScale,
+    penumbraSpread,
+    liftAttenuation,
+  };
+}
+
 export const STUDIO_3D_WGSL_SHADER = /* wgsl */ `
 struct Uniforms {
   camPos: vec4<f32>,
@@ -796,13 +843,24 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
   var col: vec3<f32>;
 
   if (role == 10) {
-    // Ground-plane Contact Soft Shadow receiver (key-light-shifted elliptical umbra + penumbra)
-    let uvCentered = (in.quadUv - vec2<f32>(0.5)) * 2.0;
-    let lightShift = -keyDir.xy * 0.14;
-    let pUmbra = (uvCentered - lightShift * 0.45) * vec2<f32>(1.04, 1.28);
-    let pPenumbra = (uvCentered - lightShift) * vec2<f32>(0.88, 1.06);
-    let umbra = (1.0 - smoothstep(0.12, 0.68, length(pUmbra))) * 0.62;
-    let penumbra = (1.0 - smoothstep(0.24, 0.98, length(pPenumbra))) * 0.38;
+    // Dynamic carriage-travel & mannequin-pitch coupled Ground-plane Contact Soft Shadow (role 10)
+    let shadowTravelM = clamp(u.camFwd.w, -0.35, 0.75);
+    let shadowPitchRad = clamp(u.camRight.w, -1.05, 1.05);
+    let shadowStretchDelta = clamp(u.camUp.w, -0.35, 1.25);
+    let shadowLiftZ = clamp(u.keyDir.w, -0.15, 0.45);
+    let absPitch = abs(sin(shadowPitchRad));
+    let dynamicShiftX = shadowTravelM * 0.46 + sin(shadowPitchRad) * 0.14;
+    let uvCentered = (in.quadUv - vec2<f32>(0.5)) * 2.0 - vec2<f32>(dynamicShiftX, 0.0);
+    let lightShift = -keyDir.xy * (0.14 + max(0.0, shadowLiftZ) * 0.22);
+    let majorRadiusScale = clamp(1.0 + shadowTravelM * 0.34 + shadowStretchDelta * 0.12 + absPitch * 0.22, 0.78, 1.58);
+    let minorRadiusScale = clamp(1.0 - absPitch * 0.08 + max(0.0, shadowLiftZ) * 0.14, 0.82, 1.28);
+    let invRadii = vec2<f32>(1.0 / majorRadiusScale, 1.0 / minorRadiusScale);
+    let penumbraSpread = 1.0 + max(0.0, shadowLiftZ) * 0.36 + absPitch * 0.12;
+    let pUmbra = (uvCentered - lightShift * 0.45) * vec2<f32>(1.04, 1.28) * invRadii;
+    let pPenumbra = (uvCentered - lightShift) * vec2<f32>(0.88, 1.06) * (invRadii / penumbraSpread);
+    let liftAtten = clamp(1.0 - max(0.0, shadowLiftZ) * 0.42, 0.62, 1.0);
+    let umbra = (1.0 - smoothstep(0.12, 0.68, length(pUmbra))) * 0.62 * liftAtten;
+    let penumbra = (1.0 - smoothstep(0.24, 0.98, length(pPenumbra))) * (0.38 + (1.0 - liftAtten) * 0.18);
     let shadowMask = clamp(umbra + penumbra, 0.0, 1.0);
     col = base;
     alpha = clamp(alpha * shadowMask * select(1.0, 1.18, shaderMode == 5), 0.0, 0.52);
@@ -1594,6 +1652,17 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
             totalTriangles: 0,
           };
 
+      const shadowKin = params.contactShadowKinematics;
+      const fallbackKin = params.computeKinematics;
+      const shadowTravelM = shadowKin?.carriageTravelM ?? fallbackKin?.carriageTravelM ?? 0;
+      const shadowPitchRad = shadowKin?.mannequinPitchRad ?? fallbackKin?.mannequinPitchRad ?? 0;
+      const shadowStretchDelta =
+        shadowKin?.springStretchDelta ??
+        (typeof fallbackKin?.springStretchRatio === 'number'
+          ? fallbackKin.springStretchRatio - 1
+          : 0);
+      const shadowLiftZ = shadowKin?.mannequinLiftZ ?? fallbackKin?.mannequinOffsetZ ?? 0;
+
       const u = this.uniformScratch;
       u[0] = camera.camPos[0];
       u[1] = camera.camPos[1];
@@ -1602,15 +1671,15 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       u[4] = camera.camFwd[0];
       u[5] = camera.camFwd[1];
       u[6] = camera.camFwd[2];
-      u[7] = 0;
+      u[7] = shadowTravelM;
       u[8] = camera.camRight[0];
       u[9] = camera.camRight[1];
       u[10] = camera.camRight[2];
-      u[11] = 0;
+      u[11] = shadowPitchRad;
       u[12] = camera.camUp[0];
       u[13] = camera.camUp[1];
       u[14] = camera.camUp[2];
-      u[15] = 0;
+      u[15] = shadowStretchDelta;
       u[16] = (2 * camera.focal) / Math.max(1, camera.width);
       u[17] = (2 * camera.focal) / Math.max(1, camera.height);
       u[18] = NEAR_PLANE;
@@ -1618,7 +1687,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       u[20] = keyDir[0];
       u[21] = keyDir[1];
       u[22] = keyDir[2];
-      u[23] = 0;
+      u[23] = shadowLiftZ;
       u[24] = fillDir[0];
       u[25] = fillDir[1];
       u[26] = fillDir[2];
