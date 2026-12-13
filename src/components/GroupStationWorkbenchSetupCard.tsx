@@ -109,6 +109,26 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
               ? ` · 평균 정렬 ${bundle.overallAvgBalanceScore}점`
               : ''}
           </div>
+          {bundle.latestChainRatioLabelKo && (
+            <div
+              data-testid="group-station-prev-session-chain-carryover"
+              style={{
+                marginTop: '4px',
+                fontSize: '0.78125rem',
+                color: '#9C4A32',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              직전 수업 집계 · {bundle.latestChainRatioLabelKo}
+              {bundle.latestTransitionEfficiencyScore !== null
+                ? ` · 전환 효율 ${bundle.latestTransitionEfficiencyScore}점`
+                : ''}
+              {bundle.nextClassCarryoverRecommendationKo
+                ? ` · ${bundle.nextClassCarryoverRecommendationKo}`
+                : ''}
+            </div>
+          )}
           {jointReorderPlan && (
             <div
               data-testid="group-station-joint-balance-pill"

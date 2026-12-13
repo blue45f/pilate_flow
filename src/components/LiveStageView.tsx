@@ -105,8 +105,11 @@ import {
 } from '../utils/liveStageBilateralTracker';
 import {
   buildGroupStationWorkbenchRecommendations,
+  buildLiveStageNextSpringVoiceBriefingKo,
   buildLiveStageTvGroupStationHudModel,
+  speakLiveStageNextSpringBriefing,
 } from '../utils/groupStationSetupRecommender';
+import { computeSessionChainAndTransitionAnalytics } from '../utils/sessionChainTransitionAnalytics';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 import {
   ATELIER_CAMERA_ANGLE_PRESETS,
@@ -655,6 +658,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const tvGroupStationGridOpen =
     tvGroupStationGridOverride ?? (activeGroupProfile?.type !== 'private');
   const tvStationSetupBundle = useMemo(() => buildGroupStationWorkbenchRecommendations(), []);
+  const [lastSpringTtsBriefingKo, setLastSpringTtsBriefingKo] = useState('');
+  const [springTtsTriggerCount, setSpringTtsTriggerCount] = useState(0);
   const [glbPipOpen, setGlbPipOpen] = useState(false);
 
   const upcomingNonRest3dTargets = useMemo(() => {
@@ -1506,7 +1511,50 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
         setLastVoiceCommandStatus(`${prefix}: 마무리 구간 이동${suffix}`);
         return true;
       }
+      case 'toggle-tv-station-hud': {
+        if (!tvWidescreenMode) {
+          setTvWidescreenMode(true);
+          setTvGroupStationGridOverride(true);
+          setLastVoiceCommandStatus(`${prefix}: TV 전광판 4스테이션 HUD 펼치기${suffix}`);
+        } else {
+          const nextOpen = !tvGroupStationGridOpen;
+          setTvGroupStationGridOverride(nextOpen);
+          setLastVoiceCommandStatus(
+            `${prefix}: TV 4스테이션 HUD ${nextOpen ? '펼치기' : '접기'}${suffix}`,
+          );
+        }
+        return true;
+      }
+      case 'speak-next-spring': {
+        return triggerInstantNextSpringTtsBriefing(prefix, suffix);
+      }
     }
+  };
+
+  const triggerInstantNextSpringTtsBriefing = (sourcePrefixKo: string, suffixKo = ''): boolean => {
+    const isRestPreview = currentIsRest && upcomingNonRest3dTargets.length > 0;
+    const activeStepForHud = isRestPreview ? upcomingNonRest3dTargets[0]!.step : current;
+    const activeExForHud = isRestPreview ? upcomingNonRest3dTargets[0]!.exercise : exercise;
+    if (!activeStepForHud || !activeExForHud) return false;
+    const upcomingTarget = isRestPreview
+      ? upcomingNonRest3dTargets[1]
+      : upcomingNonRest3dTargets[0];
+    const hud = buildLiveStageTvGroupStationHudModel({
+      activeStep: activeStepForHud,
+      activeExercise: activeExForHud,
+      upcomingStep: upcomingTarget?.step,
+      upcomingExercise: upcomingTarget?.exercise,
+      remainingSec: Math.ceil(clock.remainingMs / 1000),
+      stationBundle: tvStationSetupBundle,
+    });
+    const briefingKo = buildLiveStageNextSpringVoiceBriefingKo(hud);
+    const speechRes = speakLiveStageNextSpringBriefing(briefingKo);
+    setLastSpringTtsBriefingKo(briefingKo);
+    setSpringTtsTriggerCount((prev) => prev + 1);
+    setLastVoiceCommandStatus(
+      `${sourcePrefixKo}: ${briefingKo}${speechRes.spoken ? '' : ' (화면 자막 안내)'}${suffixKo}`,
+    );
+    return true;
   };
 
   useEffect(() => {
@@ -1518,7 +1566,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
         return;
       }
       setLastVoiceCommandStatus(
-        `인식된 음성: “${normalized}” (시작·일시정지·다음·이전·15초/30초/1분 추가·큐시트·본운동·마무리 지원)`,
+        `인식된 음성: “${normalized}” (시작·일시정지·다음·이전·15초/30초/1분 추가·4스테이션·다음 스프링 안내 지원)`,
       );
     };
   });
@@ -1716,12 +1764,22 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const taughtStepIds = steps
     .filter((step, index) => (clock.elapsedByStep[index] ?? 0) > 0 || checkedStepIds.has(step.stepId))
     .map((step) => step.stepId);
+  const finishSessionAnalytics = useMemo(
+    () =>
+      computeSessionChainAndTransitionAnalytics({
+        steps,
+        exercisesById: exerciseMap,
+        taughtStepIds: taughtStepIds.length > 0 ? taughtStepIds : undefined,
+      }),
+    [exerciseMap, steps, taughtStepIds],
+  );
   const logContext: TeachingLogContext = {
     actualDurationSec: Math.round(clock.elapsedMs / 1000),
     actualRestDurationSec: Math.round(trackedRestSec),
     stepsSnapshot: steps.map((step) => ({ ...step })),
     sequenceTitle: session.title,
     taughtStepIds,
+    sessionAnalytics: finishSessionAnalytics,
   };
 
   useEffect(() => {
@@ -1761,6 +1819,24 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             {clock.index + 1} / {steps.length}번째 동작에서 종료 · 계획 합계{' '}
             {Number(totalMin.toFixed(2))}분
           </p>
+          <div
+            data-testid="live-stage-finish-chain-efficiency-summary"
+            data-anterior-pct={String(finishSessionAnalytics.anteriorRatioPct)}
+            data-posterior-pct={String(finishSessionAnalytics.posteriorRatioPct)}
+            data-efficiency-score={String(finishSessionAnalytics.transitionEfficiencyScore)}
+            style={{
+              marginTop: '8px',
+              padding: '8px 10px',
+              borderRadius: '8px',
+              background: '#EEF3ED',
+              color: '#1E4636',
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            자동 집계 · {finishSessionAnalytics.summaryLineKo}
+          </div>
           {reviewTarget && <p>기록을 마친 뒤 이동할 화면: {targetLabel(reviewTarget)}</p>}
         </div>
         <div className="teaching-form-actions">
@@ -2686,10 +2762,13 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                         type="button"
                         className={`pf-live-tv-action-chip ${tvGroupStationGridOpen ? 'is-active' : ''}`.trim()}
                         data-testid="live-stage-tv-group-hud-toggle"
+                        data-shortcut-key="H"
+                        aria-keyshortcuts="H F5"
                         aria-pressed={tvGroupStationGridOpen}
+                        title="단축키 H 또는 블루투스 프레젠터 F5로 4스테이션 HUD 접기·펼치기"
                         onClick={() => setTvGroupStationGridOverride(!tvGroupStationGridOpen)}
                       >
-                        {tvGroupStationGridOpen ? '그룹 4스테이션 HUD 켜짐' : '그룹 4스테이션 HUD'}
+                        {tvGroupStationGridOpen ? '그룹 4스테이션 HUD 켜짐 (H)' : '그룹 4스테이션 HUD (H)'}
                       </button>
                       <button
                         type="button"
@@ -2756,6 +2835,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     data-testid="live-stage-tv-group-station-hud"
                     data-chain-kind={tvGroupHud.chainKind}
                     data-next-spring-changed={String(tvGroupHud.nextSwitchChanged)}
+                    data-last-spring-tts={lastSpringTtsBriefingKo}
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -2806,33 +2886,70 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                           </span>
                         </span>
                       </div>
-                      <span
-                        data-testid="live-stage-tv-next-spring-hud"
-                        data-switch-changed={String(tvGroupHud.nextSwitchChanged)}
-                        data-switch-urgent={String(tvGroupHud.nextSwitchUrgent)}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '4px 10px',
-                          borderRadius: '8px',
-                          fontSize: '0.8125rem',
-                          fontWeight: 600,
-                          background: tvGroupHud.nextSwitchUrgent
-                            ? '#9C4A32'
-                            : tvGroupHud.nextSwitchChanged
-                              ? '#F6EAE4'
-                              : '#EEF3ED',
-                          color: tvGroupHud.nextSwitchUrgent
-                            ? '#FFFFFF'
-                            : tvGroupHud.nextSwitchChanged
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                        <span
+                          data-testid="live-stage-tv-next-spring-hud"
+                          data-switch-changed={String(tvGroupHud.nextSwitchChanged)}
+                          data-switch-urgent={String(tvGroupHud.nextSwitchUrgent)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '4px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.8125rem',
+                            fontWeight: 600,
+                            background: tvGroupHud.nextSwitchUrgent
                               ? '#9C4A32'
-                              : '#1E4636',
+                              : tvGroupHud.nextSwitchChanged
+                                ? '#F6EAE4'
+                                : '#EEF3ED',
+                            color: tvGroupHud.nextSwitchUrgent
+                              ? '#FFFFFF'
+                              : tvGroupHud.nextSwitchChanged
+                                ? '#9C4A32'
+                                : '#1E4636',
+                          }}
+                        >
+                          {tvGroupHud.nextSwitchHeadlineKo}
+                        </span>
+                        <button
+                          type="button"
+                          className="pf-live-tv-action-chip"
+                          data-testid="live-stage-tv-next-spring-tts-btn"
+                          data-shortcut-key="S"
+                          data-tts-count={String(springTtsTriggerCount)}
+                          aria-keyshortcuts="S BracketLeft F8"
+                          title="단축키 S 또는 블루투스 프레젠터 [/F8로 다음 스프링 전환 음성 안내(TTS) 즉시 재생"
+                          onClick={() => {
+                            triggerInstantNextSpringTtsBriefing('전광판 버튼');
+                          }}
+                        >
+                          <Volume2
+                            size={13}
+                            strokeWidth={1.7}
+                            aria-hidden="true"
+                            style={{ verticalAlign: 'middle', marginRight: '4px' }}
+                          />
+                          다음 스프링 음성 안내 (S)
+                        </button>
+                      </div>
+                    </div>
+                    {lastSpringTtsBriefingKo && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        data-testid="live-stage-tv-last-spring-tts"
+                        style={{
+                          fontSize: '0.78125rem',
+                          color: '#1E4636',
+                          fontWeight: 500,
+                          wordBreak: 'keep-all',
                         }}
                       >
-                        {tvGroupHud.nextSwitchHeadlineKo}
-                      </span>
-                    </div>
+                        음성 송출 · {lastSpringTtsBriefingKo}
+                      </div>
+                    )}
                     {tvGroupStationGridOpen && (
                       <div
                         data-testid="live-stage-tv-group-4station-grid"
@@ -3867,7 +3984,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 <div className="pf-handsfree-remote-strip" data-testid="live-remote-ready-strip">
                   <span className="pf-handsfree-remote-badge">블루투스 리모컨·풋페달 상시 활성</span>
                   <span className="pf-handsfree-remote-keys">
-                    PageDown/→ 다음 · PageUp/← 이전 · Space 재생 · ] +15초 · + +30초 · C 큐시트
+                    PageDown/→ 다음 · PageUp/← 이전 · Space 재생 · ] +15초 · H/F5 4스테이션 HUD · S/[ 다음 스프링 TTS · C 큐시트
                   </span>
                 </div>
                 {lastSensoryStatus && (

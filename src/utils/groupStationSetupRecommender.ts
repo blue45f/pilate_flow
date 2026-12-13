@@ -31,6 +31,9 @@ export interface GroupWorkbenchSetupBundle {
   readonly latestSessionLabelKo: string;
   readonly overallAvgBalanceScore: number | null;
   readonly overallDeltaScore: number | null;
+  readonly latestChainRatioLabelKo: string | null;
+  readonly latestTransitionEfficiencyScore: number | null;
+  readonly nextClassCarryoverRecommendationKo: string | null;
   readonly stations: readonly StationWorkbenchSetupRecommendation[];
   readonly oneLineStepMemoKo: string;
 }
@@ -64,6 +67,9 @@ export function buildGroupStationWorkbenchRecommendations(
       latestSessionLabelKo: '저장된 그룹 관찰 기록 없음 · 표준 세팅 적용',
       overallAvgBalanceScore: null,
       overallDeltaScore: null,
+      latestChainRatioLabelKo: null,
+      latestTransitionEfficiencyScore: null,
+      nextClassCarryoverRecommendationKo: null,
       stations: fallbackStations,
       oneLineStepMemoKo: '[1~4번 기구 표준 세팅] 1R+1B 기본 스프링 · 3-1-3초 호흡 템포 유지',
     };
@@ -121,13 +127,23 @@ export function buildGroupStationWorkbenchRecommendations(
     .map((s) => `${s.stationLabelKo}:${s.recommendedLayer}(${s.springHintKo.split(' ')[0]})`)
     .join(' · ');
 
+  const latestAnalytics = latest.sessionAnalytics ?? null;
   return {
     hasHistory: true,
     latestSessionLabelKo: `${latest.createdAtKstLabel} · ${latest.exerciseNameKo}`,
     overallAvgBalanceScore: Math.round(latest.overallAvgBalanceScore * 10) / 10,
     overallDeltaScore,
+    latestChainRatioLabelKo: latestAnalytics ? latestAnalytics.chainBalanceLabelKo : null,
+    latestTransitionEfficiencyScore: latestAnalytics
+      ? latestAnalytics.transitionEfficiencyScore
+      : null,
+    nextClassCarryoverRecommendationKo: latestAnalytics
+      ? latestAnalytics.nextClassChainRecommendationKo
+      : null,
     stations,
-    oneLineStepMemoKo: `[기구별 맞춤 레이어] ${summaryTokens}`,
+    oneLineStepMemoKo: latestAnalytics
+      ? `[기구별 맞춤 레이어] ${summaryTokens} · 직전 ${latestAnalytics.summaryLineKo}`
+      : `[기구별 맞춤 레이어] ${summaryTokens}`,
   };
 }
 
@@ -640,4 +656,75 @@ export function buildLiveStageTvGroupStationHudModel(params: {
     nextSwitchHeadlineKo,
     stations,
   };
+}
+
+/**
+ * Formats a crisp, natural Korean Web Speech TTS voice briefing for the instructor's
+ * Bluetooth presenter or 1-tap TV HUD trigger announcing current muscle chain activation,
+ * upcoming movement, apparatus/spring transition, and 1~4 station readiness.
+ */
+export function buildLiveStageNextSpringVoiceBriefingKo(
+  hud: LiveStageTvGroupStationHudModel,
+): string {
+  const chainSentence = `현재 ${hud.chainBadgeKo} 구간입니다.`;
+  if (!hud.nextExerciseNameKo) {
+    return `${chainSentence} 마지막 동작 구간으로 추가 스프링 전환 없이 마무리 호흡과 정렬을 유지합니다.`;
+  }
+  const sameApparatus = hud.nextApparatusKo === hud.currentApparatusKo;
+  if (hud.nextSwitchChanged) {
+    const transitionPhrase = sameApparatus
+      ? `${hud.currentApparatusKo} 스프링 ${hud.currentSpringKo}에서 ${hud.nextSpringKo}로 변경해 주세요.`
+      : `${hud.currentApparatusKo}에서 ${hud.nextApparatusKo} 스프링 ${hud.nextSpringKo} 세팅으로 전환해 주세요.`;
+    return `${chainSentence} 다음 동작은 ${hud.nextExerciseNameKo}, ${transitionPhrase} 1번부터 4번 기구 세팅을 미리 확인합니다.`;
+  }
+  return `${chainSentence} 다음 동작은 ${hud.nextExerciseNameKo}, ${hud.currentApparatusKo} 스프링 ${hud.nextSpringKo ?? hud.currentSpringKo} 그대로 유지합니다.`;
+}
+
+/**
+ * Speaks a Korean next-spring transition briefing immediately via browser Web Speech API
+ * when available, falling back cleanly in headless/offline environments.
+ */
+export function speakLiveStageNextSpringBriefing(briefingKo: string): {
+  readonly spoken: boolean;
+  readonly engine: 'web-speech' | 'status-fallback';
+} {
+  const text = briefingKo.trim();
+  if (!text || typeof window === 'undefined') {
+    return { spoken: false, engine: 'status-fallback' };
+  }
+  const synth = window.speechSynthesis;
+  const UtteranceCtor =
+    typeof window.SpeechSynthesisUtterance === 'function'
+      ? window.SpeechSynthesisUtterance
+      : null;
+  if (!synth || typeof synth.speak !== 'function') {
+    return { spoken: false, engine: 'status-fallback' };
+  }
+  try {
+    if (typeof synth.cancel === 'function') {
+      synth.cancel();
+    }
+    const utterance: SpeechSynthesisUtterance = UtteranceCtor
+      ? new UtteranceCtor(text)
+      : ({ text, lang: 'ko-KR', rate: 1 } as unknown as SpeechSynthesisUtterance);
+    utterance.lang = 'ko-KR';
+    utterance.rate = 1.02;
+    if (typeof synth.getVoices === 'function') {
+      const voices = synth.getVoices();
+      if (Array.isArray(voices)) {
+        const koVoice =
+          voices.find(
+            (v) => v.localService && /^ko(?:-|_|$)/i.test((v.lang ?? '').trim()),
+          ) ?? voices.find((v) => /^ko(?:-|_|$)/i.test((v.lang ?? '').trim()));
+        if (koVoice) {
+          utterance.voice = koVoice;
+          utterance.lang = koVoice.lang || 'ko-KR';
+        }
+      }
+    }
+    synth.speak(utterance);
+    return { spoken: true, engine: 'web-speech' };
+  } catch {
+    return { spoken: false, engine: 'status-fallback' };
+  }
 }

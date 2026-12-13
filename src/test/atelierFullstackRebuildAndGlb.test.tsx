@@ -25,9 +25,22 @@ import {
 } from '../utils/sequenceGlbRehearsalEngine';
 import {
   buildGroupStationWorkbenchRecommendations,
+  buildLiveStageNextSpringVoiceBriefingKo,
   buildLiveStageTvGroupStationHudModel,
   optimizeGroupStationChainAndSpringOrder,
 } from '../utils/groupStationSetupRecommender';
+import {
+  LIVE_HANDSFREE_COMMAND_GUIDE,
+  parseLiveRemoteKey,
+  parseLiveVoiceCommand,
+} from '../utils/liveHandsfreeController';
+import {
+  GROUP_OBSERVATION_STORAGE_KEY,
+  loadGroupObservationLocalHistory,
+} from '../utils/groupSessionSummaryNote';
+import { computeSessionChainAndTransitionAnalytics } from '../utils/sessionChainTransitionAnalytics';
+import { GroupObservationHistoryPanel } from '../components/GroupObservationHistoryPanel';
+import { LogSessionModal } from '../components/LogSessionModal';
 import {
   CONSOLIDATED_SETTINGS_SECTIONS,
   PRIMARY_INSTRUCTOR_SURFACES,
@@ -2921,6 +2934,375 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         activeTitle: prevState.activeTitle,
         activeSteps: prevState.activeSteps,
         activeTargetGroupId: prevState.activeTargetGroupId,
+        classGroups: prevState.classGroups,
+      });
+    }
+  });
+
+  it('controls LiveStageView TV 4-station HUD fold/expand and instant next-spring-transition TTS briefing via Bluetooth presenter shortcuts (F5/H, S/[/F8) and voice commands', async () => {
+    expect(parseLiveRemoteKey({ key: 'F5', code: 'F5' })?.kind).toBe('toggle-tv-station-hud');
+    expect(parseLiveRemoteKey({ key: 'h', code: 'KeyH' })?.kind).toBe('toggle-tv-station-hud');
+    expect(parseLiveRemoteKey({ key: 's', code: 'KeyS' })?.kind).toBe('speak-next-spring');
+    expect(parseLiveRemoteKey({ key: '[', code: 'BracketLeft' })?.kind).toBe('speak-next-spring');
+    expect(parseLiveRemoteKey({ key: 'F8', code: 'F8' })?.kind).toBe('speak-next-spring');
+    expect(parseLiveVoiceCommand('4스테이션 허드 펼쳐')?.kind).toBe('toggle-tv-station-hud');
+    expect(parseLiveVoiceCommand('다음 스프링 안내 읽어 줘')?.kind).toBe('speak-next-spring');
+    expect(
+      LIVE_HANDSFREE_COMMAND_GUIDE.some((g) => g.categoryKo === 'TV 전광판·음성 브리핑'),
+    ).toBe(true);
+
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const prevState = usePilatesStore.getState();
+    const prevSpeechSynthesis = window.speechSynthesis;
+    const prevUtterance = window.SpeechSynthesisUtterance;
+    const spokenUtterances: string[] = [];
+
+    class MockUtterance {
+      text: string;
+      lang = 'ko-KR';
+      rate = 1;
+      voice: SpeechSynthesisVoice | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    const mockSynth = {
+      cancel: vi.fn(),
+      speak: vi.fn((u: { text: string }) => {
+        spokenUtterances.push(u.text);
+      }),
+      getVoices: vi.fn(() => [
+        {
+          name: 'Yuna',
+          lang: 'ko-KR',
+          localService: true,
+          default: true,
+          voiceURI: 'Yuna',
+        } as SpeechSynthesisVoice,
+      ]),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+    Object.defineProperty(window, 'speechSynthesis', {
+      configurable: true,
+      writable: true,
+      value: mockSynth,
+    });
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+      configurable: true,
+      writable: true,
+      value: MockUtterance,
+    });
+
+    const steps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'bt-hud-1',
+        order: 1,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 2,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'bt-hud-2',
+        order: 2,
+        exerciseId: refPost.id,
+        blockCategory: 'extension',
+        classSection: 'main',
+        durationMin: 2,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+    ];
+
+    usePilatesStore.setState({
+      activeSequenceId: 'seq-bt-presenter',
+      activeTitle: '블루투스 프레젠터 4스테이션 테스트',
+      activeSteps: steps,
+      activeTargetGroupId: 'grp-bt-4',
+      classGroups: [
+        {
+          id: 'grp-bt-4',
+          name: '오전 4:1 리포머 그룹',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 10:00',
+          notes: '',
+        },
+      ],
+    });
+
+    try {
+      const { unmount } = render(<LiveStageView onOpenLogModal={() => {}} />);
+      expect(screen.queryByTestId('live-stage-tv-companion-board')).toBeNull();
+
+      // Bluetooth presenter F5 opens TV Widescreen Mode AND expands 4-station HUD grid
+      fireEvent.keyDown(window, { key: 'F5', code: 'F5' });
+      expect(await screen.findByTestId('live-stage-tv-companion-board')).toBeInTheDocument();
+      expect(screen.getByTestId('live-stage-tv-group-4station-grid')).toBeInTheDocument();
+
+      // Pressing H folds 4-station grid while keeping TV Widescreen companion board open
+      fireEvent.keyDown(window, { key: 'h', code: 'KeyH' });
+      expect(screen.queryByTestId('live-stage-tv-group-4station-grid')).toBeNull();
+      expect(screen.getByTestId('live-stage-tv-companion-board')).toBeInTheDocument();
+
+      // Pressing F5 expands 4-station grid back
+      fireEvent.keyDown(window, { key: 'F5', code: 'F5' });
+      expect(screen.getByTestId('live-stage-tv-group-4station-grid')).toBeInTheDocument();
+
+      // Pressing S triggers instant Next-Spring-Transition Korean TTS playback
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS' });
+      expect(spokenUtterances.length).toBe(1);
+      expect(spokenUtterances[0]).toContain('2R에서 1B로 변경');
+      expect(spokenUtterances[0]).toContain(refPost.nameKo);
+      expect(screen.getByTestId('live-stage-tv-last-spring-tts')).toHaveTextContent(
+        '2R에서 1B로 변경',
+      );
+
+      // Focused input element strictly suppresses presenter shortcut keys
+      const tempInput = document.createElement('input');
+      document.body.appendChild(tempInput);
+      tempInput.focus();
+      fireEvent.keyDown(tempInput, { key: 's', code: 'KeyS', bubbles: true });
+      expect(spokenUtterances.length).toBe(1);
+      document.body.removeChild(tempInput);
+
+      // 1-tap HUD button also triggers TTS playback
+      const ttsBtn = screen.getByTestId('live-stage-tv-next-spring-tts-btn');
+      expect(ttsBtn.getAttribute('data-shortcut-key')).toBe('S');
+      fireEvent.click(ttsBtn);
+      expect(spokenUtterances.length).toBe(2);
+      expect(ttsBtn.getAttribute('data-tts-count')).toBe('2');
+
+      // Verify formatter handles spring-unchanged case cleanly
+      const unchangedBriefing = buildLiveStageNextSpringVoiceBriefingKo(
+        buildLiveStageTvGroupStationHudModel({
+          activeStep: steps[0]!,
+          activeExercise: refAnt,
+          upcomingStep: { ...steps[1]!, customSpringOverride: '2R' },
+          upcomingExercise: refPost,
+          remainingSec: 30,
+        }),
+      );
+      expect(unchangedBriefing).toContain('그대로 유지');
+
+      unmount();
+    } finally {
+      Object.defineProperty(window, 'speechSynthesis', {
+        configurable: true,
+        writable: true,
+        value: prevSpeechSynthesis,
+      });
+      Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+        configurable: true,
+        writable: true,
+        value: prevUtterance,
+      });
+      usePilatesStore.setState({
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSteps: prevState.activeSteps,
+        activeTargetGroupId: prevState.activeTargetGroupId,
+        classGroups: prevState.classGroups,
+      });
+    }
+  });
+
+  it('auto-aggregates executed anterior/posterior chain ratios and apparatus/spring transition efficiency into both post-class Group Observation Summary Notes and Class History Records, and feeds forward into next-class station setup', async () => {
+    const exercisesById = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+    const refAnt1 =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refAnt2 =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior && ex.id !== refAnt1.id;
+      }) ?? refAnt1;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const sessionSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'post-agg-1',
+        order: 1,
+        exerciseId: refAnt1.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'post-agg-2',
+        order: 2,
+        exerciseId: refAnt2.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'post-agg-3',
+        order: 3,
+        exerciseId: refPost.id,
+        blockCategory: 'extension',
+        classSection: 'main',
+        durationMin: 2,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+    ];
+
+    const analytics = computeSessionChainAndTransitionAnalytics({
+      steps: sessionSteps,
+      exercisesById,
+    });
+    expect(analytics.executedExerciseCount).toBe(3);
+    expect(analytics.anteriorRatioPct + analytics.posteriorRatioPct).toBe(100);
+    expect(analytics.anteriorRatioPct).toBe(80);
+    expect(analytics.posteriorRatioPct).toBe(20);
+    expect(analytics.chainBalanceFocus).toBe('anterior-dominant');
+    expect(analytics.springSwitchCount).toBe(1);
+    expect(analytics.apparatusSwitchCount).toBe(0);
+    expect(analytics.transitionEfficiencyScore).toBeGreaterThanOrEqual(70);
+    expect(analytics.transitionEfficiencyScore).toBeLessThan(100);
+    expect(analytics.nextClassChainRecommendationKo).toContain('후면 체인');
+
+    const prevState = usePilatesStore.getState();
+    const prevObsRaw = window.localStorage.getItem(GROUP_OBSERVATION_STORAGE_KEY);
+    window.localStorage.removeItem(GROUP_OBSERVATION_STORAGE_KEY);
+
+    usePilatesStore.setState({
+      activeSequenceId: 'seq-post-class-agg',
+      activeTitle: '저녁 4:1 체인·전환 집계 수업',
+      activeSteps: sessionSteps,
+      activeTargetGroupId: 'grp-evening-4',
+      historyLogs: [],
+      classGroups: [
+        {
+          id: 'grp-evening-4',
+          name: '저녁 4:1 그룹반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '월·수 19:00',
+          notes: '',
+        },
+      ],
+    });
+
+    try {
+      const onCloseModal = vi.fn();
+      const { unmount: unmountLog } = render(
+        <LogSessionModal
+          sequenceId="seq-post-class-agg"
+          onClose={onCloseModal}
+          context={{
+            actualDurationSec: 600,
+            stepsSnapshot: sessionSteps,
+            sequenceTitle: '저녁 4:1 체인·전환 집계 수업',
+            taughtStepIds: ['post-agg-1', 'post-agg-2', 'post-agg-3'],
+          }}
+        />,
+      );
+
+      const banner = screen.getByTestId('log-session-chain-efficiency-banner');
+      expect(banner.getAttribute('data-anterior-pct')).toBe('80');
+      expect(banner.getAttribute('data-posterior-pct')).toBe('20');
+      expect(banner.getAttribute('data-group-observation-sync')).toBe('true');
+
+      const submitBtn = screen.getByRole('button', { name: /수업 기록 저장/ });
+      fireEvent.click(submitBtn);
+
+      await waitFor(() => {
+        expect(onCloseModal).toHaveBeenCalledTimes(1);
+      });
+      unmountLog();
+
+      // 1) Verify ClassHistoryLog persisted sessionAnalytics
+      const savedHistory = usePilatesStore.getState().historyLogs[0];
+      expect(savedHistory).toBeDefined();
+      expect(savedHistory?.sessionAnalytics?.anteriorRatioPct).toBe(80);
+      expect(savedHistory?.sessionAnalytics?.posteriorRatioPct).toBe(20);
+      expect(savedHistory?.sessionAnalytics?.transitionEfficiencyScore).toBe(
+        analytics.transitionEfficiencyScore,
+      );
+
+      // 2) Verify post-class GroupSessionObservationReport persisted sessionAnalytics
+      const savedObsReports = loadGroupObservationLocalHistory();
+      expect(savedObsReports.length).toBe(1);
+      const latestReport = savedObsReports[0]!;
+      expect(latestReport.sessionAnalytics?.anteriorRatioPct).toBe(80);
+      expect(latestReport.sessionAnalytics?.posteriorRatioPct).toBe(20);
+      expect(latestReport.sessionAnalytics?.transitionEfficiencyScore).toBe(
+        analytics.transitionEfficiencyScore,
+      );
+      expect(latestReport.clipboardTextKo).toContain('전·후면 체인 80:20');
+      expect(latestReport.markdownReportKo).toContain('전·후면 체인 80:20');
+
+      // 3) Verify GroupObservationHistoryPanel displays persisted chain & transition badge
+      const { unmount: unmountObsPanel } = render(<GroupObservationHistoryPanel />);
+      const obsBadge = screen.getByTestId(`binder-obs-chain-efficiency-${latestReport.id}`);
+      expect(obsBadge.getAttribute('data-anterior-pct')).toBe('80');
+      expect(obsBadge).toHaveTextContent('80:20');
+      unmountObsPanel();
+
+      // 4) Verify GroupStationWorkbenchSetupCard surfaces closed-loop next-class carryover recommendation
+      const { unmount: unmountSetupCard } = render(
+        <GroupStationWorkbenchSetupCard
+          activeSteps={sessionSteps}
+          exercisesById={exercisesById}
+        />,
+      );
+      const carryover = screen.getByTestId('group-station-prev-session-chain-carryover');
+      expect(carryover).toHaveTextContent('전면 우세 (80:20)');
+      expect(carryover).toHaveTextContent('후면 체인');
+      unmountSetupCard();
+
+      // 5) Verify ClassBinderView completed history tab displays persisted chain & transition badge
+      usePilatesStore.setState({ activeTab: 'history' });
+      const { unmount: unmountBinder } = render(
+        <ClassBinderView view="history" onOpenLogModal={() => {}} />,
+      );
+      const historyBadges = await screen.findAllByTestId('binder-history-chain-efficiency-badge');
+      expect(historyBadges[0]?.getAttribute('data-anterior-pct')).toBe('80');
+      expect(historyBadges[0]).toHaveTextContent('전·후면 체인 80:20');
+      unmountBinder();
+    } finally {
+      if (prevObsRaw === null) {
+        window.localStorage.removeItem(GROUP_OBSERVATION_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(GROUP_OBSERVATION_STORAGE_KEY, prevObsRaw);
+      }
+      usePilatesStore.setState({
+        activeTab: prevState.activeTab,
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSteps: prevState.activeSteps,
+        activeTargetGroupId: prevState.activeTargetGroupId,
+        historyLogs: prevState.historyLogs,
         classGroups: prevState.classGroups,
       });
     }

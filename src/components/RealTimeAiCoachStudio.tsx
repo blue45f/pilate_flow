@@ -222,11 +222,16 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   onSelectExercise,
 }) => {
   const storeExercises = usePilatesStore((s) => s.exercises);
+  const storeActiveSteps = usePilatesStore((s) => s.activeSteps);
   const appendExerciseToSequence = usePilatesStore((s) => s.appendExerciseToSequence);
 
   const unifiedPool = useMemo(
     () => resolveFullUnifiedExercisePool(storeExercises),
     [storeExercises],
+  );
+  const unifiedPoolById = useMemo(
+    () => new Map(unifiedPool.map((ex) => [ex.id, ex])),
+    [unifiedPool],
   );
 
   const [selectedExercise, setSelectedExercise] = useState<PilatesExercise>(
@@ -1443,6 +1448,8 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         <GroupPoseCoachView
           exerciseNameKo={selectedExercise.nameKo}
           initialPrivacyMode={privacyMode}
+          executedSteps={storeActiveSteps.length > 0 ? storeActiveSteps : undefined}
+          exercisesById={unifiedPoolById}
           onSaveGroupObservationNote={(groupReport) => {
             const saved = saveAiCoachPracticeLog({
               exerciseId: selectedExercise.id,

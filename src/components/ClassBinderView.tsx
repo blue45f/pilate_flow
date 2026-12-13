@@ -3207,6 +3207,32 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                         {isSample && (
                           <PfAiStatusBadge kind="sample-data" className="teaching-sample-label" />
                         )}
+                        {log.sessionAnalytics && (
+                          <div
+                            data-testid="binder-history-chain-efficiency-badge"
+                            data-anterior-pct={String(log.sessionAnalytics.anteriorRatioPct)}
+                            data-posterior-pct={String(log.sessionAnalytics.posteriorRatioPct)}
+                            data-efficiency-score={String(
+                              log.sessionAnalytics.transitionEfficiencyScore,
+                            )}
+                            style={{
+                              display: 'inline-flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: '6px',
+                              padding: '4px 10px',
+                              borderRadius: '8px',
+                              background: '#EEF3ED',
+                              color: '#1E4636',
+                              fontSize: '0.78125rem',
+                              fontWeight: 600,
+                              fontVariantNumeric: 'tabular-nums',
+                              marginBottom: '6px',
+                            }}
+                          >
+                            <span>{log.sessionAnalytics.summaryLineKo}</span>
+                          </div>
+                        )}
                         <p className="teaching-reflection">
                           {log.instructorReflection || '남긴 메모가 없습니다.'}
                         </p>

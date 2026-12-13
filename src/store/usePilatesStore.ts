@@ -88,6 +88,10 @@ import type {
   TeachingProgramSnapshot,
 } from '../types/teachingHistorySnapshot';
 import {
+  computeSessionChainAndTransitionAnalytics,
+  type SessionChainTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
+import {
   exerciseMatchesCriteria,
   fitSequenceDuration,
   generateOptimal50MinSequence,
@@ -393,6 +397,7 @@ export interface PilatesStudioState extends SequenceSnapshot {
     sequenceTitle?: string;
     criteriaSnapshot?: AutoGenerateCriteria;
     programSnapshot?: TeachingProgramSnapshot;
+    sessionAnalytics?: SessionChainTransitionAnalytics;
   }) => void;
   addClassGroup: (group: Omit<ClassGroupProfile, 'id'>) => void;
   updateClassGroup: (
@@ -3069,6 +3074,16 @@ export const usePilatesStore = create<PilatesStudioState>()(
             payload.stepsSnapshot ??
               (isActive ? state.activeSteps : (sequence?.steps ?? state.activeSteps)),
           );
+          const hasMovements = steps.some((step) => !isRestStep(step));
+          const computedAnalytics: SessionChainTransitionAnalytics | undefined =
+            payload.sessionAnalytics
+              ? structuredClone(payload.sessionAnalytics)
+              : hasMovements
+                ? computeSessionChainAndTransitionAnalytics({
+                    steps,
+                    exercisesById: new Map(state.exercises.map((ex) => [ex.id, ex])),
+                  })
+                : undefined;
           const log: ClassHistoryLogWithSnapshot = {
             id: newId('log'),
             sequenceId: payload.sequenceId,
@@ -3103,6 +3118,7 @@ export const usePilatesStore = create<PilatesStudioState>()(
             ...(payload.programSnapshot
               ? { programSnapshot: structuredClone(payload.programSnapshot) }
               : {}),
+            ...(computedAnalytics ? { sessionAnalytics: computedAnalytics } : {}),
           };
           const checkedLog = historySchema.safeParse(log);
           if (!checkedLog.success)

@@ -344,6 +344,32 @@ export function GroupObservationHistoryPanel({
                   {entry.report.createdAtKstLabel} · {entry.report.layoutCount}인 레이아웃 ·{' '}
                   {entry.report.sampledFrames}프레임 관찰
                 </div>
+                {entry.report.sessionAnalytics && (
+                  <div
+                    data-testid={`binder-obs-chain-efficiency-${entry.report.id}`}
+                    data-anterior-pct={String(entry.report.sessionAnalytics.anteriorRatioPct)}
+                    data-posterior-pct={String(entry.report.sessionAnalytics.posteriorRatioPct)}
+                    data-efficiency-score={String(
+                      entry.report.sessionAnalytics.transitionEfficiencyScore,
+                    )}
+                    style={{
+                      marginTop: '5px',
+                      display: 'inline-flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '4px 10px',
+                      borderRadius: '999px',
+                      background: '#EEF3ED',
+                      color: '#1E4636',
+                      fontSize: '0.78125rem',
+                      fontWeight: 600,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    <span>{entry.report.sessionAnalytics.summaryLineKo}</span>
+                  </div>
+                )}
               </div>
 
               <div className="pf-obs-binder__controls">

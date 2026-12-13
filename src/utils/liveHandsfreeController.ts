@@ -11,7 +11,9 @@ export type LiveHandsfreeCommandKind =
   | 'undo'
   | 'toggle-cuesheet'
   | 'jump-main'
-  | 'jump-cooldown';
+  | 'jump-cooldown'
+  | 'toggle-tv-station-hud'
+  | 'speak-next-spring';
 
 export interface ParsedLiveCommand {
   kind: LiveHandsfreeCommandKind;
@@ -21,7 +23,7 @@ export interface ParsedLiveCommand {
 }
 
 export interface HandsfreeCommandReferenceItem {
-  categoryKo: '타이머·이동' | '시간 미세 조절' | '구간·큐시트';
+  categoryKo: '타이머·이동' | '시간 미세 조절' | '구간·큐시트' | 'TV 전광판·음성 브리핑';
   voicePhrasesKo: string;
   remoteKeysKo: string;
   effectKo: string;
@@ -52,16 +54,48 @@ export const LIVE_HANDSFREE_COMMAND_GUIDE: readonly HandsfreeCommandReferenceIte
     remoteKeysKo: 'C (큐시트) · Backspace (되돌리기)',
     effectKo: '전체 큐시트 토글, 본운동/쿨다운 점프, 직전 조작 복구',
   },
+  {
+    categoryKo: 'TV 전광판·음성 브리핑',
+    voicePhrasesKo: '“4스테이션 허드”, “다음 스프링 안내 / 스프링 브리핑”',
+    remoteKeysKo: 'H / F5 (TV 4스테이션 HUD 접기·펼치기) · S / [ / F8 (다음 스프링 TTS 즉시 재생)',
+    effectKo: '블루투스 프레젠터로 TV 4스테이션 현황판 토글 및 다음 스프링 전환 음성 안내 즉시 송출',
+  },
 ];
 
 /**
  * Parses a Korean or English Web Speech transcript into a deterministic stage command.
- * Ordered from most specific (e.g., 15s/30s/1min extensions) to general movement words.
+ * Ordered from most specific (e.g., 15s/30s/1min extensions, TV HUD, spring TTS) to general movement words.
  */
 export function parseLiveVoiceCommand(rawTranscript: string): ParsedLiveCommand | null {
   const normalized = rawTranscript.replace(/\s+/g, ' ').trim();
   if (!normalized) return null;
   const lower = normalized.toLowerCase();
+
+  if (
+    /다음\s*스프링\s*(안내|브리핑|읽어|음성|예고)|스프링\s*(음성\s*안내|브리핑|전환\s*안내|전환\s*예고)|next\s*spring\s*(voice|briefing|cue|tts)/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: 'speak-next-spring',
+      labelKo: '다음 스프링 전환 음성 안내 재생',
+      source: 'voice',
+      rawTrigger: normalized,
+    };
+  }
+
+  if (
+    /4\s*스테이션|사\s*스테이션|스테이션\s*(허드|hud|패널|현황|접기|펼치기|토글)|기구\s*현황\s*(열기|닫기|접기|펼치기|토글)|station\s*hud/i.test(
+      lower,
+    )
+  ) {
+    return {
+      kind: 'toggle-tv-station-hud',
+      labelKo: 'TV 4스테이션 HUD 접기·펼치기',
+      source: 'voice',
+      rawTrigger: normalized,
+    };
+  }
 
   if (/15\s*초\s*(추가|연장|더)|\+15\s*초|십오\s*초\s*(추가|연장)|add\s*15/i.test(lower)) {
     return {
@@ -175,8 +209,8 @@ export function parseLiveVoiceCommand(rawTranscript: string): ParsedLiveCommand 
 }
 
 /**
- * Maps keyboard, Bluetooth presentation clicker (PageDown/PageUp/.), foot-pedal, and media keys
- * to deterministic Live Stage commands.
+ * Maps keyboard, Bluetooth presentation clicker (PageDown/PageUp/./F5/F8), foot-pedal, and media keys
+ * to deterministic Live Stage commands without colliding with TV 3D camera shortcuts (1-4, B, V).
  */
 export function parseLiveRemoteKey(input: {
   key: string;
@@ -260,6 +294,43 @@ export function parseLiveRemoteKey(input: {
       labelKo: '현재 구간 +15초 연장',
       source: 'remote-key',
       rawTrigger: ']',
+    };
+  }
+
+  if (key === 'h' || key === 'H' || code === 'KeyH' || key === 'F5' || code === 'F5') {
+    return {
+      kind: 'toggle-tv-station-hud',
+      labelKo:
+        key === 'F5' || code === 'F5'
+          ? '블루투스 프레젠터 TV 4스테이션 HUD 전환'
+          : 'TV 4스테이션 HUD 접기·펼치기',
+      source: 'remote-key',
+      rawTrigger: key === 'F5' || code === 'F5' ? 'F5' : 'H',
+    };
+  }
+
+  if (
+    key === 's' ||
+    key === 'S' ||
+    code === 'KeyS' ||
+    key === '[' ||
+    code === 'BracketLeft' ||
+    key === 'F8' ||
+    code === 'F8'
+  ) {
+    return {
+      kind: 'speak-next-spring',
+      labelKo:
+        key === 'F8' || code === 'F8' || key === '[' || code === 'BracketLeft'
+          ? '블루투스 프레젠터 다음 스프링 전환 음성 안내'
+          : '다음 스프링 전환 음성 안내 즉시 재생',
+      source: 'remote-key',
+      rawTrigger:
+        key === 'F8' || code === 'F8'
+          ? 'F8'
+          : key === '[' || code === 'BracketLeft'
+            ? '['
+            : 'S',
     };
   }
 

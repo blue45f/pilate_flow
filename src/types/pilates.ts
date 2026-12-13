@@ -207,6 +207,8 @@ export interface ClassGroupProfile {
   notes: string;
 }
 
+import type { SessionChainTransitionAnalytics } from '../utils/sessionChainTransitionAnalytics';
+
 export interface ClassHistoryLog {
   id: string;
   sequenceId: string;
@@ -225,6 +227,8 @@ export interface ClassHistoryLog {
   actualRestDurationSec?: number;
   stepsSnapshot?: SequenceStep[];
   criteriaSnapshot?: AutoGenerateCriteria;
+  /** Auto-aggregated anterior/posterior muscle-chain ratio & apparatus/spring transition efficiency score. */
+  sessionAnalytics?: SessionChainTransitionAnalytics;
 }
 
 export interface ConditionTemplate {

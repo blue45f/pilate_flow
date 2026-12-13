@@ -62,6 +62,7 @@ import {
   type GroupSessionAccumulatorState,
   type GroupSessionObservationReport,
 } from '../utils/groupSessionSummaryNote';
+import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { MemberGroupFeedSenderView } from './MemberGroupFeedSenderView';
 import type { WebcamPrivacyFilterMode } from '../utils/telePilatesAndCoPilotEngine';
 
@@ -74,6 +75,8 @@ export interface GroupPoseCoachViewProps {
   readonly customMediaDevices?: Pick<MediaDevices, 'enumerateDevices' | 'getUserMedia'> | null;
   readonly customPeerConnectionCtor?: typeof RTCPeerConnection;
   readonly initialFeedMapperOpen?: boolean;
+  readonly executedSteps?: readonly SequenceStep[];
+  readonly exercisesById?: ReadonlyMap<string, PilatesExercise>;
   readonly onSaveGroupObservationNote?: (report: GroupSessionObservationReport) => void;
 }
 
@@ -427,6 +430,8 @@ export const GroupPoseCoachView: React.FC<GroupPoseCoachViewProps> = ({
   customMediaDevices,
   customPeerConnectionCtor,
   initialFeedMapperOpen = false,
+  executedSteps,
+  exercisesById,
   onSaveGroupObservationNote,
 }) => {
   const [layoutCount, setLayoutCount] = useState<GroupLayoutCount>(initialLayout);
@@ -857,8 +862,10 @@ export const GroupPoseCoachView: React.FC<GroupPoseCoachViewProps> = ({
         latestEvaluation: evaluation,
         exerciseNameKo,
         layoutCount,
+        executedSteps,
+        exercisesById,
       }),
-    [evaluation, exerciseNameKo, layoutCount, sessionAccumulator],
+    [evaluation, executedSteps, exerciseNameKo, exercisesById, layoutCount, sessionAccumulator],
   );
 
   const handleToggleFinishObservationSummary = () => {
@@ -1317,6 +1324,9 @@ export const GroupPoseCoachView: React.FC<GroupPoseCoachViewProps> = ({
                 전체 평균 균형 <strong>{activeObservationReport.overallAvgBalanceScore}점</strong> ·
                 기구 간 편차 폭 <strong>{activeObservationReport.groupBalanceSpreadPt}점</strong> ·
                 누적 관찰 <strong>{activeObservationReport.sampledFrames}프레임</strong>
+                {activeObservationReport.sessionAnalytics
+                  ? ` · ${activeObservationReport.sessionAnalytics.summaryLineKo}`
+                  : ''}
                 {activeObservationReport.topPriorityStationLabelKo
                   ? ` · 우선 티칭 기구: ${activeObservationReport.topPriorityStationLabelKo}`
                   : ''}

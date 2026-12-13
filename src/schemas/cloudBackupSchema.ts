@@ -562,6 +562,29 @@ export const groupSchema = z.object({
   scheduleLabel: textSchema,
   notes: textSchema,
 }).passthrough();
+export const sessionChainTransitionAnalyticsSchema = z
+  .object({
+    executedExerciseCount: z.number().int().nonnegative(),
+    executedDurationSec: z.number().finite().nonnegative(),
+    anteriorStepCount: z.number().int().nonnegative(),
+    posteriorStepCount: z.number().int().nonnegative(),
+    coActivationStepCount: z.number().int().nonnegative(),
+    unilateralStepCount: z.number().int().nonnegative(),
+    anteriorRatioPct: z.number().finite().min(0).max(100),
+    posteriorRatioPct: z.number().finite().min(0).max(100),
+    chainBalanceFocus: z.enum(['anterior-dominant', 'posterior-dominant', 'balanced']),
+    chainBalanceLabelKo: textSchema,
+    apparatusSwitchCount: z.number().int().nonnegative(),
+    springSwitchCount: z.number().int().nonnegative(),
+    totalTransitionCount: z.number().int().nonnegative(),
+    chainStreakCount: z.number().int().nonnegative(),
+    transitionEfficiencyScore: z.number().finite().min(0).max(100),
+    efficiencyGradeKo: z.enum(['최적 흐름', '안정 흐름', '전환 개선 권장']),
+    nextClassChainRecommendationKo: textSchema,
+    summaryLineKo: textSchema,
+  })
+  .passthrough();
+
 export const historySchema = z
   .object({
     criteriaSnapshot: z.lazy(() => criteriaSchema).optional(),
@@ -585,6 +608,7 @@ export const historySchema = z
     programSnapshot: teachingProgramSnapshotSchema.optional(),
     sequenceSnapshot: classSequenceSnapshotSchema.optional(),
     sourceProvenance: sequenceSourceProvenanceSchema.optional(),
+    sessionAnalytics: sessionChainTransitionAnalyticsSchema.optional(),
   })
   .passthrough()
   .refine(

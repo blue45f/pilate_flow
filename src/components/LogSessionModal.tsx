@@ -17,6 +17,14 @@ import {
   buildTeachingProgramSnapshot,
   findDuplicateCompletedHistoryLog,
 } from '../utils/teachingHistorySnapshot';
+import {
+  buildPostClassGroupObservationReport,
+  saveGroupObservationToLocalHistory,
+} from '../utils/groupSessionSummaryNote';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  type SessionChainTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
 import { LightDismissDialog } from './LightDismissDialog';
 import { MemberFeedbackCardModal } from './MemberFeedbackCardModal';
 import { SpringVisualPills } from './SpringVisualPills';
@@ -30,6 +38,7 @@ export interface TeachingLogContext {
   stepsSnapshot?: SequenceStep[];
   sequenceTitle?: string;
   taughtStepIds?: string[];
+  sessionAnalytics?: SessionChainTransitionAnalytics;
 }
 
 interface LogSessionModalProps {
@@ -343,6 +352,22 @@ const SessionLogForm: React.FC<
   ).length;
   const allStepsSelected =
     snapshot.length > 0 && snapshot.every((step) => selectedSteps.has(step.stepId));
+  const exercisesAtOpenById = React.useMemo(
+    () => new Map(exercisesAtOpen.map((ex) => [ex.id, ex])),
+    [exercisesAtOpen],
+  );
+  const liveSessionAnalytics = React.useMemo(
+    () =>
+      computeSessionChainAndTransitionAnalytics({
+        steps: snapshot.filter((step) => selectedSteps.has(step.stepId)),
+        exercisesById: exercisesAtOpenById,
+      }),
+    [exercisesAtOpenById, selectedSteps, snapshot],
+  );
+  const selectedGroupProfile = React.useMemo(
+    () => classGroups.find((g) => g.id === groupId) ?? null,
+    [classGroups, groupId],
+  );
 
   useEffect(() => {
     if (!hasEditedDraft || submitted) return;
@@ -541,6 +566,10 @@ const SessionLogForm: React.FC<
     // Keep the existing ISO/fingerprint contract and annotate only this new snapshot.
     programSnapshot.dateOnly = true;
     programSnapshot.taughtDate = taughtDate;
+    const taughtSessionAnalytics = computeSessionChainAndTransitionAnalytics({
+      steps: stepsForLog,
+      exercisesById: exercisesAtOpenById,
+    });
     const payload = {
       ...parsed.data,
       actualDurationSec,
@@ -548,6 +577,7 @@ const SessionLogForm: React.FC<
       stepsSnapshot: stepsForLog,
       sequenceTitle: title,
       programSnapshot,
+      sessionAnalytics: taughtSessionAnalytics,
     };
     const duplicate = findDuplicateCompletedHistoryLog(beforeState.historyLogs, {
       sequenceId: payload.sequenceId,
@@ -610,6 +640,18 @@ const SessionLogForm: React.FC<
       (!matchedLog.sourceProvenance && programSnapshot.sourceProvenance)
     ) {
       attachProgramSnapshotToHistoryLog(matchedLog.id, programSnapshot, usePilatesStore.setState);
+    }
+    const committedGroup = after.classGroups.find((g) => g.id === payload.groupId);
+    if (committedGroup?.type !== 'private') {
+      const postClassGroupReport = buildPostClassGroupObservationReport({
+        sequenceTitle: `${title || '그룹 수업'} (${committedGroup?.name ?? '그룹'})`,
+        primaryApparatusLabelKo: logVisualMeta.apparatusLabelKo,
+        layoutCount: 4,
+        executedSteps: stepsForLog,
+        exercisesById: exercisesAtOpenById,
+        sessionAnalytics: taughtSessionAnalytics,
+      });
+      saveGroupObservationToLocalHistory(postClassGroupReport);
     }
     try {
       window.sessionStorage.removeItem(getDraftStorageKey(sequenceId));
@@ -748,6 +790,32 @@ const SessionLogForm: React.FC<
               <span>계획 시간과 실제 진행 시간은 별도로 보관됩니다.</span>
             </p>
             <div className="class-log-summary-status">
+              {selectedExerciseCount > 0 && (
+                <div
+                  data-testid="log-session-chain-efficiency-banner"
+                  data-anterior-pct={String(liveSessionAnalytics.anteriorRatioPct)}
+                  data-posterior-pct={String(liveSessionAnalytics.posteriorRatioPct)}
+                  data-efficiency-score={String(liveSessionAnalytics.transitionEfficiencyScore)}
+                  data-group-observation-sync={String(selectedGroupProfile?.type !== 'private')}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: '8px',
+                    background: '#EEF3ED',
+                    color: '#1E4636',
+                    fontSize: '0.8125rem',
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <span>실행 집계 · {liveSessionAnalytics.summaryLineKo}</span>
+                  {selectedGroupProfile?.type !== 'private' && (
+                    <span style={{ display: 'block', fontWeight: 500, marginTop: '2px', color: '#395548' }}>
+                      저장 시 그룹 관찰 요약 노트와 수업 기록에 자동 반영됩니다.
+                    </span>
+                  )}
+                </div>
+              )}
               {plannedTiming.restSec > 0 && (
                 <p className="muted">
                   운동 {formatSecondsToMMSS(plannedTiming.exerciseSec)} · 휴식{' '}

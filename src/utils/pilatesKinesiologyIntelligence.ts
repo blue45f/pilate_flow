@@ -1,5 +1,6 @@
 import type { PilatesExercise, SequenceStep, SpinalPlane } from '../types/pilates';
 import { isRestStep } from './sequenceEngine';
+import { classifyExerciseMuscleChains } from './sessionChainTransitionAnalytics';
 
 export interface ExerciseKinesiologyProfile {
   /** Primary concentric/eccentric prime movers */
@@ -100,42 +101,13 @@ const PLANE_LABEL_KO: Readonly<Record<SpinalPlane, string>> = {
   rotation: '회전',
 };
 
-const POSTERIOR_MUSCLE_RE = /둔근|햄스트링|기립근|능형근|승모근|광배근|후면|등|삼두|비복근/i;
-const ANTERIOR_MUSCLE_RE = /복직근|복횡근|복사근|장요근|대퇴사두|전면|복부|코어|대흉근|전거근/i;
+export { classifyExerciseMuscleChains };
 
 export type SequenceChainImbalanceKind =
   | 'balanced'
   | 'needs-posterior'
   | 'needs-anterior'
   | 'needs-unilateral';
-
-export function classifyExerciseMuscleChains(exercise: PilatesExercise): {
-  readonly anterior: boolean;
-  readonly posterior: boolean;
-  readonly unilateral: boolean;
-} {
-  const posteriorByRole =
-    exercise.blockCategory === 'extension' ||
-    exercise.blockCategory === 'bridging' ||
-    exercise.spinalPlanes.includes('extension') ||
-    exercise.bodyPosition === 'prone';
-  const anteriorByRole =
-    exercise.blockCategory === 'core' ||
-    exercise.blockCategory === 'plank' ||
-    exercise.spinalPlanes.includes('flexion');
-
-  const posteriorByMuscle = exercise.targetMuscles.some((m) => POSTERIOR_MUSCLE_RE.test(m));
-  const anteriorByMuscle = exercise.targetMuscles.some((m) => ANTERIOR_MUSCLE_RE.test(m));
-
-  const posterior = posteriorByRole || (!anteriorByRole && posteriorByMuscle);
-  const anterior = anteriorByRole || (!posteriorByRole && anteriorByMuscle);
-
-  return {
-    anterior,
-    posterior,
-    unilateral: Boolean(exercise.isUnilateral),
-  };
-}
 
 /**
  * Synthesizes Muscle & Motion-inspired 3-role kinesiology intelligence
