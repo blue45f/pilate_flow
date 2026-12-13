@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   ChevronLeft,
@@ -11,16 +11,21 @@ import {
   Pause,
   Play,
   Repeat,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type { PilatesExercise, ReformerBrand, SequenceStep } from '../types/pilates';
 import type { ApparatusDynamicAsset } from '../utils/apparatusDynamicGlbLoader';
 import {
   REHEARSAL_DWELL_OPTIONS,
+  buildRehearsalStepVoiceBriefingKo,
   buildSequenceGlbRehearsalPlan,
+  createBrowserRehearsalSpeechBridge,
   formatRehearsalTimestampMMSS,
   resolveNextRehearsalFrameIndex,
   type RehearsalDwellSec,
+  type RehearsalSpeechBridge,
 } from '../utils/sequenceGlbRehearsalEngine';
 import {
   AtelierGlbApparatusViewport,
@@ -35,6 +40,7 @@ export interface SequenceGlbRehearsalStudioProps {
   readonly targetMinutes: number;
   readonly customGlbAsset?: ApparatusDynamicAsset | null;
   readonly threeRuntime?: MinimalThreeRuntime | null;
+  readonly speechBridge?: RehearsalSpeechBridge | null;
   readonly onEditStep?: (stepId: string) => void;
   readonly onRevealStep?: (stepId: string) => void;
   readonly onOpenExerciseDetail?: (exercise: PilatesExercise) => void;
@@ -50,6 +56,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   targetMinutes,
   customGlbAsset,
   threeRuntime,
+  speechBridge,
   onEditStep,
   onRevealStep,
   onOpenExerciseDetail,
@@ -61,6 +68,11 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     [exercisesById, reformerBrand, steps],
   );
 
+  const resolvedSpeechBridge = useMemo(
+    () => speechBridge ?? createBrowserRehearsalSpeechBridge(),
+    [speechBridge],
+  );
+
   const [selectedStepId, setSelectedStepId] = useState<string | null>(
     () => plan.frames[0]?.step.stepId ?? null,
   );
@@ -68,6 +80,9 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   const [dwellSec, setDwellSec] = useState<RehearsalDwellSec>(7);
   const [loopEnabled, setLoopEnabled] = useState<boolean>(true);
   const [stepElapsedMs, setStepElapsedMs] = useState<number>(0);
+  const [voiceRehearsalEnabled, setVoiceRehearsalEnabled] = useState<boolean>(false);
+  const [voiceFeedbackNoticeKo, setVoiceFeedbackNoticeKo] = useState<string>('');
+  const lastAnnouncedStepIdRef = useRef<string | null>(null);
 
   const activeFrameIndex = useMemo(() => {
     if (plan.frames.length === 0) return 0;
@@ -77,6 +92,11 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   }, [plan.frames, selectedStepId]);
 
   const activeFrame = plan.frames[activeFrameIndex] ?? null;
+
+  const activeVoiceScriptKo = useMemo(
+    () => (activeFrame ? buildRehearsalStepVoiceBriefingKo(activeFrame) : ''),
+    [activeFrame],
+  );
 
   const jumpToFrameIndex = useCallback(
     (index: number) => {
@@ -100,6 +120,84 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     },
     [activeFrameIndex, jumpToFrameIndex, plan.frames.length],
   );
+
+  const handleToggleVoiceRehearsal = useCallback(() => {
+    if (voiceRehearsalEnabled) {
+      resolvedSpeechBridge.cancel();
+      lastAnnouncedStepIdRef.current = null;
+      setVoiceRehearsalEnabled(false);
+      setVoiceFeedbackNoticeKo('');
+      return;
+    }
+    if (!resolvedSpeechBridge.isAvailable()) {
+      setVoiceFeedbackNoticeKo(
+        '현재 브라우저에서 Web Speech 음성 합성을 사용할 수 없어 화면 브리핑 자막만 표시합니다.',
+      );
+      setVoiceRehearsalEnabled(true);
+      if (activeFrame) {
+        lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
+      }
+      return;
+    }
+    setVoiceFeedbackNoticeKo('');
+    setVoiceRehearsalEnabled(true);
+    if (activeFrame) {
+      const script = buildRehearsalStepVoiceBriefingKo(activeFrame);
+      lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
+      resolvedSpeechBridge.speak(script);
+    }
+  }, [activeFrame, resolvedSpeechBridge, voiceRehearsalEnabled]);
+
+  const handleReplayVoiceBriefing = useCallback(() => {
+    if (!activeFrame) return;
+    const script = buildRehearsalStepVoiceBriefingKo(activeFrame);
+    lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
+    if (resolvedSpeechBridge.isAvailable()) {
+      resolvedSpeechBridge.speak(script);
+      setVoiceFeedbackNoticeKo('');
+    } else {
+      setVoiceFeedbackNoticeKo(
+        '현재 브라우저에서 Web Speech 음성 합성을 사용할 수 없어 자막으로 안내합니다.',
+      );
+    }
+  }, [activeFrame, resolvedSpeechBridge]);
+
+  // Automatically announce apparatus/spring transition & breath cue whenever step advances
+  useEffect(() => {
+    if (!voiceRehearsalEnabled || !activeFrame) return;
+    if (lastAnnouncedStepIdRef.current === activeFrame.step.stepId) return;
+    lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
+    if (resolvedSpeechBridge.isAvailable()) {
+      resolvedSpeechBridge.speak(activeVoiceScriptKo);
+    }
+  }, [activeFrame, activeVoiceScriptKo, resolvedSpeechBridge, voiceRehearsalEnabled]);
+
+  // Silence TTS immediately when tab hides, page unloads, or rehearsal studio unmounts
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        resolvedSpeechBridge.cancel();
+      }
+    };
+    const handlePageHide = () => {
+      resolvedSpeechBridge.cancel();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', handlePageHide);
+    }
+    return () => {
+      resolvedSpeechBridge.cancel();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', handlePageHide);
+      }
+    };
+  }, [resolvedSpeechBridge]);
 
   // Automatic step-to-step rehearsal progression timer
   useEffect(() => {
@@ -163,6 +261,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
       data-active-step-index={activeFrame.stepIndex}
       data-active-apparatus={activeFrame.viewApparatus}
       data-sequence-playing={isSequencePlaying ? 'playing' : 'paused'}
+      data-voice-rehearsal={voiceRehearsalEnabled ? 'on' : 'off'}
       aria-label="50분 수업 시퀀스 3D 기구 전환 및 키프레임 연속 리허설"
       style={{
         display: 'flex',
@@ -261,7 +360,14 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             data-testid={`${dataTestId}-sequence-play-toggle`}
             aria-pressed={isSequencePlaying}
             style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
-            onClick={() => setIsSequencePlaying((v) => !v)}
+            onClick={() => {
+              setIsSequencePlaying((prev) => {
+                if (prev) {
+                  resolvedSpeechBridge.cancel();
+                }
+                return !prev;
+              });
+            }}
           >
             {isSequencePlaying ? (
               <Pause size={13} strokeWidth={1.8} aria-hidden="true" />
@@ -319,6 +425,37 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             <span>루프</span>
           </button>
 
+          <button
+            type="button"
+            className={
+              voiceRehearsalEnabled ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'
+            }
+            data-testid={`${dataTestId}-voice-toggle`}
+            aria-pressed={voiceRehearsalEnabled}
+            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+            onClick={handleToggleVoiceRehearsal}
+          >
+            {voiceRehearsalEnabled ? (
+              <Volume2 size={14} strokeWidth={1.7} aria-hidden="true" />
+            ) : (
+              <VolumeX size={14} strokeWidth={1.7} aria-hidden="true" />
+            )}
+            <span>{voiceRehearsalEnabled ? '음성 리허설 켜짐' : '음성 리허설'}</span>
+          </button>
+
+          {voiceRehearsalEnabled && (
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid={`${dataTestId}-voice-replay-btn`}
+              style={{ minHeight: '36px', padding: '5px 9px', fontSize: '0.8125rem' }}
+              onClick={handleReplayVoiceBriefing}
+            >
+              <Volume2 size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>다시 듣기</span>
+            </button>
+          )}
+
           {onClose && (
             <button
               type="button"
@@ -326,13 +463,47 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
               data-testid={`${dataTestId}-close-btn`}
               aria-label="3D 시퀀스 리허설 닫기"
               style={{ minHeight: '36px', padding: '5px 9px', fontSize: '0.8125rem' }}
-              onClick={onClose}
+              onClick={() => {
+                resolvedSpeechBridge.cancel();
+                onClose();
+              }}
             >
               <X size={14} strokeWidth={1.7} aria-hidden="true" />
             </button>
           )}
         </div>
       </div>
+
+      {/* Web Speech TTS Live Voice Briefing Caption Strip */}
+      {voiceRehearsalEnabled && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid={`${dataTestId}-voice-caption`}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px 12px',
+            padding: '8px 12px',
+            borderRadius: '10px',
+            background: '#EEF3ED',
+            border: '1px solid rgba(30, 70, 54, 0.22)',
+            fontSize: '0.8125rem',
+            color: '#1E4636',
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+            <Volume2 size={14} strokeWidth={1.7} aria-hidden="true" />
+            <strong>TTS 전환·호흡 브리핑:</strong>
+            <span style={{ color: '#1C1B18' }}>{activeVoiceScriptKo}</span>
+          </span>
+          {voiceFeedbackNoticeKo && (
+            <small style={{ color: '#5B4631', fontWeight: 500 }}>{voiceFeedbackNoticeKo}</small>
+          )}
+        </div>
+      )}
 
       {/* Horizontal 50-Minute Step Filmstrip with Apparatus-Switch Markers */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>

@@ -16,7 +16,9 @@ import {
   normalizeSpringTextToToken,
 } from '../utils/atelierSchematic3dOverlay';
 import {
+  buildRehearsalStepVoiceBriefingKo,
   buildSequenceGlbRehearsalPlan,
+  createBrowserRehearsalSpeechBridge,
   formatRehearsalTimestampMMSS,
   resolveNextRehearsalFrameIndex,
 } from '../utils/sequenceGlbRehearsalEngine';
@@ -37,6 +39,7 @@ import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
 } from '../components/AtelierGlbApparatusViewport';
+import { LiveStageView } from '../components/LiveStageView';
 import { SequenceGlbRehearsalStudio } from '../components/SequenceGlbRehearsalStudio';
 import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
@@ -525,7 +528,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       {
         stepId: 'step-rest',
         order: 2,
-        exerciseId: '__rest__',
+        exerciseId: '',
         blockCategory: 'warmup',
         durationMin: 2,
         selectedLayer: 'standard',
@@ -765,5 +768,250 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     fireEvent.click(screen.getByTestId('sequence-glb-rehearsal-studio-close-btn'));
     expect(screen.queryByTestId('sequence-glb-rehearsal-studio')).not.toBeInTheDocument();
+  });
+
+  it('announces apparatus/spring transitions and breath cues via Web Speech TTS during SequenceGlbRehearsalStudio step transitions', () => {
+    const baseEx = INITIAL_EXERCISES[0]!;
+    const exReformer: PilatesExercise = {
+      ...baseEx,
+      id: 'tts-ref',
+      nameKo: '리포머 풋워크 패러렐',
+      apparatus: 'reformer',
+      springs: '2R 1B',
+      breathPattern: '내쉬는 숨에 캐리지를 밀어냅니다',
+    };
+    const exCadillac: PilatesExercise = {
+      ...baseEx,
+      id: 'tts-cad',
+      nameKo: '캐딜락 푸시스루 바',
+      apparatus: 'cadillac',
+      springs: '1B',
+      breathPattern: '마시고 준비, 내쉬며 분절해 내려갑니다',
+    };
+    const exMap = new Map<string, PilatesExercise>([
+      [exReformer.id, exReformer],
+      [exCadillac.id, exCadillac],
+    ]);
+    const steps: SequenceStep[] = [
+      {
+        stepId: 'tts-s1',
+        order: 1,
+        exerciseId: exReformer.id,
+        blockCategory: 'warmup',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'tts-rest',
+        order: 2,
+        exerciseId: '',
+        blockCategory: 'warmup',
+        durationMin: 1,
+        selectedLayer: 'standard',
+        kind: 'rest',
+      },
+      {
+        stepId: 'tts-s2',
+        order: 3,
+        exerciseId: exCadillac.id,
+        blockCategory: 'core',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    const plan = buildSequenceGlbRehearsalPlan(steps, exMap, 'balanced-body');
+    const script0 = buildRehearsalStepVoiceBriefingKo(plan.frames[0]!);
+    const script1 = buildRehearsalStepVoiceBriefingKo(plan.frames[1]!);
+    expect(script0).toContain('1번 리포머 풋워크 패러렐');
+    expect(script0).toContain('시작 세팅, 리포머');
+    expect(script0).toContain('호흡 큐, 내쉬는 숨에 캐리지를 밀어냅니다');
+    expect(script1).toContain('직전 휴식 1분 후, 3번 캐딜락 푸시스루 바');
+    expect(script1).toContain('기구 전환, 리포머에서 캐딜락');
+    expect(script1).toContain('호흡 큐, 마시고 준비, 내쉬며 분절해 내려갑니다');
+
+    const spokenUtterances: Array<{ text: string; lang: string }> = [];
+    const cancelSpy = vi.fn();
+    const speakSpy = vi.fn((u: SpeechSynthesisUtterance) => {
+      spokenUtterances.push({ text: u.text, lang: u.lang });
+    });
+    const fakeSynth = {
+      speak: speakSpy,
+      cancel: cancelSpy,
+      getVoices: () => [
+        {
+          name: 'Yuna',
+          lang: 'ko-KR',
+          localService: true,
+          default: true,
+          voiceURI: 'ko-KR-Yuna',
+        } as SpeechSynthesisVoice,
+      ],
+    } as unknown as SpeechSynthesis;
+    class FakeUtterance {
+      text: string;
+      lang = '';
+      rate = 1;
+      voice: SpeechSynthesisVoice | null = null;
+      constructor(t: string) {
+        this.text = t;
+      }
+    }
+    const bridge = createBrowserRehearsalSpeechBridge(
+      fakeSynth,
+      FakeUtterance as unknown as typeof SpeechSynthesisUtterance,
+    );
+    expect(bridge.isAvailable()).toBe(true);
+
+    vi.useFakeTimers();
+    try {
+      render(
+        <SequenceGlbRehearsalStudio
+          sequenceTitle="TTS 리허설 검증"
+          steps={steps}
+          exercisesById={exMap}
+          reformerBrand="balanced-body"
+          targetMinutes={50}
+          speechBridge={bridge}
+          onClose={() => {}}
+          dataTestId="test-tts-rehearsal"
+        />,
+      );
+
+      expect(spokenUtterances).toHaveLength(0);
+
+      // Enable Voice Rehearsal -> immediately speaks Step 1 opening setup & breath cue
+      fireEvent.click(screen.getByTestId('test-tts-rehearsal-voice-toggle'));
+      expect(screen.getByTestId('test-tts-rehearsal')).toHaveAttribute(
+        'data-voice-rehearsal',
+        'on',
+      );
+      expect(spokenUtterances).toHaveLength(1);
+      expect(spokenUtterances[0]?.lang).toBe('ko-KR');
+      expect(spokenUtterances[0]?.text).toContain('1번 리포머 풋워크 패러렐');
+      expect(screen.getByTestId('test-tts-rehearsal-voice-caption')).toHaveTextContent(
+        '호흡 큐, 내쉬는 숨에 캐리지를 밀어냅니다',
+      );
+
+      // Auto-advance timer (default 7s) -> automatically announces Step 3 apparatus/spring switch & breath cue!
+      act(() => {
+        vi.advanceTimersByTime(7200);
+      });
+      expect(spokenUtterances).toHaveLength(2);
+      expect(spokenUtterances[1]?.text).toContain('기구 전환, 리포머에서 캐딜락');
+      expect(spokenUtterances[1]?.text).toContain('호흡 큐, 마시고 준비, 내쉬며 분절해 내려갑니다');
+
+      // Replay current step briefing
+      fireEvent.click(screen.getByTestId('test-tts-rehearsal-voice-replay-btn'));
+      expect(spokenUtterances).toHaveLength(3);
+
+      // Toggle voice OFF -> cancels active speech
+      const cancelBeforeOff = cancelSpy.mock.calls.length;
+      fireEvent.click(screen.getByTestId('test-tts-rehearsal-voice-toggle'));
+      expect(cancelSpy.mock.calls.length).toBeGreaterThan(cancelBeforeOff);
+      expect(screen.getByTestId('test-tts-rehearsal')).toHaveAttribute(
+        'data-voice-rehearsal',
+        'off',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('synchronizes compact 3D Apparatus GLB Motion PIP viewer inside LiveStageView across active steps, rest next-step preview, floating PIP, and timer sync', async () => {
+    const storePool = usePilatesStore.getState().exercises;
+    const reformerEx =
+      storePool.find((item) => item.apparatus === 'reformer') ?? storePool[0]!;
+    const secondEx =
+      storePool.find((item) => item.apparatus === 'cadillac') ??
+      storePool.find((item) => item.apparatus !== reformerEx.apparatus) ??
+      storePool[1]!;
+
+    usePilatesStore.setState({
+      activeSequenceId: 'live-pip-seq-1',
+      activeTitle: '라이브 스테이지 3D PIP 동기화 수업',
+      activeTargetMinutes: 50,
+      activeSteps: [
+        {
+          stepId: 'live-pip-step-1',
+          order: 1,
+          exerciseId: reformerEx.id,
+          blockCategory: reformerEx.blockCategory,
+          durationMin: 10,
+          selectedLayer: 'standard',
+        },
+        {
+          stepId: 'live-pip-step-rest',
+          order: 2,
+          exerciseId: '',
+          blockCategory: 'warmup',
+          durationMin: 2,
+          selectedLayer: 'standard',
+          kind: 'rest',
+        },
+        {
+          stepId: 'live-pip-step-2',
+          order: 3,
+          exerciseId: secondEx.id,
+          blockCategory: secondEx.blockCategory,
+          durationMin: 10,
+          selectedLayer: 'standard',
+          customSpringOverride: '1B',
+        },
+      ],
+    });
+
+    render(<LiveStageView onOpenLogModal={vi.fn()} />);
+
+    const toggleBtn = screen.getByTestId('live-stage-glb-pip-toggle');
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // 1. Open compact 3D GLB PIP in LiveStageView
+    fireEvent.click(toggleBtn);
+    const pip = await screen.findByTestId('live-stage-glb-pip');
+    expect(pip).toHaveAttribute('data-layout-mode', 'docked');
+    expect(pip).toHaveAttribute('data-rest-preview', 'active-step');
+    expect(screen.getByTestId('live-stage-glb-pip-title')).toHaveTextContent(reformerEx.nameKo);
+    const pipViewport = screen.getByTestId('live-stage-glb-pip-viewport');
+    const pipCanvas = screen.getByTestId('live-stage-glb-pip-viewport-canvas');
+    expect(pipViewport).toHaveAttribute('data-pip-mode', 'true');
+    expect(pipCanvas).toHaveAttribute('data-apparatus', 'reformer');
+    expect(pipCanvas).toHaveAttribute('data-autoplay', 'playing');
+
+    // 2. Toggle floating corner PIP & timer-linked playback sync
+    fireEvent.click(screen.getByTestId('live-stage-glb-pip-float-toggle'));
+    expect(pip).toHaveAttribute('data-layout-mode', 'floating');
+
+    fireEvent.click(screen.getByTestId('live-stage-glb-pip-timer-sync-toggle'));
+    // Stage timer is initially paused, so 3D PIP motion pauses in sync!
+    expect(pipCanvas).toHaveAttribute('data-autoplay', 'paused');
+
+    // Start class timer -> 3D PIP motion starts automatically in sync!
+    fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
+    expect(pipCanvas).toHaveAttribute('data-autoplay', 'playing');
+    // Pause class timer -> 3D PIP motion pauses cleanly
+    fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
+    expect(pipCanvas).toHaveAttribute('data-autoplay', 'paused');
+
+    // 3. Advance LiveStageView to Step 2 (Rest) -> PIP previews upcoming Step 3 apparatus setup!
+    fireEvent.click(screen.getByTestId('live-thumb-next-step'));
+    expect(pip).toHaveAttribute('data-rest-preview', 'next-step');
+    expect(screen.getByTestId('live-stage-glb-pip-title')).toHaveTextContent(
+      `휴식 중 다음 세팅 · ${secondEx.nameKo}`,
+    );
+    expect(pipCanvas).toHaveAttribute('data-apparatus', secondEx.apparatus);
+
+    // 4. Advance LiveStageView to Step 3 (Active Cadillac/Second apparatus with custom 1B spring)
+    fireEvent.click(screen.getByTestId('live-thumb-next-step'));
+    expect(pip).toHaveAttribute('data-rest-preview', 'active-step');
+    expect(screen.getByTestId('live-stage-glb-pip-title')).toHaveTextContent(secondEx.nameKo);
+    expect(screen.getByTestId('live-stage-glb-pip-setup-pill')).toHaveTextContent('1B');
+
+    // 5. Expand full controls inside PIP, then close PIP
+    fireEvent.click(screen.getByTestId('live-stage-glb-pip-expand-toggle'));
+    expect(pipViewport).toHaveAttribute('data-pip-mode', 'false');
+
+    fireEvent.click(screen.getByTestId('live-stage-glb-pip-close-btn'));
+    expect(screen.queryByTestId('live-stage-glb-pip')).not.toBeInTheDocument();
   });
 });

@@ -113,6 +113,11 @@ const LazyTeleCoPilotHub = lazy(() =>
     default: m.TelePilatesAndClassCoPilotHub,
   })),
 );
+const LazyLiveStageGlbMotionPip = lazy(() =>
+  import('./LiveStageGlbMotionPip').then((m) => ({
+    default: m.LiveStageGlbMotionPip,
+  })),
+);
 
 export const LIVE_STAGE_CHECKPOINT_KEY = 'pf_live_stage_checkpoint_v1';
 
@@ -619,6 +624,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const next = steps[clock.index + 1];
   const nextExercise = next ? exerciseMap.get(next.exerciseId) : undefined;
   const [tvWidescreenMode, setTvWidescreenMode] = useState(false);
+  const [glbPipOpen, setGlbPipOpen] = useState(false);
   const [standMode, setStandMode] = useState(false);
   const [poseMirrorOpen, setPoseMirrorOpen] = useState(false);
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
@@ -2158,6 +2164,14 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
         >
           TV 와이드 모드
         </button>
+        <button
+          type="button"
+          data-testid="live-stage-glb-pip-toggle"
+          aria-pressed={glbPipOpen}
+          onClick={() => setGlbPipOpen((prev) => !prev)}
+        >
+          3D 기구 PIP
+        </button>
       </div>
       <div
         className="teaching-step-progress-banner"
@@ -2485,6 +2499,23 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 : '전체 수업 시간에 포함'}
             </span>
           </div>
+          {glbPipOpen && (
+            <Suspense fallback={<p role="status">3D 기구 PIP 뷰어를 여는 중…</p>}>
+              <LazyLiveStageGlbMotionPip
+                currentStep={current}
+                currentExercise={exercise}
+                currentIsRest={currentIsRest}
+                nextStep={next}
+                nextExercise={nextExercise}
+                stepIndex={clock.index}
+                totalSteps={steps.length}
+                stageRunning={clock.running}
+                stagePhaseKo={phase}
+                reformerBrand={reformerBrand}
+                onClose={() => setGlbPipOpen(false)}
+              />
+            </Suspense>
+          )}
           {tvWidescreenMode &&
             !currentIsRest &&
             exercise &&

@@ -1,9 +1,10 @@
 /**
- * Pilates Flow Atelier — 50-Minute Sequence 3D GLB Continuous Rehearsal Timeline Engine.
+ * Pilates Flow Atelier — 50-Minute Sequence 3D GLB Continuous Rehearsal Timeline & TTS Engine.
  *
  * Walks active `SequenceStep[]` in order, computes cumulative timestamps, apparatus switches,
- * and setup transitions (`resolveStepSetup` + `describeStepTransitionFromPrevious`), and maps
- * each step to its matched 3D GLB apparatus keyframe profile (`matchExerciseToAtelierMotionProfile`).
+ * and setup transitions (`resolveStepSetup` + `describeStepTransitionFromPrevious`), maps
+ * each step to its matched 3D GLB apparatus keyframe profile (`matchExerciseToAtelierMotionProfile`),
+ * and generates Web Speech TTS transition + breath cue briefings.
  */
 
 import type {
@@ -84,6 +85,12 @@ export interface SequenceGlbRehearsalPlan {
   readonly distinctApparatusLabelsKo: readonly string[];
 }
 
+export interface RehearsalSpeechBridge {
+  readonly isAvailable: () => boolean;
+  readonly speak: (textKo: string) => boolean;
+  readonly cancel: () => void;
+}
+
 export function formatRehearsalTimestampMMSS(totalSeconds: number): string {
   const clamped = Math.max(0, Math.round(totalSeconds));
   const mins = Math.floor(clamped / 60);
@@ -115,6 +122,145 @@ export function resolveNextRehearsalFrameIndex(
   return loop
     ? { nextIndex: 0, reachedEnd: false }
     : { nextIndex: totalFrames - 1, reachedEnd: true };
+}
+
+/**
+ * Builds a concise Korean Web Speech TTS script announcing step number, exercise name,
+ * apparatus/spring setup transition from the previous step, and the primary breath cue.
+ */
+export function buildRehearsalStepVoiceBriefingKo(frame: SequenceGlbRehearsalFrame): string {
+  const segments: string[] = [];
+
+  const restPrefix =
+    frame.precedingRestSec > 0
+      ? `직전 휴식 ${Math.max(1, Math.round(frame.precedingRestSec / 60))}분 후, `
+      : '';
+  segments.push(`${restPrefix}${frame.stepNumber}번 ${frame.exercise.nameKo}.`);
+
+  const nonApparatusChanges = frame.transitionChangesKo.filter(
+    (item) => !item.startsWith('기구 '),
+  );
+
+  if (frame.hasApparatusSwitch && frame.previousApparatusLabelKo) {
+    const springAndSetupTail =
+      nonApparatusChanges.length > 0
+        ? nonApparatusChanges.join(', ')
+        : `스프링 ${frame.setup.springLabelKo}`;
+    segments.push(
+      `기구 전환, ${frame.previousApparatusLabelKo}에서 ${frame.viewApparatusLabelKo}, ${springAndSetupTail}.`,
+    );
+  } else if (frame.transitionChangesKo.length > 0) {
+    segments.push(`세팅 전환, ${frame.transitionChangesKo.join(', ')}.`);
+  } else if (frame.frameIndex === 0) {
+    segments.push(
+      `시작 세팅, ${frame.viewApparatusLabelKo}, 스프링 ${frame.setup.springLabelKo}.`,
+    );
+  } else {
+    segments.push(
+      `기구 유지, ${frame.viewApparatusLabelKo}, 스프링 ${frame.setup.springLabelKo}.`,
+    );
+  }
+
+  const rawBreath =
+    frame.exercise.breathPattern?.trim() ||
+    frame.step.instructorNote?.trim() ||
+    frame.exercise.cues[0]?.trim() ||
+    '내쉬는 숨에 중심 정렬을 길게 유지합니다';
+  const cleanBreath = rawBreath.replace(/[.。]+$/u, '');
+  segments.push(`호흡 큐, ${cleanBreath}.`);
+
+  return segments.join(' ');
+}
+
+function scoreKoreanSpeechVoice(voice: SpeechSynthesisVoice): number {
+  const lang = (voice.lang ?? '').replace(/_/g, '-').trim().toLowerCase();
+  const name = (voice.name ?? '').trim();
+  let score = lang === 'ko-kr' ? 100 : 60;
+  if (voice.localService) score += 25;
+  if (/(?:premium|enhanced|natural|neural|sunhi|injoon|yuna|sora|유나|소라)/i.test(name)) {
+    score += 30;
+  }
+  return score;
+}
+
+export function createBrowserRehearsalSpeechBridge(
+  customSynth?: SpeechSynthesis | null,
+  customUtteranceCtor?: typeof SpeechSynthesisUtterance | null,
+): RehearsalSpeechBridge {
+  const resolveSynth = (): SpeechSynthesis | null => {
+    if (customSynth !== undefined) return customSynth;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    return window.speechSynthesis ?? null;
+  };
+
+  const resolveUtteranceCtor = (): typeof SpeechSynthesisUtterance | null => {
+    if (customUtteranceCtor !== undefined) return customUtteranceCtor;
+    if (typeof window === 'undefined' || !('SpeechSynthesisUtterance' in window)) return null;
+    return window.SpeechSynthesisUtterance ?? null;
+  };
+
+  return {
+    isAvailable: () => {
+      const synth = resolveSynth();
+      return Boolean(
+        synth && typeof synth.speak === 'function' && typeof synth.cancel === 'function',
+      );
+    },
+    cancel: () => {
+      const synth = resolveSynth();
+      if (!synth || typeof synth.cancel !== 'function') return;
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore browser cancel errors
+      }
+    },
+    speak: (textKo: string) => {
+      const trimmed = textKo.trim();
+      if (!trimmed) return false;
+      const synth = resolveSynth();
+      if (!synth || typeof synth.speak !== 'function' || typeof synth.cancel !== 'function') {
+        return false;
+      }
+      try {
+        synth.cancel();
+        let koreanVoice: SpeechSynthesisVoice | undefined;
+        if (typeof synth.getVoices === 'function') {
+          const voices = synth.getVoices();
+          if (Array.isArray(voices) && voices.length > 0) {
+            const koVoices = voices.filter((v) =>
+              /^ko(?:-|_|$)/i.test((v.lang ?? '').trim()),
+            );
+            if (koVoices.length > 0) {
+              koreanVoice = [...koVoices].sort(
+                (a, b) => scoreKoreanSpeechVoice(b) - scoreKoreanSpeechVoice(a),
+              )[0];
+            }
+          }
+        }
+        const UtteranceCtor = resolveUtteranceCtor();
+        const utterance = UtteranceCtor
+          ? new UtteranceCtor(trimmed)
+          : ({
+              text: trimmed,
+              lang: 'ko-KR',
+              rate: 1.02,
+              voice: null,
+            } as unknown as SpeechSynthesisUtterance);
+        if (koreanVoice) {
+          utterance.voice = koreanVoice;
+          utterance.lang = koreanVoice.lang || 'ko-KR';
+        } else {
+          utterance.lang = 'ko-KR';
+        }
+        utterance.rate = 1.02;
+        synth.speak(utterance);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
 }
 
 export function buildSequenceGlbRehearsalPlan(

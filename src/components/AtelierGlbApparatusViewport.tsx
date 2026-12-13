@@ -94,6 +94,8 @@ export interface AtelierGlbApparatusViewportProps {
   readonly initialApparatus?: AtelierGlbViewApparatus;
   readonly springOverride?: string;
   readonly defaultAutoPlay?: boolean;
+  readonly externalAutoPlay?: boolean;
+  readonly pipMode?: boolean;
   readonly coachTempoId?: AtelierCoachTempoBridgeId | null;
   readonly liveExcursionPct?: number;
   readonly compact?: boolean;
@@ -636,6 +638,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   initialApparatus,
   springOverride,
   defaultAutoPlay = false,
+  externalAutoPlay,
+  pipMode = false,
   coachTempoId,
   liveExcursionPct,
   compact = false,
@@ -686,7 +690,23 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       ? manualSpring.token
       : autoMatch.springToken;
 
-  const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(defaultAutoPlay);
+  const [manualPlayOverride, setManualPlayOverride] = useState<{
+    readonly forSyncKey: string;
+    readonly playing: boolean;
+  } | null>(null);
+  const playSyncKey = `${exerciseKey}::${typeof externalAutoPlay === 'boolean' ? String(externalAutoPlay) : 'free'}`;
+  const isAutoPlaying =
+    manualPlayOverride && manualPlayOverride.forSyncKey === playSyncKey
+      ? manualPlayOverride.playing
+      : typeof externalAutoPlay === 'boolean'
+        ? externalAutoPlay
+        : defaultAutoPlay;
+  const setIsAutoPlaying = useCallback(
+    (nextPlaying: boolean) => {
+      setManualPlayOverride({ forSyncKey: playSyncKey, playing: nextPlaying });
+    },
+    [playSyncKey],
+  );
   const [manualMotionPreset, setManualMotionPreset] = useState<{
     readonly forExerciseId: string;
     readonly presetId: AtelierMotionPresetId;
@@ -876,7 +896,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       setAnimElapsedMs(targetElapsedMs);
       setIsAutoPlaying(startPlaying);
     },
-    [exerciseKey],
+    [exerciseKey, setIsAutoPlaying],
   );
 
   const handleToggleAutoPlay = useCallback(() => {
@@ -904,6 +924,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     applyMotionPreset,
     isAutoPlaying,
     liveKeyframeSample.travelCm,
+    setIsAutoPlaying,
   ]);
 
   const handleSnapToPhase = useCallback(
@@ -929,7 +950,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       setManualTravelCm(snappedSample.travelCm);
       setSnappedTarget({ forExerciseId: exerciseKey, target });
     },
-    [activeApparatus, activeMotionPreset, exerciseKey],
+    [activeApparatus, activeMotionPreset, exerciseKey, setIsAutoPlaying],
   );
 
   const handleToggleSlow05x = useCallback(() => {
@@ -1283,183 +1304,190 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     return '수동 스크럽';
   }, [activePlaybackRate, activeSnappedTarget, isAutoPlaying, liveKeyframeSample.phaseBadgeKo]);
 
+  const canvasHeightPx = pipMode ? 186 : compact ? 236 : 292;
+
   return (
     <section
       className="pf-atelier-card"
       data-testid={dataTestId}
+      data-pip-mode={pipMode ? 'true' : 'false'}
       aria-label="아틀리에 3D 기구 GLB 인터랙티브 회전 관찰 뷰포트"
       style={{
         display: 'flex',
         flexDirection: 'column',
-        gap: '10px',
-        padding: '14px 16px',
+        gap: pipMode ? '6px' : '10px',
+        padding: pipMode ? '8px 10px' : '14px 16px',
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-          <Box size={16} strokeWidth={1.6} aria-hidden="true" color="#1E4636" />
-          <strong style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#1C1B18' }}>
-            {effectiveExercise
-              ? `${effectiveExercise.nameKo} · 3D 기구 GLB 관찰`
-              : '아틀리에 3D 기구 스위트'}
-          </strong>
-          <span
-            data-testid={`${dataTestId}-backend-badge`}
+      {!pipMode && (
+        <>
+          <div
             style={{
-              padding: '3px 9px',
-              borderRadius: '8px',
-              background: '#EEF3ED',
-              color: '#1E4636',
-              fontSize: '0.8125rem',
-              fontWeight: 500,
-              fontVariantNumeric: 'tabular-nums',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
             }}
           >
-            {activeBackendLabel}
-            {activeAsset ? ` · ${activeAsset.totalTriangles.toLocaleString('ko-KR')} tris` : ''}
-          </span>
-          {effectiveExercise && (
-            <span
-              data-testid={`${dataTestId}-auto-match-badge`}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '3px 9px',
-                borderRadius: '8px',
-                background: '#F4EFE4',
-                color: '#5B4631',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              <Sparkles size={12} strokeWidth={1.7} aria-hidden="true" />
-              <span>{autoMatch.matchBadgeKo}</span>
-            </span>
-          )}
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          <button
-            type="button"
-            className="pf-atelier-btn-secondary"
-            data-testid={`${dataTestId}-preset-side`}
-            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-            onClick={() =>
-              setManualOrbit({
-                forContextKey: orbitContextKey,
-                yawDeg: -90,
-                pitchDeg: 8,
-                zoomScale: 1.08,
-              })
-            }
-          >
-            <span>측면 정렬</span>
-          </button>
-          <button
-            type="button"
-            className="pf-atelier-btn-secondary"
-            data-testid={`${dataTestId}-preset-editorial`}
-            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-            onClick={() =>
-              setManualOrbit({
-                forContextKey: orbitContextKey,
-                yawDeg: -38,
-                pitchDeg: 20,
-                zoomScale: 1.05,
-              })
-            }
-          >
-            <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
-            <span>55mm 에디토리얼</span>
-          </button>
-          <button
-            type="button"
-            className="pf-atelier-btn-secondary"
-            data-testid={`${dataTestId}-reset-orbit`}
-            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-            onClick={() => {
-              setIsAutoPlaying(false);
-              setSnappedTarget(null);
-              setManualOrbit(null);
-              setManualTravelCm(24);
-            }}
-          >
-            <RotateCcw size={13} strokeWidth={1.6} aria-hidden="true" />
-            <span>시점 초기화</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Apparatus Tabs (6 modes incl. Spine Corrector & Mat) & Porcelain Alignment Mannequin Toggle */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-        }}
-      >
-        <div
-          role="group"
-          aria-label="3D 기구 종류 선택"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
-        >
-          {APPARATUS_TABS.map((tab) => {
-            const isSel = activeApparatus === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                data-testid={`${dataTestId}-apparatus-${tab.id}`}
-                aria-pressed={isSel}
-                className={isSel ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
-                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-                onClick={() => {
-                  setManualApparatus({ forExerciseId: exerciseKey, apparatus: tab.id });
-                  const matchedPreset = inferDefaultMotionPresetForApparatus(tab.id);
-                  setManualMotionPreset({
-                    forExerciseId: exerciseKey,
-                    presetId: matchedPreset,
-                  });
-                  setManualOrbit(null);
-                  setSnappedTarget(null);
-                  const currentSpec = ATELIER_MOTION_KEYFRAME_PRESETS.find(
-                    (item) => item.id === activeMotionPreset,
-                  );
-                  if (isAutoPlaying && currentSpec && currentSpec.apparatus !== tab.id) {
-                    setIsAutoPlaying(false);
-                  }
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <Box size={16} strokeWidth={1.6} aria-hidden="true" color="#1E4636" />
+              <strong style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#1C1B18' }}>
+                {effectiveExercise
+                  ? `${effectiveExercise.nameKo} · 3D 기구 GLB 관찰`
+                  : '아틀리에 3D 기구 스위트'}
+              </strong>
+              <span
+                data-testid={`${dataTestId}-backend-badge`}
+                style={{
+                  padding: '3px 9px',
+                  borderRadius: '8px',
+                  background: '#EEF3ED',
+                  color: '#1E4636',
+                  fontSize: '0.8125rem',
+                  fontWeight: 500,
+                  fontVariantNumeric: 'tabular-nums',
                 }}
               >
-                {tab.labelKo}
-              </button>
-            );
-          })}
-        </div>
+                {activeBackendLabel}
+                {activeAsset ? ` · ${activeAsset.totalTriangles.toLocaleString('ko-KR')} tris` : ''}
+              </span>
+              {effectiveExercise && (
+                <span
+                  data-testid={`${dataTestId}-auto-match-badge`}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '3px 9px',
+                    borderRadius: '8px',
+                    background: '#F4EFE4',
+                    color: '#5B4631',
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <Sparkles size={12} strokeWidth={1.7} aria-hidden="true" />
+                  <span>{autoMatch.matchBadgeKo}</span>
+                </span>
+              )}
+            </div>
 
-        <button
-          type="button"
-          data-testid={`${dataTestId}-mannequin-toggle`}
-          aria-pressed={showMannequin}
-          className={showMannequin ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
-          style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-          onClick={() => setShowMannequin((v) => !v)}
-        >
-          <Eye size={13} strokeWidth={1.6} aria-hidden="true" />
-          <span>포슬린 정렬 마네킹</span>
-        </button>
-      </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid={`${dataTestId}-preset-side`}
+                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                onClick={() =>
+                  setManualOrbit({
+                    forContextKey: orbitContextKey,
+                    yawDeg: -90,
+                    pitchDeg: 8,
+                    zoomScale: 1.08,
+                  })
+                }
+              >
+                <span>측면 정렬</span>
+              </button>
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid={`${dataTestId}-preset-editorial`}
+                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                onClick={() =>
+                  setManualOrbit({
+                    forContextKey: orbitContextKey,
+                    yawDeg: -38,
+                    pitchDeg: 20,
+                    zoomScale: 1.05,
+                  })
+                }
+              >
+                <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
+                <span>55mm 에디토리얼</span>
+              </button>
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid={`${dataTestId}-reset-orbit`}
+                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                onClick={() => {
+                  setIsAutoPlaying(false);
+                  setSnappedTarget(null);
+                  setManualOrbit(null);
+                  setManualTravelCm(24);
+                }}
+              >
+                <RotateCcw size={13} strokeWidth={1.6} aria-hidden="true" />
+                <span>시점 초기화</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Apparatus Tabs (6 modes incl. Spine Corrector & Mat) & Porcelain Alignment Mannequin Toggle */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <div
+              role="group"
+              aria-label="3D 기구 종류 선택"
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
+            >
+              {APPARATUS_TABS.map((tab) => {
+                const isSel = activeApparatus === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    data-testid={`${dataTestId}-apparatus-${tab.id}`}
+                    aria-pressed={isSel}
+                    className={isSel ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+                    style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                    onClick={() => {
+                      setManualApparatus({ forExerciseId: exerciseKey, apparatus: tab.id });
+                      const matchedPreset = inferDefaultMotionPresetForApparatus(tab.id);
+                      setManualMotionPreset({
+                        forExerciseId: exerciseKey,
+                        presetId: matchedPreset,
+                      });
+                      setManualOrbit(null);
+                      setSnappedTarget(null);
+                      const currentSpec = ATELIER_MOTION_KEYFRAME_PRESETS.find(
+                        (item) => item.id === activeMotionPreset,
+                      );
+                      if (isAutoPlaying && currentSpec && currentSpec.apparatus !== tab.id) {
+                        setIsAutoPlaying(false);
+                      }
+                    }}
+                  >
+                    {tab.labelKo}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              data-testid={`${dataTestId}-mannequin-toggle`}
+              aria-pressed={showMannequin}
+              className={showMannequin ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+              style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+              onClick={() => setShowMannequin((v) => !v)}
+            >
+              <Eye size={13} strokeWidth={1.6} aria-hidden="true" />
+              <span>포슬린 정렬 마네킹</span>
+            </button>
+          </div>
+        </>
+      )}
 
       {/* 6-Apparatus Continuous Keyframe Auto-Play, 0.5x/1x/1.5x Speed & Start/Hold Snap Bar */}
       <div
@@ -1488,7 +1516,11 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
               data-testid={`${dataTestId}-autoplay-toggle`}
               aria-pressed={isAutoPlaying}
               className={isAutoPlaying ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
-              style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
+              style={{
+                minHeight: pipMode ? '32px' : '36px',
+                padding: pipMode ? '4px 9px' : '5px 12px',
+                fontSize: pipMode ? '0.75rem' : '0.8125rem',
+              }}
               onClick={handleToggleAutoPlay}
             >
               {isAutoPlaying ? (
@@ -1496,7 +1528,15 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
               ) : (
                 <Play size={13} strokeWidth={1.8} aria-hidden="true" />
               )}
-              <span>{isAutoPlaying ? '키프레임 일시정지' : '모션 자동 재생'}</span>
+              <span>
+                {pipMode
+                  ? isAutoPlaying
+                    ? '3D 모션 정지'
+                    : '3D 모션 재생'
+                  : isAutoPlaying
+                    ? '키프레임 일시정지'
+                    : '모션 자동 재생'}
+              </span>
             </button>
 
             <div
@@ -1585,33 +1625,35 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           </div>
         </div>
 
-        <div
-          role="group"
-          aria-label="대표 동작 모션 키프레임 프리셋"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
-        >
-          {ATELIER_MOTION_KEYFRAME_PRESETS.map((preset) => {
-            const isPresetSelected =
-              activeMotionPreset === preset.id && activeApparatus === preset.apparatus;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                data-testid={`${dataTestId}-motion-preset-${preset.id}`}
-                aria-pressed={isPresetSelected && isKeyframePoseActive}
-                className={
-                  isPresetSelected && isKeyframePoseActive
-                    ? 'pf-atelier-btn-primary'
-                    : 'pf-atelier-btn-secondary'
-                }
-                style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
-                onClick={() => applyMotionPreset(preset, true)}
-              >
-                {preset.labelKo}
-              </button>
-            );
-          })}
-        </div>
+        {!pipMode && (
+          <div
+            role="group"
+            aria-label="대표 동작 모션 키프레임 프리셋"
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
+          >
+            {ATELIER_MOTION_KEYFRAME_PRESETS.map((preset) => {
+              const isPresetSelected =
+                activeMotionPreset === preset.id && activeApparatus === preset.apparatus;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`${dataTestId}-motion-preset-${preset.id}`}
+                  aria-pressed={isPresetSelected && isKeyframePoseActive}
+                  className={
+                    isPresetSelected && isKeyframePoseActive
+                      ? 'pf-atelier-btn-primary'
+                      : 'pf-atelier-btn-secondary'
+                  }
+                  style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.8125rem' }}
+                  onClick={() => applyMotionPreset(preset, true)}
+                >
+                  {preset.labelKo}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div
           data-testid={`${dataTestId}-keyframe-cue-banner`}
@@ -1661,7 +1703,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         <canvas
           ref={canvasRef}
           width={560}
-          height={compact ? 236 : 292}
+          height={canvasHeightPx}
           data-testid={`${dataTestId}-canvas`}
           data-yaw={yawDeg}
           data-pitch={pitchDeg}
@@ -1686,7 +1728,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           style={{
             display: 'block',
             width: '100%',
-            height: compact ? '236px' : '292px',
+            height: `${canvasHeightPx}px`,
             cursor: 'grab',
             touchAction: 'none',
           }}
@@ -1726,68 +1768,70 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       </div>
 
       {/* Carriage / Pedal / PTB Travel Scrubber & Spring Load Selector */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px 16px',
-          fontSize: '0.8125rem',
-          fontVariantNumeric: 'tabular-nums',
-        }}
-      >
-        <label
+      {!pipMode && (
+        <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '8px',
-            flex: '1 1 220px',
-            color: '#1C1B18',
-            fontWeight: 500,
+            justifyContent: 'space-between',
+            gap: '10px 16px',
+            fontSize: '0.8125rem',
+            fontVariantNumeric: 'tabular-nums',
           }}
         >
-          <span>캐리지·코일·바·페달 가동 ({effectiveTravelCm} cm)</span>
-          <input
-            type="range"
-            min={0}
-            max={56}
-            step={1}
-            aria-label="캐리지 및 스프링 코일 신축 거리 조절"
-            data-testid={`${dataTestId}-travel-slider`}
-            value={effectiveTravelCm}
-            onChange={(e) => {
-              setIsAutoPlaying(false);
-              setSnappedTarget(null);
-              setManualTravelCm(Number(e.target.value));
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              flex: '1 1 220px',
+              color: '#1C1B18',
+              fontWeight: 500,
             }}
-            style={{ flex: 1, accentColor: '#1E4636' }}
-          />
-        </label>
+          >
+            <span>캐리지·코일·바·페달 가동 ({effectiveTravelCm} cm)</span>
+            <input
+              type="range"
+              min={0}
+              max={56}
+              step={1}
+              aria-label="캐리지 및 스프링 코일 신축 거리 조절"
+              data-testid={`${dataTestId}-travel-slider`}
+              value={effectiveTravelCm}
+              onChange={(e) => {
+                setIsAutoPlaying(false);
+                setSnappedTarget(null);
+                setManualTravelCm(Number(e.target.value));
+              }}
+              style={{ flex: 1, accentColor: '#1E4636' }}
+            />
+          </label>
 
-        <div
-          role="group"
-          aria-label="스프링 장력 단계"
-          style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}
-        >
-          {SPRING_TOKENS.map((tok) => {
-            const isSel = activeSpringToken === tok;
-            return (
-              <button
-                key={tok}
-                type="button"
-                data-testid={`${dataTestId}-spring-${tok}`}
-                aria-pressed={isSel}
-                className={isSel ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
-                style={{ minHeight: '34px', padding: '4px 9px', fontSize: '0.8125rem' }}
-                onClick={() => setManualSpring({ forExerciseId: exerciseKey, token: tok })}
-              >
-                {tok}
-              </button>
-            );
-          })}
+          <div
+            role="group"
+            aria-label="스프링 장력 단계"
+            style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}
+          >
+            {SPRING_TOKENS.map((tok) => {
+              const isSel = activeSpringToken === tok;
+              return (
+                <button
+                  key={tok}
+                  type="button"
+                  data-testid={`${dataTestId}-spring-${tok}`}
+                  aria-pressed={isSel}
+                  className={isSel ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+                  style={{ minHeight: '34px', padding: '4px 9px', fontSize: '0.8125rem' }}
+                  onClick={() => setManualSpring({ forExerciseId: exerciseKey, token: tok })}
+                >
+                  {tok}
+                </button>
+              );
+            })}
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 };
