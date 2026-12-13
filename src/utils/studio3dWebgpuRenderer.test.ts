@@ -5,6 +5,7 @@ import { StudioInteractive3DViewport } from '../components/StudioInteractive3DVi
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 import {
   FLOATS_PER_VERTEX,
+  STUDIO_3D_FRAGMENT_SHADER,
   Studio3DWebGL2Renderer,
   triangulateAndWeldQuads,
   type StudioQuadFace,
@@ -442,5 +443,88 @@ describe('Priority-1 WebGPU -> Priority-2 WebGL2 -> Priority-3 Canvas2D Studio 3
         'webgpu',
       ),
     );
+  });
+
+  it('renders WGSL & WebGL2 Contact Soft Shadow floor receiver (role 10) and Ward-GGX Anisotropic Brass/Chrome Coil Highlights (studio-ultra-aniso-pbr mode 5)', async () => {
+    expect(STUDIO_3D_WGSL_SHADER).toContain('fn dAnisotropicGgx');
+    expect(STUDIO_3D_WGSL_SHADER).toContain('if (role == 10)');
+    expect(STUDIO_3D_WGSL_SHADER).toContain('shaderMode == 5');
+    expect(STUDIO_3D_WGSL_SHADER).toContain('0.085');
+    expect(STUDIO_3D_WGSL_SHADER).toContain('0.34');
+
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('float dAnisotropicGgx');
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('if (role == 10)');
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('uShaderMode == 5');
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('0.085');
+    expect(STUDIO_3D_FRAGMENT_SHADER).toContain('0.34');
+
+    const brassAndShadowQuads: StudioQuadFace[] = [
+      {
+        verts: [
+          [-0.4, -0.04, 0.27],
+          [0.4, -0.04, 0.27],
+          [0.4, 0.04, 0.27],
+          [-0.4, 0.04, 0.27],
+        ],
+        baseRgb: [184, 96, 62],
+        alpha: 1,
+        spec: 0.62,
+        materialRole: 'brass',
+      },
+      {
+        verts: [
+          [-1.34, -0.58, 0.002],
+          [1.34, -0.58, 0.002],
+          [1.34, 0.58, 0.002],
+          [-1.34, 0.58, 0.002],
+        ],
+        baseRgb: [34, 42, 37],
+        alpha: 0.44,
+        spec: 0,
+        depthBias: 0.012,
+        materialRole: 'floor-shadow',
+      },
+    ];
+
+    const packed = triangulateAndWeldQuads(brassAndShadowQuads);
+    expect(packed.opaqueVertexCount).toBe(6);
+    expect(packed.translucentVertexCount).toBe(6);
+    // Brass roleId = 7 in opaque stream; Floor-shadow roleId = 10 in translucent stream
+    expect(packed.opaqueData[10]).toBe(7);
+    expect(packed.translucentData[10]).toBe(10);
+
+    const webgpuHarness = createMockWebGPUHarness();
+    const renderer = await Studio3DWebGPURenderer.create({
+      targetCanvas: webgpuHarness.canvas,
+      gpu: webgpuHarness.gpu,
+    });
+    expect(renderer).not.toBeNull();
+
+    const res = renderer!.render({
+      quads: brassAndShadowQuads,
+      camera: {
+        camPos: [0, -2.4, 1.3],
+        camFwd: [0, 0.92, -0.39],
+        camRight: [1, 0, 0],
+        camUp: [0, 0.39, 0.92],
+        focal: 540,
+        width: 560,
+        height: 292,
+        dpr: 2,
+      },
+      keyDir: [0.44, -0.38, 0.81],
+      fillDir: [-0.52, 0.42, 0.74],
+      shader: 'studio-ultra-aniso-pbr',
+    });
+    expect(res.ok).toBe(true);
+    expect(res.triangles).toBe(4);
+
+    // Uniform buffer slot u[3] encodes shaderMode == 5 ('studio-ultra-aniso-pbr')
+    const uniformWriteCall = webgpuHarness.queue.writeBuffer.mock.calls[0];
+    const uniformFloats = uniformWriteCall?.[2] as Float32Array;
+    expect(uniformFloats[3]).toBe(5);
+    // Both opaque (brass coil) and translucent (floor soft shadow) passes must draw
+    expect(webgpuHarness.pass.draw).toHaveBeenCalledTimes(2);
+    renderer!.dispose();
   });
 });

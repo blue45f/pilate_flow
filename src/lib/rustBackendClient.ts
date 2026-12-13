@@ -494,24 +494,9 @@ let localGridMisses = 0;
  * Rust WAL-MVCC In-Memory Data Grid (`/api/v1/grid/boost-analyze`), falling back seamlessly
  * to the local WASM64 SIMD128 spring optimizer & zero-GC memo grid when offline.
  */
-export async function analyzeSequenceQualityViaRustGrid(
+export function evaluateSequenceQualityLocalGridSync(
   payload: RustSequencePayload,
-): Promise<RustGridBoostReport> {
-  const remote = await tryCallRemoteRustApi<{
-    ok?: boolean;
-    report?: Omit<RustGridBoostReport, 'mode'>;
-  }>('/api/v1/grid/boost-analyze', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-
-  if (remote?.data?.ok && remote.data.report) {
-    return {
-      ...remote.data.report,
-      mode: 'rust-native-server',
-    };
-  }
-
+): RustGridBoostReport {
   const key = `${payload.id}::${payload.apparatus}::${payload.targetMinutes}::${payload.stepIds.join(',')}::${payload.springs.join(',')}`;
   const cached = localGridMemo.get(key);
   if (cached) {
@@ -528,22 +513,22 @@ export async function analyzeSequenceQualityViaRustGrid(
   const crc = computeWalCrc32ViaWasm64(new TextEncoder().encode(key));
   const stepLen = Math.max(1, payload.stepIds.length || payload.springs.length);
   const transitionRatio = stepLen > 1 ? springOpt.beforeTransitions / (stepLen - 1) : 0;
-  const springHarmonicSmoothnessScore = Math.round(
-    Math.max(52, Math.min(100, 100 - transitionRatio * 26)) * 10,
-  ) / 10;
-  const spinalPlaneBalanceScore = Math.round(
-    Math.max(68, Math.min(99, 82 + Math.min(16, stepLen * 1.8))) * 10,
-  ) / 10;
+  const springHarmonicSmoothnessScore =
+    Math.round(Math.max(52, Math.min(100, 100 - transitionRatio * 26)) * 10) / 10;
+  const spinalPlaneBalanceScore =
+    Math.round(Math.max(68, Math.min(99, 82 + Math.min(16, stepLen * 1.8))) * 10) / 10;
   const idealSteps = Math.max(4, payload.targetMinutes / 5);
-  const flowContinuityScore = Math.round(
-    Math.max(60, Math.min(100, 100 - (Math.abs(stepLen - idealSteps) / idealSteps) * 24)) * 10,
-  ) / 10;
-  const ultraQualityScore = Math.round(
-    (spinalPlaneBalanceScore * 0.38 +
-      springHarmonicSmoothnessScore * 0.36 +
-      flowContinuityScore * 0.26) *
-      10,
-  ) / 10;
+  const flowContinuityScore =
+    Math.round(
+      Math.max(60, Math.min(100, 100 - (Math.abs(stepLen - idealSteps) / idealSteps) * 24)) * 10,
+    ) / 10;
+  const ultraQualityScore =
+    Math.round(
+      (spinalPlaneBalanceScore * 0.38 +
+        springHarmonicSmoothnessScore * 0.36 +
+        flowContinuityScore * 0.26) *
+        10,
+    ) / 10;
   const saved = Math.max(0, springOpt.beforeTransitions - springOpt.afterTransitions);
   const recommendationKo =
     saved > 0
@@ -570,6 +555,27 @@ export async function analyzeSequenceQualityViaRustGrid(
     cacheHit: false,
     mode: 'rust-wasm-wal-db',
   };
+}
+
+export async function analyzeSequenceQualityViaRustGrid(
+  payload: RustSequencePayload,
+): Promise<RustGridBoostReport> {
+  const remote = await tryCallRemoteRustApi<{
+    ok?: boolean;
+    report?: Omit<RustGridBoostReport, 'mode'>;
+  }>('/api/v1/grid/boost-analyze', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+
+  if (remote?.data?.ok && remote.data.report) {
+    return {
+      ...remote.data.report,
+      mode: 'rust-native-server',
+    };
+  }
+
+  return evaluateSequenceQualityLocalGridSync(payload);
 }
 
 export async function readRustGridTelemetry(): Promise<RustGridTelemetry> {

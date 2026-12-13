@@ -1899,6 +1899,7 @@ const CLAY_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
   leather: [184, 180, 174],
   chrome: [198, 200, 204],
   brass: [194, 188, 176],
+  'floor-shadow': [64, 60, 54],
 };
 
 const XRAY_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
@@ -1910,6 +1911,7 @@ const XRAY_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
   leather: [30, 54, 46],
   chrome: [152, 210, 196],
   brass: [152, 210, 196],
+  'floor-shadow': [28, 48, 42],
 };
 
 function blendRgb(a: Rgb, b: Rgb, t: number): Rgb {
@@ -2156,6 +2158,7 @@ export function skinHumanoidToStudioQuads(
     leather: [204, 210, 202],
     chrome: [216, 219, 222],
     brass: [218, 204, 178],
+    'floor-shadow': [68, 62, 54],
   };
 
   for (let ti = 0; ti < tc; ti++) {

@@ -6,7 +6,6 @@ import {
   ATELIER_CAMERA_ANGLE_PRESETS,
   ATELIER_HOLD_SNAP_ELAPSED_MS,
   ATELIER_MOTION_KEYFRAME_PRESETS,
-  ATELIER_SPRING_ANCHOR_X,
   ATELIER_START_SNAP_ELAPSED_MS,
   buildAtelierSchematicOverlay,
   computeSpringStretchRatio,
@@ -29,17 +28,35 @@ import {
   DEFAULT_APPARATUS_PIVOTS,
   buildDynamicApparatusQuads,
   type ApparatusDynamicAsset,
-  type ApparatusDynamicNode,
-  type ApparatusPivotMetadata,
 } from '../utils/apparatusDynamicGlbLoader';
+import {
+  ATELIER_AUTOPLAY_INITIAL_SEED_MS,
+  appendDynamicSpringCoilQuads,
+  appendMannequinNodeQuads,
+  buildArticulatedMannequinBuffers,
+  buildAtelierTessellationCacheKey,
+  buildContactSoftShadowFloorQuad,
+  buildFallbackProceduralQuads,
+  buildRotatedPivotBuffers,
+  buildStretchedSpringPositions,
+  computeManualMannequinPose,
+  packQuadsForSimdTessellation,
+  unpackSimdTessellatedQuads,
+  type MannequinArticulatedPose,
+} from '../utils/atelierGlbViewportGeometry';
 import {
   Studio3DWebGL2Renderer,
   type Studio3DGpuRenderer,
   type StudioQuadFace,
   type StudioWebGLCameraParams,
+  type StudioWebGLShaderMode,
   type Vec3,
 } from '../utils/studio3dWebgl2Renderer';
 import { Studio3DWebGPURenderer } from '../utils/studio3dWebgpuRenderer';
+import {
+  getCachedPrefetchedTessellation,
+  prefetchSimdTessellatedMeshOffThread,
+} from '../utils/atelierWorkerClient';
 import {
   computeSpringHarmonicBoostViaWasm64Simd,
   initPilatesWasm64Bridge,
@@ -119,13 +136,6 @@ export interface AtelierGlbApparatusViewportProps {
   readonly dataTestId?: string;
 }
 
-interface MannequinArticulatedPose {
-  readonly offsetX: number;
-  readonly offsetZ: number;
-  readonly pitchDeg: number;
-  readonly rollDeg: number;
-}
-
 const APPARATUS_TABS: readonly {
   readonly id: AtelierGlbViewApparatus;
   readonly labelKo: string;
@@ -139,241 +149,7 @@ const APPARATUS_TABS: readonly {
 ];
 
 const SPRING_TOKENS: readonly SpringToken[] = ['1Y', '1B', '1R', '2R', '2R1B', '3R'];
-const MANNEQUIN_PIVOT_X = -0.04;
-const MANNEQUIN_PIVOT_Z = 0.46;
-const AUTOPLAY_INITIAL_SEED_MS = 1500;
-
-function activeCoilCountForToken(token: SpringToken): number {
-  switch (token) {
-    case '1Y':
-    case '1B':
-    case '1R':
-      return 1;
-    case '2R':
-      return 2;
-    case '2R1B':
-    case '3R':
-      return 3;
-    default:
-      return 2;
-  }
-}
-
-function buildStretchedSpringPositions(
-  positionsZup: Float32Array,
-  stretchRatio: number,
-): Float32Array {
-  const out = new Float32Array(positionsZup.length);
-  for (let i = 0; i < positionsZup.length; i += 3) {
-    const x = positionsZup[i]!;
-    const rel = x - ATELIER_SPRING_ANCHOR_X;
-    out[i] = rel <= 0 ? x : ATELIER_SPRING_ANCHOR_X + rel * stretchRatio;
-    out[i + 1] = positionsZup[i + 1]!;
-    out[i + 2] = positionsZup[i + 2]!;
-  }
-  return out;
-}
-
-function buildRotatedPivotBuffers(
-  positionsZup: Float32Array,
-  normalsZup: Float32Array,
-  pivotMeta: ApparatusPivotMetadata,
-  angleDeg: number,
-): { readonly positions: Float32Array; readonly normals: Float32Array } {
-  const [pivX, pivY, pivZ] = pivotMeta.pivot;
-  const subX = pivotMeta.localOrigin === 'world' ? pivX : 0;
-  const subY = pivotMeta.localOrigin === 'world' ? pivY : 0;
-  const subZ = pivotMeta.localOrigin === 'world' ? pivZ : 0;
-  const axisSign = pivotMeta.axis === '-Y' ? -1 : 1;
-  const thetaRad = (axisSign * (angleDeg - pivotMeta.restAngleDeg) * Math.PI) / 180;
-  const cosT = Math.cos(thetaRad);
-  const sinT = Math.sin(thetaRad);
-
-  const positions = new Float32Array(positionsZup.length);
-  const normals = new Float32Array(normalsZup.length);
-  for (let i = 0; i < positionsZup.length; i += 3) {
-    const lx = positionsZup[i]! - subX;
-    const ly = positionsZup[i + 1]! - subY;
-    const lz = positionsZup[i + 2]! - subZ;
-    positions[i] = pivX + lx * cosT + lz * sinT;
-    positions[i + 1] = pivY + ly;
-    positions[i + 2] = pivZ - lx * sinT + lz * cosT;
-
-    const nx = normalsZup[i]!;
-    const ny = normalsZup[i + 1]!;
-    const nz = normalsZup[i + 2]!;
-    normals[i] = nx * cosT + nz * sinT;
-    normals[i + 1] = ny;
-    normals[i + 2] = -nx * sinT + nz * cosT;
-  }
-  return { positions, normals };
-}
-
-function buildArticulatedMannequinBuffers(
-  positionsZup: Float32Array,
-  normalsZup: Float32Array,
-  pose: MannequinArticulatedPose,
-): { readonly positions: Float32Array; readonly normals: Float32Array } {
-  const rollRad = (pose.rollDeg * Math.PI) / 180;
-  const cosR = Math.cos(rollRad);
-  const sinR = Math.sin(rollRad);
-
-  const theta = (pose.pitchDeg * Math.PI) / 180;
-  const cosT = Math.cos(theta);
-  const sinT = Math.sin(theta);
-
-  const positions = new Float32Array(positionsZup.length);
-  const normals = new Float32Array(normalsZup.length);
-  for (let i = 0; i < positionsZup.length; i += 3) {
-    const lx = positionsZup[i]! - MANNEQUIN_PIVOT_X;
-    const ly = positionsZup[i + 1]!;
-    const lz = positionsZup[i + 2]! - MANNEQUIN_PIVOT_Z;
-
-    const ry = ly * cosR - lz * sinR;
-    const rz = ly * sinR + lz * cosR;
-
-    positions[i] = MANNEQUIN_PIVOT_X + lx * cosT + rz * sinT + pose.offsetX;
-    positions[i + 1] = ry;
-    positions[i + 2] = MANNEQUIN_PIVOT_Z - lx * sinT + rz * cosT + pose.offsetZ;
-
-    const nx = normalsZup[i]!;
-    const ny = normalsZup[i + 1]!;
-    const nz = normalsZup[i + 2]!;
-    const rny = ny * cosR - nz * sinR;
-    const rnz = ny * sinR + nz * cosR;
-
-    normals[i] = nx * cosT + rnz * sinT;
-    normals[i + 1] = rny;
-    normals[i + 2] = -nx * sinT + rnz * cosT;
-  }
-  return { positions, normals };
-}
-
-function appendDynamicSpringCoilQuads(
-  springNode: ApparatusDynamicNode | undefined,
-  travelMeters: number,
-  springToken: SpringToken,
-  out: StudioQuadFace[],
-): void {
-  if (!springNode) return;
-  const stretchRatio = computeSpringStretchRatio(travelMeters);
-  const activeCoils = activeCoilCountForToken(springToken);
-  const activeBrassRgb: readonly [number, number, number] = [184, 96, 62];
-  const passiveSteelRgb: readonly [number, number, number] = [186, 192, 196];
-
-  for (const prim of springNode.primitives) {
-    const stretchedPos = buildStretchedSpringPositions(prim.positionsZup, stretchRatio);
-    const norm = prim.normalsZup;
-    const idx = prim.indices;
-    const tc = prim.triangleCount;
-    for (let ti = 0; ti < tc; ti += 1) {
-      const i0 = idx[ti * 3]! * 3;
-      const i1 = idx[ti * 3 + 1]! * 3;
-      const i2 = idx[ti * 3 + 2]! * 3;
-      const v0: Vec3 = [stretchedPos[i0]!, stretchedPos[i0 + 1]!, stretchedPos[i0 + 2]!];
-      const v1: Vec3 = [stretchedPos[i1]!, stretchedPos[i1 + 1]!, stretchedPos[i1 + 2]!];
-      const v2: Vec3 = [stretchedPos[i2]!, stretchedPos[i2 + 1]!, stretchedPos[i2 + 2]!];
-      const n0: Vec3 = [norm[i0]!, norm[i0 + 1]!, norm[i0 + 2]!];
-      const n1: Vec3 = [norm[i1]!, norm[i1 + 1]!, norm[i1 + 2]!];
-      const n2: Vec3 = [norm[i2]!, norm[i2 + 1]!, norm[i2 + 2]!];
-      const meanAbsY = Math.abs((v0[1] + v1[1] + v2[1]) / 3);
-      const isEngaged =
-        activeCoils >= 3
-          ? meanAbsY <= 0.105
-          : activeCoils === 2
-            ? meanAbsY >= 0.035 && meanAbsY <= 0.105
-            : meanAbsY < 0.035;
-      const coilColor = isEngaged ? activeBrassRgb : passiveSteelRgb;
-      out.push({
-        verts: [v0, v1, v2, v2],
-        vNormals: [n0, n1, n2, n2],
-        vColors: [coilColor, coilColor, coilColor, coilColor],
-        baseRgb: coilColor,
-        alpha: 1,
-        spec: 0.58,
-        materialRole: isEngaged ? 'brass' : 'chrome',
-      });
-    }
-  }
-}
-
-function packQuadsForSimdTessellation(quads: readonly StudioQuadFace[]): Float32Array {
-  const buf = new Float32Array(quads.length * 36);
-  for (let qi = 0; qi < quads.length; qi += 1) {
-    const q = quads[qi]!;
-    const e1x = q.verts[1][0] - q.verts[0][0];
-    const e1y = q.verts[1][1] - q.verts[0][1];
-    const e1z = q.verts[1][2] - q.verts[0][2];
-    const e2x = q.verts[2][0] - q.verts[0][0];
-    const e2y = q.verts[2][1] - q.verts[0][1];
-    const e2z = q.verts[2][2] - q.verts[0][2];
-    const fnx = e1y * e2z - e1z * e2y;
-    const fny = e1z * e2x - e1x * e2z;
-    const fnz = e1x * e2y - e1y * e2x;
-    const fnl = Math.hypot(fnx, fny, fnz) || 1;
-    const flatNorm: Vec3 = [fnx / fnl, fny / fnl, fnz / fnl];
-    const base = qi * 36;
-    for (let vi = 0; vi < 4; vi += 1) {
-      const v = q.verts[vi]!;
-      const n = q.vNormals?.[vi] ?? flatNorm;
-      const c = q.vColors?.[vi] ?? q.baseRgb;
-      const off = base + vi * 9;
-      buf[off] = v[0];
-      buf[off + 1] = v[1];
-      buf[off + 2] = v[2];
-      buf[off + 3] = n[0];
-      buf[off + 4] = n[1];
-      buf[off + 5] = n[2];
-      buf[off + 6] = c[0];
-      buf[off + 7] = c[1];
-      buf[off + 8] = c[2];
-    }
-  }
-  return buf;
-}
-
-function unpackSimdTessellatedQuads(
-  packedOut: Float32Array,
-  sourceQuads: readonly StudioQuadFace[],
-): StudioQuadFace[] {
-  const out: StudioQuadFace[] = [];
-  for (let qi = 0; qi < sourceQuads.length; qi += 1) {
-    const src = sourceQuads[qi]!;
-    const enhancedSpec = Math.min(0.92, (src.spec ?? 0.24) * 1.28 + 0.08);
-    for (let sq = 0; sq < 4; sq += 1) {
-      const base = (qi * 4 + sq) * 36;
-      const readV = (vi: number): Vec3 => [
-        packedOut[base + vi * 9]!,
-        packedOut[base + vi * 9 + 1]!,
-        packedOut[base + vi * 9 + 2]!,
-      ];
-      const readN = (vi: number): Vec3 => [
-        packedOut[base + vi * 9 + 3]!,
-        packedOut[base + vi * 9 + 4]!,
-        packedOut[base + vi * 9 + 5]!,
-      ];
-      const readC = (vi: number): readonly [number, number, number] => [
-        Math.round(packedOut[base + vi * 9 + 6]!),
-        Math.round(packedOut[base + vi * 9 + 7]!),
-        Math.round(packedOut[base + vi * 9 + 8]!),
-      ];
-      const c0 = readC(0);
-      const c1 = readC(1);
-      const c2 = readC(2);
-      const c3 = readC(3);
-      out.push({
-        verts: [readV(0), readV(1), readV(2), readV(3)],
-        vNormals: [readN(0), readN(1), readN(2), readN(3)],
-        vColors: [c0, c1, c2, c3],
-        baseRgb: c0,
-        alpha: src.alpha,
-        spec: enhancedSpec,
-        materialRole: src.materialRole,
-      });
-    }
-  }
-  return out;
-}
+const AUTOPLAY_INITIAL_SEED_MS = ATELIER_AUTOPLAY_INITIAL_SEED_MS;
 
 function buildOrbitalCamera(
   yawDeg: number,
@@ -424,154 +200,7 @@ function buildOrbitalCamera(
   };
 }
 
-function appendMannequinNodeQuads(
-  node: ApparatusDynamicNode | undefined,
-  pose: MannequinArticulatedPose,
-  out: StudioQuadFace[],
-): void {
-  if (!node) return;
-  const porcelain: readonly [number, number, number] = [238, 233, 224];
-  const meridianSage: readonly [number, number, number] = [91, 112, 101];
-  for (const prim of node.primitives) {
-    const { positions: pos, normals: norm } = buildArticulatedMannequinBuffers(
-      prim.positionsZup,
-      prim.normalsZup,
-      pose,
-    );
-    const idx = prim.indices;
-    const tc = prim.triangleCount;
-    const isRing = prim.materialRole === 'gloss';
-    const tint = isRing ? meridianSage : porcelain;
-    for (let ti = 0; ti < tc; ti += 1) {
-      const i0 = idx[ti * 3]! * 3;
-      const i1 = idx[ti * 3 + 1]! * 3;
-      const i2 = idx[ti * 3 + 2]! * 3;
-      const v0: Vec3 = [pos[i0]!, pos[i0 + 1]!, pos[i0 + 2]!];
-      const v1: Vec3 = [pos[i1]!, pos[i1 + 1]!, pos[i1 + 2]!];
-      const v2: Vec3 = [pos[i2]!, pos[i2 + 1]!, pos[i2 + 2]!];
-      const n0: Vec3 = [norm[i0]!, norm[i0 + 1]!, norm[i0 + 2]!];
-      const n1: Vec3 = [norm[i1]!, norm[i1 + 1]!, norm[i1 + 2]!];
-      const n2: Vec3 = [norm[i2]!, norm[i2 + 1]!, norm[i2 + 2]!];
-      out.push({
-        verts: [v0, v1, v2, v2],
-        vNormals: [n0, n1, n2, n2],
-        vColors: [tint, tint, tint, tint],
-        baseRgb: tint,
-        alpha: 1,
-        spec: isRing ? 0.28 : 0.12,
-        materialRole: isRing ? 'gloss' : 'skin',
-      });
-    }
-  }
-}
 
-function buildFallbackProceduralQuads(
-  apparatus: AtelierGlbViewApparatus,
-  carriageMeters: number,
-  pedalDeg: number,
-  ptbDeg: number,
-): StudioQuadFace[] {
-  const oak: readonly [number, number, number] = [216, 195, 165];
-  const sage: readonly [number, number, number] = [56, 88, 72];
-  const steel: readonly [number, number, number] = [196, 202, 206];
-  const terracotta: readonly [number, number, number] = [184, 96, 62];
-
-  const boxQuads = (
-    cx: number,
-    cy: number,
-    cz: number,
-    hx: number,
-    hy: number,
-    hz: number,
-    rgb: readonly [number, number, number],
-  ): StudioQuadFace[] => {
-    const x0 = cx - hx;
-    const x1 = cx + hx;
-    const y0 = cy - hy;
-    const y1 = cy + hy;
-    const z0 = cz - hz;
-    const z1 = cz + hz;
-    return [
-      {
-        verts: [
-          [x0, y0, z1],
-          [x1, y0, z1],
-          [x1, y1, z1],
-          [x0, y1, z1],
-        ],
-        baseRgb: rgb,
-        alpha: 1,
-        spec: 0.2,
-      },
-      {
-        verts: [
-          [x0, y0, z0],
-          [x1, y0, z0],
-          [x1, y0, z1],
-          [x0, y0, z1],
-        ],
-        baseRgb: rgb,
-        alpha: 1,
-        spec: 0.2,
-      },
-      {
-        verts: [
-          [x1, y0, z0],
-          [x1, y1, z0],
-          [x1, y1, z1],
-          [x1, y0, z1],
-        ],
-        baseRgb: rgb,
-        alpha: 1,
-        spec: 0.2,
-      },
-    ];
-  };
-
-  if (apparatus === 'chair') {
-    const pedalLift01 = Math.max(0, Math.min(1, (18 - pedalDeg) / 38));
-    return [
-      ...boxQuads(0.1, 0, 0.27, 0.36, 0.3, 0.27, oak),
-      ...boxQuads(0.1, 0, 0.57, 0.34, 0.29, 0.03, sage),
-      ...boxQuads(-0.24, 0, 0.14 + pedalLift01 * 0.28, 0.18, 0.24, 0.024, steel),
-    ];
-  }
-  if (apparatus === 'cadillac') {
-    const ptbRad = (ptbDeg * Math.PI) / 180;
-    const barX = -0.62 - 0.52 * Math.sin(ptbRad);
-    const barZ = 1.94 - 0.52 * Math.cos(ptbRad);
-    return [
-      ...boxQuads(0, 0, 0.48, 1.06, 0.38, 0.05, oak),
-      ...boxQuads(0, 0, 0.56, 1.02, 0.36, 0.035, sage),
-      ...boxQuads(0, 0, 1.96, 1.04, 0.35, 0.025, steel),
-      ...boxQuads(barX, 0, barZ, 0.035, 0.32, 0.035, terracotta),
-    ];
-  }
-  if (apparatus === 'spine-corrector') {
-    return [
-      ...boxQuads(0, 0, 0.045, 0.42, 0.24, 0.045, oak),
-      ...boxQuads(0.15, 0, 0.23, 0.26, 0.23, 0.16, sage),
-      ...boxQuads(-0.24, 0, 0.14, 0.14, 0.22, 0.05, sage),
-    ];
-  }
-  if (apparatus === 'barrel') {
-    return [
-      ...boxQuads(0, 0, 0.03, 0.58, 0.31, 0.03, oak),
-      ...boxQuads(-0.5, 0, 0.48, 0.04, 0.28, 0.46, oak),
-      ...boxQuads(0.24, 0, 0.46, 0.28, 0.29, 0.26, sage),
-    ];
-  }
-  if (apparatus === 'mat') {
-    return [...boxQuads(0, 0, 0.018, 0.94, 0.33, 0.018, sage)];
-  }
-  const springSpan = 0.22 + carriageMeters * 0.44;
-  return [
-    ...boxQuads(0, 0, 0.28, 1.12, 0.34, 0.06, oak),
-    ...boxQuads(-0.92 + springSpan, 0, 0.27, springSpan, 0.12, 0.016, terracotta),
-    ...boxQuads(-0.2 + carriageMeters, 0, 0.35, 0.44, 0.3, 0.04, sage),
-    ...boxQuads(0.92, 0, 0.48, 0.03, 0.31, 0.14, steel),
-  ];
-}
 
 function paintSoftware2dProjection(
   ctx: CanvasRenderingContext2D,
@@ -670,61 +299,7 @@ function shouldIncludeNodeInThreeScene(
   return nodeName.startsWith(apparatus);
 }
 
-function computeManualMannequinPose(
-  apparatus: AtelierGlbViewApparatus,
-  travelMeters: number,
-): MannequinArticulatedPose {
-  const ratio01 = Math.max(0, Math.min(1, travelMeters / 0.56));
-  if (apparatus === 'cadillac') {
-    return {
-      offsetX: Math.round((-0.08 - ratio01 * 0.1) * 1000) / 1000,
-      offsetZ: Math.round((0.14 + ratio01 * 0.04) * 1000) / 1000,
-      pitchDeg: Math.round((-4 - ratio01 * 22) * 100) / 100,
-      rollDeg: 0,
-    };
-  }
-  if (apparatus === 'barrel') {
-    return {
-      offsetX: Math.round((0.24 + ratio01 * 0.02) * 1000) / 1000,
-      offsetZ: Math.round((0.24 + ratio01 * 0.06) * 1000) / 1000,
-      pitchDeg: Math.round((14 - ratio01 * 32) * 100) / 100,
-      rollDeg: 82,
-    };
-  }
-  if (apparatus === 'spine-corrector') {
-    return {
-      offsetX: Math.round((0.14 + ratio01 * 0.04) * 1000) / 1000,
-      offsetZ: Math.round((-0.05 + ratio01 * 0.06) * 1000) / 1000,
-      pitchDeg: Math.round((8 - ratio01 * 30) * 100) / 100,
-      rollDeg: 0,
-    };
-  }
-  if (apparatus === 'chair') {
-    return {
-      offsetX: Math.round((0.02 + ratio01 * 0.06) * 1000) / 1000,
-      offsetZ: Math.round((0.14 + ratio01 * 0.22) * 1000) / 1000,
-      pitchDeg: Math.round((10 + ratio01 * 18) * 100) / 100,
-      rollDeg: 0,
-    };
-  }
-  if (apparatus === 'mat') {
-    return {
-      offsetX: Math.round((0.02 + ratio01 * 0.03) * 1000) / 1000,
-      offsetZ: Math.round((-0.32 + ratio01 * 0.05) * 1000) / 1000,
-      pitchDeg: Math.round((-2 - ratio01 * 22) * 100) / 100,
-      rollDeg: 0,
-    };
-  }
-  if (apparatus === 'reformer') {
-    return {
-      offsetX: Math.round(travelMeters * 0.88 * 1000) / 1000,
-      offsetZ: 0,
-      pitchDeg: 0,
-      rollDeg: 0,
-    };
-  }
-  return { offsetX: 0, offsetZ: 0, pitchDeg: 0, rollDeg: 0 };
-}
+
 
 export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportProps> = ({
   exercise,
@@ -883,7 +458,26 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       ? snappedTarget.target
       : null;
 
-  const [animElapsedMs, setAnimElapsedMs] = useState<number>(AUTOPLAY_INITIAL_SEED_MS);
+  const [animClock, setAnimClock] = useState<{
+    readonly forExerciseKey: string;
+    readonly elapsedMs: number;
+  }>({
+    forExerciseKey: exerciseKey,
+    elapsedMs: AUTOPLAY_INITIAL_SEED_MS,
+  });
+  const animElapsedMs =
+    animClock.forExerciseKey === exerciseKey ? animClock.elapsedMs : AUTOPLAY_INITIAL_SEED_MS;
+  const setAnimElapsedMs = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      setAnimClock((cur) => {
+        const base =
+          cur.forExerciseKey === exerciseKey ? cur.elapsedMs : AUTOPLAY_INITIAL_SEED_MS;
+        const resolved = typeof next === 'function' ? next(base) : next;
+        return { forExerciseKey: exerciseKey, elapsedMs: resolved };
+      });
+    },
+    [exerciseKey],
+  );
   const lastRafTimestampRef = useRef<number | null>(null);
   const playbackRateRef = useRef<AtelierPlaybackRate>(activePlaybackRate);
 
@@ -997,7 +591,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [activeMotionPreset, exerciseKey, isAutoPlaying]);
+  }, [activeMotionPreset, exerciseKey, isAutoPlaying, setAnimElapsedMs]);
 
   const applyMotionPreset = useCallback(
     (
@@ -1014,7 +608,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       setAnimElapsedMs(targetElapsedMs);
       setIsAutoPlaying(startPlaying);
     },
-    [exerciseKey, setIsAutoPlaying],
+    [exerciseKey, setAnimElapsedMs, setIsAutoPlaying],
   );
 
   const handleToggleAutoPlay = useCallback(() => {
@@ -1068,7 +662,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       setManualTravelCm(snappedSample.travelCm);
       setSnappedTarget({ forExerciseId: exerciseKey, target });
     },
-    [activeApparatus, activeMotionPreset, exerciseKey, setIsAutoPlaying],
+    [activeApparatus, activeMotionPreset, exerciseKey, setAnimElapsedMs, setIsAutoPlaying],
   );
 
   const handleToggleSlow05x = useCallback(() => {
@@ -1194,18 +788,72 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     travelMeters,
   ]);
 
-  const renderedQuads = useMemo(() => {
-    if (!ultraQualityBoost || quads.length === 0) return quads;
+  const activeShaderMode: StudioWebGLShaderMode = ultraQualityBoost
+    ? 'studio-ultra-aniso-pbr'
+    : 'studio-pbr';
+
+  const meshCacheKey = useMemo(
+    () =>
+      buildAtelierTessellationCacheKey({
+        apparatus: activeApparatus,
+        springToken: activeSpringToken,
+        travelCm: effectiveTravelCm,
+        pedalDeg: effectivePedalDeg,
+        ptbDeg: effectivePtbDeg,
+        showMannequin,
+        hasGlbAsset: Boolean(activeAsset),
+      }),
+    [
+      activeApparatus,
+      activeAsset,
+      activeSpringToken,
+      effectivePedalDeg,
+      effectivePtbDeg,
+      effectiveTravelCm,
+      showMannequin,
+    ],
+  );
+
+  const tessellatedMeshState = useMemo(() => {
+    if (!ultraQualityBoost || quads.length === 0) {
+      return { quads, cacheSource: 'bypass' as const };
+    }
+    const prefetched = getCachedPrefetchedTessellation(meshCacheKey);
+    if (prefetched && prefetched.outQuadCount === quads.length * 4) {
+      return {
+        quads: unpackSimdTessellatedQuads(prefetched.packedQuadsOut, quads),
+        cacheSource: 'worker-hit' as const,
+      };
+    }
     const packedIn = packQuadsForSimdTessellation(quads);
+    void prefetchSimdTessellatedMeshOffThread({
+      cacheKey: meshCacheKey,
+      packedQuadsIn: packedIn,
+      quadCount: quads.length,
+      curvatureStrength: 0.76,
+      aoIntensity: 0.52,
+    });
     const { packedQuadsOut, outQuadCount } = tessellatePackedPbrQuadsViaWasm64Simd(
       packedIn,
       quads.length,
       0.76,
       0.52,
     );
-    if (outQuadCount !== quads.length * 4) return quads;
-    return unpackSimdTessellatedQuads(packedQuadsOut, quads);
-  }, [quads, ultraQualityBoost]);
+    if (outQuadCount !== quads.length * 4) {
+      return { quads, cacheSource: 'inline' as const };
+    }
+    return {
+      quads: unpackSimdTessellatedQuads(packedQuadsOut, quads),
+      cacheSource: 'inline' as const,
+    };
+  }, [meshCacheKey, quads, ultraQualityBoost]);
+
+  const renderedQuads = tessellatedMeshState.quads;
+
+  const gpuSceneQuads = useMemo(() => {
+    if (!ultraQualityBoost || renderedQuads.length === 0) return renderedQuads;
+    return [...renderedQuads, buildContactSoftShadowFloorQuad(activeApparatus)];
+  }, [activeApparatus, renderedQuads, ultraQualityBoost]);
 
   const simdSpringHarmonics = useMemo(
     () => computeSpringHarmonicBoostViaWasm64Simd(travelMeters),
@@ -1366,11 +1014,11 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     }
     if (gpuRendererRef.current && gpuRendererRef.current.isAvailable()) {
       const res = gpuRendererRef.current.render({
-        quads: renderedQuads,
+        quads: gpuSceneQuads,
         camera,
         keyDir: [0.44, -0.38, 0.81],
         fillDir: [-0.52, 0.42, 0.74],
-        shader: 'studio-pbr',
+        shader: activeShaderMode,
       });
       if (res.ok) return;
     }
@@ -1378,7 +1026,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     try {
       const ctx2d = canvas.getContext('2d');
       if (ctx2d) {
-        paintSoftware2dProjection(ctx2d, renderedQuads, camera);
+        paintSoftware2dProjection(ctx2d, gpuSceneQuads, camera);
       }
     } catch {
       // Safe headless fallback
@@ -1386,13 +1034,14 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   }, [
     activeApparatus,
     activeAsset,
+    activeShaderMode,
     compact,
     effectivePedalDeg,
     effectivePtbDeg,
     gpuBackendTier,
+    gpuSceneQuads,
     mannequinPose,
     pitchDeg,
-    renderedQuads,
     resolvedThree,
     showMannequin,
     springStretchRatio,
@@ -1505,6 +1154,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       data-pip-mode={pipMode ? 'true' : 'false'}
       data-camera-preset={effectiveCameraPreset}
       data-quality-tier={ultraQualityBoost ? 'ultra-simd-pbr' : 'standard'}
+      data-shader-mode={activeShaderMode}
+      data-contact-shadow={ultraQualityBoost ? 'wgsl-soft-umbra-penumbra' : 'ambient-ao'}
+      data-prefetch-cache={tessellatedMeshState.cacheSource}
       data-tessellated-quads={String(renderedQuads.length)}
       aria-label="아틀리에 3D 기구 GLB 인터랙티브 회전 관찰 뷰포트"
       style={{

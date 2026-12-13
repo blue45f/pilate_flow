@@ -24,10 +24,12 @@ export type StudioMaterialRole =
   | 'leather'
   | 'chrome'
   | 'brass'
-  | 'gloss';
+  | 'gloss'
+  | 'floor-shadow';
 
 export type StudioWebGLShaderMode =
   | 'studio-pbr'
+  | 'studio-ultra-aniso-pbr'
   | 'matte-sculpt'
   | 'biomech-xray'
   | 'game-arena'
@@ -98,6 +100,7 @@ const ROLE_TO_ID: Record<StudioMaterialRole, number> = {
   chrome: 6,
   brass: 7,
   gloss: 8,
+  'floor-shadow': 10,
 };
 
 const SHADER_MODE_TO_ID: Record<StudioWebGLShaderMode, number> = {
@@ -106,6 +109,7 @@ const SHADER_MODE_TO_ID: Record<StudioWebGLShaderMode, number> = {
   'game-arena': 2,
   'clay-wire': 3,
   'matte-sculpt': 4,
+  'studio-ultra-aniso-pbr': 5,
 };
 
 const NEAR_PLANE = 0.12;
@@ -673,6 +677,13 @@ float dGgx(float NdotH, float roughness) {
   return a2 / max(3.14159265 * d * d, 0.0001);
 }
 
+float dAnisotropicGgx(float NdotH, float TdotH, float BdotH, float ax, float ay) {
+  float tx = TdotH / max(ax, 0.02);
+  float by = BdotH / max(ay, 0.02);
+  float d = tx * tx + by * by + NdotH * NdotH;
+  return 1.0 / max(3.14159265 * ax * ay * d * d, 0.0001);
+}
+
 float gSchlickGgx(float NdotX, float roughness) {
   float r = roughness + 1.0;
   float k = (r * r) * 0.125;
@@ -727,12 +738,12 @@ void main() {
   float diffFill = max(0.0, dot(N, fillDir));
   float diffBounce = max(0.0, dot(N, vec3(0.0, 0.0, -1.0))) * 0.11;
 
-  // Enhanced vertical + hemisphere contact ambient occlusion (grounded floor & underside depth)
+  // Enhanced vertical + hemisphere contact ambient occlusion (deeper floor contact soft occlusion in mode 5)
   float zPos = max(0.0, vWorldPos.z);
-  float floorAo = mix(0.76, 1.0, smoothstep(0.0, 0.28, zPos));
+  float floorAo = mix(uShaderMode == 5 ? 0.64 : 0.76, 1.0, smoothstep(0.0, 0.28, zPos));
   float hemiAo = mix(0.84, 1.0, clamp(N.z * 0.5 + 0.5, 0.0, 1.0));
-  float underContact = 1.0 - (1.0 - smoothstep(0.0, 0.32, zPos)) * max(0.0, -N.z) * 0.22;
-  float ao = clamp(floorAo * hemiAo * underContact, 0.62, 1.0);
+  float underContact = 1.0 - (1.0 - smoothstep(0.0, 0.32, zPos)) * max(0.0, -N.z) * (uShaderMode == 5 ? 0.34 : 0.22);
+  float ao = clamp(floorAo * hemiAo * underContact, uShaderMode == 5 ? 0.54 : 0.62, 1.0);
 
   vec3 H = normalize(keyDir + V);
   float NdotH = max(0.0, dot(N, H));
@@ -755,7 +766,18 @@ void main() {
 
   vec3 col;
 
-  if (role == 9) {
+  if (role == 10) {
+    // Ground-plane Contact Soft Shadow receiver (key-light-shifted elliptical umbra + penumbra)
+    vec2 uvCentered = (vQuadUv - vec2(0.5)) * 2.0;
+    vec2 lightShift = -keyDir.xy * 0.14;
+    vec2 pUmbra = (uvCentered - lightShift * 0.45) * vec2(1.04, 1.28);
+    vec2 pPenumbra = (uvCentered - lightShift) * vec2(0.88, 1.06);
+    float umbra = (1.0 - smoothstep(0.12, 0.68, length(pUmbra))) * 0.62;
+    float penumbra = (1.0 - smoothstep(0.24, 0.98, length(pPenumbra))) * 0.38;
+    float shadowMask = clamp(umbra + penumbra, 0.0, 1.0);
+    col = base;
+    alpha = clamp(alpha * shadowMask * (uShaderMode == 5 ? 1.18 : 1.0), 0.0, 0.52);
+  } else if (role == 9) {
     // Physical 3D springs, ropes & piping ribbons with GGX glint
     float ribSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.28, vec3(0.08)).x;
     float ribShade = 0.76 + diffKey * 0.24 + ribSpec * 0.85;
@@ -839,7 +861,7 @@ void main() {
     vec3 diffuse = (vec3(0.45) + diffKey * 0.42 * keyTint + diffFill * 0.21 * fillTint + diffBounce * bounceTint + vec3(emissiveLift)) * ao;
     col = base * diffuse + vec3(0.68, 0.74, 0.69) * edgeCatch + vec3(0.94, 0.95, 0.92) * spec;
   } else if (role == 6 || role == 7) {
-    // Brushed Chrome (6) & Satin Champagne Brass (7) with Conductor GGX Microfacet & Studio Hemisphere Reflection
+    // Brushed Chrome (6) & Satin Champagne Brass (7) with Conductor GGX + Ward-GGX Anisotropic Coil Highlight
     vec3 refl = reflect(-V, N);
     float skyT = clamp(N.z * 0.55 + refl.z * 0.45, -1.0, 1.0);
     vec3 envCol = skyT >= 0.0
@@ -852,7 +874,21 @@ void main() {
     vec3 fEnv = fresnelSchlick(NdotV, metalF0);
     float dirBoost = (0.64 + diffKey * 0.36 + diffFill * 0.18) * ao;
     vec3 metalSpecTint = role == 7 ? vec3(1.00, 0.93, 0.76) : vec3(0.97, 0.98, 1.00);
-    col = (base / 0.92) * envCol * dirBoost + fEnv * envCol * 0.16 * ao + metalSpecTint * (keyMetal + fillMetal);
+    vec3 anisoAdd = vec3(0.0);
+    if (uShaderMode == 5 && diffKey > 0.0001 && NdotV > 0.0001) {
+      vec3 coilAxis = abs(N.x) < 0.92 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+      vec3 T = normalize(cross(coilAxis, N));
+      vec3 B = cross(N, T);
+      float ax = role == 7 ? 0.085 : 0.11;
+      float ay = role == 7 ? 0.34 : 0.28;
+      float dAniso = dAnisotropicGgx(NdotH, dot(T, H), dot(B, H), ax, ay);
+      float gAniso = gSchlickGgx(NdotV, 0.22) * gSchlickGgx(diffKey, 0.22);
+      vec3 fAniso = fresnelSchlick(VdotH, metalF0);
+      vec3 anisoSpec = min((dAniso * gAniso * fAniso / max(4.0 * NdotV * diffKey, 0.004)) * diffKey, vec3(2.8));
+      vec3 coilSheenTint = role == 7 ? vec3(1.00, 0.88, 0.64) : vec3(0.95, 0.98, 1.00);
+      anisoAdd = coilSheenTint * anisoSpec * (role == 7 ? 0.42 : 0.28);
+    }
+    col = (base / 0.92) * envCol * dirBoost + fEnv * envCol * 0.16 * ao + metalSpecTint * (keyMetal + fillMetal) + anisoAdd;
   } else if (role == 8) {
     // Glossy Eye Iris, Catchlight Pearls & Hydrated MLBB Rose Lips with Crisp Clearcoat GGX
     vec3 sparkle = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.12, vec3(0.055)) * 0.48

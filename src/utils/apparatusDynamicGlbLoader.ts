@@ -978,6 +978,7 @@ const CLAY_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
   gloss: [214, 210, 202],
   skin: [226, 222, 215],
   hair: [168, 164, 158],
+  'floor-shadow': [64, 60, 54],
 };
 
 const XRAY_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
@@ -989,6 +990,7 @@ const XRAY_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
   gloss: [148, 226, 204],
   skin: [125, 212, 188],
   hair: [48, 126, 106],
+  'floor-shadow': [28, 48, 42],
 };
 
 const ARENA_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
@@ -1000,6 +1002,7 @@ const ARENA_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
   gloss: [196, 208, 200],
   skin: [224, 188, 166],
   hair: [52, 42, 36],
+  'floor-shadow': [54, 48, 40],
 };
 
 function materialLightingForRole(role: StudioMaterialRole): readonly [number, number] {
@@ -1061,6 +1064,7 @@ const MATTE_SCULPT_PALETTE: Readonly<Record<StudioMaterialRole, Rgb>> = {
   gloss: [236, 232, 224],
   skin: [242, 237, 228],
   hair: [222, 217, 208],
+  'floor-shadow': [68, 62, 54],
 };
 
 function buildVertexColorTable(

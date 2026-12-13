@@ -20,6 +20,12 @@ import {
 } from '../lib/rustBackendClient';
 import { executeAtelierComputeJob } from '../workers/atelierComputeWorker';
 import {
+  clearTessellationPrefetchCacheForTests,
+  getCachedPrefetchedTessellation,
+  getTessellationPrefetchCacheStats,
+  prefetchSimdTessellatedMeshOffThread,
+} from '../utils/atelierWorkerClient';
+import {
   getOrBuildUltraFastSoaIndex,
   queryExercisesViaUltraFastSoa,
 } from '../utils/ultraFastSoaIndex';
@@ -43,6 +49,7 @@ describe('WASM64 + SIMD128 + WebGPU 64-Workgroup Compute + Rust WAL-MVCC + Ultra
   afterEach(() => {
     resetPilatesWasmBridgeForTests();
     resetLocalRustWalForTests();
+    clearTessellationPrefetchCacheForTests();
     vi.restoreAllMocks();
   });
 
@@ -434,5 +441,55 @@ describe('WASM64 + SIMD128 + WebGPU 64-Workgroup Compute + Rust WAL-MVCC + Ultra
     const tel = await readRustGridTelemetry();
     expect(tel.shardCount).toBe(16);
     expect(tel.cacheHits).toBeGreaterThanOrEqual(1);
+  });
+
+  it('prefetches 4x Phong-curved PBR meshes off-thread via atelierComputeWorker into an 8-slot LRU cache with sub-0.5ms main-thread lookup', async () => {
+    clearTessellationPrefetchCacheForTests();
+    const wasm32Bytes = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/wasm/pilates_core_wasm32.wasm'),
+    );
+    await initPilatesWasmFromBuffer(
+      wasm32Bytes.buffer.slice(
+        wasm32Bytes.byteOffset,
+        wasm32Bytes.byteOffset + wasm32Bytes.byteLength,
+      ),
+    );
+
+    const sampleQuad = new Float32Array([
+      -0.8, -0.4, 0.2, -0.3, -0.3, 0.9, 216, 195, 165,
+       0.8, -0.4, 0.2,  0.3, -0.3, 0.9, 216, 195, 165,
+       0.8,  0.4, 0.2,  0.3,  0.3, 0.9, 216, 195, 165,
+      -0.8,  0.4, 0.2, -0.3,  0.3, 0.9, 216, 195, 165,
+    ]);
+
+    // Prefetch 10 distinct transition meshes to verify 8-slot LRU capacity & eviction
+    for (let idx = 0; idx < 10; idx += 1) {
+      const entry = await prefetchSimdTessellatedMeshOffThread({
+        cacheKey: `rehearsal-step-${idx}`,
+        packedQuadsIn: sampleQuad,
+        quadCount: 1,
+        curvatureStrength: 0.76,
+        aoIntensity: 0.52,
+      });
+      expect(entry.outQuadCount).toBe(4);
+      expect(entry.packedQuadsOut.length).toBe(144);
+    }
+
+    const statsBeforeHit = getTessellationPrefetchCacheStats();
+    expect(statsBeforeHit.size).toBe(8);
+    expect(statsBeforeHit.maxSlots).toBe(8);
+    // Oldest 2 keys (0 and 1) must be evicted by 8-slot LRU
+    expect(getCachedPrefetchedTessellation('rehearsal-step-0')).toBeNull();
+    expect(getCachedPrefetchedTessellation('rehearsal-step-1')).toBeNull();
+
+    // Warm hit on prefetched upcoming step must complete in < 0.5 ms on the main thread
+    const t0 = performance.now();
+    const hit = getCachedPrefetchedTessellation('rehearsal-step-9');
+    const elapsedMainThreadMs = performance.now() - t0;
+    expect(hit).not.toBeNull();
+    expect(hit?.outQuadCount).toBe(4);
+    expect(elapsedMainThreadMs).toBeLessThan(0.5);
+    expect(getTessellationPrefetchCacheStats().lastMainThreadLookupMs).toBeLessThan(0.5);
+    expect(getTessellationPrefetchCacheStats().hits).toBe(1);
   });
 });

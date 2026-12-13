@@ -37,6 +37,8 @@ import {
   type RehearsalSpeechBridge,
   type RehearsalVoiceRate,
 } from '../utils/sequenceGlbRehearsalEngine';
+import { prefetchSimdTessellatedMeshOffThread } from '../utils/atelierWorkerClient';
+import { buildViewportMeshPrefetchPayload } from '../utils/atelierGlbViewportGeometry';
 import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
@@ -50,6 +52,7 @@ export interface SequenceGlbRehearsalStudioProps {
   readonly targetMinutes: number;
   readonly defaultVoiceEnabled?: boolean;
   readonly defaultFilterMode?: RehearsalFilterMode;
+  readonly defaultUltraQualityBoost?: boolean;
   readonly customGlbAsset?: ApparatusDynamicAsset | null;
   readonly threeRuntime?: MinimalThreeRuntime | null;
   readonly speechBridge?: RehearsalSpeechBridge | null;
@@ -70,6 +73,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   targetMinutes,
   defaultVoiceEnabled = false,
   defaultFilterMode = 'all',
+  defaultUltraQualityBoost = false,
   customGlbAsset,
   threeRuntime,
   speechBridge,
@@ -336,6 +340,43 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     };
   }, [activeVisibleIndex, dwellSec, isSequencePlaying, loopEnabled, visibleFrames]);
 
+  const upcomingPrefetchFrames = useMemo(() => {
+    if (visibleFrames.length === 0) return [];
+    const targets = [];
+    const seen = new Set<string>();
+    const lookahead = Math.min(3, visibleFrames.length);
+    for (let offset = 1; offset <= lookahead; offset += 1) {
+      const idx = (activeVisibleIndex + offset) % visibleFrames.length;
+      const candidate = visibleFrames[idx];
+      if (candidate && !seen.has(candidate.step.stepId)) {
+        seen.add(candidate.step.stepId);
+        targets.push(candidate);
+      }
+    }
+    return targets;
+  }, [activeVisibleIndex, visibleFrames]);
+
+  useEffect(() => {
+    if (upcomingPrefetchFrames.length === 0) return;
+    for (const nextFrame of upcomingPrefetchFrames) {
+      const payload = buildViewportMeshPrefetchPayload({
+        exercise: nextFrame.effectiveExercise,
+        springOverride: nextFrame.step.customSpringOverride,
+        customGlbAsset,
+        autoPlay: true,
+      });
+      if (payload.quadCount > 0) {
+        void prefetchSimdTessellatedMeshOffThread({
+          cacheKey: payload.cacheKey,
+          packedQuadsIn: payload.packedQuadsIn,
+          quadCount: payload.quadCount,
+          curvatureStrength: 0.76,
+          aoIntensity: 0.52,
+        });
+      }
+    }
+  }, [customGlbAsset, upcomingPrefetchFrames]);
+
   if (!activeFrame) {
     return (
       <section
@@ -365,6 +406,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
       data-sequence-playing={isSequencePlaying ? 'playing' : 'paused'}
       data-rehearsal-filter={filterMode}
       data-visible-frame-count={String(visibleFrames.length)}
+      data-worker-prefetched-steps={String(upcomingPrefetchFrames.length)}
       data-voice-rehearsal={voiceRehearsalEnabled ? 'on' : 'off'}
       data-voice-rate={String(voiceRate)}
       aria-label="50분 수업 시퀀스 3D 기구 전환 및 키프레임 연속 리허설"
@@ -1136,6 +1178,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
         exercise={activeFrame.effectiveExercise}
         springOverride={activeFrame.step.customSpringOverride}
         defaultAutoPlay
+        defaultUltraQualityBoost={defaultUltraQualityBoost}
         compact
         customGlbAsset={customGlbAsset}
         threeRuntime={threeRuntime}

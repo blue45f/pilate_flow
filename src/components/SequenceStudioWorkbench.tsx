@@ -141,6 +141,12 @@ import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters'
 import { StudioQuickFlowBar } from './StudioQuickFlowBar';
 import { ApparatusLoadDiagramCard } from './ApparatusLoadDiagramCard';
 import { GroupStationWorkbenchSetupCard } from './GroupStationWorkbenchSetupCard';
+import {
+  analyzeSequenceQualityViaRustGrid,
+  evaluateSequenceQualityLocalGridSync,
+  getRustBackendTransportConfig,
+  type RustGridBoostReport,
+} from '../lib/rustBackendClient';
 import '../styles/sequence-studio.css';
 
 const StudioSmartToolsRail = lazy(() =>
@@ -1094,6 +1100,72 @@ export function SequenceStudioWorkbench(props: Props) {
     () => summarizeSequenceSpinalAndFlowBalance(s.activeSteps, byId),
     [s.activeSteps, byId],
   );
+  const nonRestGridSteps = s.activeSteps.filter((st) => !isRestStep(st));
+  const rustGridPayload =
+    nonRestGridSteps.length === 0
+      ? null
+      : {
+          id: s.activeSequenceId || 'active-draft',
+          title: s.activeTitle || '수업 시퀀스',
+          apparatus: criteria.apparatus,
+          targetMinutes: s.activeTargetMinutes,
+          stepIds: nonRestGridSteps.map((st) => st.exerciseId),
+          springs: nonRestGridSteps.map((st) => {
+            const custom = st.customSpringOverride?.trim();
+            if (custom) return custom;
+            const ex = byId.get(st.exerciseId);
+            return ex?.springs?.trim() || '2R';
+          }),
+        };
+  const localRustGridReport = rustGridPayload
+    ? evaluateSequenceQualityLocalGridSync(rustGridPayload)
+    : null;
+  const [remoteRustGridOverlay, setRemoteRustGridOverlay] = useState<{
+    readonly fingerprintKey: string;
+    readonly report: RustGridBoostReport;
+  } | null>(null);
+  const rustGridFingerprintKey = rustGridPayload
+    ? `${rustGridPayload.id}::${rustGridPayload.stepIds.join(',')}::${rustGridPayload.springs.join(',')}`
+    : '';
+  useEffect(() => {
+    if (!rustGridFingerprintKey || !getRustBackendTransportConfig().preferRemoteApi) return;
+    const nonRest = s.activeSteps.filter((st) => !isRestStep(st));
+    if (nonRest.length === 0) return;
+    const payload = {
+      id: s.activeSequenceId || 'active-draft',
+      title: s.activeTitle || '수업 시퀀스',
+      apparatus: criteria.apparatus,
+      targetMinutes: s.activeTargetMinutes,
+      stepIds: nonRest.map((st) => st.exerciseId),
+      springs: nonRest.map((st) => {
+        const custom = st.customSpringOverride?.trim();
+        if (custom) return custom;
+        const ex = byId.get(st.exerciseId);
+        return ex?.springs?.trim() || '2R';
+      }),
+    };
+    let cancelled = false;
+    void analyzeSequenceQualityViaRustGrid(payload).then((report) => {
+      if (!cancelled) {
+        setRemoteRustGridOverlay({ fingerprintKey: rustGridFingerprintKey, report });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    byId,
+    criteria.apparatus,
+    rustGridFingerprintKey,
+    s.activeSequenceId,
+    s.activeSteps,
+    s.activeTargetMinutes,
+    s.activeTitle,
+  ]);
+  const activeRustGridReport =
+    remoteRustGridOverlay && remoteRustGridOverlay.fingerprintKey === rustGridFingerprintKey
+      ? remoteRustGridOverlay.report
+      : localRustGridReport;
   const [scheduleMinute, setScheduleMinute] = useState(() => Math.floor(Date.now() / 60_000));
   const [pendingPreparation, setPendingPreparation] = useState<{
     occurrenceId: string;
@@ -1831,6 +1903,134 @@ export function SequenceStudioWorkbench(props: Props) {
           </Suspense>
         )}
       </details>
+
+      {activeRustGridReport && (
+        <section
+          className="pf-atelier-card"
+          data-testid="workbench-rust-grid-quality-bar"
+          data-grid-mode={activeRustGridReport.mode}
+          data-grid-cache-hit={activeRustGridReport.cacheHit ? 'true' : 'false'}
+          aria-label="Rust 16샤드 그리드 실시간 시퀀스 품질 및 전환 최소화"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px 14px',
+            padding: '10px 14px',
+            marginBottom: '10px',
+            borderRadius: '12px',
+            background: '#FAF8F3',
+            border: '1px solid rgba(30, 70, 54, 0.2)',
+            fontVariantNumeric: 'tabular-nums',
+            wordBreak: 'keep-all',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            <span
+              data-testid="workbench-rust-grid-total-score"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '8px',
+                background: '#1E4636',
+                color: '#F8F6F0',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              <Sparkles size={13} strokeWidth={1.7} aria-hidden="true" />
+              <span>시퀀스 품질 {activeRustGridReport.ultraQualityScore.toFixed(1)}점</span>
+            </span>
+            <span
+              data-testid="workbench-rust-grid-plane-score"
+              style={{
+                padding: '4px 9px',
+                borderRadius: '8px',
+                background: '#EEF3ED',
+                color: '#1E4636',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              다평면 균형 {activeRustGridReport.spinalPlaneBalanceScore.toFixed(1)} ({spinalBalanceSummary.coveredPlanesCount}/4면)
+            </span>
+            <span
+              data-testid="workbench-rust-grid-harmonic-score"
+              style={{
+                padding: '4px 9px',
+                borderRadius: '8px',
+                background: '#F4EFE4',
+                color: '#5B4631',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              스프링 하모닉 매끄러움 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}
+            </span>
+            <span
+              data-testid="workbench-rust-grid-cache-pill"
+              style={{
+                padding: '3px 8px',
+                borderRadius: '7px',
+                background: '#FFFFFF',
+                border: '1px solid rgba(28, 27, 24, 0.1)',
+                color: '#585248',
+                fontSize: '0.75rem',
+                fontWeight: 500,
+              }}
+            >
+              {activeRustGridReport.mode === 'rust-native-server'
+                ? 'Rust 16샤드 서버'
+                : 'Rust 16샤드 그리드'}{' '}
+              · {activeRustGridReport.cacheHit ? '캐시 HIT' : '실시간 분석'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {transitionOptimization.savedTransitionCount > 0 ? (
+              <button
+                type="button"
+                className="pf-atelier-btn-primary"
+                data-testid="workbench-rust-grid-optimize-btn"
+                style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
+                onClick={() => {
+                  const current = usePilatesStore.getState();
+                  usePilatesStore.setState({
+                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                    redoStack: [],
+                    activeSteps: transitionOptimization.afterSteps,
+                    generationError: null,
+                    saveFeedback: null,
+                  });
+                  setMobilePane('plan');
+                  setNotice(
+                    `준비·마무리와 잠금·휴식을 보존하고 스프링 전환을 ${transitionOptimization.savedTransitionCount}회 줄였습니다. 되돌리기로 복원할 수 있어요.`,
+                  );
+                }}
+              >
+                <ArrowDownUp size={13} strokeWidth={1.7} aria-hidden="true" />
+                <span>스프링 전환 {transitionOptimization.savedTransitionCount}회 즉시 줄이기</span>
+              </button>
+            ) : (
+              <span
+                data-testid="workbench-rust-grid-optimal-pill"
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: '8px',
+                  background: '#EEF3ED',
+                  color: '#1E4636',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                }}
+              >
+                전환 동선 최적화됨
+              </span>
+            )}
+          </div>
+        </section>
+      )}
 
       <StudioQuickFlowBar
         sequenceTitle={s.activeTitle}

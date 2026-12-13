@@ -40,6 +40,11 @@ import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
 } from '../components/AtelierGlbApparatusViewport';
+import { buildContactSoftShadowFloorQuad } from '../utils/atelierGlbViewportGeometry';
+import {
+  clearTessellationPrefetchCacheForTests,
+  getTessellationPrefetchCacheStats,
+} from '../utils/atelierWorkerClient';
 import { ClassBinderView } from '../components/ClassBinderView';
 import { InstructorScheduleView } from '../components/InstructorScheduleView';
 import { LiveStageView } from '../components/LiveStageView';
@@ -1803,13 +1808,233 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     const viewport = screen.getByTestId('test-cheatsheet-viewport');
     expect(viewport).toHaveAttribute('data-quality-tier', 'standard');
+    expect(viewport).toHaveAttribute('data-shader-mode', 'studio-pbr');
+    expect(viewport).toHaveAttribute('data-contact-shadow', 'ambient-ao');
     const baseQuads = Number(viewport.getAttribute('data-tessellated-quads') ?? '0');
     expect(baseQuads).toBeGreaterThan(0);
 
+    const floorQuad = buildContactSoftShadowFloorQuad('reformer');
+    expect(floorQuad.materialRole).toBe('floor-shadow');
+    expect(floorQuad.alpha).toBeCloseTo(0.44, 2);
+
     fireEvent.click(screen.getByTestId('test-cheatsheet-viewport-ultra-boost-toggle'));
     expect(viewport).toHaveAttribute('data-quality-tier', 'ultra-simd-pbr');
+    expect(viewport).toHaveAttribute('data-shader-mode', 'studio-ultra-aniso-pbr');
+    expect(viewport).toHaveAttribute('data-contact-shadow', 'wgsl-soft-umbra-penumbra');
     const boostedQuads = Number(viewport.getAttribute('data-tessellated-quads') ?? '0');
     expect(boostedQuads).toBe(baseQuads * 4);
     expect(screen.getByTestId('test-cheatsheet-viewport-hud-readout')).toHaveTextContent('탄성');
+  });
+
+  it('prefetches upcoming rehearsal transition 4x curved meshes in background worker so stepping forward hits O(1) worker cache', async () => {
+    clearTessellationPrefetchCacheForTests();
+    const store = usePilatesStore.getState();
+    const reformerEx = store.exercises.find((item) => item.apparatus === 'reformer') ?? store.exercises[0]!;
+    const cadillacEx = store.exercises.find((item) => item.apparatus === 'cadillac') ?? store.exercises[1]!;
+    const chairEx = store.exercises.find((item) => item.apparatus === 'chair') ?? store.exercises[2]!;
+    const byId = new Map(store.exercises.map((item) => [item.id, item]));
+
+    const steps: SequenceStep[] = [
+      {
+        stepId: 'pf-1',
+        order: 1,
+        blockCategory: 'warmup',
+        exerciseId: reformerEx.id,
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'pf-2',
+        order: 2,
+        blockCategory: 'core',
+        exerciseId: cadillacEx.id,
+        durationMin: 8,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+      {
+        stepId: 'pf-3',
+        order: 3,
+        blockCategory: 'lower-body',
+        exerciseId: chairEx.id,
+        durationMin: 8,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R 1B',
+      },
+    ];
+
+    render(
+      <SequenceGlbRehearsalStudio
+        sequenceTitle="워커 백그라운드 4x 프리페치 검증"
+        steps={steps}
+        exercisesById={byId}
+        reformerBrand="balanced-body"
+        targetMinutes={50}
+        defaultUltraQualityBoost
+        dataTestId="test-worker-prefetch"
+      />,
+    );
+
+    const studio = screen.getByTestId('test-worker-prefetch');
+    expect(Number(studio.getAttribute('data-worker-prefetched-steps') ?? '0')).toBeGreaterThanOrEqual(2);
+
+    // Wait for background worker prefetch jobs to populate the 8-slot LRU cache
+    await waitFor(() => {
+      expect(getTessellationPrefetchCacheStats().prefetchedJobs).toBeGreaterThanOrEqual(2);
+    });
+
+    // Advance to Step 2 (Cadillac) -> viewport must serve O(1) prefetched 4x mesh ('worker-hit')!
+    fireEvent.click(screen.getByTestId('test-worker-prefetch-next-step-btn'));
+    const viewport = screen.getByTestId('test-worker-prefetch-viewport');
+    expect(viewport).toHaveAttribute('data-shader-mode', 'studio-ultra-aniso-pbr');
+    expect(viewport).toHaveAttribute('data-prefetch-cache', 'worker-hit');
+    expect(getTessellationPrefetchCacheStats().lastMainThreadLookupMs).toBeLessThan(0.5);
+  });
+
+  it('displays live Rust 16-shard grid quality scores in SequenceStudioWorkbench and applies 1-tap safe spring transition minimization with Undo', async () => {
+    const pool = usePilatesStore.getState().exercises;
+    const warmupEx =
+      pool.find((ex) => ex.apparatus === 'reformer' && ex.blockCategory === 'warmup') ?? pool[0]!;
+    const mainA =
+      pool.find((ex) => ex.apparatus === 'reformer' && ex.id !== warmupEx.id) ?? pool[1]!;
+    const mainB =
+      pool.find(
+        (ex) => ex.apparatus === 'reformer' && ex.id !== warmupEx.id && ex.id !== mainA.id,
+      ) ?? pool[2]!;
+    const mainC =
+      pool.find(
+        (ex) =>
+          ex.apparatus === 'reformer' &&
+          ex.id !== warmupEx.id &&
+          ex.id !== mainA.id &&
+          ex.id !== mainB.id,
+      ) ?? pool[3]!;
+    const mainD =
+      pool.find(
+        (ex) =>
+          ex.apparatus === 'reformer' &&
+          ex.id !== warmupEx.id &&
+          ex.id !== mainA.id &&
+          ex.id !== mainB.id &&
+          ex.id !== mainC.id,
+      ) ?? pool[4]!;
+    const cooldownEx =
+      pool.find((ex) => ex.apparatus === 'reformer' && ex.blockCategory === 'cooldown') ?? pool[5]!;
+
+    const initialSteps: SequenceStep[] = [
+      {
+        stepId: 'grid-warm',
+        order: 1,
+        exerciseId: warmupEx.id,
+        blockCategory: 'warmup',
+        classSection: 'preparation',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'grid-m1',
+        order: 2,
+        exerciseId: mainA.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 7,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'grid-m2',
+        order: 3,
+        exerciseId: mainB.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 7,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+      {
+        stepId: 'grid-m3',
+        order: 4,
+        exerciseId: mainC.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 7,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'grid-m4',
+        order: 5,
+        exerciseId: mainD.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 7,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+      {
+        stepId: 'grid-cool',
+        order: 6,
+        exerciseId: cooldownEx.id,
+        blockCategory: 'cooldown',
+        classSection: 'cooldown',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '1Y',
+      },
+    ];
+
+    usePilatesStore.setState({
+      activeSequenceId: 'wb-rust-grid-seq-1',
+      activeTitle: '워크벤치 16샤드 그리드 전환 최적화 수업',
+      activeApparatus: 'reformer',
+      activeTargetMinutes: 50,
+      undoStack: [],
+      redoStack: [],
+      activeSteps: initialSteps,
+    });
+
+    render(
+      <SequenceStudioWorkbench
+        onOpenYouTubePreview={() => {}}
+        onOpenClipper={() => {}}
+        onOpenLogModal={() => {}}
+        onOpenInventory={() => {}}
+        onStartClass={() => {}}
+      />,
+    );
+
+    const bar = await screen.findByTestId('workbench-rust-grid-quality-bar');
+    expect(bar).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-rust-grid-total-score')).toHaveTextContent('시퀀스 품질');
+    expect(screen.getByTestId('workbench-rust-grid-plane-score')).toHaveTextContent('다평면 균형');
+    expect(screen.getByTestId('workbench-rust-grid-harmonic-score')).toHaveTextContent(
+      '스프링 하모닉 매끄러움',
+    );
+    expect(screen.getByTestId('workbench-rust-grid-cache-pill')).toHaveTextContent('16샤드');
+
+    const optimizeBtn = screen.getByTestId('workbench-rust-grid-optimize-btn');
+    expect(optimizeBtn).toHaveTextContent('스프링 전환');
+    fireEvent.click(optimizeBtn);
+
+    const optimizedSteps = usePilatesStore.getState().activeSteps;
+    // Warm-up first step & cool-down last step MUST be preserved
+    expect(optimizedSteps[0]?.stepId).toBe('grid-warm');
+    expect(optimizedSteps.at(-1)?.stepId).toBe('grid-cool');
+    expect(usePilatesStore.getState().undoStack.length).toBe(1);
+
+    // After 1-tap optimization, optimal pill replaces button
+    await waitFor(() => {
+      expect(screen.getByTestId('workbench-rust-grid-optimal-pill')).toHaveTextContent(
+        '전환 동선 최적화됨',
+      );
+    });
+
+    // Single Undo restores original step order intact
+    fireEvent.click(screen.getByRole('button', { name: '마지막 편집 되돌리기' }));
+    expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
+      initialSteps.map((st) => st.stepId),
+    );
   });
 });
