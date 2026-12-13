@@ -126,7 +126,10 @@ import {
   ACTIVE_DRAFT_TAG_TARGET_ID,
   copyDraftRoutineTagsToSavedSequence,
 } from '../utils/studioRoutineTags';
-import { summarizeSequenceSpinalAndFlowBalance } from '../utils/pilatesKinesiologyIntelligence';
+import {
+  recommendZeroSwitchMissingSpinalPlaneInsertion,
+  summarizeSequenceSpinalAndFlowBalance,
+} from '../utils/pilatesKinesiologyIntelligence';
 import {
   DIFFICULTY_FILTER_OPTIONS,
   DIFFICULTY_META,
@@ -1100,6 +1103,21 @@ export function SequenceStudioWorkbench(props: Props) {
     () => summarizeSequenceSpinalAndFlowBalance(s.activeSteps, byId),
     [s.activeSteps, byId],
   );
+  const missingPlaneRecommendation =
+    spinalBalanceSummary.totalExerciseCount === 0 || spinalBalanceSummary.coveredPlanesCount >= 4
+      ? null
+      : (recommendZeroSwitchMissingSpinalPlaneInsertion({
+          steps: s.activeSteps,
+          exercisesById: byId,
+          candidatePool: s.exercises,
+          isEligible: eligible,
+        }) ??
+        recommendZeroSwitchMissingSpinalPlaneInsertion({
+          steps: s.activeSteps,
+          exercisesById: byId,
+          candidatePool: unifiedExercisePool,
+          isEligible: eligible,
+        }));
   const nonRestGridSteps = s.activeSteps.filter((st) => !isRestStep(st));
   const rustGridPayload =
     nonRestGridSteps.length === 0
@@ -1989,6 +2007,59 @@ export function SequenceStudioWorkbench(props: Props) {
             </span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {missingPlaneRecommendation && (
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid="workbench-rust-grid-fill-plane-btn"
+                data-missing-planes={missingPlaneRecommendation.missingPlanes.join(',')}
+                data-covered-planes={missingPlaneRecommendation.coveredMissingPlanes.join(',')}
+                data-recommended-exercise-id={missingPlaneRecommendation.exercise.id}
+                data-insert-index={String(missingPlaneRecommendation.insertIndex)}
+                data-spring-delta={String(
+                  missingPlaneRecommendation.afterSpringChanges -
+                    missingPlaneRecommendation.beforeSpringChanges,
+                )}
+                style={{
+                  minHeight: '36px',
+                  padding: '5px 11px',
+                  fontSize: '0.8125rem',
+                  borderColor: 'rgba(156, 74, 50, 0.36)',
+                  background: '#FDF7F4',
+                  color: '#9C4A32',
+                  fontWeight: 600,
+                }}
+                onClick={() => {
+                  ensureWorldExercisesInStore([missingPlaneRecommendation.exercise]);
+                  const current = usePilatesStore.getState();
+                  usePilatesStore.setState({
+                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                    redoStack: [],
+                    activeSteps: missingPlaneRecommendation.afterSteps,
+                    generationError: null,
+                    saveFeedback: null,
+                  });
+                  setRecentAddition({
+                    sequenceId: current.activeSequenceId,
+                    stepId: missingPlaneRecommendation.insertedStepId,
+                  });
+                  setMobilePane('plan');
+                  const savedDelta =
+                    missingPlaneRecommendation.beforeSpringChanges -
+                    missingPlaneRecommendation.afterSpringChanges;
+                  setNotice(
+                    `누락된 척추 ${missingPlaneRecommendation.coveredMissingPlanesLabelKo} 평면을 보완하는 ‘${missingPlaneRecommendation.exercise.nameKo}’(${missingPlaneRecommendation.matchedSpringLabelKo}) 동작을 ${missingPlaneRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
+                  );
+                }}
+              >
+                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
+                <span>
+                  {missingPlaneRecommendation.coveredMissingPlanesLabelKo} 1탭 보완 ·{' '}
+                  {missingPlaneRecommendation.exercise.nameKo} (
+                  {missingPlaneRecommendation.matchedSpringLabelKo} · 전환 +0)
+                </span>
+              </button>
+            )}
             {transitionOptimization.savedTransitionCount > 0 ? (
               <button
                 type="button"

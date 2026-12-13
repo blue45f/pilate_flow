@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Box,
@@ -7,11 +7,14 @@ import {
   PictureInPicture2,
   Pin,
   RefreshCw,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
 import type { PilatesExercise, ReformerBrand, SequenceStep } from '../types/pilates';
 import type { ApparatusDynamicAsset } from '../utils/apparatusDynamicGlbLoader';
+import { buildViewportMeshPrefetchPayload } from '../utils/atelierGlbViewportGeometry';
+import { prefetchSimdTessellatedMeshOffThread } from '../utils/atelierWorkerClient';
 import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { computeSpringTransitionDelta } from '../utils/liveStageSensoryCueEngine';
 import { isRestStep } from '../utils/sequenceEngine';
@@ -20,12 +23,19 @@ import {
   type MinimalThreeRuntime,
 } from './AtelierGlbApparatusViewport';
 
+export interface LiveStagePrefetchStepTarget {
+  readonly step: SequenceStep;
+  readonly exercise: PilatesExercise;
+}
+
 export interface LiveStageGlbMotionPipProps {
   readonly currentStep: SequenceStep;
   readonly currentExercise?: PilatesExercise;
   readonly currentIsRest: boolean;
   readonly nextStep?: SequenceStep;
   readonly nextExercise?: PilatesExercise;
+  readonly upcomingTargets?: readonly LiveStagePrefetchStepTarget[];
+  readonly defaultUltraQualityBoost?: boolean;
   readonly stepIndex: number;
   readonly totalSteps: number;
   readonly stageRunning: boolean;
@@ -43,6 +53,8 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
   currentIsRest,
   nextStep,
   nextExercise,
+  upcomingTargets,
+  defaultUltraQualityBoost = false,
   stepIndex,
   totalSteps,
   stageRunning,
@@ -56,6 +68,7 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
   const [isFloatingCorner, setIsFloatingCorner] = useState<boolean>(false);
   const [isFullControlsOpen, setIsFullControlsOpen] = useState<boolean>(false);
   const [syncWithStageClock, setSyncWithStageClock] = useState<boolean>(false);
+  const [ultraQualityBoost, setUltraQualityBoost] = useState<boolean>(defaultUltraQualityBoost);
 
   const previewingNextDuringRest = Boolean(
     currentIsRest && nextStep && !isRestStep(nextStep) && nextExercise,
@@ -72,6 +85,51 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
     : currentIsRest
       ? undefined
       : currentStep.customSpringOverride;
+
+  const resolvedPrefetchTargets = useMemo<readonly LiveStagePrefetchStepTarget[]>(() => {
+    const out: LiveStagePrefetchStepTarget[] = [];
+    const seen = new Set<string>();
+    const activePreviewStepId = previewingNextDuringRest ? nextStep?.stepId : currentStep.stepId;
+
+    if (upcomingTargets && upcomingTargets.length > 0) {
+      for (const item of upcomingTargets) {
+        if (isRestStep(item.step)) continue;
+        if (item.step.stepId === activePreviewStepId && upcomingTargets.length > 1) continue;
+        if (!seen.has(item.step.stepId)) {
+          seen.add(item.step.stepId);
+          out.push(item);
+        }
+        if (out.length >= 2) break;
+      }
+    }
+
+    if (out.length === 0 && nextStep && !isRestStep(nextStep) && nextExercise) {
+      out.push({ step: nextStep, exercise: nextExercise });
+    }
+    return out;
+  }, [currentStep.stepId, nextExercise, nextStep, previewingNextDuringRest, upcomingTargets]);
+
+  useEffect(() => {
+    if (resolvedPrefetchTargets.length === 0) return;
+    for (const target of resolvedPrefetchTargets) {
+      const payload = buildViewportMeshPrefetchPayload({
+        exercise: target.exercise,
+        springOverride: target.step.customSpringOverride,
+        customGlbAsset,
+        autoPlay: true,
+      });
+      if (payload.quadCount > 0) {
+        void prefetchSimdTessellatedMeshOffThread({
+          cacheKey: payload.cacheKey,
+          packedQuadsIn: payload.packedQuadsIn,
+          quadMatIn: payload.quadMatIn,
+          quadCount: payload.quadCount,
+          curvatureStrength: 0.76,
+          aoIntensity: 0.52,
+        });
+      }
+    }
+  }, [customGlbAsset, resolvedPrefetchTargets]);
 
   const rawSpringDisplay = useMemo(() => {
     const raw = (activeSpringOverride || activeTargetExercise?.springs || '').trim();
@@ -121,8 +179,12 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
       className="pf-atelier-card"
       data-testid={dataTestId}
       data-layout-mode={isFloatingCorner ? 'floating' : 'docked'}
-      data-rest-preview={previewingNextDuringRest ? 'next-step' : currentIsRest ? 'rest-mat' : 'active-step'}
+      data-rest-preview={
+        previewingNextDuringRest ? 'next-step' : currentIsRest ? 'rest-mat' : 'active-step'
+      }
       data-step-index={stepIndex}
+      data-quality-tier={ultraQualityBoost ? 'ultra-simd-pbr' : 'standard'}
+      data-worker-prefetched-steps={String(resolvedPrefetchTargets.length)}
       aria-label="실시간 수업 진행 3D 기구 GLB 모션 PIP 뷰어"
       style={
         isFloatingCorner
@@ -220,6 +282,19 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
         <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px' }}>
           <button
             type="button"
+            className={ultraQualityBoost ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
+            data-testid={`${dataTestId}-ultra-boost-toggle`}
+            aria-pressed={ultraQualityBoost}
+            title="백그라운드 워커 4x 곡면 메시 프리페치 및 WebGPU 제로카피 PBR 부스트를 전환합니다"
+            style={{ minHeight: '30px', padding: '3px 8px', fontSize: '0.75rem' }}
+            onClick={() => setUltraQualityBoost((v) => !v)}
+          >
+            <Sparkles size={12} strokeWidth={1.7} aria-hidden="true" />
+            <span>{ultraQualityBoost ? '4x PBR 켜짐' : '4x PBR 부스트'}</span>
+          </button>
+
+          <button
+            type="button"
             className={syncWithStageClock ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
             data-testid={`${dataTestId}-timer-sync-toggle`}
             aria-pressed={syncWithStageClock}
@@ -303,6 +378,8 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
         springOverride={activeSpringOverride}
         defaultAutoPlay
         externalAutoPlay={effectiveExternalAutoPlay}
+        ultraQualityBoost={ultraQualityBoost}
+        onUltraQualityBoostChange={setUltraQualityBoost}
         pipMode={!isFullControlsOpen}
         compact
         customGlbAsset={customGlbAsset}

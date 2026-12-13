@@ -369,6 +369,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
         void prefetchSimdTessellatedMeshOffThread({
           cacheKey: payload.cacheKey,
           packedQuadsIn: payload.packedQuadsIn,
+          quadMatIn: payload.quadMatIn,
           quadCount: payload.quadCount,
           curvatureStrength: 0.76,
           aoIntensity: 0.52,

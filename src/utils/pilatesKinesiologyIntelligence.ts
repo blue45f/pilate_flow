@@ -82,6 +82,24 @@ const STABILIZER_BY_POSITION_AND_CATEGORY: ReadonlyArray<{
   },
 ];
 
+const ACTIVE_MOVEMENT_PLANES: ReadonlyArray<{
+  readonly plane: SpinalPlane;
+  readonly labelKo: string;
+}> = [
+  { plane: 'flexion', labelKo: '굴곡' },
+  { plane: 'extension', labelKo: '신전' },
+  { plane: 'lateral', labelKo: '측굴' },
+  { plane: 'rotation', labelKo: '회전' },
+];
+
+const PLANE_LABEL_KO: Readonly<Record<SpinalPlane, string>> = {
+  neutral: '중립',
+  flexion: '굴곡',
+  extension: '신전',
+  lateral: '측굴',
+  rotation: '회전',
+};
+
 /**
  * Synthesizes Muscle & Motion-inspired 3-role kinesiology intelligence
  * (Prime Movers / Deep Stabilizers / Common Compensation Fault + Tactile Fix)
@@ -127,6 +145,27 @@ export interface SequenceSpinalBalanceSummary {
   readonly missingPlaneHintKo: string | null;
 }
 
+export function countSequenceSpringChanges(
+  steps: readonly SequenceStep[],
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): number {
+  let changes = 0;
+  let prevSpring: string | null = null;
+  for (const step of steps) {
+    if (isRestStep(step)) continue;
+    const ex = exercisesById.get(step.exerciseId);
+    if (!ex) continue;
+    const spring = (step.customSpringOverride ?? ex.springs ?? '').trim();
+    if (spring) {
+      if (prevSpring !== null && prevSpring !== spring) {
+        changes += 1;
+      }
+      prevSpring = spring;
+    }
+  }
+  return changes;
+}
+
 export function summarizeSequenceSpinalAndFlowBalance(
   steps: readonly SequenceStep[],
   exercisesById: ReadonlyMap<string, PilatesExercise>,
@@ -163,17 +202,11 @@ export function summarizeSequenceSpinalAndFlowBalance(
     }
   }
 
-  const activeMovementPlanes: Array<{ plane: SpinalPlane; labelKo: string }> = [
-    { plane: 'flexion', labelKo: '굴곡' },
-    { plane: 'extension', labelKo: '신전' },
-    { plane: 'lateral', labelKo: '측굴' },
-    { plane: 'rotation', labelKo: '회전' },
-  ];
-  const coveredPlanesCount = activeMovementPlanes.filter((p) => planeCounts[p.plane] > 0).length;
+  const coveredPlanesCount = ACTIVE_MOVEMENT_PLANES.filter((p) => planeCounts[p.plane] > 0).length;
 
   let missingPlaneHintKo: string | null = null;
   if (totalExerciseCount >= 4) {
-    const missing = activeMovementPlanes
+    const missing = ACTIVE_MOVEMENT_PLANES
       .filter((p) => planeCounts[p.plane] === 0)
       .map((p) => p.labelKo);
     if (missing.length > 0 && missing.length <= 2) {
@@ -190,5 +223,249 @@ export function summarizeSequenceSpinalAndFlowBalance(
     totalExerciseCount,
     springChangeCount,
     missingPlaneHintKo,
+  };
+}
+
+export interface ZeroSwitchMissingPlaneRecommendation {
+  readonly exercise: PilatesExercise;
+  readonly missingPlanes: readonly SpinalPlane[];
+  readonly missingPlanesLabelKo: string;
+  readonly coveredMissingPlanes: readonly SpinalPlane[];
+  readonly coveredMissingPlanesLabelKo: string;
+  readonly insertIndex: number;
+  readonly matchedSpringLabelKo: string;
+  readonly customSpringOverride?: string;
+  readonly beforeSpringChanges: number;
+  readonly afterSpringChanges: number;
+  readonly insertedStepId: string;
+  readonly afterSteps: SequenceStep[];
+}
+
+/**
+ * Recommends a single 1-tap movement insertion that fills 1+ missing spinal movement planes
+ * (`flexion` / `extension` / `lateral` / `rotation`) while strictly guaranteeing zero additional
+ * spring switches (`afterSpringChanges <= beforeSpringChanges`) and preserving warm-up/cool-down
+ * and locked step order.
+ */
+export function recommendZeroSwitchMissingSpinalPlaneInsertion(params: {
+  readonly steps: readonly SequenceStep[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly candidatePool: readonly PilatesExercise[];
+  readonly isEligible?: (exercise: PilatesExercise) => boolean;
+}): ZeroSwitchMissingPlaneRecommendation | null {
+  const { steps, exercisesById, candidatePool, isEligible } = params;
+  const summary = summarizeSequenceSpinalAndFlowBalance(steps, exercisesById);
+  if (summary.totalExerciseCount === 0 || summary.coveredPlanesCount >= 4) {
+    return null;
+  }
+
+  const missingOrder: readonly SpinalPlane[] = ['extension', 'lateral', 'rotation', 'flexion'];
+  const missingPlanes = missingOrder.filter((plane) => summary.planeCounts[plane] === 0);
+  if (missingPlanes.length === 0) return null;
+
+  const missingSet = new Set<SpinalPlane>(missingPlanes);
+  const includedIds = new Set<string>(steps.map((st) => st.exerciseId));
+  const beforeSpringChanges = summary.springChangeCount;
+
+  // Determine active sequence apparatus profile
+  const activeApparatusSet = new Set<string>();
+  for (const st of steps) {
+    if (isRestStep(st)) continue;
+    const ex = exercisesById.get(st.exerciseId);
+    if (ex) activeApparatusSet.add(ex.apparatus);
+  }
+  const singleApparatus =
+    activeApparatusSet.size === 1 ? [...activeApparatusSet][0]! : null;
+
+  // Build candidate pool covering >= 1 missing plane and not already included
+  const coveringCandidates = candidatePool.filter(
+    (ex) =>
+      !includedIds.has(ex.id) &&
+      ex.spinalPlanes.some((p) => missingSet.has(p)) &&
+      (!singleApparatus || ex.apparatus === singleApparatus),
+  );
+  if (coveringCandidates.length === 0) return null;
+
+  const eligibleCovering = isEligible
+    ? coveringCandidates.filter((ex) => isEligible(ex))
+    : coveringCandidates;
+  const searchPool = eligibleCovering.length > 0 ? eligibleCovering : coveringCandidates;
+
+  // Valid insertion slots: preserve locked index 0 warm-up and prefer main section before trailing cooldown
+  const minPos = steps.length >= 1 ? 1 : 0;
+  const lastStep = steps[steps.length - 1];
+  const hasTrailingCooldown = Boolean(
+    lastStep &&
+      !isRestStep(lastStep) &&
+      (lastStep.blockCategory === 'cooldown' || lastStep.classSection === 'cooldown'),
+  );
+
+  // Precompute nearest non-rest neighbor springs for every insertion slot `pos` in `minPos .. steps.length`
+  const slotAnchors: Array<{
+    readonly pos: number;
+    readonly prevSpring: string;
+    readonly nextSpring: string;
+    readonly prevApparatus: string | null;
+    readonly isInsideMain: boolean;
+  }> = [];
+
+  for (let pos = minPos; pos <= steps.length; pos += 1) {
+    let prevSpring = '';
+    let prevApparatus: string | null = null;
+    for (let i = pos - 1; i >= 0; i -= 1) {
+      const st = steps[i]!;
+      if (isRestStep(st)) continue;
+      const ex = exercisesById.get(st.exerciseId);
+      if (!ex) continue;
+      prevSpring = (st.customSpringOverride ?? ex.springs ?? '').trim();
+      prevApparatus = ex.apparatus;
+      break;
+    }
+    let nextSpring = '';
+    for (let i = pos; i < steps.length; i += 1) {
+      const st = steps[i]!;
+      if (isRestStep(st)) continue;
+      const ex = exercisesById.get(st.exerciseId);
+      if (!ex) continue;
+      nextSpring = (st.customSpringOverride ?? ex.springs ?? '').trim();
+      break;
+    }
+    const isInsideMain = hasTrailingCooldown ? pos < steps.length : pos >= minPos;
+    slotAnchors.push({ pos, prevSpring, nextSpring, prevApparatus, isInsideMain });
+  }
+
+  const evalMap = new Map<string, PilatesExercise>(exercisesById);
+  let bestChoice: {
+    readonly exercise: PilatesExercise;
+    readonly pos: number;
+    readonly customSpringOverride?: string;
+    readonly afterSpringChanges: number;
+    readonly coveredMissing: readonly SpinalPlane[];
+    readonly score: number;
+  } | null = null;
+
+  // Limit evaluation cap to top 320 matching exercises for O(1) sub-millisecond responsiveness
+  const cappedPool = searchPool.slice(0, 320);
+
+  for (const cand of cappedPool) {
+    evalMap.set(cand.id, cand);
+    const coveredMissing = missingPlanes.filter((p) => cand.spinalPlanes.includes(p));
+    const candSpring = (cand.springs ?? '').trim();
+    const isNaturalEligible = isEligible ? isEligible(cand) : true;
+
+    for (const slot of slotAnchors) {
+      // Natural catalog spring match when candSpring matches prevSpring or nextSpring or is empty
+      const matchesNeighborNaturally =
+        !candSpring ||
+        (slot.prevSpring !== '' && candSpring === slot.prevSpring) ||
+        (slot.nextSpring !== '' && candSpring === slot.nextSpring);
+
+      const candidateOverrides: Array<string | undefined> = matchesNeighborNaturally
+        ? [undefined]
+        : slot.prevSpring &&
+            slot.prevSpring !== 'Bodyweight' &&
+            cand.apparatus !== 'mat' &&
+            cand.apparatus !== 'barrel' &&
+            (!slot.prevApparatus || slot.prevApparatus === cand.apparatus)
+          ? [slot.prevSpring]
+          : [];
+
+      for (const override of candidateOverrides) {
+        const probeStep: SequenceStep = {
+          stepId: '__probe_missing_plane__',
+          order: slot.pos + 1,
+          exerciseId: cand.id,
+          blockCategory: cand.blockCategory === 'warmup' || cand.blockCategory === 'cooldown'
+            ? 'core'
+            : cand.blockCategory,
+          classSection: 'main',
+          durationMin: cand.defaultDurationMin || 4,
+          selectedLayer: 'standard',
+          ...(override ? { customSpringOverride: override } : {}),
+        };
+        const simulated = [
+          ...steps.slice(0, slot.pos),
+          probeStep,
+          ...steps.slice(slot.pos),
+        ];
+        const afterChanges = countSequenceSpringChanges(simulated, evalMap);
+        if (afterChanges > beforeSpringChanges) continue;
+
+        const score =
+          (beforeSpringChanges - afterChanges) * 500 +
+          coveredMissing.length * 120 +
+          (override === undefined ? 80 : 0) +
+          (slot.isInsideMain ? 45 : 0) +
+          (isNaturalEligible ? 30 : 0) +
+          (cand.favoriteTag !== 'none' ? 12 : 0) +
+          (cand.blockCategory !== 'warmup' && cand.blockCategory !== 'cooldown' ? 10 : 0);
+
+        if (!bestChoice || score > bestChoice.score) {
+          bestChoice = {
+            exercise: cand,
+            pos: slot.pos,
+            customSpringOverride: override,
+            afterSpringChanges: afterChanges,
+            coveredMissing,
+            score,
+          };
+        }
+      }
+    }
+  }
+
+  if (!bestChoice) return null;
+
+  const insertedStepId = `plane-fill-${bestChoice.exercise.id}-${steps.length + 1}`;
+  const insertedStep: SequenceStep = {
+    stepId: insertedStepId,
+    order: bestChoice.pos + 1,
+    exerciseId: bestChoice.exercise.id,
+    blockCategory:
+      bestChoice.exercise.blockCategory === 'warmup' ||
+      bestChoice.exercise.blockCategory === 'cooldown'
+        ? 'core'
+        : bestChoice.exercise.blockCategory,
+    classSection: 'main',
+    durationMin: bestChoice.exercise.defaultDurationMin || 4,
+    selectedLayer: 'standard',
+    ...(bestChoice.customSpringOverride
+      ? { customSpringOverride: bestChoice.customSpringOverride }
+      : {}),
+  };
+
+  const afterSteps = [
+    ...steps.slice(0, bestChoice.pos),
+    insertedStep,
+    ...steps.slice(bestChoice.pos),
+  ].map((st, idx) => ({ ...st, order: idx + 1 }));
+
+  const effectiveSpringRaw = (
+    bestChoice.customSpringOverride ??
+    bestChoice.exercise.springs ??
+    ''
+  ).trim();
+  const matchedSpringLabelKo =
+    !effectiveSpringRaw || effectiveSpringRaw === 'Bodyweight'
+      ? '맨몸'
+      : effectiveSpringRaw;
+
+  return {
+    exercise: bestChoice.exercise,
+    missingPlanes,
+    missingPlanesLabelKo: missingPlanes.map((p) => PLANE_LABEL_KO[p]).join('·'),
+    coveredMissingPlanes: bestChoice.coveredMissing,
+    coveredMissingPlanesLabelKo: bestChoice.coveredMissing
+      .map((p) => PLANE_LABEL_KO[p])
+      .join('·'),
+    insertIndex: bestChoice.pos,
+    matchedSpringLabelKo,
+    ...(bestChoice.customSpringOverride
+      ? { customSpringOverride: bestChoice.customSpringOverride }
+      : {}),
+    beforeSpringChanges,
+    afterSpringChanges: bestChoice.afterSpringChanges,
+    insertedStepId,
+    afterSteps,
   };
 }

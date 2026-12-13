@@ -527,4 +527,108 @@ describe('Priority-1 WebGPU -> Priority-2 WebGL2 -> Priority-3 Canvas2D Studio 3
     expect(webgpuHarness.pass.draw).toHaveBeenCalledTimes(2);
     renderer!.dispose();
   });
+
+  it('uploads atelierComputeWorker packed Float32Array directly into WebGPU GPUBuffer zero-copy without unpacking StudioQuadFace[]', async () => {
+    const { buildViewportMeshPrefetchPayload, buildContactSoftShadowFloorQuad } = await import(
+      './atelierGlbViewportGeometry'
+    );
+    const {
+      clearTessellationPrefetchCacheForTests,
+      prefetchSimdTessellatedMeshOffThread,
+    } = await import('./atelierWorkerClient');
+
+    clearTessellationPrefetchCacheForTests();
+    const sampleExercise = INITIAL_EXERCISES[0]!;
+    const payload = buildViewportMeshPrefetchPayload({
+      exercise: sampleExercise,
+      autoPlay: true,
+    });
+    expect(payload.quadCount).toBeGreaterThan(0);
+    expect(payload.quadMatIn.length).toBe(payload.quadCount * 4);
+
+    const entry = await prefetchSimdTessellatedMeshOffThread({
+      cacheKey: payload.cacheKey,
+      packedQuadsIn: payload.packedQuadsIn,
+      quadMatIn: payload.quadMatIn,
+      quadCount: payload.quadCount,
+      curvatureStrength: 0.76,
+      aoIntensity: 0.52,
+    });
+
+    expect(entry.outQuadCount).toBe(payload.quadCount * 4);
+    expect(entry.gpuOpaqueVertexCount).toBe(entry.outQuadCount * 6);
+    expect(entry.gpuOpaqueTriangleCount).toBe(entry.outQuadCount * 2);
+    expect(entry.gpuOpaqueVerticesOut.length).toBe(entry.gpuOpaqueVertexCount * FLOATS_PER_VERTEX);
+
+    const webgpuHarness = createMockWebGPUHarness();
+    const renderer = await Studio3DWebGPURenderer.create({
+      targetCanvas: webgpuHarness.canvas,
+      gpu: webgpuHarness.gpu,
+    });
+    expect(renderer).not.toBeNull();
+
+    const floorShadow = buildContactSoftShadowFloorQuad('reformer');
+    const zeroCopyResult = renderer!.renderPackedGpuBuffer({
+      gpuOpaqueVertices: entry.gpuOpaqueVerticesOut,
+      gpuOpaqueVertexCount: entry.gpuOpaqueVertexCount,
+      gpuOpaqueTriangles: entry.gpuOpaqueTriangleCount,
+      translucentQuads: [floorShadow],
+      camera: {
+        camPos: [0, -2.4, 1.3],
+        camFwd: [0, 0.92, -0.39],
+        camRight: [1, 0, 0],
+        camUp: [0, 0.39, 0.92],
+        focal: 540,
+        width: 560,
+        height: 292,
+        dpr: 2,
+      },
+      keyDir: [0.44, -0.38, 0.81],
+      fillDir: [-0.52, 0.42, 0.74],
+      shader: 'studio-ultra-aniso-pbr',
+    });
+
+    expect(zeroCopyResult).toEqual({
+      ok: true,
+      triangles: entry.gpuOpaqueTriangleCount + 2,
+      pixelWidth: 1120,
+      pixelHeight: 584,
+    });
+    expect(renderer!.getLastUploadMode()).toBe('zero-copy-worker-vbo');
+
+    // writeBuffer call[0] = uniformBuffer, call[1] = opaqueVbo (exact worker Float32Array identity!), call[2] = translucentVbo
+    const opaqueWriteData = webgpuHarness.queue.writeBuffer.mock.calls[1]?.[2] as Float32Array;
+    expect(opaqueWriteData.buffer).toBe(entry.gpuOpaqueVerticesOut.buffer);
+    expect(opaqueWriteData.byteLength).toBe(
+      entry.gpuOpaqueVertexCount * FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT,
+    );
+    expect(webgpuHarness.pass.draw).toHaveBeenNthCalledWith(1, entry.gpuOpaqueVertexCount);
+    expect(webgpuHarness.pass.draw).toHaveBeenNthCalledWith(2, 6);
+
+    // Also verify direct-packed-quads streamer path (`packedTessellatedQuads`) without StudioQuadFace[] allocation
+    const directPackedResult = renderer!.render({
+      quads: [floorShadow],
+      packedTessellatedQuads: entry.packedQuadsOut,
+      packedTessellatedQuadCount: entry.outQuadCount,
+      packedSourceQuadMeta: payload.quadMatIn,
+      camera: {
+        camPos: [0, -2.4, 1.3],
+        camFwd: [0, 0.92, -0.39],
+        camRight: [1, 0, 0],
+        camUp: [0, 0.39, 0.92],
+        focal: 540,
+        width: 560,
+        height: 292,
+        dpr: 2,
+      },
+      keyDir: [0.44, -0.38, 0.81],
+      fillDir: [-0.52, 0.42, 0.74],
+      shader: 'studio-ultra-aniso-pbr',
+    });
+    expect(directPackedResult.ok).toBe(true);
+    expect(directPackedResult.triangles).toBe(entry.gpuOpaqueTriangleCount + 2);
+    expect(renderer!.getLastUploadMode()).toBe('direct-packed-quads');
+
+    renderer!.dispose();
+  });
 });

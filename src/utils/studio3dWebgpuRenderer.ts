@@ -15,9 +15,12 @@ import {
   FLOATS_PER_VERTEX,
   MeshPackerScratch,
   Studio3DWebGL2Renderer,
+  packSimdTessellatedBufferDirectToGpuScratch,
   triangulateAndWeldQuads,
   type Studio3DGpuRenderer,
   type Studio3DRenderBackend,
+  type StudioGpuUploadMode,
+  type StudioQuadFace,
   type StudioWebGLRenderParams,
   type StudioWebGLShaderMode,
 } from './studio3dWebgl2Renderer';
@@ -549,6 +552,45 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
 
   private disposed = false;
   private deviceLost = false;
+  private lastUploadMode: StudioGpuUploadMode = 'welded-quads';
+
+  getLastUploadMode(): StudioGpuUploadMode {
+    return this.lastUploadMode;
+  }
+
+  /**
+   * Direct zero-copy entry point uploading a pre-assembled 16-float-stride (`64` B/vertex)
+   * worker `Float32Array` straight into `GPUBuffer` via `device.queue.writeBuffer` without
+   * unpacking `StudioQuadFace[]`.
+   */
+  renderPackedGpuBuffer(
+    params: Omit<
+      StudioWebGLRenderParams,
+      'quads' | 'prepackedOpaqueVertices' | 'prepackedOpaqueVertexCount' | 'prepackedOpaqueTriangles'
+    > & {
+      readonly gpuOpaqueVertices: Float32Array;
+      readonly gpuOpaqueVertexCount: number;
+      readonly gpuOpaqueTriangles?: number;
+      readonly translucentQuads?: readonly StudioQuadFace[];
+    },
+  ): {
+    readonly ok: boolean;
+    readonly triangles: number;
+    readonly pixelWidth: number;
+    readonly pixelHeight: number;
+  } {
+    return this.render({
+      camera: params.camera,
+      keyDir: params.keyDir,
+      fillDir: params.fillDir,
+      shader: params.shader,
+      physicalLines: params.physicalLines,
+      quads: params.translucentQuads ?? [],
+      prepackedOpaqueVertices: params.gpuOpaqueVertices,
+      prepackedOpaqueVertexCount: params.gpuOpaqueVertexCount,
+      prepackedOpaqueTriangles: params.gpuOpaqueTriangles,
+    });
+  }
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -865,11 +907,21 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
 
     try {
       this.ensureAttachments(pixelWidth, pixelHeight);
-      const packed = triangulateAndWeldQuads(quads, {
-        physicalLines,
-        camera,
-        scratch: this.packerScratch,
-      });
+      const hasAuxQuads = quads.length > 0 || Boolean(physicalLines && physicalLines.length > 0);
+      const auxPacked = hasAuxQuads
+        ? triangulateAndWeldQuads(quads, {
+            physicalLines,
+            camera,
+            scratch: this.packerScratch,
+          })
+        : {
+            opaqueData: this.packerScratch.opaque.subarray(0, 0),
+            opaqueVertexCount: 0,
+            translucentData: this.packerScratch.translucent.subarray(0, 0),
+            translucentVertexCount: 0,
+            weldedVertexBuckets: 0,
+            totalTriangles: 0,
+          };
 
       const u = this.uniformScratch;
       u[0] = camera.camPos[0];
@@ -904,15 +956,69 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       this.device.queue.writeBuffer(this.uniformBuffer, 0, u);
 
       let opaqueBuf: MinimalGPUBuffer | null = null;
-      if (packed.opaqueVertexCount > 0) {
-        opaqueBuf = this.ensureVertexBuffer('opaque', packed.opaqueData.byteLength);
-        this.device.queue.writeBuffer(opaqueBuf, 0, packed.opaqueData);
+      let totalOpaqueVertexCount = 0;
+      let totalTriangles = auxPacked.totalTriangles;
+
+      if (params.prepackedOpaqueVertices && (params.prepackedOpaqueVertexCount ?? 0) > 0) {
+        // True Zero-Copy Worker Float32Array -> WebGPU GPUBuffer upload (`queue.writeBuffer`)
+        this.lastUploadMode = 'zero-copy-worker-vbo';
+        const directVertCount = Math.min(
+          params.prepackedOpaqueVertexCount!,
+          Math.floor(params.prepackedOpaqueVertices.length / FLOATS_PER_VERTEX),
+        );
+        const directFloats = directVertCount * FLOATS_PER_VERTEX;
+        const directSlice =
+          params.prepackedOpaqueVertices.length === directFloats
+            ? params.prepackedOpaqueVertices
+            : params.prepackedOpaqueVertices.subarray(0, directFloats);
+        const totalOpaqueBytes =
+          directSlice.byteLength +
+          (auxPacked.opaqueVertexCount > 0 ? auxPacked.opaqueData.byteLength : 0);
+        if (totalOpaqueBytes > 0) {
+          opaqueBuf = this.ensureVertexBuffer('opaque', totalOpaqueBytes);
+          if (directSlice.byteLength > 0) {
+            this.device.queue.writeBuffer(opaqueBuf, 0, directSlice);
+          }
+          if (auxPacked.opaqueVertexCount > 0) {
+            this.device.queue.writeBuffer(opaqueBuf, directSlice.byteLength, auxPacked.opaqueData);
+          }
+          totalOpaqueVertexCount = directVertCount + auxPacked.opaqueVertexCount;
+        }
+        totalTriangles += params.prepackedOpaqueTriangles ?? Math.floor(directVertCount / 3);
+      } else if (params.packedTessellatedQuads && (params.packedTessellatedQuadCount ?? 0) > 0) {
+        // Direct packed Float32Array -> scratch VBO streamer (zero `StudioQuadFace[]` allocation)
+        this.lastUploadMode = 'direct-packed-quads';
+        const streamed = packSimdTessellatedBufferDirectToGpuScratch(
+          params.packedTessellatedQuads,
+          params.packedTessellatedQuadCount!,
+          params.packedSourceQuadMeta,
+          {
+            scratch: this.packerScratch,
+            startVertexOffset: auxPacked.opaqueVertexCount,
+          },
+        );
+        if (streamed.opaqueVertexCount > 0) {
+          opaqueBuf = this.ensureVertexBuffer('opaque', streamed.opaqueData.byteLength);
+          this.device.queue.writeBuffer(opaqueBuf, 0, streamed.opaqueData);
+          totalOpaqueVertexCount = streamed.opaqueVertexCount;
+        }
+        totalTriangles += streamed.addedTriangles;
+      } else {
+        this.lastUploadMode = 'welded-quads';
+        if (auxPacked.opaqueVertexCount > 0) {
+          opaqueBuf = this.ensureVertexBuffer('opaque', auxPacked.opaqueData.byteLength);
+          this.device.queue.writeBuffer(opaqueBuf, 0, auxPacked.opaqueData);
+          totalOpaqueVertexCount = auxPacked.opaqueVertexCount;
+        }
       }
 
       let translucentBuf: MinimalGPUBuffer | null = null;
-      if (packed.translucentVertexCount > 0) {
-        translucentBuf = this.ensureVertexBuffer('translucent', packed.translucentData.byteLength);
-        this.device.queue.writeBuffer(translucentBuf, 0, packed.translucentData);
+      if (auxPacked.translucentVertexCount > 0) {
+        translucentBuf = this.ensureVertexBuffer(
+          'translucent',
+          auxPacked.translucentData.byteLength,
+        );
+        this.device.queue.writeBuffer(translucentBuf, 0, auxPacked.translucentData);
       }
 
       const resolveView = this.context.getCurrentTexture().createView();
@@ -935,18 +1041,18 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
         },
       });
 
-      if (opaqueBuf && packed.opaqueVertexCount > 0) {
+      if (opaqueBuf && totalOpaqueVertexCount > 0) {
         pass.setPipeline(this.opaquePipeline);
         pass.setBindGroup(0, this.opaqueBindGroup);
         pass.setVertexBuffer(0, opaqueBuf);
-        pass.draw(packed.opaqueVertexCount);
+        pass.draw(totalOpaqueVertexCount);
       }
 
-      if (translucentBuf && packed.translucentVertexCount > 0) {
+      if (translucentBuf && auxPacked.translucentVertexCount > 0) {
         pass.setPipeline(this.translucentPipeline);
         pass.setBindGroup(0, this.translucentBindGroup);
         pass.setVertexBuffer(0, translucentBuf);
-        pass.draw(packed.translucentVertexCount);
+        pass.draw(auxPacked.translucentVertexCount);
       }
 
       pass.end();
@@ -954,7 +1060,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
 
       return {
         ok: true,
-        triangles: packed.totalTriangles,
+        triangles: totalTriangles,
         pixelWidth,
         pixelHeight,
       };

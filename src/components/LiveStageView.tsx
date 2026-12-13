@@ -108,6 +108,8 @@ import {
   ATELIER_CAMERA_ANGLE_PRESETS,
   type AtelierCameraAnglePresetId,
 } from '../utils/atelierSchematic3dOverlay';
+import { buildViewportMeshPrefetchPayload } from '../utils/atelierGlbViewportGeometry';
+import { prefetchSimdTessellatedMeshOffThread } from '../utils/atelierWorkerClient';
 
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
@@ -635,8 +637,42 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const [tvWidescreenMode, setTvWidescreenMode] = useState(false);
   const [tvBoard3dOpen, setTvBoard3dOpen] = useState(false);
   const [tvBoard3dTimerSync, setTvBoard3dTimerSync] = useState(false);
+  const [tvBoard3dUltraBoost, setTvBoard3dUltraBoost] = useState(false);
   const [tvBoard3dAngle, setTvBoard3dAngle] = useState<AtelierCameraAnglePresetId>('auto');
   const [glbPipOpen, setGlbPipOpen] = useState(false);
+
+  const upcomingNonRest3dTargets = useMemo(() => {
+    const targets: { readonly step: SequenceStep; readonly exercise: PilatesExercise }[] = [];
+    for (let idx = clock.index + 1; idx < steps.length && targets.length < 2; idx += 1) {
+      const candStep = steps[idx];
+      if (!candStep || isRestStep(candStep)) continue;
+      const candEx = exerciseMap.get(candStep.exerciseId);
+      if (!candEx) continue;
+      targets.push({ step: candStep, exercise: candEx });
+    }
+    return targets;
+  }, [clock.index, exerciseMap, steps]);
+
+  useEffect(() => {
+    if (!(tvWidescreenMode && tvBoard3dOpen) || upcomingNonRest3dTargets.length === 0) return;
+    for (const target of upcomingNonRest3dTargets) {
+      const payload = buildViewportMeshPrefetchPayload({
+        exercise: target.exercise,
+        springOverride: target.step.customSpringOverride,
+        autoPlay: true,
+      });
+      if (payload.quadCount > 0) {
+        void prefetchSimdTessellatedMeshOffThread({
+          cacheKey: payload.cacheKey,
+          packedQuadsIn: payload.packedQuadsIn,
+          quadMatIn: payload.quadMatIn,
+          quadCount: payload.quadCount,
+          curvatureStrength: 0.76,
+          aoIntensity: 0.52,
+        });
+      }
+    }
+  }, [tvBoard3dOpen, tvWidescreenMode, upcomingNonRest3dTargets]);
   const [standMode, setStandMode] = useState(false);
   const [poseMirrorOpen, setPoseMirrorOpen] = useState(false);
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
@@ -2552,6 +2588,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 currentIsRest={currentIsRest}
                 nextStep={next}
                 nextExercise={nextExercise}
+                upcomingTargets={upcomingNonRest3dTargets}
                 stepIndex={clock.index}
                 totalSteps={steps.length}
                 stageRunning={clock.running}
@@ -2628,6 +2665,16 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                       </button>
                       {tvBoard3dOpen && (
                         <>
+                          <button
+                            type="button"
+                            className={`pf-live-tv-action-chip ${tvBoard3dUltraBoost ? 'is-active' : ''}`.trim()}
+                            data-testid="live-stage-tv-3d-ultra-boost-toggle"
+                            aria-pressed={tvBoard3dUltraBoost}
+                            title="백그라운드 워커 4x 곡면 메시 프리페치 및 WebGPU 제로카피 PBR 부스트"
+                            onClick={() => setTvBoard3dUltraBoost((prev) => !prev)}
+                          >
+                            {tvBoard3dUltraBoost ? '4x PBR 켜짐' : '4x PBR 부스트'}
+                          </button>
                           <button
                             type="button"
                             className={`pf-live-tv-action-chip ${tvBoard3dTimerSync ? 'is-active' : ''}`.trim()}
@@ -2721,6 +2768,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                         data-exercise-id={tvTargetExercise.id}
                         data-rest-preview={isTvRestPreview ? 'next-step' : 'active-step'}
                         data-camera-angle={tvBoard3dAngle}
+                        data-quality-tier={tvBoard3dUltraBoost ? 'ultra-simd-pbr' : 'standard'}
+                        data-worker-prefetched-steps={String(upcomingNonRest3dTargets.length)}
                       >
                         <div
                           data-testid="live-stage-tv-3d-sightline-hint"
@@ -2760,6 +2809,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                             springOverride={tvTargetStep?.customSpringOverride}
                             defaultAutoPlay
                             externalAutoPlay={tvBoard3dTimerSync ? clock.running : undefined}
+                            ultraQualityBoost={tvBoard3dUltraBoost}
+                            onUltraQualityBoostChange={setTvBoard3dUltraBoost}
                             pipMode
                             cameraAnglePreset={tvBoard3dAngle}
                             onCameraAnglePresetChange={setTvBoard3dAngle}

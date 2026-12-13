@@ -14,7 +14,7 @@ import {
   type ApparatusDynamicNode,
   type ApparatusPivotMetadata,
 } from './apparatusDynamicGlbLoader';
-import type { StudioQuadFace, Vec3 } from './studio3dWebgl2Renderer';
+import type { StudioMaterialRole, StudioQuadFace, Vec3 } from './studio3dWebgl2Renderer';
 
 export interface MannequinArticulatedPose {
   readonly offsetX: number;
@@ -26,6 +26,27 @@ export interface MannequinArticulatedPose {
 export const ATELIER_MANNEQUIN_PIVOT_X = -0.04;
 export const ATELIER_MANNEQUIN_PIVOT_Z = 0.46;
 export const ATELIER_AUTOPLAY_INITIAL_SEED_MS = 1500;
+
+const MATERIAL_ROLE_TO_GPU_ID: Readonly<Record<StudioMaterialRole, number>> = {
+  skin: 1,
+  hair: 2,
+  fabric: 3,
+  wood: 4,
+  leather: 5,
+  chrome: 6,
+  brass: 7,
+  gloss: 8,
+  'floor-shadow': 10,
+};
+
+function resolveGpuRoleIdForQuad(q: StudioQuadFace): number {
+  if (q.materialRole) return MATERIAL_ROLE_TO_GPU_ID[q.materialRole];
+  if (q.spec >= 0.55) {
+    return q.baseRgb[0] > q.baseRgb[2] + 35 ? 7 : 6;
+  }
+  if (q.spec <= 0.06) return 3;
+  return 0;
+}
 
 export function activeCoilCountForToken(token: SpringToken): number {
   switch (token) {
@@ -421,6 +442,24 @@ export function packQuadsForSimdTessellation(quads: readonly StudioQuadFace[]): 
   return buf;
 }
 
+/**
+ * Packs `[alpha, roleId, enhancedSpec, emissive]` (`4` floats per base quad) so
+ * `atelierComputeWorker` and `studio3dWebgpuRenderer` can stream 4x tessellated
+ * vertices straight into `GPUBuffer` without unpacking `StudioQuadFace[]`.
+ */
+export function packQuadMaterialMetaForSimd(quads: readonly StudioQuadFace[]): Float32Array {
+  const meta = new Float32Array(quads.length * 4);
+  for (let qi = 0; qi < quads.length; qi += 1) {
+    const q = quads[qi]!;
+    const off = qi * 4;
+    meta[off] = q.alpha;
+    meta[off + 1] = resolveGpuRoleIdForQuad(q);
+    meta[off + 2] = Math.min(0.92, (q.spec ?? 0.24) * 1.28 + 0.08);
+    meta[off + 3] = q.emissive ?? 0;
+  }
+  return meta;
+}
+
 export function unpackSimdTessellatedQuads(
   packedOut: Float32Array,
   sourceQuads: readonly StudioQuadFace[],
@@ -530,6 +569,7 @@ export function buildViewportMeshPrefetchPayload(params: {
 }): {
   readonly cacheKey: string;
   readonly packedQuadsIn: Float32Array;
+  readonly quadMatIn: Float32Array;
   readonly quadCount: number;
 } {
   const effectiveEx =
@@ -603,6 +643,7 @@ export function buildViewportMeshPrefetchPayload(params: {
   return {
     cacheKey,
     packedQuadsIn: packQuadsForSimdTessellation(builtQuads),
+    quadMatIn: packQuadMaterialMetaForSimd(builtQuads),
     quadCount: builtQuads.length,
   };
 }

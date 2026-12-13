@@ -45,6 +45,11 @@ import {
   clearTessellationPrefetchCacheForTests,
   getTessellationPrefetchCacheStats,
 } from '../utils/atelierWorkerClient';
+import {
+  countSequenceSpringChanges,
+  recommendZeroSwitchMissingSpinalPlaneInsertion,
+  summarizeSequenceSpinalAndFlowBalance,
+} from '../utils/pilatesKinesiologyIntelligence';
 import { ClassBinderView } from '../components/ClassBinderView';
 import { InstructorScheduleView } from '../components/InstructorScheduleView';
 import { LiveStageView } from '../components/LiveStageView';
@@ -2032,6 +2037,234 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     });
 
     // Single Undo restores original step order intact
+    fireEvent.click(screen.getByRole('button', { name: '마지막 편집 되돌리기' }));
+    expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
+      initialSteps.map((st) => st.stepId),
+    );
+  });
+
+  it('prefetches upcoming 4x curved meshes off-thread in LiveStageView PIP and TV Widescreen 3D viewer and hits zero-copy worker-vbo cache in < 0.5ms', async () => {
+    clearTessellationPrefetchCacheForTests();
+    const catalog = usePilatesStore.getState().exercises;
+    const reformerPool = catalog.filter((ex) => ex.apparatus === 'reformer');
+    const ex1 = reformerPool[0]!;
+    const ex2 = reformerPool[1]!;
+    const ex3 = reformerPool[2]!;
+
+    const stageSteps: SequenceStep[] = [
+      {
+        stepId: 'live-pf-1',
+        order: 1,
+        exerciseId: ex1.id,
+        blockCategory: ex1.blockCategory,
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R1B',
+      },
+      {
+        stepId: 'live-pf-2',
+        order: 2,
+        exerciseId: ex2.id,
+        blockCategory: ex2.blockCategory,
+        durationMin: 5,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R',
+      },
+      {
+        stepId: 'live-pf-3',
+        order: 3,
+        exerciseId: ex3.id,
+        blockCategory: ex3.blockCategory,
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+    ];
+
+    usePilatesStore.setState({
+      activeSequenceId: 'live-stage-prefetch-seq',
+      activeTitle: '라이브 스테이지 3D 프리페치 검증',
+      activeApparatus: 'reformer',
+      activeTargetMinutes: 50,
+      activeSteps: stageSteps,
+    });
+
+    render(<LiveStageView onOpenLogModal={() => {}} />);
+
+    // 1. Open LiveStage 3D PIP and toggle 4x PBR Boost
+    fireEvent.click(screen.getByTestId('live-stage-glb-pip-toggle'));
+    const pipAside = await screen.findByTestId('live-stage-glb-pip');
+    expect(pipAside).toHaveAttribute('data-worker-prefetched-steps', '2');
+
+    fireEvent.click(screen.getByTestId('live-stage-glb-pip-ultra-boost-toggle'));
+    const pipViewport = screen.getByTestId('live-stage-glb-pip-viewport');
+    expect(pipViewport).toHaveAttribute('data-quality-tier', 'ultra-simd-pbr');
+    // Frame 0 uses zero-copy direct-packed Float32Array (no StudioQuadFace[] unpacking)
+    expect(['zero-copy-packed-f32', 'zero-copy-worker-vbo']).toContain(
+      pipViewport.getAttribute('data-gpu-upload-path'),
+    );
+
+    await waitFor(() => {
+      expect(getTessellationPrefetchCacheStats().prefetchedJobs).toBeGreaterThanOrEqual(2);
+    });
+
+    // Advance LiveStage to Step 2 -> must immediately hit worker-prefetched zero-copy VBO in < 0.5ms!
+    fireEvent.click(screen.getByRole('button', { name: '다음 동작' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('live-stage-glb-pip-viewport')).toHaveAttribute(
+        'data-prefetch-cache',
+        'worker-hit',
+      );
+    });
+    expect(screen.getByTestId('live-stage-glb-pip-viewport')).toHaveAttribute(
+      'data-gpu-upload-path',
+      'zero-copy-worker-vbo',
+    );
+    expect(getTessellationPrefetchCacheStats().lastMainThreadLookupMs).toBeLessThan(0.5);
+
+    // 2. Open TV Widescreen 3D viewer and enable 4x PBR Boost -> Step 3 already prefetched!
+    fireEvent.click(screen.getByTestId('live-stage-tv-mode-toggle'));
+    fireEvent.click(screen.getByTestId('live-stage-tv-switch-3d-toggle'));
+    const tvPane = await screen.findByTestId('live-stage-tv-3d-pane');
+    expect(tvPane).toHaveAttribute('data-worker-prefetched-steps', '1');
+
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-ultra-boost-toggle'));
+    await waitFor(() => {
+      expect(screen.getByTestId('live-stage-tv-3d-viewport')).toHaveAttribute(
+        'data-quality-tier',
+        'ultra-simd-pbr',
+      );
+    });
+
+    // Advance to Step 3 -> TV Widescreen 3D viewport also hits worker-prefetched zero-copy VBO!
+    fireEvent.click(screen.getByRole('button', { name: '다음 동작' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('live-stage-tv-3d-viewport')).toHaveAttribute(
+        'data-prefetch-cache',
+        'worker-hit',
+      );
+    });
+    expect(screen.getByTestId('live-stage-tv-3d-viewport')).toHaveAttribute(
+      'data-gpu-upload-path',
+      'zero-copy-worker-vbo',
+    );
+    expect(getTessellationPrefetchCacheStats().lastMainThreadLookupMs).toBeLessThan(0.5);
+  });
+
+  it('inserts a missing spinal movement plane in 1 tap from the Workbench Rust 16-Shard Grid bar with zero extra spring transitions and full Undo', async () => {
+    const catalog = usePilatesStore.getState().exercises;
+    const byId = new Map(catalog.map((ex) => [ex.id, ex]));
+    const flexionOnlyReformer = catalog.filter(
+      (ex) =>
+        ex.apparatus === 'reformer' &&
+        !ex.spinalPlanes.includes('extension') &&
+        !ex.spinalPlanes.includes('lateral') &&
+        !ex.spinalPlanes.includes('rotation'),
+    );
+    expect(flexionOnlyReformer.length).toBeGreaterThanOrEqual(4);
+
+    const warmEx = flexionOnlyReformer[0]!;
+    const mainA = flexionOnlyReformer[1]!;
+    const mainB = flexionOnlyReformer[2]!;
+    const coolEx = flexionOnlyReformer[3]!;
+
+    const initialSteps: SequenceStep[] = [
+      {
+        stepId: 'plane-warm',
+        order: 1,
+        exerciseId: warmEx.id,
+        blockCategory: 'warmup',
+        classSection: 'preparation',
+        durationMin: 5,
+        selectedLayer: 'standard',
+        locked: true,
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'plane-main-1',
+        order: 2,
+        exerciseId: mainA.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        stepId: 'plane-main-2',
+        order: 3,
+        exerciseId: mainB.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R',
+      },
+      {
+        stepId: 'plane-cool',
+        order: 4,
+        exerciseId: coolEx.id,
+        blockCategory: 'cooldown',
+        classSection: 'cooldown',
+        durationMin: 5,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R',
+      },
+    ];
+
+    const beforeSummary = summarizeSequenceSpinalAndFlowBalance(initialSteps, byId);
+    expect(beforeSummary.coveredPlanesCount).toBeLessThan(4);
+    const beforeSpringChanges = countSequenceSpringChanges(initialSteps, byId);
+
+    const rec = recommendZeroSwitchMissingSpinalPlaneInsertion({
+      steps: initialSteps,
+      exercisesById: byId,
+      candidatePool: catalog,
+    });
+    expect(rec).not.toBeNull();
+    expect(rec!.afterSpringChanges).toBeLessThanOrEqual(beforeSpringChanges);
+
+    usePilatesStore.setState({
+      activeSequenceId: 'wb-missing-plane-1tap-seq',
+      activeTitle: '부족 척추 평면 1탭 무전환 보완 테스트',
+      activeApparatus: 'reformer',
+      activeTargetMinutes: 50,
+      undoStack: [],
+      redoStack: [],
+      activeSteps: initialSteps,
+    });
+
+    render(
+      <SequenceStudioWorkbench
+        onOpenYouTubePreview={() => {}}
+        onOpenClipper={() => {}}
+        onOpenLogModal={() => {}}
+        onOpenInventory={() => {}}
+        onStartClass={() => {}}
+      />,
+    );
+
+    const fillPlaneBtn = await screen.findByTestId('workbench-rust-grid-fill-plane-btn');
+    expect(fillPlaneBtn).toHaveTextContent('1탭 보완');
+    expect(fillPlaneBtn).toHaveTextContent('전환 +0');
+    expect(Number(fillPlaneBtn.getAttribute('data-spring-delta'))).toBeLessThanOrEqual(0);
+
+    fireEvent.click(fillPlaneBtn);
+
+    const updatedSteps = usePilatesStore.getState().activeSteps;
+    expect(updatedSteps.length).toBe(initialSteps.length + 1);
+    // Warm-up step 0 and Cool-down final step preserved
+    expect(updatedSteps[0]?.stepId).toBe('plane-warm');
+    expect(updatedSteps.at(-1)?.stepId).toBe('plane-cool');
+
+    const fullMap = new Map(usePilatesStore.getState().exercises.map((ex) => [ex.id, ex]));
+    const afterSummary = summarizeSequenceSpinalAndFlowBalance(updatedSteps, fullMap);
+    expect(afterSummary.coveredPlanesCount).toBeGreaterThan(beforeSummary.coveredPlanesCount);
+    expect(countSequenceSpringChanges(updatedSteps, fullMap)).toBeLessThanOrEqual(
+      beforeSpringChanges,
+    );
+
+    // Single Undo restores original 4-step sequence cleanly
     fireEvent.click(screen.getByRole('button', { name: '마지막 편집 되돌리기' }));
     expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
       initialSteps.map((st) => st.stepId),

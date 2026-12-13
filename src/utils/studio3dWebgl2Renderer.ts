@@ -71,9 +71,30 @@ export interface StudioWebGLCameraParams {
   readonly dpr: number;
 }
 
+export type StudioGpuUploadMode =
+  | 'zero-copy-worker-vbo'
+  | 'direct-packed-quads'
+  | 'welded-quads';
+
 export interface StudioWebGLRenderParams {
   readonly quads: readonly StudioQuadFace[];
   readonly physicalLines?: readonly StudioRibbonLine[];
+  /**
+   * Zero-copy pre-assembled 16-float-stride (`64` B/vertex) hardware VBO stream
+   * transferred from `atelierComputeWorker` (`gpuOpaqueVerticesOut`). Uploaded straight
+   * to `GPUBuffer` / WebGL2 `ARRAY_BUFFER` without unpacking `StudioQuadFace[]`.
+   */
+  readonly prepackedOpaqueVertices?: Float32Array;
+  readonly prepackedOpaqueVertexCount?: number;
+  readonly prepackedOpaqueTriangles?: number;
+  /**
+   * Direct 36-float-per-quad SIMD tessellation buffer (`packedQuadsOut`) + 4-float-per-source-quad
+   * material metadata (`[alpha, roleId, enhancedSpec, emissive]`) streamed straight into reusable
+   * GPU scratch memory without allocating `StudioQuadFace[]`.
+   */
+  readonly packedTessellatedQuads?: Float32Array;
+  readonly packedTessellatedQuadCount?: number;
+  readonly packedSourceQuadMeta?: Float32Array;
   readonly camera: StudioWebGLCameraParams;
   readonly keyDir: Vec3;
   readonly fillDir: Vec3;
@@ -604,6 +625,143 @@ export function triangulateAndWeldQuads(
   };
 }
 
+/**
+ * Streams a 36-float-per-quad SIMD tessellated `Float32Array` buffer directly into the
+ * reusable 16-float-per-vertex (`64`-byte stride) GPU scratch buffer without unpacking
+ * `StudioQuadFace[]` objects or running spatial normal hash passes.
+ */
+export function packSimdTessellatedBufferDirectToGpuScratch(
+  packedQuadsOut: Float32Array,
+  outQuadCount: number,
+  quadMatIn?: Float32Array,
+  options?: {
+    readonly scratch?: MeshPackerScratch;
+    readonly startVertexOffset?: number;
+  },
+): {
+  readonly opaqueData: Float32Array;
+  readonly opaqueVertexCount: number;
+  readonly addedTriangles: number;
+} {
+  const scratch = options?.scratch ?? DEFAULT_SCRATCH;
+  const startV = Math.max(0, options?.startVertexOffset ?? 0);
+  const safeQuads = Math.max(0, Math.min(outQuadCount, Math.floor(packedQuadsOut.length / 36)));
+  if (safeQuads === 0) {
+    return {
+      opaqueData: scratch.opaque.subarray(0, startV * FLOATS_PER_VERTEX),
+      opaqueVertexCount: startV,
+      addedTriangles: 0,
+    };
+  }
+
+  const outBuf = scratch.ensureOpaque((startV + safeQuads * 6) * FLOATS_PER_VERTEX);
+  let vertCursor = startV;
+  let addedTriangles = 0;
+  const cornerUvU = [0, 1, 1, 0] as const;
+  const cornerUvV = [0, 0, 1, 1] as const;
+  const inv255 = 1 / 255;
+
+  const writeCorner = (
+    quadBase: number,
+    ci: 0 | 1 | 2 | 3,
+    alpha: number,
+    roleId: number,
+    spec: number,
+    emissive: number,
+  ) => {
+    const src = quadBase + ci * 9;
+    const dst = vertCursor * FLOATS_PER_VERTEX;
+    outBuf[dst] = packedQuadsOut[src]!;
+    outBuf[dst + 1] = packedQuadsOut[src + 1]!;
+    outBuf[dst + 2] = packedQuadsOut[src + 2]!;
+
+    const rnx = packedQuadsOut[src + 3]!;
+    const rny = packedQuadsOut[src + 4]!;
+    const rnz = packedQuadsOut[src + 5]!;
+    const nl = Math.hypot(rnx, rny, rnz);
+    if (nl > 1e-7) {
+      const invNl = 1 / nl;
+      outBuf[dst + 3] = rnx * invNl;
+      outBuf[dst + 4] = rny * invNl;
+      outBuf[dst + 5] = rnz * invNl;
+    } else {
+      outBuf[dst + 3] = 0;
+      outBuf[dst + 4] = 0;
+      outBuf[dst + 5] = 1;
+    }
+
+    outBuf[dst + 6] = packedQuadsOut[src + 6]! * inv255;
+    outBuf[dst + 7] = packedQuadsOut[src + 7]! * inv255;
+    outBuf[dst + 8] = packedQuadsOut[src + 8]! * inv255;
+    outBuf[dst + 9] = alpha;
+    outBuf[dst + 10] = roleId;
+    outBuf[dst + 11] = spec;
+    outBuf[dst + 12] = emissive;
+    outBuf[dst + 13] = 0;
+    outBuf[dst + 14] = cornerUvU[ci]!;
+    outBuf[dst + 15] = cornerUvV[ci]!;
+    vertCursor += 1;
+  };
+
+  const matQuadCap = quadMatIn ? Math.floor(quadMatIn.length / 4) : 0;
+
+  for (let sqIdx = 0; sqIdx < safeQuads; sqIdx += 1) {
+    const srcQi = sqIdx >> 2;
+    let alpha = 1;
+    let roleId = 0;
+    let spec = 0.38;
+    let emissive = 0;
+    if (quadMatIn && srcQi < matQuadCap) {
+      const mOff = srcQi * 4;
+      alpha = quadMatIn[mOff]!;
+      roleId = quadMatIn[mOff + 1]!;
+      spec = quadMatIn[mOff + 2]!;
+      emissive = quadMatIn[mOff + 3]!;
+    }
+    if (alpha < 0.995) continue;
+
+    const qb = sqIdx * 36;
+    const v0x = packedQuadsOut[qb]!;
+    const v0y = packedQuadsOut[qb + 1]!;
+    const v0z = packedQuadsOut[qb + 2]!;
+    const e1x = packedQuadsOut[qb + 9]! - v0x;
+    const e1y = packedQuadsOut[qb + 10]! - v0y;
+    const e1z = packedQuadsOut[qb + 11]! - v0z;
+    const e2x = packedQuadsOut[qb + 18]! - v0x;
+    const e2y = packedQuadsOut[qb + 19]! - v0y;
+    const e2z = packedQuadsOut[qb + 20]! - v0z;
+    const e4x = packedQuadsOut[qb + 27]! - v0x;
+    const e4y = packedQuadsOut[qb + 28]! - v0y;
+    const e4z = packedQuadsOut[qb + 29]! - v0z;
+
+    const cAx = e1y * e2z - e1z * e2y;
+    const cAy = e1z * e2x - e1x * e2z;
+    const cAz = e1x * e2y - e1y * e2x;
+    const cBx = e2y * e4z - e2z * e4y;
+    const cBy = e2z * e4x - e2x * e4z;
+    const cBz = e2x * e4y - e2y * e4x;
+
+    if (cAx * cAx + cAy * cAy + cAz * cAz > 1e-18) {
+      writeCorner(qb, 0, alpha, roleId, spec, emissive);
+      writeCorner(qb, 1, alpha, roleId, spec, emissive);
+      writeCorner(qb, 2, alpha, roleId, spec, emissive);
+      addedTriangles += 1;
+    }
+    if (cBx * cBx + cBy * cBy + cBz * cBz > 1e-18) {
+      writeCorner(qb, 0, alpha, roleId, spec, emissive);
+      writeCorner(qb, 2, alpha, roleId, spec, emissive);
+      writeCorner(qb, 3, alpha, roleId, spec, emissive);
+      addedTriangles += 1;
+    }
+  }
+
+  return {
+    opaqueData: outBuf.subarray(0, vertCursor * FLOATS_PER_VERTEX),
+    opaqueVertexCount: vertCursor,
+    addedTriangles,
+  };
+}
+
 export const STUDIO_3D_VERTEX_SHADER = `#version 300 es
 precision highp float;
 
@@ -980,6 +1138,11 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
   private disposed = false;
   private contextLost = false;
   private vboCapacityBytes = 0;
+  private lastUploadMode: StudioGpuUploadMode = 'welded-quads';
+
+  getLastUploadMode(): StudioGpuUploadMode {
+    return this.lastUploadMode;
+  }
 
   private constructor(
     canvas: HTMLCanvasElement,
@@ -1152,11 +1315,57 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
       this.canvas.height = pixelHeight;
     }
 
-    const packed = triangulateAndWeldQuads(quads, {
-      physicalLines,
-      camera,
-      scratch: this.scratch,
-    });
+    const hasAuxQuads = quads.length > 0 || Boolean(physicalLines && physicalLines.length > 0);
+    const auxPacked = hasAuxQuads
+      ? triangulateAndWeldQuads(quads, {
+          physicalLines,
+          camera,
+          scratch: this.scratch,
+        })
+      : {
+          opaqueData: this.scratch.opaque.subarray(0, 0),
+          opaqueVertexCount: 0,
+          translucentData: this.scratch.translucent.subarray(0, 0),
+          translucentVertexCount: 0,
+          weldedVertexBuckets: 0,
+          totalTriangles: 0,
+        };
+
+    let directWorkerOpaque: Float32Array | null = null;
+    let directWorkerVertexCount = 0;
+    let totalTriangles = auxPacked.totalTriangles;
+    let opaqueDataToUpload = auxPacked.opaqueData;
+    let opaqueVertexCountToDraw = auxPacked.opaqueVertexCount;
+
+    if (params.prepackedOpaqueVertices && (params.prepackedOpaqueVertexCount ?? 0) > 0) {
+      this.lastUploadMode = 'zero-copy-worker-vbo';
+      directWorkerVertexCount = Math.min(
+        params.prepackedOpaqueVertexCount!,
+        Math.floor(params.prepackedOpaqueVertices.length / FLOATS_PER_VERTEX),
+      );
+      const directFloats = directWorkerVertexCount * FLOATS_PER_VERTEX;
+      directWorkerOpaque =
+        params.prepackedOpaqueVertices.length === directFloats
+          ? params.prepackedOpaqueVertices
+          : params.prepackedOpaqueVertices.subarray(0, directFloats);
+      totalTriangles += params.prepackedOpaqueTriangles ?? Math.floor(directWorkerVertexCount / 3);
+    } else if (params.packedTessellatedQuads && (params.packedTessellatedQuadCount ?? 0) > 0) {
+      this.lastUploadMode = 'direct-packed-quads';
+      const streamed = packSimdTessellatedBufferDirectToGpuScratch(
+        params.packedTessellatedQuads,
+        params.packedTessellatedQuadCount!,
+        params.packedSourceQuadMeta,
+        {
+          scratch: this.scratch,
+          startVertexOffset: auxPacked.opaqueVertexCount,
+        },
+      );
+      opaqueDataToUpload = streamed.opaqueData;
+      opaqueVertexCountToDraw = streamed.opaqueVertexCount;
+      totalTriangles += streamed.addedTriangles;
+    } else {
+      this.lastUploadMode = 'welded-quads';
+    }
 
     const gl = this.gl;
     gl.viewport(0, 0, pixelWidth, pixelHeight);
@@ -1194,21 +1403,27 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
     gl.uniform3f(this.uniforms.uFillDir, fillDir[0], fillDir[1], fillDir[2]);
     gl.uniform1i(this.uniforms.uShaderMode, SHADER_MODE_TO_ID[shader]);
 
-    // Pass 1: Opaque geometry with hardware depth writes
-    if (packed.opaqueVertexCount > 0) {
+    // Pass 1: Opaque geometry with hardware depth writes (zero-copy direct upload when prepacked)
+    if (directWorkerOpaque && directWorkerVertexCount > 0) {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
-      this.uploadBuffer(packed.opaqueData);
-      gl.drawArrays(gl.TRIANGLES, 0, packed.opaqueVertexCount);
+      this.uploadBuffer(directWorkerOpaque);
+      gl.drawArrays(gl.TRIANGLES, 0, directWorkerVertexCount);
+    }
+    if (opaqueVertexCountToDraw > 0) {
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      this.uploadBuffer(opaqueDataToUpload);
+      gl.drawArrays(gl.TRIANGLES, 0, opaqueVertexCountToDraw);
     }
 
-    // Pass 2: Translucent geometry (X-Ray / glass) with premultiplied alpha blending
-    if (packed.translucentVertexCount > 0) {
+    // Pass 2: Translucent geometry (X-Ray / contact soft shadow) with premultiplied alpha blending
+    if (auxPacked.translucentVertexCount > 0) {
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
-      this.uploadBuffer(packed.translucentData);
-      gl.drawArrays(gl.TRIANGLES, 0, packed.translucentVertexCount);
+      this.uploadBuffer(auxPacked.translucentData);
+      gl.drawArrays(gl.TRIANGLES, 0, auxPacked.translucentVertexCount);
       gl.depthMask(true);
     }
 
@@ -1216,7 +1431,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
 
     return {
       ok: true,
-      triangles: packed.totalTriangles,
+      triangles: totalTriangles,
       pixelWidth,
       pixelHeight,
     };

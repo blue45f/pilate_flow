@@ -40,6 +40,7 @@ import {
   buildRotatedPivotBuffers,
   buildStretchedSpringPositions,
   computeManualMannequinPose,
+  packQuadMaterialMetaForSimd,
   packQuadsForSimdTessellation,
   unpackSimdTessellatedQuads,
   type MannequinArticulatedPose,
@@ -127,6 +128,8 @@ export interface AtelierGlbApparatusViewportProps {
   readonly onCameraAnglePresetChange?: (preset: AtelierCameraAnglePresetId) => void;
   readonly showPipCameraChips?: boolean;
   readonly defaultUltraQualityBoost?: boolean;
+  readonly ultraQualityBoost?: boolean;
+  readonly onUltraQualityBoostChange?: (next: boolean) => void;
   readonly coachTempoId?: AtelierCoachTempoBridgeId | null;
   readonly liveExcursionPct?: number;
   readonly compact?: boolean;
@@ -312,6 +315,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   onCameraAnglePresetChange,
   showPipCameraChips = false,
   defaultUltraQualityBoost = false,
+  ultraQualityBoost: controlledUltraQualityBoost,
+  onUltraQualityBoostChange,
   coachTempoId,
   liveExcursionPct,
   compact = false,
@@ -487,7 +492,18 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   const [manualTravelCm, setManualTravelCm] = useState<number>(24);
   const [showMannequin, setShowMannequin] = useState<boolean>(true);
-  const [ultraQualityBoost, setUltraQualityBoost] = useState<boolean>(defaultUltraQualityBoost);
+  const [internalUltraQualityBoost, setInternalUltraQualityBoost] = useState<boolean>(
+    defaultUltraQualityBoost,
+  );
+  const ultraQualityBoost =
+    typeof controlledUltraQualityBoost === 'boolean'
+      ? controlledUltraQualityBoost
+      : internalUltraQualityBoost;
+  const toggleUltraQualityBoost = useCallback(() => {
+    const next = !ultraQualityBoost;
+    setInternalUltraQualityBoost(next);
+    onUltraQualityBoostChange?.(next);
+  }, [onUltraQualityBoostChange, ultraQualityBoost]);
   const [gpuBackendTier, setGpuBackendTier] = useState<'webgpu' | 'webgl2' | 'canvas2d'>('webgl2');
   const [loadedGlb, setLoadedGlb] = useState<ApparatusDynamicAsset | null>(
     () => customGlbAsset ?? getCachedAtelierApparatusSuiteGlb(),
@@ -816,19 +832,51 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   const tessellatedMeshState = useMemo(() => {
     if (!ultraQualityBoost || quads.length === 0) {
-      return { quads, cacheSource: 'bypass' as const };
+      return {
+        cacheSource: 'bypass' as const,
+        uploadPath: 'standard-quads' as const,
+        tessellatedQuadCount: quads.length,
+        prepackedOpaqueVertices: undefined,
+        prepackedOpaqueVertexCount: 0,
+        prepackedOpaqueTriangles: 0,
+        packedTessellatedQuads: undefined,
+        packedTessellatedQuadCount: 0,
+        packedSourceQuadMeta: undefined,
+      };
     }
     const prefetched = getCachedPrefetchedTessellation(meshCacheKey);
     if (prefetched && prefetched.outQuadCount === quads.length * 4) {
+      if (prefetched.gpuOpaqueVertexCount > 0) {
+        return {
+          cacheSource: 'worker-hit' as const,
+          uploadPath: 'zero-copy-worker-vbo' as const,
+          tessellatedQuadCount: prefetched.outQuadCount,
+          prepackedOpaqueVertices: prefetched.gpuOpaqueVerticesOut,
+          prepackedOpaqueVertexCount: prefetched.gpuOpaqueVertexCount,
+          prepackedOpaqueTriangles: prefetched.gpuOpaqueTriangleCount,
+          packedTessellatedQuads: prefetched.packedQuadsOut,
+          packedTessellatedQuadCount: prefetched.outQuadCount,
+          packedSourceQuadMeta: undefined,
+        };
+      }
       return {
-        quads: unpackSimdTessellatedQuads(prefetched.packedQuadsOut, quads),
         cacheSource: 'worker-hit' as const,
+        uploadPath: 'zero-copy-packed-f32' as const,
+        tessellatedQuadCount: prefetched.outQuadCount,
+        prepackedOpaqueVertices: undefined,
+        prepackedOpaqueVertexCount: 0,
+        prepackedOpaqueTriangles: 0,
+        packedTessellatedQuads: prefetched.packedQuadsOut,
+        packedTessellatedQuadCount: prefetched.outQuadCount,
+        packedSourceQuadMeta: packQuadMaterialMetaForSimd(quads),
       };
     }
     const packedIn = packQuadsForSimdTessellation(quads);
+    const quadMatIn = packQuadMaterialMetaForSimd(quads);
     void prefetchSimdTessellatedMeshOffThread({
       cacheKey: meshCacheKey,
       packedQuadsIn: packedIn,
+      quadMatIn,
       quadCount: quads.length,
       curvatureStrength: 0.76,
       aoIntensity: 0.52,
@@ -840,20 +888,39 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       0.52,
     );
     if (outQuadCount !== quads.length * 4) {
-      return { quads, cacheSource: 'inline' as const };
+      return {
+        cacheSource: 'inline' as const,
+        uploadPath: 'standard-quads' as const,
+        tessellatedQuadCount: quads.length,
+        prepackedOpaqueVertices: undefined,
+        prepackedOpaqueVertexCount: 0,
+        prepackedOpaqueTriangles: 0,
+        packedTessellatedQuads: undefined,
+        packedTessellatedQuadCount: 0,
+        packedSourceQuadMeta: undefined,
+      };
     }
     return {
-      quads: unpackSimdTessellatedQuads(packedQuadsOut, quads),
       cacheSource: 'inline' as const,
+      uploadPath: 'zero-copy-packed-f32' as const,
+      tessellatedQuadCount: outQuadCount,
+      prepackedOpaqueVertices: undefined,
+      prepackedOpaqueVertexCount: 0,
+      prepackedOpaqueTriangles: 0,
+      packedTessellatedQuads: packedQuadsOut,
+      packedTessellatedQuadCount: outQuadCount,
+      packedSourceQuadMeta: quadMatIn,
     };
   }, [meshCacheKey, quads, ultraQualityBoost]);
 
-  const renderedQuads = tessellatedMeshState.quads;
-
-  const gpuSceneQuads = useMemo(() => {
-    if (!ultraQualityBoost || renderedQuads.length === 0) return renderedQuads;
-    return [...renderedQuads, buildContactSoftShadowFloorQuad(activeApparatus)];
-  }, [activeApparatus, renderedQuads, ultraQualityBoost]);
+  const gpuAuxQuads = useMemo(() => {
+    if (tessellatedMeshState.uploadPath === 'standard-quads') {
+      if (!ultraQualityBoost || quads.length === 0) return quads;
+      return [...quads, buildContactSoftShadowFloorQuad(activeApparatus)];
+    }
+    const translucentBase = quads.filter((q) => q.alpha < 0.995);
+    return [...translucentBase, buildContactSoftShadowFloorQuad(activeApparatus)];
+  }, [activeApparatus, quads, tessellatedMeshState.uploadPath, ultraQualityBoost]);
 
   const simdSpringHarmonics = useMemo(
     () => computeSpringHarmonicBoostViaWasm64Simd(travelMeters),
@@ -1014,7 +1081,19 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     }
     if (gpuRendererRef.current && gpuRendererRef.current.isAvailable()) {
       const res = gpuRendererRef.current.render({
-        quads: gpuSceneQuads,
+        quads: gpuAuxQuads,
+        prepackedOpaqueVertices: tessellatedMeshState.prepackedOpaqueVertices,
+        prepackedOpaqueVertexCount: tessellatedMeshState.prepackedOpaqueVertexCount,
+        prepackedOpaqueTriangles: tessellatedMeshState.prepackedOpaqueTriangles,
+        packedTessellatedQuads:
+          tessellatedMeshState.uploadPath === 'zero-copy-packed-f32'
+            ? tessellatedMeshState.packedTessellatedQuads
+            : undefined,
+        packedTessellatedQuadCount:
+          tessellatedMeshState.uploadPath === 'zero-copy-packed-f32'
+            ? tessellatedMeshState.packedTessellatedQuadCount
+            : undefined,
+        packedSourceQuadMeta: tessellatedMeshState.packedSourceQuadMeta,
         camera,
         keyDir: [0.44, -0.38, 0.81],
         fillDir: [-0.52, 0.42, 0.74],
@@ -1026,7 +1105,15 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     try {
       const ctx2d = canvas.getContext('2d');
       if (ctx2d) {
-        paintSoftware2dProjection(ctx2d, gpuSceneQuads, camera);
+        const softwareQuads =
+          tessellatedMeshState.packedTessellatedQuads &&
+          tessellatedMeshState.packedTessellatedQuadCount === quads.length * 4
+            ? [
+                ...unpackSimdTessellatedQuads(tessellatedMeshState.packedTessellatedQuads, quads),
+                buildContactSoftShadowFloorQuad(activeApparatus),
+              ]
+            : gpuAuxQuads;
+        paintSoftware2dProjection(ctx2d, softwareQuads, camera);
       }
     } catch {
       // Safe headless fallback
@@ -1038,9 +1125,11 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     compact,
     effectivePedalDeg,
     effectivePtbDeg,
+    gpuAuxQuads,
     gpuBackendTier,
-    gpuSceneQuads,
     mannequinPose,
+    quads,
+    tessellatedMeshState,
     pitchDeg,
     resolvedThree,
     showMannequin,
@@ -1157,7 +1246,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       data-shader-mode={activeShaderMode}
       data-contact-shadow={ultraQualityBoost ? 'wgsl-soft-umbra-penumbra' : 'ambient-ao'}
       data-prefetch-cache={tessellatedMeshState.cacheSource}
-      data-tessellated-quads={String(renderedQuads.length)}
+      data-gpu-upload-path={tessellatedMeshState.uploadPath}
+      data-tessellated-quads={String(tessellatedMeshState.tessellatedQuadCount)}
       aria-label="아틀리에 3D 기구 GLB 인터랙티브 회전 관찰 뷰포트"
       style={{
         display: 'flex',
@@ -1285,7 +1375,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
                 className={ultraQualityBoost ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
                 data-testid={`${dataTestId}-ultra-boost-toggle`}
                 style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-                onClick={() => setUltraQualityBoost((prev) => !prev)}
+                onClick={toggleUltraQualityBoost}
               >
                 <Sparkles size={13} strokeWidth={1.7} aria-hidden="true" />
                 <span>{ultraQualityBoost ? 'SIMD 4x · PBR 부스트 켜짐' : '초고화질 SIMD · PBR 부스트'}</span>

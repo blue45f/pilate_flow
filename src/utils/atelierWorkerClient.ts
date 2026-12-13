@@ -1,6 +1,7 @@
 /**
  * Zero-Copy Off-Main-Thread Worker Pool Client & 8-Slot WASM64 SIMD 4x Curved-Mesh
- * Prefetch LRU Cache with automatic inline fallback for SSR / jsdom.
+ * Prefetch LRU Cache with pre-assembled 16-float-stride WebGPU `GPUBuffer` streams
+ * and automatic inline fallback for SSR / jsdom.
  */
 
 import {
@@ -13,6 +14,9 @@ export interface PrefetchedTessellationEntry {
   readonly cacheKey: string;
   readonly packedQuadsOut: Float32Array;
   readonly outQuadCount: number;
+  readonly gpuOpaqueVerticesOut: Float32Array;
+  readonly gpuOpaqueVertexCount: number;
+  readonly gpuOpaqueTriangleCount: number;
   readonly tier: string;
   readonly workerComputeMs: number;
 }
@@ -127,13 +131,14 @@ export function clearTessellationPrefetchCacheForTests(): void {
 }
 
 /**
- * Dispatches 1:4 Phong-curved PBR quad mesh tessellation to the background Web Worker
- * using zero-copy Transferable `ArrayBuffer` ownership handoff, populating the 8-slot LRU cache
- * ahead of upcoming rehearsal step transitions so main-thread frame time stays `< 0.5 ms`.
+ * Dispatches 1:4 Phong-curved PBR quad mesh tessellation + 16-float-stride WebGPU vertex assembly
+ * to the background Web Worker using zero-copy Transferable `ArrayBuffer` ownership handoff,
+ * populating the 8-slot LRU cache ahead of upcoming step transitions.
  */
 export async function prefetchSimdTessellatedMeshOffThread(params: {
   readonly cacheKey: string;
   readonly packedQuadsIn: Float32Array;
+  readonly quadMatIn?: Float32Array;
   readonly quadCount: number;
   readonly curvatureStrength?: number;
   readonly aoIntensity?: number;
@@ -149,18 +154,25 @@ export async function prefetchSimdTessellatedMeshOffThread(params: {
 
   const jobPromise = (async (): Promise<PrefetchedTessellationEntry> => {
     const id = nextReqId++;
-    // Transferable buffer copy if view shares a larger slab, otherwise transfer directly
     const transferableIn =
       params.packedQuadsIn.byteOffset === 0 &&
       params.packedQuadsIn.byteLength === params.packedQuadsIn.buffer.byteLength
         ? new Float32Array(params.packedQuadsIn)
         : params.packedQuadsIn.slice();
 
+    const transferableMat = params.quadMatIn
+      ? params.quadMatIn.byteOffset === 0 &&
+        params.quadMatIn.byteLength === params.quadMatIn.buffer.byteLength
+        ? new Float32Array(params.quadMatIn)
+        : params.quadMatIn.slice()
+      : undefined;
+
     const req: AtelierWorkerRequest = {
       id,
       kind: 'simd-tessellate-pbr-quads',
       cacheKey: params.cacheKey,
       packedQuadsIn: transferableIn,
+      quadMatIn: transferableMat,
       quadCount: params.quadCount,
       curvatureStrength: params.curvatureStrength,
       aoIntensity: params.aoIntensity,
@@ -171,9 +183,13 @@ export async function prefetchSimdTessellatedMeshOffThread(params: {
     if (!worker) {
       resp = await executeAtelierComputeJob(req);
     } else {
+      const transferList: Transferable[] = [transferableIn.buffer];
+      if (transferableMat && transferableMat.buffer !== transferableIn.buffer) {
+        transferList.push(transferableMat.buffer);
+      }
       resp = await new Promise<AtelierWorkerResponse>((resolve) => {
         pending.set(id, resolve);
-        worker.postMessage(req, [transferableIn.buffer]);
+        worker.postMessage(req, transferList);
       });
     }
 
@@ -185,6 +201,9 @@ export async function prefetchSimdTessellatedMeshOffThread(params: {
       cacheKey: resp.cacheKey,
       packedQuadsOut: resp.packedQuadsOut,
       outQuadCount: resp.outQuadCount,
+      gpuOpaqueVerticesOut: resp.gpuOpaqueVerticesOut,
+      gpuOpaqueVertexCount: resp.gpuOpaqueVertexCount,
+      gpuOpaqueTriangleCount: resp.gpuOpaqueTriangleCount,
       tier: resp.tier,
       workerComputeMs: resp.workerComputeMs,
     };
