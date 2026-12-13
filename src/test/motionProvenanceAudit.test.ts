@@ -204,6 +204,7 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
       path.join(rootDir, 'public', STUDIO_SKINNED_INSTRUCTOR_GLB_META.url.replace(/^\//, '')),
       path.join(rootDir, 'public', STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META.url.replace(/^\//, '')),
       path.join(rootDir, 'public/models/studio3d/atelier-reformer-v9.glb'),
+      path.join(rootDir, 'public/models/atelier/pilates_atelier_apparatus_suite.glb'),
     ]);
     expect(ALL_STUDIO_GLB_ASSETS).toHaveLength(6);
     for (const meta of ALL_STUDIO_GLB_ASSETS) {

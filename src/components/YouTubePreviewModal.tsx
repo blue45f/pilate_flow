@@ -961,7 +961,7 @@ const MovementDetails: React.FC<{
           aria-current={previewStep === 1 ? 'page' : undefined}
           onClick={() => navigatePreviewStep(1)}
         >
-          3D 자세 · 큐 미리보기
+          동작 따라 하기
         </button>
         <button
           type="button"

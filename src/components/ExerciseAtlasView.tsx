@@ -1811,7 +1811,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
     <section className="flow-atlas flow-atlas--unslop" aria-labelledby="workspace-main-heading">
       <style>{ATLAS_UNSLOP_CSS}</style>
       <MovementWorkspaceCover
-        title="동작 도감"
+        title="동작 라이브러리"
         description="기구와 자극 부위별로 동작을 고르고, 카드를 눌러 3D 자세와 호흡 큐를 확인한 뒤 수업에 바로 담아 보세요."
         apparatus={selectedApparatus?.apparatus ?? 'mat'}
       >
@@ -1839,7 +1839,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           type="button"
           onClick={() => onOpenTools()}
         >
-          <SlidersHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /> 상세 조건 · 노트
+          <SlidersHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /> 자료와 고급 도구
         </button>
         <details
           className="atlas-resource-menu"
@@ -2255,11 +2255,9 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
               >
                 <div className="flow-atlas__preview">
                   <div className="flow-atlas__art-wrap">
-                    <button
-                      type="button"
-                      className="flow-atlas__art flow-atlas__art-trigger"
+                    <div
+                      className="flow-atlas__art"
                       onClick={() => onOpenDetails(exercise)}
-                      aria-label={`${exercise.nameKo} 3D 자세 및 큐 미리보기 열기`}
                     >
                       {photo ? (
                         <img
@@ -2274,7 +2272,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                       <span className="pf-unified-card-preview-cue" aria-hidden="true">
                         3D · 큐 보기
                       </span>
-                    </button>
+                    </div>
                     {state.inSequence ? (
                       <span className="flow-atlas__added-marker">
                         <Check size={12} strokeWidth={1.5} aria-hidden="true" /> 수업에 담김
@@ -2344,13 +2342,6 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                     />
                   </button>
                   <div className="flow-atlas__card-actions">
-                    <button
-                      type="button"
-                      className="flow-atlas__button flow-atlas__button--quiet pf-unified-preview-btn"
-                      onClick={() => onOpenDetails(exercise)}
-                    >
-                      3D · 큐
-                    </button>
                     <button
                       type="button"
                       className={`flow-atlas__button flow-atlas__button--add ${state.inSequence ? 'is-added' : ''}`}
@@ -4056,6 +4047,11 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
                                 className="pf-p06-motion-art"
                               />
                             )}
+                            <span className="pf-b05-card-overlay-top" aria-hidden="true">
+                              <span className="pf-b05-pill is-dark">
+                                {APPARATUS_LABELS[exercise.apparatus].ko}
+                              </span>
+                            </span>
                             <span className="pf-unified-card-preview-cue" aria-hidden="true">
                               3D · 큐 보기
                             </span>
@@ -4127,10 +4123,11 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
                           <h2>
                             <button
                               type="button"
-                              onClick={() =>
+                              aria-expanded={inspectedExerciseId === exercise.id}
+                              onClick={(event) =>
                                 isIdea && onOpenIdeaSheet
                                   ? onOpenIdeaSheet(exercise)
-                                  : onOpenYouTubePreview(exercise)
+                                  : inspectExercise(exercise, event.currentTarget)
                               }
                             >
                               {exercise.nameKo}

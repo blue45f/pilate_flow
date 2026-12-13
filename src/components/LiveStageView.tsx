@@ -104,6 +104,10 @@ import {
   summarizeStageSections,
 } from '../utils/liveStageBilateralTracker';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
+import {
+  ATELIER_CAMERA_ANGLE_PRESETS,
+  type AtelierCameraAnglePresetId,
+} from '../utils/atelierSchematic3dOverlay';
 
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
@@ -631,6 +635,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const [tvWidescreenMode, setTvWidescreenMode] = useState(false);
   const [tvBoard3dOpen, setTvBoard3dOpen] = useState(false);
   const [tvBoard3dTimerSync, setTvBoard3dTimerSync] = useState(false);
+  const [tvBoard3dAngle, setTvBoard3dAngle] = useState<AtelierCameraAnglePresetId>('auto');
   const [glbPipOpen, setGlbPipOpen] = useState(false);
   const [standMode, setStandMode] = useState(false);
   const [poseMirrorOpen, setPoseMirrorOpen] = useState(false);
@@ -2599,15 +2604,40 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                         {tvBoard3dOpen ? '전광판 3D 켜짐' : '전광판 3D 병렬 보기'}
                       </button>
                       {tvBoard3dOpen && (
-                        <button
-                          type="button"
-                          className={`pf-live-tv-action-chip ${tvBoard3dTimerSync ? 'is-active' : ''}`.trim()}
-                          data-testid="live-stage-tv-3d-timer-sync"
-                          aria-pressed={tvBoard3dTimerSync}
-                          onClick={() => setTvBoard3dTimerSync((prev) => !prev)}
-                        >
-                          {tvBoard3dTimerSync ? '타이머 연동 켜짐' : '타이머 연동'}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className={`pf-live-tv-action-chip ${tvBoard3dTimerSync ? 'is-active' : ''}`.trim()}
+                            data-testid="live-stage-tv-3d-timer-sync"
+                            aria-pressed={tvBoard3dTimerSync}
+                            onClick={() => setTvBoard3dTimerSync((prev) => !prev)}
+                          >
+                            {tvBoard3dTimerSync ? '타이머 연동 켜짐' : '타이머 연동'}
+                          </button>
+                          <div
+                            role="group"
+                            aria-label="전광판 3D 회원 시야 카메라 앵글"
+                            data-testid="live-stage-tv-3d-angle-group"
+                            style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '4px' }}
+                          >
+                            {ATELIER_CAMERA_ANGLE_PRESETS.map((anglePreset) => {
+                              const isSel = tvBoard3dAngle === anglePreset.id;
+                              return (
+                                <button
+                                  key={anglePreset.id}
+                                  type="button"
+                                  className={`pf-live-tv-action-chip ${isSel ? 'is-active' : ''}`.trim()}
+                                  data-testid={`live-stage-tv-3d-angle-${anglePreset.id}`}
+                                  aria-pressed={isSel}
+                                  title={anglePreset.memberSightlineHintKo}
+                                  onClick={() => setTvBoard3dAngle(anglePreset.id)}
+                                >
+                                  {anglePreset.labelKo}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>
@@ -2663,7 +2693,40 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                         data-testid="live-stage-tv-3d-pane"
                         data-exercise-id={tvTargetExercise.id}
                         data-rest-preview={isTvRestPreview ? 'next-step' : 'active-step'}
+                        data-camera-angle={tvBoard3dAngle}
                       >
+                        <div
+                          data-testid="live-stage-tv-3d-sightline-hint"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            padding: '4px 10px',
+                            fontSize: '0.75rem',
+                            color: '#355441',
+                            fontWeight: 600,
+                            background: '#EEF3ED',
+                            borderRadius: '8px',
+                            marginBottom: '6px',
+                          }}
+                        >
+                          <span>
+                            회원 시야 ·{' '}
+                            {
+                              (ATELIER_CAMERA_ANGLE_PRESETS.find((p) => p.id === tvBoard3dAngle) ??
+                                ATELIER_CAMERA_ANGLE_PRESETS[0]!)
+                                .labelKo
+                            }
+                          </span>
+                          <span style={{ color: '#585248', fontWeight: 500 }}>
+                            {
+                              (ATELIER_CAMERA_ANGLE_PRESETS.find((p) => p.id === tvBoard3dAngle) ??
+                                ATELIER_CAMERA_ANGLE_PRESETS[0]!)
+                                .memberSightlineHintKo
+                            }
+                          </span>
+                        </div>
                         <Suspense fallback={<p role="status">전광판 3D 기구 모션을 불러오는 중…</p>}>
                           <LazyAtelierGlbApparatusViewport
                             exercise={tvTargetExercise}
@@ -2671,6 +2734,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                             defaultAutoPlay
                             externalAutoPlay={tvBoard3dTimerSync ? clock.running : undefined}
                             pipMode
+                            cameraAnglePreset={tvBoard3dAngle}
+                            onCameraAnglePresetChange={setTvBoard3dAngle}
                             dataTestId="live-stage-tv-3d-viewport"
                           />
                         </Suspense>

@@ -3,6 +3,7 @@ import { Box, Crosshair, Eye, Gauge, Orbit, Pause, Play, RotateCcw, Sparkles } f
 import type { ApparatusType, PilatesExercise } from '../types/pilates';
 import {
   ATELIER_APPARATUS_SUITE_GLB_URL,
+  ATELIER_CAMERA_ANGLE_PRESETS,
   ATELIER_HOLD_SNAP_ELAPSED_MS,
   ATELIER_MOTION_KEYFRAME_PRESETS,
   ATELIER_SPRING_ANCHOR_X,
@@ -14,6 +15,8 @@ import {
   inferDefaultMotionPresetForApparatus,
   loadAtelierApparatusSuiteGlb,
   matchExerciseToAtelierMotionProfile,
+  resolveAtelierCameraAngleOrbit,
+  type AtelierCameraAnglePresetId,
   type AtelierCoachTempoBridgeId,
   type AtelierKeyframeSnapTarget,
   type AtelierMotionPresetId,
@@ -96,6 +99,9 @@ export interface AtelierGlbApparatusViewportProps {
   readonly defaultAutoPlay?: boolean;
   readonly externalAutoPlay?: boolean;
   readonly pipMode?: boolean;
+  readonly cameraAnglePreset?: AtelierCameraAnglePresetId;
+  readonly onCameraAnglePresetChange?: (preset: AtelierCameraAnglePresetId) => void;
+  readonly showPipCameraChips?: boolean;
   readonly coachTempoId?: AtelierCoachTempoBridgeId | null;
   readonly liveExcursionPct?: number;
   readonly compact?: boolean;
@@ -640,6 +646,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
   defaultAutoPlay = false,
   externalAutoPlay,
   pipMode = false,
+  cameraAnglePreset,
+  onCameraAnglePresetChange,
+  showPipCameraChips = false,
   coachTempoId,
   liveExcursionPct,
   compact = false,
@@ -726,7 +735,12 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     [activeMotionPreset],
   );
 
-  const orbitContextKey = `${exerciseKey}::${activeMotionPreset}`;
+  const [internalCameraPreset, setInternalCameraPreset] =
+    useState<AtelierCameraAnglePresetId>('auto');
+  const effectiveCameraPreset: AtelierCameraAnglePresetId =
+    cameraAnglePreset ?? internalCameraPreset;
+
+  const orbitContextKey = `${exerciseKey}::${activeMotionPreset}::${effectiveCameraPreset}`;
   const [manualOrbit, setManualOrbit] = useState<{
     readonly forContextKey: string;
     readonly yawDeg: number;
@@ -734,18 +748,32 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     readonly zoomScale: number;
   } | null>(null);
 
+  const selectCameraAnglePreset = useCallback(
+    (nextPreset: AtelierCameraAnglePresetId) => {
+      setInternalCameraPreset(nextPreset);
+      setManualOrbit(null);
+      onCameraAnglePresetChange?.(nextPreset);
+    },
+    [onCameraAnglePresetChange],
+  );
+
+  const presetResolvedOrbit = useMemo(
+    () => resolveAtelierCameraAngleOrbit(effectiveCameraPreset, matchedPresetSpec.camera),
+    [effectiveCameraPreset, matchedPresetSpec.camera],
+  );
+
   const yawDeg =
     manualOrbit && manualOrbit.forContextKey === orbitContextKey
       ? manualOrbit.yawDeg
-      : matchedPresetSpec.camera.yawDeg;
+      : presetResolvedOrbit.yawDeg;
   const pitchDeg =
     manualOrbit && manualOrbit.forContextKey === orbitContextKey
       ? manualOrbit.pitchDeg
-      : matchedPresetSpec.camera.pitchDeg;
+      : presetResolvedOrbit.pitchDeg;
   const zoomScale =
     manualOrbit && manualOrbit.forContextKey === orbitContextKey
       ? manualOrbit.zoomScale
-      : matchedPresetSpec.camera.zoomScale;
+      : presetResolvedOrbit.zoomScale;
 
   const [manualPlaybackRate, setManualPlaybackRate] = useState<{
     readonly forContextKey: string;
@@ -1311,6 +1339,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       className="pf-atelier-card"
       data-testid={dataTestId}
       data-pip-mode={pipMode ? 'true' : 'false'}
+      data-camera-preset={effectiveCameraPreset}
       aria-label="아틀리에 3D 기구 GLB 인터랙티브 회전 관찰 뷰포트"
       style={{
         display: 'flex',
@@ -1377,33 +1406,57 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
               <button
                 type="button"
-                className="pf-atelier-btn-secondary"
+                aria-pressed={effectiveCameraPreset === 'front' && !manualOrbit}
+                className={
+                  effectiveCameraPreset === 'front' && !manualOrbit
+                    ? 'pf-atelier-btn-primary'
+                    : 'pf-atelier-btn-secondary'
+                }
+                data-testid={`${dataTestId}-preset-front`}
+                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                onClick={() => selectCameraAnglePreset('front')}
+              >
+                <span>정면 정렬</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={effectiveCameraPreset === 'side' && !manualOrbit}
+                className={
+                  effectiveCameraPreset === 'side' && !manualOrbit
+                    ? 'pf-atelier-btn-primary'
+                    : 'pf-atelier-btn-secondary'
+                }
                 data-testid={`${dataTestId}-preset-side`}
                 style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-                onClick={() =>
-                  setManualOrbit({
-                    forContextKey: orbitContextKey,
-                    yawDeg: -90,
-                    pitchDeg: 8,
-                    zoomScale: 1.08,
-                  })
-                }
+                onClick={() => selectCameraAnglePreset('side')}
               >
                 <span>측면 정렬</span>
               </button>
               <button
                 type="button"
-                className="pf-atelier-btn-secondary"
+                aria-pressed={effectiveCameraPreset === 'top' && !manualOrbit}
+                className={
+                  effectiveCameraPreset === 'top' && !manualOrbit
+                    ? 'pf-atelier-btn-primary'
+                    : 'pf-atelier-btn-secondary'
+                }
+                data-testid={`${dataTestId}-preset-top`}
+                style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+                onClick={() => selectCameraAnglePreset('top')}
+              >
+                <span>상단 조감</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={effectiveCameraPreset === 'auto' && !manualOrbit}
+                className={
+                  effectiveCameraPreset === 'auto' && !manualOrbit
+                    ? 'pf-atelier-btn-primary'
+                    : 'pf-atelier-btn-secondary'
+                }
                 data-testid={`${dataTestId}-preset-editorial`}
                 style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
-                onClick={() =>
-                  setManualOrbit({
-                    forContextKey: orbitContextKey,
-                    yawDeg: -38,
-                    pitchDeg: 20,
-                    zoomScale: 1.05,
-                  })
-                }
+                onClick={() => selectCameraAnglePreset('auto')}
               >
                 <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
                 <span>55mm 에디토리얼</span>
@@ -1416,7 +1469,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
                 onClick={() => {
                   setIsAutoPlaying(false);
                   setSnappedTarget(null);
-                  setManualOrbit(null);
+                  selectCameraAnglePreset('auto');
                   setManualTravelCm(24);
                 }}
               >
@@ -1700,11 +1753,56 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           background: '#F8F6F0',
         }}
       >
+        {pipMode && showPipCameraChips && (
+          <div
+            role="group"
+            aria-label="회원 시야 카메라 앵글 선택"
+            data-testid={`${dataTestId}-pip-angle-bar`}
+            style={{
+              position: 'absolute',
+              top: '8px',
+              right: '8px',
+              zIndex: 2,
+              display: 'inline-flex',
+              flexWrap: 'wrap',
+              gap: '4px',
+              padding: '3px',
+              borderRadius: '8px',
+              background: 'rgba(248, 246, 240, 0.92)',
+              border: '1px solid rgba(28, 27, 24, 0.1)',
+            }}
+          >
+            {ATELIER_CAMERA_ANGLE_PRESETS.map((preset) => {
+              const isActivePreset = effectiveCameraPreset === preset.id && !manualOrbit;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`${dataTestId}-angle-${preset.id}`}
+                  aria-pressed={isActivePreset}
+                  title={preset.memberSightlineHintKo}
+                  className={
+                    isActivePreset ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'
+                  }
+                  style={{
+                    minHeight: '28px',
+                    padding: '2px 8px',
+                    fontSize: '0.75rem',
+                  }}
+                  onClick={() => selectCameraAnglePreset(preset.id)}
+                >
+                  {preset.labelKo}
+                </button>
+              );
+            })}
+          </div>
+        )}
         <canvas
           ref={canvasRef}
           width={560}
           height={canvasHeightPx}
           data-testid={`${dataTestId}-canvas`}
+          data-camera-preset={effectiveCameraPreset}
           data-yaw={yawDeg}
           data-pitch={pitchDeg}
           data-zoom={zoomScale}

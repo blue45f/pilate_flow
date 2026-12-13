@@ -24,9 +24,11 @@ import {
   buildRehearsalStepVoiceBriefingKo,
   buildSequenceGlbRehearsalPlan,
   createBrowserRehearsalSpeechBridge,
+  filterRehearsalFramesByMode,
   formatRehearsalTimestampMMSS,
   resolveNextRehearsalFrameIndex,
   type RehearsalDwellSec,
+  type RehearsalFilterMode,
   type RehearsalSpeechBridge,
   type RehearsalVoiceRate,
 } from '../utils/sequenceGlbRehearsalEngine';
@@ -42,6 +44,7 @@ export interface SequenceGlbRehearsalStudioProps {
   readonly reformerBrand: ReformerBrand;
   readonly targetMinutes: number;
   readonly defaultVoiceEnabled?: boolean;
+  readonly defaultFilterMode?: RehearsalFilterMode;
   readonly customGlbAsset?: ApparatusDynamicAsset | null;
   readonly threeRuntime?: MinimalThreeRuntime | null;
   readonly speechBridge?: RehearsalSpeechBridge | null;
@@ -61,6 +64,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   reformerBrand,
   targetMinutes,
   defaultVoiceEnabled = false,
+  defaultFilterMode = 'all',
   customGlbAsset,
   threeRuntime,
   speechBridge,
@@ -82,8 +86,14 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     [speechBridge],
   );
 
+  const [filterMode, setFilterMode] = useState<RehearsalFilterMode>(defaultFilterMode);
+  const visibleFrames = useMemo(
+    () => filterRehearsalFramesByMode(plan, filterMode),
+    [filterMode, plan],
+  );
+
   const [selectedStepId, setSelectedStepId] = useState<string | null>(
-    () => plan.frames[0]?.step.stepId ?? null,
+    () => visibleFrames[0]?.step.stepId ?? plan.frames[0]?.step.stepId ?? null,
   );
   const [isSequencePlaying, setIsSequencePlaying] = useState<boolean>(true);
   const [dwellSec, setDwellSec] = useState<RehearsalDwellSec>(7);
@@ -99,14 +109,15 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   );
   const lastAnnouncedStepIdRef = useRef<string | null>(null);
 
-  const activeFrameIndex = useMemo(() => {
-    if (plan.frames.length === 0) return 0;
+  const activeVisibleIndex = useMemo(() => {
+    if (visibleFrames.length === 0) return 0;
     if (!selectedStepId) return 0;
-    const found = plan.frames.findIndex((item) => item.step.stepId === selectedStepId);
+    const found = visibleFrames.findIndex((item) => item.step.stepId === selectedStepId);
     return found >= 0 ? found : 0;
-  }, [plan.frames, selectedStepId]);
+  }, [selectedStepId, visibleFrames]);
 
-  const activeFrame = plan.frames[activeFrameIndex] ?? null;
+  const activeFrame = visibleFrames[activeVisibleIndex] ?? null;
+  const activeFrameIndex = activeFrame?.frameIndex ?? 0;
 
   const activeVoiceScriptKo = useMemo(
     () => (activeFrame ? buildRehearsalStepVoiceBriefingKo(activeFrame) : ''),
@@ -114,8 +125,8 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   );
 
   const jumpToFrameIndex = useCallback(
-    (index: number) => {
-      const target = plan.frames[index];
+    (planFrameIndex: number) => {
+      const target = plan.frames[planFrameIndex];
       if (!target) return;
       setSelectedStepId(target.step.stepId);
       setStepElapsedMs(0);
@@ -123,17 +134,41 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     [plan.frames],
   );
 
+  const jumpToVisibleIndex = useCallback(
+    (visIndex: number) => {
+      const target = visibleFrames[visIndex];
+      if (!target) return;
+      setSelectedStepId(target.step.stepId);
+      setStepElapsedMs(0);
+    },
+    [visibleFrames],
+  );
+
+  const handleToggleTransitionFilter = useCallback(() => {
+    const nextMode: RehearsalFilterMode =
+      filterMode === 'transitions-only' ? 'all' : 'transitions-only';
+    const nextVisible = filterRehearsalFramesByMode(plan, nextMode);
+    setFilterMode(nextMode);
+    setStepElapsedMs(0);
+    if (
+      nextVisible.length > 0 &&
+      (!selectedStepId || !nextVisible.some((item) => item.step.stepId === selectedStepId))
+    ) {
+      setSelectedStepId(nextVisible[0]!.step.stepId);
+    }
+  }, [filterMode, plan, selectedStepId]);
+
   const handleStepDirection = useCallback(
     (direction: 'next' | 'prev') => {
       const { nextIndex } = resolveNextRehearsalFrameIndex(
-        activeFrameIndex,
-        plan.frames.length,
+        activeVisibleIndex,
+        visibleFrames.length,
         direction,
         true,
       );
-      jumpToFrameIndex(nextIndex);
+      jumpToVisibleIndex(nextIndex);
     },
-    [activeFrameIndex, jumpToFrameIndex, plan.frames.length],
+    [activeVisibleIndex, jumpToVisibleIndex, visibleFrames.length],
   );
 
   const handleToggleVoiceRehearsal = useCallback(() => {
@@ -216,7 +251,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
 
   // Automatic step-to-step rehearsal progression timer
   useEffect(() => {
-    if (!isSequencePlaying || plan.frames.length === 0) return;
+    if (!isSequencePlaying || visibleFrames.length === 0) return;
     const dwellMs = dwellSec * 1000;
     const tickMs = 200;
 
@@ -227,8 +262,8 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
           return nextMs;
         }
         const { nextIndex, reachedEnd } = resolveNextRehearsalFrameIndex(
-          activeFrameIndex,
-          plan.frames.length,
+          activeVisibleIndex,
+          visibleFrames.length,
           'next',
           loopEnabled,
         );
@@ -236,7 +271,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
           setIsSequencePlaying(false);
           return dwellMs;
         }
-        const nextFrame = plan.frames[nextIndex];
+        const nextFrame = visibleFrames[nextIndex];
         if (nextFrame) {
           setSelectedStepId(nextFrame.step.stepId);
         }
@@ -247,7 +282,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     return () => {
       window.clearInterval(timerId);
     };
-  }, [activeFrameIndex, dwellSec, isSequencePlaying, loopEnabled, plan.frames]);
+  }, [activeVisibleIndex, dwellSec, isSequencePlaying, loopEnabled, visibleFrames]);
 
   if (!activeFrame) {
     return (
@@ -276,6 +311,8 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
       data-active-step-index={activeFrame.stepIndex}
       data-active-apparatus={activeFrame.viewApparatus}
       data-sequence-playing={isSequencePlaying ? 'playing' : 'paused'}
+      data-rehearsal-filter={filterMode}
+      data-visible-frame-count={String(visibleFrames.length)}
       data-voice-rehearsal={voiceRehearsalEnabled ? 'on' : 'off'}
       data-voice-rate={String(voiceRate)}
       aria-label="50분 수업 시퀀스 3D 기구 전환 및 키프레임 연속 리허설"
@@ -310,14 +347,16 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
               style={{
                 padding: '3px 9px',
                 borderRadius: '8px',
-                background: '#1E4636',
+                background: filterMode === 'transitions-only' ? '#9C4A32' : '#1E4636',
                 color: '#F8F6F0',
                 fontSize: '0.8125rem',
                 fontWeight: 600,
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {activeFrameIndex + 1} / {plan.frames.length}단계 ({activeFrame.sectionLabelKo})
+              {filterMode === 'transitions-only' && plan.apparatusOrSpringSwitchCount > 0
+                ? `${activeVisibleIndex + 1} / ${visibleFrames.length}전환 · ${activeFrame.stepNumber}번 (${activeFrame.sectionLabelKo})`
+                : `${activeFrameIndex + 1} / ${plan.frames.length}단계 (${activeFrame.sectionLabelKo})`}
             </span>
             <span
               data-testid={`${dataTestId}-timeline-pill`}
@@ -353,7 +392,8 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              기구 전환 {plan.apparatusSwitchCount}회 · 세팅 전환 {plan.setupTransitionCount}회
+              기구 전환 {plan.apparatusSwitchCount}회 · 스프링 전환 {plan.springSwitchCount}회 · 세팅 전환{' '}
+              {plan.setupTransitionCount}회
             </span>
           </div>
         </div>
@@ -428,6 +468,26 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
               </button>
             ))}
           </div>
+
+          <button
+            type="button"
+            className={
+              filterMode === 'transitions-only'
+                ? 'pf-atelier-btn-primary'
+                : 'pf-atelier-btn-secondary'
+            }
+            data-testid={`${dataTestId}-transition-filter-toggle`}
+            aria-pressed={filterMode === 'transitions-only'}
+            style={{ minHeight: '36px', padding: '5px 10px', fontSize: '0.8125rem' }}
+            onClick={handleToggleTransitionFilter}
+          >
+            <ArrowLeftRight size={13} strokeWidth={1.7} aria-hidden="true" />
+            <span>
+              {filterMode === 'transitions-only'
+                ? `전환 집중 켜짐 (${plan.apparatusOrSpringSwitchCount})`
+                : `전환 집중 (${plan.apparatusOrSpringSwitchCount})`}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -580,6 +640,24 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
           />
         </div>
 
+        {filterMode === 'transitions-only' && plan.apparatusOrSpringSwitchCount === 0 && (
+          <p
+            role="status"
+            data-testid={`${dataTestId}-no-transitions-notice`}
+            style={{
+              margin: 0,
+              padding: '6px 10px',
+              borderRadius: '8px',
+              background: '#F4EFE4',
+              color: '#5B4631',
+              fontSize: '0.75rem',
+              fontWeight: 500,
+            }}
+          >
+            이 시퀀스는 기구·스프링 변경이 없는 단일 세팅 흐름입니다 (시작 세팅 1단계 표시).
+          </p>
+        )}
+
         <div
           role="list"
           aria-label="수업 시퀀스 단계 필름스트립"
@@ -592,14 +670,15 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             overscrollBehavior: 'contain',
           }}
         >
-          {plan.frames.map((frame) => {
-            const isCurrent = frame.frameIndex === activeFrameIndex;
+          {visibleFrames.map((frame, visibleIdx) => {
+            const isCurrent = frame.step.stepId === activeFrame.step.stepId;
             return (
               <button
                 key={frame.step.stepId}
                 type="button"
                 role="listitem"
                 data-testid={`${dataTestId}-step-chip-${frame.frameIndex}`}
+                data-visible-index={visibleIdx}
                 aria-current={isCurrent ? 'step' : undefined}
                 onClick={() => jumpToFrameIndex(frame.frameIndex)}
                 style={{
@@ -615,7 +694,9 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                     ? '1.5px solid #1E4636'
                     : frame.hasApparatusSwitch
                       ? '1px solid rgba(156, 74, 50, 0.45)'
-                      : '1px solid rgba(28, 27, 24, 0.1)',
+                      : frame.hasSpringSwitch
+                        ? '1px solid rgba(30, 70, 54, 0.36)'
+                        : '1px solid rgba(28, 27, 24, 0.1)',
                   background: isCurrent ? '#EEF3ED' : '#FFFFFF',
                   color: '#1C1B18',
                   textAlign: 'left',
@@ -637,7 +718,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                   <span style={{ fontWeight: 600, color: isCurrent ? '#1E4636' : '#585248' }}>
                     {String(frame.stepNumber).padStart(2, '0')} · {frame.viewApparatusLabelKo}
                   </span>
-                  {frame.hasApparatusSwitch && (
+                  {frame.hasApparatusSwitch ? (
                     <span
                       style={{
                         padding: '1px 5px',
@@ -650,7 +731,20 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                     >
                       기구 전환
                     </span>
-                  )}
+                  ) : frame.hasSpringSwitch ? (
+                    <span
+                      style={{
+                        padding: '1px 5px',
+                        borderRadius: '4px',
+                        background: '#E8F0EA',
+                        color: '#1E4636',
+                        fontSize: '0.6875rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      스프링 전환
+                    </span>
+                  ) : null}
                 </div>
                 <strong
                   style={{

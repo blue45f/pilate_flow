@@ -1301,9 +1301,9 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
               }}
             >
               {skinnedCharacterReady && apparatusGlbReady
-                ? '정밀 조형 3D · 실측 기구'
+                ? '스킨드 3D · 실측 기구'
                 : skinnedCharacterReady
-                  ? '정밀 조형 3D'
+                  ? '스킨드 3D'
                   : '실측 기구'}
             </span>
           )}

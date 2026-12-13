@@ -19,6 +19,7 @@ import {
   buildRehearsalStepVoiceBriefingKo,
   buildSequenceGlbRehearsalPlan,
   createBrowserRehearsalSpeechBridge,
+  filterRehearsalFramesByMode,
   formatRehearsalTimestampMMSS,
   resolveNextRehearsalFrameIndex,
 } from '../utils/sequenceGlbRehearsalEngine';
@@ -1444,5 +1445,234 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       '1 / 2단계',
     );
     expect(usePilatesStore.getState()).toBe(stateBeforeQr);
+  });
+
+  it('switches 1-tap member-sightline camera angle chips (Front / Side / Top / Default 55mm) on the LiveStageView TV Widescreen 3D viewer', async () => {
+    const storePool = usePilatesStore.getState().exercises;
+    const reformerEx = storePool.find((item) => item.apparatus === 'reformer') ?? storePool[0]!;
+
+    usePilatesStore.setState({
+      activeSequenceId: 'tv-angle-seq',
+      activeTitle: 'TV 전광판 3D 회원 시야 앵글 점검',
+      activeTargetMinutes: 50,
+      activeSteps: [
+        {
+          stepId: 'tv-angle-step-1',
+          order: 1,
+          exerciseId: reformerEx.id,
+          blockCategory: reformerEx.blockCategory,
+          durationMin: 15,
+          selectedLayer: 'standard',
+        },
+      ],
+    });
+
+    render(<LiveStageView onOpenLogModal={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId('live-stage-tv-mode-toggle'));
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-toggle'));
+
+    const tv3dPane = await screen.findByTestId('live-stage-tv-3d-pane');
+    const tv3dViewport = await screen.findByTestId('live-stage-tv-3d-viewport');
+    const tv3dCanvas = screen.getByTestId('live-stage-tv-3d-viewport-canvas');
+
+    expect(tv3dPane).toHaveAttribute('data-camera-angle', 'auto');
+    expect(tv3dViewport).toHaveAttribute('data-camera-preset', 'auto');
+    expect(tv3dCanvas).toHaveAttribute('data-yaw', '-38');
+    expect(tv3dCanvas).toHaveAttribute('data-pitch', '20');
+
+    // 1. Front (정면) -> yaw 0, pitch 14
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-angle-front'));
+    expect(tv3dPane).toHaveAttribute('data-camera-angle', 'front');
+    expect(tv3dCanvas).toHaveAttribute('data-camera-preset', 'front');
+    expect(tv3dCanvas).toHaveAttribute('data-yaw', '0');
+    expect(tv3dCanvas).toHaveAttribute('data-pitch', '14');
+    expect(screen.getByTestId('live-stage-tv-3d-sightline-hint')).toHaveTextContent(
+      '좌우 어깨·골반 대칭 시야',
+    );
+
+    // 2. Side (측면) -> yaw -90, pitch 10
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-angle-side'));
+    expect(tv3dPane).toHaveAttribute('data-camera-angle', 'side');
+    expect(tv3dCanvas).toHaveAttribute('data-camera-preset', 'side');
+    expect(tv3dCanvas).toHaveAttribute('data-yaw', '-90');
+    expect(tv3dCanvas).toHaveAttribute('data-pitch', '10');
+    expect(screen.getByTestId('live-stage-tv-3d-sightline-hint')).toHaveTextContent(
+      '척추 분절·캐리지 가동 시야',
+    );
+
+    // 3. Top (상단) -> yaw -90, pitch 68
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-angle-top'));
+    expect(tv3dPane).toHaveAttribute('data-camera-angle', 'top');
+    expect(tv3dCanvas).toHaveAttribute('data-camera-preset', 'top');
+    expect(tv3dCanvas).toHaveAttribute('data-yaw', '-90');
+    expect(tv3dCanvas).toHaveAttribute('data-pitch', '68');
+    expect(screen.getByTestId('live-stage-tv-3d-sightline-hint')).toHaveTextContent(
+      '매트·기구 중심축 조감 시야',
+    );
+
+    // 4. Restore Default 55mm Editorial (기본 55mm)
+    fireEvent.click(screen.getByTestId('live-stage-tv-3d-angle-auto'));
+    expect(tv3dPane).toHaveAttribute('data-camera-angle', 'auto');
+    expect(tv3dCanvas).toHaveAttribute('data-camera-preset', 'auto');
+    expect(tv3dCanvas).toHaveAttribute('data-yaw', '-38');
+    expect(tv3dCanvas).toHaveAttribute('data-pitch', '20');
+  });
+
+  it('filters filmstrip and auto-traversal strictly to apparatus/spring switch steps when Transition-Focus Rehearsal Filter is enabled in SequenceGlbRehearsalStudio', () => {
+    const baseEx = INITIAL_EXERCISES[0]!;
+    const refFootwork: PilatesExercise = {
+      ...baseEx,
+      id: 'tf-ref-1',
+      nameKo: '리포머 풋워크 패러렐',
+      apparatus: 'reformer',
+      springs: '2R 1B',
+    };
+    const refTendon: PilatesExercise = {
+      ...baseEx,
+      id: 'tf-ref-2',
+      nameKo: '리포머 텐던 스트레치',
+      apparatus: 'reformer',
+      springs: '2R 1B',
+    };
+    const refHundredLight: PilatesExercise = {
+      ...baseEx,
+      id: 'tf-ref-3',
+      nameKo: '리포머 헌드레드 경량 코일',
+      apparatus: 'reformer',
+      springs: '1B',
+    };
+    const cadPushThrough: PilatesExercise = {
+      ...baseEx,
+      id: 'tf-cad-4',
+      nameKo: '캐딜락 푸시스루 바',
+      apparatus: 'cadillac',
+      springs: '1B',
+    };
+    const cadRollBack: PilatesExercise = {
+      ...baseEx,
+      id: 'tf-cad-5',
+      nameKo: '캐딜락 롤백 유지',
+      apparatus: 'cadillac',
+      springs: '1B',
+    };
+
+    const exMap = new Map<string, PilatesExercise>([
+      [refFootwork.id, refFootwork],
+      [refTendon.id, refTendon],
+      [refHundredLight.id, refHundredLight],
+      [cadPushThrough.id, cadPushThrough],
+      [cadRollBack.id, cadRollBack],
+    ]);
+
+    const steps: SequenceStep[] = [
+      {
+        stepId: 'tf-s1',
+        order: 1,
+        exerciseId: refFootwork.id,
+        blockCategory: 'warmup',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'tf-s2',
+        order: 2,
+        exerciseId: refTendon.id,
+        blockCategory: 'footwork',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'tf-s3',
+        order: 3,
+        exerciseId: refHundredLight.id,
+        blockCategory: 'core',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'tf-s4',
+        order: 4,
+        exerciseId: cadPushThrough.id,
+        blockCategory: 'core',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'tf-s5',
+        order: 5,
+        exerciseId: cadRollBack.id,
+        blockCategory: 'cooldown',
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    const plan = buildSequenceGlbRehearsalPlan(steps, exMap, 'balanced-body');
+    expect(plan.frames).toHaveLength(5);
+    expect(plan.apparatusSwitchCount).toBe(1);
+    expect(plan.springSwitchCount).toBe(1);
+    expect(plan.apparatusOrSpringSwitchCount).toBe(2);
+    const filtered = filterRehearsalFramesByMode(plan, 'transitions-only');
+    expect(filtered.map((f) => f.step.stepId)).toEqual(['tf-s3', 'tf-s4']);
+
+    vi.useFakeTimers();
+    try {
+      render(
+        <SequenceGlbRehearsalStudio
+          sequenceTitle="전환 집중 필터 검증"
+          steps={steps}
+          exercisesById={exMap}
+          reformerBrand="balanced-body"
+          targetMinutes={50}
+          dataTestId="test-transition-filter"
+        />,
+      );
+
+      const root = screen.getByTestId('test-transition-filter');
+      expect(root).toHaveAttribute('data-rehearsal-filter', 'all');
+      expect(root).toHaveAttribute('data-visible-frame-count', '5');
+
+      // Enable Transition-Focus Filter -> snaps immediately to Step 3 (Spring Switch 2R 1B -> 1B)
+      fireEvent.click(screen.getByTestId('test-transition-filter-transition-filter-toggle'));
+      expect(root).toHaveAttribute('data-rehearsal-filter', 'transitions-only');
+      expect(root).toHaveAttribute('data-visible-frame-count', '2');
+      expect(root).toHaveAttribute('data-active-step-index', '2');
+      expect(screen.getByTestId('test-transition-filter-step-counter')).toHaveTextContent(
+        '1 / 2전환 · 3번',
+      );
+      expect(screen.queryByTestId('test-transition-filter-step-chip-0')).not.toBeInTheDocument();
+      expect(screen.getByTestId('test-transition-filter-step-chip-2')).toHaveTextContent(
+        '스프링 전환',
+      );
+      expect(screen.getByTestId('test-transition-filter-step-chip-3')).toHaveTextContent(
+        '기구 전환',
+      );
+
+      // Auto-advance timer (4s) -> jumps straight to Step 4 (Cadillac Apparatus Switch), skipping non-switch Step 5 on loop!
+      fireEvent.click(screen.getByTestId('test-transition-filter-dwell-4s'));
+      act(() => {
+        vi.advanceTimersByTime(4200);
+      });
+      expect(root).toHaveAttribute('data-active-step-index', '3');
+      expect(root).toHaveAttribute('data-active-apparatus', 'cadillac');
+      expect(screen.getByTestId('test-transition-filter-step-counter')).toHaveTextContent(
+        '2 / 2전환 · 4번',
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(4200);
+      });
+      // Loops cleanly back to Step 3 (skipping Step 5, Step 1, Step 2!)
+      expect(root).toHaveAttribute('data-active-step-index', '2');
+
+      // Toggle filter OFF -> restores full 5-step filmstrip while preserving current step focus
+      fireEvent.click(screen.getByTestId('test-transition-filter-transition-filter-toggle'));
+      expect(root).toHaveAttribute('data-rehearsal-filter', 'all');
+      expect(root).toHaveAttribute('data-visible-frame-count', '5');
+      expect(screen.getByTestId('test-transition-filter-step-chip-0')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

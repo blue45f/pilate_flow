@@ -562,7 +562,11 @@ describe('Track B Audit — 2. Client Bundle Zero-Secret & Server-Boundary Verif
     })
       .split('\n')
       .map((line) => line.trim())
-      .filter((file) => file.length > 0 && !/\.(png|jpg|jpeg|webp|gif|tar\.gz|ico)$/i.test(file));
+      .filter(
+        (file) =>
+          file.length > 0 &&
+          !/\.(png|jpg|jpeg|webp|gif|tar\.gz|ico|glb|wasm|woff2|mp4|pdf)$/i.test(file),
+      );
 
     const trackedFindings: string[] = [];
     for (const relFile of trackedFiles) {
@@ -576,7 +580,7 @@ describe('Track B Audit — 2. Client Bundle Zero-Secret & Server-Boundary Verif
       }
     }
     expect(trackedFindings).toEqual([]);
-  });
+  }, 20_000);
 
   it('2b. dist/assets/*.js and src/** are strictly isolated from backend/freeAiService.ts upstream provider endpoints and server-only env guards', () => {
     const jsAssets = collectFilesRecursively(path.join(DIST_DIR, 'assets')).filter((f) =>

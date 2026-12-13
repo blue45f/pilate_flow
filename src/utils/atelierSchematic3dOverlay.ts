@@ -46,6 +46,19 @@ export type AtelierPlaybackRate = 0.5 | 1 | 1.5;
 
 export type AtelierKeyframeSnapTarget = 'start' | 'hold';
 
+export type AtelierCameraAnglePresetId = 'auto' | 'front' | 'side' | 'top';
+
+export interface AtelierCameraAnglePresetSpec {
+  readonly id: AtelierCameraAnglePresetId;
+  readonly labelKo: string;
+  readonly memberSightlineHintKo: string;
+  readonly orbit: {
+    readonly yawDeg: number;
+    readonly pitchDeg: number;
+    readonly zoomScale: number;
+  } | null;
+}
+
 export type AtelierCoachTempoBridgeId =
   | 'slow-313'
   | 'flow-212'
@@ -175,6 +188,49 @@ export const ATELIER_PLAYBACK_RATE_OPTIONS: readonly {
   { rate: 1, labelKo: '1.0x 표준' },
   { rate: 1.5, labelKo: '1.5x 리듬' },
 ];
+
+export const ATELIER_CAMERA_ANGLE_PRESETS: readonly AtelierCameraAnglePresetSpec[] = [
+  {
+    id: 'auto',
+    labelKo: '기본 55mm',
+    memberSightlineHintKo: '기구별 입체 표준 시야',
+    orbit: null,
+  },
+  {
+    id: 'front',
+    labelKo: '정면',
+    memberSightlineHintKo: '좌우 어깨·골반 대칭 시야',
+    orbit: { yawDeg: 0, pitchDeg: 14, zoomScale: 1.04 },
+  },
+  {
+    id: 'side',
+    labelKo: '측면',
+    memberSightlineHintKo: '척추 분절·캐리지 가동 시야',
+    orbit: { yawDeg: -90, pitchDeg: 10, zoomScale: 1.08 },
+  },
+  {
+    id: 'top',
+    labelKo: '상단',
+    memberSightlineHintKo: '매트·기구 중심축 조감 시야',
+    orbit: { yawDeg: -90, pitchDeg: 68, zoomScale: 1.02 },
+  },
+];
+
+export function resolveAtelierCameraAngleOrbit(
+  presetId: AtelierCameraAnglePresetId,
+  fallbackOrbit: {
+    readonly yawDeg: number;
+    readonly pitchDeg: number;
+    readonly zoomScale: number;
+  },
+): {
+  readonly yawDeg: number;
+  readonly pitchDeg: number;
+  readonly zoomScale: number;
+} {
+  const found = ATELIER_CAMERA_ANGLE_PRESETS.find((item) => item.id === presetId);
+  return found?.orbit ?? fallbackOrbit;
+}
 
 export const ATELIER_MOTION_KEYFRAME_PRESETS: readonly AtelierMotionPresetSpec[] = [
   {

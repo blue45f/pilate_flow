@@ -78,7 +78,7 @@ describe('Unified Atelier 3D Precision, Movement Card/Preview Cohesion & 48-App 
     );
 
     expect(screen.getByTestId('unified-atelier-preview-summary')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '3D 자세 · 큐 미리보기' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: '동작 따라 하기' })).toHaveAttribute(
       'aria-current',
       'page',
     );

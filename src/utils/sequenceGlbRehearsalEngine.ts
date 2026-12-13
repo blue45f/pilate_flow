@@ -29,6 +29,7 @@ import {
 
 export type RehearsalDwellSec = 4 | 7 | 14;
 export type RehearsalVoiceRate = 0.9 | 1.02 | 1.22;
+export type RehearsalFilterMode = 'all' | 'transitions-only';
 
 export const REHEARSAL_DWELL_OPTIONS: readonly {
   readonly sec: RehearsalDwellSec;
@@ -79,6 +80,8 @@ export interface SequenceGlbRehearsalFrame {
   readonly viewApparatusLabelKo: string;
   readonly previousApparatusLabelKo: string | null;
   readonly hasApparatusSwitch: boolean;
+  readonly hasSpringSwitch: boolean;
+  readonly hasApparatusOrSpringSwitch: boolean;
   readonly setup: StepResolvedSetup;
   readonly transitionChangesKo: readonly string[];
   readonly unknownSetupNoticeKo: string | null;
@@ -93,6 +96,8 @@ export interface SequenceGlbRehearsalPlan {
   readonly frames: readonly SequenceGlbRehearsalFrame[];
   readonly totalPlannedSec: number;
   readonly apparatusSwitchCount: number;
+  readonly springSwitchCount: number;
+  readonly apparatusOrSpringSwitchCount: number;
   readonly setupTransitionCount: number;
   readonly distinctApparatusLabelsKo: readonly string[];
 }
@@ -134,6 +139,20 @@ export function resolveNextRehearsalFrameIndex(
   return loop
     ? { nextIndex: 0, reachedEnd: false }
     : { nextIndex: totalFrames - 1, reachedEnd: true };
+}
+
+/**
+ * Filters rehearsal frames for either the full 50-minute walkthrough ('all') or
+ * strictly steps where the apparatus or spring configuration changes ('transitions-only').
+ * Falls back safely to the opening frame when a sequence has zero switches.
+ */
+export function filterRehearsalFramesByMode(
+  plan: SequenceGlbRehearsalPlan,
+  mode: RehearsalFilterMode,
+): readonly SequenceGlbRehearsalFrame[] {
+  if (mode === 'all') return plan.frames;
+  const switched = plan.frames.filter((frame) => frame.hasApparatusOrSpringSwitch);
+  return switched.length > 0 ? switched : plan.frames.slice(0, 1);
 }
 
 /**
@@ -299,7 +318,10 @@ export function buildSequenceGlbRehearsalPlan(
   let cumulativeSec = 0;
   let pendingRestSec = 0;
   let prevViewApparatus: AtelierMotionViewApparatus | null = null;
+  let prevSpringSignature: string | null = null;
   let apparatusSwitchCount = 0;
+  let springSwitchCount = 0;
+  let apparatusOrSpringSwitchCount = 0;
   let setupTransitionCount = 0;
 
   for (let stepIndex = 0; stepIndex < steps.length; stepIndex += 1) {
@@ -356,6 +378,20 @@ export function buildSequenceGlbRehearsalPlan(
       rawChanges.unshift(`기구 ${previousApparatusLabelKo} → ${viewApparatusLabelKo}`);
     }
 
+    const currentSpringSignature = setup.springLabelKo.trim().toLowerCase();
+    const hasSpringSwitch =
+      prevSpringSignature !== null &&
+      (prevSpringSignature !== currentSpringSignature ||
+        rawChanges.some((item) => item.startsWith('스프링')));
+    if (hasSpringSwitch) {
+      springSwitchCount += 1;
+    }
+
+    const hasApparatusOrSpringSwitch = hasApparatusSwitch || hasSpringSwitch;
+    if (hasApparatusOrSpringSwitch) {
+      apparatusOrSpringSwitchCount += 1;
+    }
+
     if (rawChanges.length > 0) {
       setupTransitionCount += 1;
     }
@@ -388,6 +424,8 @@ export function buildSequenceGlbRehearsalPlan(
       viewApparatusLabelKo,
       previousApparatusLabelKo,
       hasApparatusSwitch,
+      hasSpringSwitch,
+      hasApparatusOrSpringSwitch,
       setup,
       transitionChangesKo: rawChanges,
       unknownSetupNoticeKo: transition?.unknownNoticeKo ?? null,
@@ -400,12 +438,15 @@ export function buildSequenceGlbRehearsalPlan(
 
     pendingRestSec = 0;
     prevViewApparatus = viewApparatus;
+    prevSpringSignature = currentSpringSignature;
   }
 
   return {
     frames,
     totalPlannedSec: cumulativeSec,
     apparatusSwitchCount,
+    springSwitchCount,
+    apparatusOrSpringSwitchCount,
     setupTransitionCount,
     distinctApparatusLabelsKo: seenApparatusLabels,
   };
