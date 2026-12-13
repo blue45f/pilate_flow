@@ -3,7 +3,7 @@
  * (Priority 1 backend for Pilates Flow Atelier realtime 3D viewport).
  *
  * Rendering Priority Pipeline:
- *   1. WebGPU (`navigator.gpu` + WGSL PBR/SSS/Rim + 4x MSAA + `depth24plus`)
+ *   1. WebGPU (`navigator.gpu` + WGSL `@compute` 1:4 Phong Tessellation + PBR/SSS/Rim + 4x MSAA + `depth24plus`)
  *   2. WebGL2 (`Studio3DWebGL2Renderer`) — fallback for browsers without WebGPU
  *   3. Canvas 2D — safe fallback for jsdom/headless tests & software-only devices
  *
@@ -26,11 +26,16 @@ import {
 } from './studio3dWebgl2Renderer';
 
 // Standard WebGPU bitflag constants (spec-defined values; no global dependency required)
+const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
 const GPU_BUFFER_USAGE_VERTEX = 0x0020;
 const GPU_BUFFER_USAGE_UNIFORM = 0x0040;
-const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
+const GPU_BUFFER_USAGE_STORAGE = 0x0080;
 const GPU_TEXTURE_USAGE_COPY_SRC = 0x0001;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x0010;
+
+export const WGSL_COMPUTE_WORKGROUP_SIZE = 64;
+const VERTICES_PER_TESSELLATED_QUAD = 24; // 4 sub-quads * 2 triangles * 3 vertices
+const COMPUTE_PARAMS_BYTES = 16; // u32 baseQuadCount, u32 vertexBaseOffset, f32 curvatureStrength, f32 aoIntensity
 
 export interface MinimalGPUAdapter {
   requestDevice(descriptor?: Record<string, unknown>): Promise<MinimalGPUDevice>;
@@ -70,6 +75,10 @@ export interface MinimalGPURenderPipeline {
   getBindGroupLayout(index: number): MinimalGPUBindGroupLayout;
 }
 
+export interface MinimalGPUComputePipeline {
+  getBindGroupLayout(index: number): MinimalGPUBindGroupLayout;
+}
+
 export interface MinimalGPURenderPassEncoder {
   setPipeline(pipeline: MinimalGPURenderPipeline): void;
   setBindGroup(index: number, bindGroup: MinimalGPUBindGroup): void;
@@ -78,11 +87,23 @@ export interface MinimalGPURenderPassEncoder {
   end(): void;
 }
 
+export interface MinimalGPUComputePassEncoder {
+  setPipeline(pipeline: MinimalGPUComputePipeline): void;
+  setBindGroup(index: number, bindGroup: MinimalGPUBindGroup): void;
+  dispatchWorkgroups(
+    workgroupCountX: number,
+    workgroupCountY?: number,
+    workgroupCountZ?: number,
+  ): void;
+  end(): void;
+}
+
 export interface MinimalGPUCommandBuffer {
   readonly label?: string;
 }
 
 export interface MinimalGPUCommandEncoder {
+  beginComputePass?(descriptor?: Record<string, unknown>): MinimalGPUComputePassEncoder;
   beginRenderPass(descriptor: Record<string, unknown>): MinimalGPURenderPassEncoder;
   finish(): MinimalGPUCommandBuffer;
 }
@@ -116,6 +137,7 @@ export interface MinimalGPUDevice {
     readonly label?: string;
   }): MinimalGPUTexture;
   createRenderPipeline(descriptor: Record<string, unknown>): MinimalGPURenderPipeline;
+  createComputePipeline?(descriptor: Record<string, unknown>): MinimalGPUComputePipeline;
   createBindGroup(descriptor: Record<string, unknown>): MinimalGPUBindGroup;
   createCommandEncoder(descriptor?: Record<string, unknown>): MinimalGPUCommandEncoder;
   destroy(): void;
@@ -150,6 +172,307 @@ const NEAR_PLANE = 0.12;
 const FAR_PLANE = 24.0;
 const MSAA_SAMPLE_COUNT = 4;
 const UNIFORM_FLOATS = 28; // 7 x vec4<f32> = 112 bytes (16-byte aligned)
+
+/**
+ * Hardware WebGPU WGSL `@compute` 1:4 Phong-Curved Tessellation Kernel.
+ *
+ * Reads compact 1x base quads (`36` floats/quad) + material metadata (`vec4<f32>`/quad),
+ * reducing CPU-to-GPU upload bandwidth by `9.6x` (`40` floats vs. `384` floats per quad),
+ * and writes `24` Phong-displaced `16`-float (`64` B) `VertexInput` vertices per base quad
+ * straight into `opaqueVbo` on GPU without CPU tessellation or GPU->CPU readback.
+ */
+export const STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER = /* wgsl */ `
+struct TessComputeParams {
+  baseQuadCount: u32,
+  vertexBaseOffset: u32,
+  curvatureStrength: f32,
+  aoIntensity: f32,
+};
+
+struct TessVert {
+  pos: vec3<f32>,
+  norm: vec3<f32>,
+  rgb255: vec3<f32>,
+};
+
+@group(0) @binding(0) var<uniform> params: TessComputeParams;
+@group(0) @binding(1) var<storage, read> baseQuadsIn: array<f32>;
+@group(0) @binding(2) var<storage, read> baseQuadMatIn: array<vec4<f32>>;
+@group(0) @binding(3) var<storage, read_write> verticesOut: array<f32>;
+
+fn readCorner(quadIdx: u32, cornerIdx: u32) -> TessVert {
+  let off = quadIdx * 36u + cornerIdx * 9u;
+  let rawN = vec3<f32>(baseQuadsIn[off + 3u], baseQuadsIn[off + 4u], baseQuadsIn[off + 5u]);
+  let nLen = length(rawN);
+  let unitN = select(vec3<f32>(0.0, 0.0, 1.0), rawN / nLen, nLen > 1e-7);
+  var v: TessVert;
+  v.pos = vec3<f32>(baseQuadsIn[off], baseQuadsIn[off + 1u], baseQuadsIn[off + 2u]);
+  v.norm = unitN;
+  v.rgb255 = vec3<f32>(baseQuadsIn[off + 6u], baseQuadsIn[off + 7u], baseQuadsIn[off + 8u]);
+  return v;
+}
+
+fn midEdge(a: TessVert, b: TessVert, scaleCurv: f32, ao: f32) -> TessVert {
+  let d = b.pos - a.pos;
+  let dotA = dot(d, a.norm);
+  let dotB = dot(d, b.norm);
+  let disp = -0.18 * scaleCurv;
+  let p = 0.5 * (a.pos + b.pos) + disp * (dotA * a.norm - dotB * b.norm);
+
+  let sumN = a.norm + b.norm;
+  let nLen = length(sumN);
+  let unitN = select(vec3<f32>(0.0, 0.0, 1.0), sumN / nLen, nLen > 1e-7);
+
+  let nCos = clamp(dot(a.norm, b.norm), -1.0, 1.0);
+  let ridge = (1.0 - nCos) * 0.5;
+  let skyAo = clamp(0.5 + 0.5 * unitN.z, 0.15, 1.0);
+  let gain = clamp(1.0 - ao * (1.0 - skyAo) * 0.22 + ridge * 0.08, 0.76, 1.12);
+  let rgb255 = clamp(0.5 * (a.rgb255 + b.rgb255) * gain, vec3<f32>(0.0), vec3<f32>(255.0));
+
+  var out: TessVert;
+  out.pos = p;
+  out.norm = unitN;
+  out.rgb255 = rgb255;
+  return out;
+}
+
+fn writeGpuVertex(vertIdx: u32, v: TessVert, mat: vec4<f32>, uv: vec2<f32>) {
+  let base = vertIdx * 16u;
+  let srgb = v.rgb255 * (1.0 / 255.0);
+  verticesOut[base] = v.pos.x;
+  verticesOut[base + 1u] = v.pos.y;
+  verticesOut[base + 2u] = v.pos.z;
+  verticesOut[base + 3u] = v.norm.x;
+  verticesOut[base + 4u] = v.norm.y;
+  verticesOut[base + 5u] = v.norm.z;
+  verticesOut[base + 6u] = srgb.x;
+  verticesOut[base + 7u] = srgb.y;
+  verticesOut[base + 8u] = srgb.z;
+  verticesOut[base + 9u] = mat.x;
+  verticesOut[base + 10u] = mat.y;
+  verticesOut[base + 11u] = mat.z;
+  verticesOut[base + 12u] = mat.w;
+  verticesOut[base + 13u] = 0.0;
+  verticesOut[base + 14u] = uv.x;
+  verticesOut[base + 15u] = uv.y;
+}
+
+fn emitSubQuad(
+  firstVertIdx: u32,
+  c0: TessVert,
+  c1: TessVert,
+  c2: TessVert,
+  c3: TessVert,
+  mat: vec4<f32>,
+) {
+  writeGpuVertex(firstVertIdx, c0, mat, vec2<f32>(0.0, 0.0));
+  writeGpuVertex(firstVertIdx + 1u, c1, mat, vec2<f32>(1.0, 0.0));
+  writeGpuVertex(firstVertIdx + 2u, c2, mat, vec2<f32>(1.0, 1.0));
+  writeGpuVertex(firstVertIdx + 3u, c0, mat, vec2<f32>(0.0, 0.0));
+  writeGpuVertex(firstVertIdx + 4u, c2, mat, vec2<f32>(1.0, 1.0));
+  writeGpuVertex(firstVertIdx + 5u, c3, mat, vec2<f32>(0.0, 1.0));
+}
+
+@compute @workgroup_size(64)
+fn csTessellateMain(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let qi = gid.x;
+  if (qi >= params.baseQuadCount) {
+    return;
+  }
+  let curv = clamp(params.curvatureStrength, 0.0, 1.5);
+  let ao = clamp(params.aoIntensity, 0.0, 1.0);
+
+  let v0 = readCorner(qi, 0u);
+  let v1 = readCorner(qi, 1u);
+  let v2 = readCorner(qi, 2u);
+  let v3 = readCorner(qi, 3u);
+
+  let e01 = midEdge(v0, v1, curv, ao);
+  let e12 = midEdge(v1, v2, curv, ao);
+  let e23 = midEdge(v2, v3, curv, ao);
+  let e30 = midEdge(v3, v0, curv, ao);
+
+  let cH = midEdge(e30, e12, curv, ao);
+  let cV = midEdge(e01, e23, curv, ao);
+  let center = midEdge(cH, cV, curv * 0.5, ao);
+
+  let mat = baseQuadMatIn[qi];
+  let outVert0 = params.vertexBaseOffset + qi * 24u;
+  emitSubQuad(outVert0, v0, e01, center, e30, mat);
+  emitSubQuad(outVert0 + 6u, e01, v1, e12, center, mat);
+  emitSubQuad(outVert0 + 12u, center, e12, v2, e23, mat);
+  emitSubQuad(outVert0 + 18u, e30, center, e23, v3, mat);
+}
+`;
+
+/**
+ * Deterministic CPU reference mirror of `STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER` (`csTessellateMain`)
+ * for exact numerical verification against the WASM64 SIMD128 worker VBO output.
+ */
+export function evaluateWgslComputeTessellationCpuReference(params: {
+  readonly baseQuadsIn: Float32Array;
+  readonly baseQuadMatIn?: Float32Array;
+  readonly baseQuadCount: number;
+  readonly curvatureStrength?: number;
+  readonly aoIntensity?: number;
+}): Float32Array {
+  const safeCount = Math.max(
+    0,
+    Math.min(params.baseQuadCount | 0, Math.floor(params.baseQuadsIn.length / 36)),
+  );
+  const curv = Math.max(0, Math.min(1.5, params.curvatureStrength ?? 0.76));
+  const ao = Math.max(0, Math.min(1, params.aoIntensity ?? 0.52));
+  const out = new Float32Array(safeCount * VERTICES_PER_TESSELLATED_QUAD * FLOATS_PER_VERTEX);
+
+  interface CpuTessVert {
+    readonly px: number;
+    readonly py: number;
+    readonly pz: number;
+    readonly nx: number;
+    readonly ny: number;
+    readonly nz: number;
+    readonly r: number;
+    readonly g: number;
+    readonly b: number;
+  }
+
+  const readCorner = (qi: number, ci: number): CpuTessVert => {
+    const off = qi * 36 + ci * 9;
+    const rnx = params.baseQuadsIn[off + 3]!;
+    const rny = params.baseQuadsIn[off + 4]!;
+    const rnz = params.baseQuadsIn[off + 5]!;
+    const nLen = Math.hypot(rnx, rny, rnz);
+    const inv = nLen > 1e-7 ? 1 / nLen : 0;
+    return {
+      px: params.baseQuadsIn[off]!,
+      py: params.baseQuadsIn[off + 1]!,
+      pz: params.baseQuadsIn[off + 2]!,
+      nx: nLen > 1e-7 ? rnx * inv : 0,
+      ny: nLen > 1e-7 ? rny * inv : 0,
+      nz: nLen > 1e-7 ? rnz * inv : 1,
+      r: params.baseQuadsIn[off + 6]!,
+      g: params.baseQuadsIn[off + 7]!,
+      b: params.baseQuadsIn[off + 8]!,
+    };
+  };
+
+  const midEdge = (a: CpuTessVert, b: CpuTessVert, scaleCurv: number): CpuTessVert => {
+    const dx = b.px - a.px;
+    const dy = b.py - a.py;
+    const dz = b.pz - a.pz;
+    const dotA = dx * a.nx + dy * a.ny + dz * a.nz;
+    const dotB = dx * b.nx + dy * b.ny + dz * b.nz;
+    const disp = -0.18 * scaleCurv;
+    const px = 0.5 * (a.px + b.px) + disp * (dotA * a.nx - dotB * b.nx);
+    const py = 0.5 * (a.py + b.py) + disp * (dotA * a.ny - dotB * b.ny);
+    const pz = 0.5 * (a.pz + b.pz) + disp * (dotA * a.nz - dotB * b.nz);
+
+    const snx = a.nx + b.nx;
+    const sny = a.ny + b.ny;
+    const snz = a.nz + b.nz;
+    const nLen = Math.hypot(snx, sny, snz);
+    const nx = nLen > 1e-7 ? snx / nLen : 0;
+    const ny = nLen > 1e-7 ? sny / nLen : 0;
+    const nz = nLen > 1e-7 ? snz / nLen : 1;
+
+    const nCos = Math.max(-1, Math.min(1, a.nx * b.nx + a.ny * b.ny + a.nz * b.nz));
+    const ridge = (1 - nCos) * 0.5;
+    const skyAo = Math.max(0.15, Math.min(1, 0.5 + 0.5 * nz));
+    const gain = Math.max(0.76, Math.min(1.12, 1 - ao * (1 - skyAo) * 0.22 + ridge * 0.08));
+
+    return {
+      px,
+      py,
+      pz,
+      nx,
+      ny,
+      nz,
+      r: Math.max(0, Math.min(255, 0.5 * (a.r + b.r) * gain)),
+      g: Math.max(0, Math.min(255, 0.5 * (a.g + b.g) * gain)),
+      b: Math.max(0, Math.min(255, 0.5 * (a.b + b.b) * gain)),
+    };
+  };
+
+  const inv255 = 1 / 255;
+  const writeVert = (
+    vertIdx: number,
+    v: CpuTessVert,
+    m0: number,
+    m1: number,
+    m2: number,
+    m3: number,
+    u: number,
+    vv: number,
+  ) => {
+    const base = vertIdx * FLOATS_PER_VERTEX;
+    out[base] = v.px;
+    out[base + 1] = v.py;
+    out[base + 2] = v.pz;
+    out[base + 3] = v.nx;
+    out[base + 4] = v.ny;
+    out[base + 5] = v.nz;
+    out[base + 6] = v.r * inv255;
+    out[base + 7] = v.g * inv255;
+    out[base + 8] = v.b * inv255;
+    out[base + 9] = m0;
+    out[base + 10] = m1;
+    out[base + 11] = m2;
+    out[base + 12] = m3;
+    out[base + 13] = 0;
+    out[base + 14] = u;
+    out[base + 15] = vv;
+  };
+
+  const emitSubQuad = (
+    firstVert: number,
+    c0: CpuTessVert,
+    c1: CpuTessVert,
+    c2: CpuTessVert,
+    c3: CpuTessVert,
+    m0: number,
+    m1: number,
+    m2: number,
+    m3: number,
+  ) => {
+    writeVert(firstVert, c0, m0, m1, m2, m3, 0, 0);
+    writeVert(firstVert + 1, c1, m0, m1, m2, m3, 1, 0);
+    writeVert(firstVert + 2, c2, m0, m1, m2, m3, 1, 1);
+    writeVert(firstVert + 3, c0, m0, m1, m2, m3, 0, 0);
+    writeVert(firstVert + 4, c2, m0, m1, m2, m3, 1, 1);
+    writeVert(firstVert + 5, c3, m0, m1, m2, m3, 0, 1);
+  };
+
+  for (let qi = 0; qi < safeCount; qi += 1) {
+    const v0 = readCorner(qi, 0);
+    const v1 = readCorner(qi, 1);
+    const v2 = readCorner(qi, 2);
+    const v3 = readCorner(qi, 3);
+
+    const e01 = midEdge(v0, v1, curv);
+    const e12 = midEdge(v1, v2, curv);
+    const e23 = midEdge(v2, v3, curv);
+    const e30 = midEdge(v3, v0, curv);
+
+    const cH = midEdge(e30, e12, curv);
+    const cV = midEdge(e01, e23, curv);
+    const center = midEdge(cH, cV, curv * 0.5);
+
+    const matOff = qi * 4;
+    const hasMeta = Boolean(params.baseQuadMatIn && matOff + 3 < params.baseQuadMatIn.length);
+    const m0 = hasMeta ? params.baseQuadMatIn![matOff]! : 1;
+    const m1 = hasMeta ? params.baseQuadMatIn![matOff + 1]! : 0;
+    const m2 = hasMeta ? params.baseQuadMatIn![matOff + 2]! : 0.38;
+    const m3 = hasMeta ? params.baseQuadMatIn![matOff + 3]! : 0;
+
+    const outVert0 = qi * VERTICES_PER_TESSELLATED_QUAD;
+    emitSubQuad(outVert0, v0, e01, center, e30, m0, m1, m2, m3);
+    emitSubQuad(outVert0 + 6, e01, v1, e12, center, m0, m1, m2, m3);
+    emitSubQuad(outVert0 + 12, center, e12, v2, e23, m0, m1, m2, m3);
+    emitSubQuad(outVert0 + 18, e30, center, e23, v3, m0, m1, m2, m3);
+  }
+
+  return out;
+}
 
 export const STUDIO_3D_WGSL_SHADER = /* wgsl */ `
 struct Uniforms {
@@ -532,16 +855,29 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
   private readonly format: string;
   private readonly opaquePipeline: MinimalGPURenderPipeline;
   private readonly translucentPipeline: MinimalGPURenderPipeline;
+  private readonly computeTessellationPipeline: MinimalGPUComputePipeline | null;
+  private readonly computeParamsBuffer: MinimalGPUBuffer | null;
   private readonly uniformBuffer: MinimalGPUBuffer;
   private readonly opaqueBindGroup: MinimalGPUBindGroup;
   private readonly translucentBindGroup: MinimalGPUBindGroup;
   private readonly uniformScratch = new Float32Array(UNIFORM_FLOATS);
+  private readonly computeParamsScratch = new ArrayBuffer(COMPUTE_PARAMS_BYTES);
+  private readonly computeParamsU32 = new Uint32Array(this.computeParamsScratch);
+  private readonly computeParamsF32 = new Float32Array(this.computeParamsScratch);
   private readonly packerScratch = new MeshPackerScratch();
 
   private opaqueVbo: MinimalGPUBuffer | null = null;
   private opaqueVboBytes = 0;
+  private opaqueVboHasStorageUsage = false;
   private translucentVbo: MinimalGPUBuffer | null = null;
   private translucentVboBytes = 0;
+
+  private computeQuadInBuf: MinimalGPUBuffer | null = null;
+  private computeQuadInBytes = 0;
+  private computeMatInBuf: MinimalGPUBuffer | null = null;
+  private computeMatInBytes = 0;
+  private computeBindGroup: MinimalGPUBindGroup | null = null;
+  private computeBindGroupKey = '';
 
   private msaaColorTex: MinimalGPUTexture | null = null;
   private msaaColorView: MinimalGPUTextureView | null = null;
@@ -553,9 +889,66 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
   private disposed = false;
   private deviceLost = false;
   private lastUploadMode: StudioGpuUploadMode = 'welded-quads';
+  private lastComputeWorkgroups = 0;
 
   getLastUploadMode(): StudioGpuUploadMode {
     return this.lastUploadMode;
+  }
+
+  getLastComputeWorkgroups(): number {
+    return this.lastComputeWorkgroups;
+  }
+
+  hasComputeTessellation(): boolean {
+    return (
+      !this.disposed &&
+      !this.deviceLost &&
+      this.computeTessellationPipeline !== null &&
+      this.computeParamsBuffer !== null
+    );
+  }
+
+  /**
+   * Direct WGSL `@compute` 1:4 Phong curved tessellation entry point.
+   * Uploads only 1x base quads (`36` floats/quad) + material metadata (`4` floats/quad)
+   * and executes `csTessellateMain` on GPU directly into `opaqueVbo` before `beginRenderPass`.
+   */
+  renderComputeTessellatedQuads(
+    params: Omit<
+      StudioWebGLRenderParams,
+      | 'quads'
+      | 'computeBaseQuadsIn'
+      | 'computeBaseQuadMatIn'
+      | 'computeBaseQuadCount'
+      | 'computeCurvatureStrength'
+      | 'computeAoIntensity'
+    > & {
+      readonly baseQuadsIn: Float32Array;
+      readonly baseQuadMatIn: Float32Array;
+      readonly baseQuadCount: number;
+      readonly curvatureStrength?: number;
+      readonly aoIntensity?: number;
+      readonly translucentQuads?: readonly StudioQuadFace[];
+    },
+  ): {
+    readonly ok: boolean;
+    readonly triangles: number;
+    readonly pixelWidth: number;
+    readonly pixelHeight: number;
+  } {
+    return this.render({
+      camera: params.camera,
+      keyDir: params.keyDir,
+      fillDir: params.fillDir,
+      shader: params.shader,
+      physicalLines: params.physicalLines,
+      quads: params.translucentQuads ?? [],
+      computeBaseQuadsIn: params.baseQuadsIn,
+      computeBaseQuadMatIn: params.baseQuadMatIn,
+      computeBaseQuadCount: params.baseQuadCount,
+      computeCurvatureStrength: params.curvatureStrength,
+      computeAoIntensity: params.aoIntensity,
+    });
   }
 
   /**
@@ -599,6 +992,8 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     format: string,
     opaquePipeline: MinimalGPURenderPipeline,
     translucentPipeline: MinimalGPURenderPipeline,
+    computeTessellationPipeline: MinimalGPUComputePipeline | null,
+    computeParamsBuffer: MinimalGPUBuffer | null,
     uniformBuffer: MinimalGPUBuffer,
     opaqueBindGroup: MinimalGPUBindGroup,
     translucentBindGroup: MinimalGPUBindGroup,
@@ -609,13 +1004,16 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     this.format = format;
     this.opaquePipeline = opaquePipeline;
     this.translucentPipeline = translucentPipeline;
+    this.computeTessellationPipeline = computeTessellationPipeline;
+    this.computeParamsBuffer = computeParamsBuffer;
     this.uniformBuffer = uniformBuffer;
     this.opaqueBindGroup = opaqueBindGroup;
     this.translucentBindGroup = translucentBindGroup;
   }
 
   /**
-   * Creates a Priority-1 WebGPU renderer with 4x MSAA + `depth24plus` depth testing.
+   * Creates a Priority-1 WebGPU renderer with 4x MSAA + `depth24plus` depth testing
+   * and optional WGSL `@compute` 1:4 Phong curved tessellation pipeline.
    * Returns `null` cleanly when WebGPU or an adapter/device is unavailable.
    */
   static async create(options?: {
@@ -762,6 +1160,34 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
         },
       });
 
+      let computeTessellationPipeline: MinimalGPUComputePipeline | null = null;
+      let computeParamsBuffer: MinimalGPUBuffer | null = null;
+      if (typeof device.createComputePipeline === 'function') {
+        try {
+          const computeModule = device.createShaderModule({
+            label: 'studio3d-phong-tessellation-compute-wgsl',
+            code: STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER,
+          });
+          computeTessellationPipeline = device.createComputePipeline({
+            label: 'studio3d-phong-tessellation-compute',
+            layout: 'auto',
+            compute: {
+              module: computeModule,
+              entryPoint: 'csTessellateMain',
+            },
+          });
+          computeParamsBuffer = device.createBuffer({
+            label: 'studio3d-tess-compute-params',
+            size: COMPUTE_PARAMS_BYTES,
+            usage: GPU_BUFFER_USAGE_UNIFORM | GPU_BUFFER_USAGE_COPY_DST,
+          });
+        } catch {
+          computeTessellationPipeline = null;
+          computeParamsBuffer?.destroy();
+          computeParamsBuffer = null;
+        }
+      }
+
       const uniformBuffer = device.createBuffer({
         label: 'studio3d-uniforms',
         size: UNIFORM_FLOATS * 4,
@@ -797,6 +1223,8 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
         format,
         opaquePipeline,
         translucentPipeline,
+        computeTessellationPipeline,
+        computeParamsBuffer,
         uniformBuffer,
         opaqueBindGroup,
         translucentBindGroup,
@@ -860,17 +1288,32 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     this.depthView = this.depthTex.createView();
   }
 
-  private ensureVertexBuffer(kind: 'opaque' | 'translucent', byteLength: number): MinimalGPUBuffer {
+  private ensureVertexBuffer(
+    kind: 'opaque' | 'translucent',
+    byteLength: number,
+    requireStorage = false,
+  ): MinimalGPUBuffer {
     const aligned = Math.max(256, Math.ceil(byteLength / 4) * 4);
     if (kind === 'opaque') {
-      if (!this.opaqueVbo || aligned > this.opaqueVboBytes) {
+      const wantStorage = requireStorage || this.computeTessellationPipeline !== null;
+      if (
+        !this.opaqueVbo ||
+        aligned > this.opaqueVboBytes ||
+        (wantStorage && !this.opaqueVboHasStorageUsage)
+      ) {
         this.opaqueVbo?.destroy();
         this.opaqueVboBytes = Math.max(aligned, this.opaqueVboBytes * 2);
+        this.opaqueVboHasStorageUsage = wantStorage;
         this.opaqueVbo = this.device.createBuffer({
           label: 'studio3d-opaque-vbo',
           size: this.opaqueVboBytes,
-          usage: GPU_BUFFER_USAGE_VERTEX | GPU_BUFFER_USAGE_COPY_DST,
+          usage:
+            GPU_BUFFER_USAGE_VERTEX |
+            GPU_BUFFER_USAGE_COPY_DST |
+            (wantStorage ? GPU_BUFFER_USAGE_STORAGE : 0),
         });
+        this.computeBindGroup = null;
+        this.computeBindGroupKey = '';
       }
       return this.opaqueVbo;
     }
@@ -884,6 +1327,63 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       });
     }
     return this.translucentVbo;
+  }
+
+  private ensureComputeInputBuffers(
+    quadByteLength: number,
+    matByteLength: number,
+    targetOpaqueVbo: MinimalGPUBuffer,
+  ): {
+    readonly quadBuf: MinimalGPUBuffer;
+    readonly matBuf: MinimalGPUBuffer;
+    readonly bindGroup: MinimalGPUBindGroup;
+  } {
+    const alignedQuad = Math.max(256, Math.ceil(quadByteLength / 16) * 16);
+    const alignedMat = Math.max(64, Math.ceil(matByteLength / 16) * 16);
+    let invalidated = false;
+
+    if (!this.computeQuadInBuf || alignedQuad > this.computeQuadInBytes) {
+      this.computeQuadInBuf?.destroy();
+      this.computeQuadInBytes = Math.max(alignedQuad, this.computeQuadInBytes * 2);
+      this.computeQuadInBuf = this.device.createBuffer({
+        label: 'studio3d-tess-base-quads-storage',
+        size: this.computeQuadInBytes,
+        usage: GPU_BUFFER_USAGE_STORAGE | GPU_BUFFER_USAGE_COPY_DST,
+      });
+      invalidated = true;
+    }
+
+    if (!this.computeMatInBuf || alignedMat > this.computeMatInBytes) {
+      this.computeMatInBuf?.destroy();
+      this.computeMatInBytes = Math.max(alignedMat, this.computeMatInBytes * 2);
+      this.computeMatInBuf = this.device.createBuffer({
+        label: 'studio3d-tess-base-mat-storage',
+        size: this.computeMatInBytes,
+        usage: GPU_BUFFER_USAGE_STORAGE | GPU_BUFFER_USAGE_COPY_DST,
+      });
+      invalidated = true;
+    }
+
+    const nextKey = `${this.computeQuadInBytes}:${this.computeMatInBytes}:${this.opaqueVboBytes}`;
+    if (invalidated || !this.computeBindGroup || this.computeBindGroupKey !== nextKey) {
+      this.computeBindGroupKey = nextKey;
+      this.computeBindGroup = this.device.createBindGroup({
+        label: 'studio3d-tess-compute-bindgroup',
+        layout: this.computeTessellationPipeline!.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.computeParamsBuffer! } },
+          { binding: 1, resource: { buffer: this.computeQuadInBuf } },
+          { binding: 2, resource: { buffer: this.computeMatInBuf } },
+          { binding: 3, resource: { buffer: targetOpaqueVbo } },
+        ],
+      });
+    }
+
+    return {
+      quadBuf: this.computeQuadInBuf,
+      matBuf: this.computeMatInBuf,
+      bindGroup: this.computeBindGroup,
+    };
   }
 
   render(params: StudioWebGLRenderParams): {
@@ -958,8 +1458,103 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       let opaqueBuf: MinimalGPUBuffer | null = null;
       let totalOpaqueVertexCount = 0;
       let totalTriangles = auxPacked.totalTriangles;
+      let pendingComputeDispatch: {
+        readonly bindGroup: MinimalGPUBindGroup;
+        readonly workgroups: number;
+      } | null = null;
+      this.lastComputeWorkgroups = 0;
 
-      if (params.prepackedOpaqueVertices && (params.prepackedOpaqueVertexCount ?? 0) > 0) {
+      const requestedComputeQuads =
+        params.computeBaseQuadsIn && (params.computeBaseQuadCount ?? 0) > 0
+          ? Math.min(
+              params.computeBaseQuadCount!,
+              Math.floor(params.computeBaseQuadsIn.length / 36),
+            )
+          : 0;
+
+      if (
+        requestedComputeQuads > 0 &&
+        this.computeTessellationPipeline &&
+        this.computeParamsBuffer
+      ) {
+        this.lastUploadMode = 'wgsl-compute-tessellation';
+        const computeVertCount = requestedComputeQuads * VERTICES_PER_TESSELLATED_QUAD;
+        const computeVertBytes =
+          computeVertCount * FLOATS_PER_VERTEX * Float32Array.BYTES_PER_ELEMENT;
+        const auxOpaqueBytes =
+          auxPacked.opaqueVertexCount > 0 ? auxPacked.opaqueData.byteLength : 0;
+        const totalOpaqueBytes = auxOpaqueBytes + computeVertBytes;
+
+        opaqueBuf = this.ensureVertexBuffer('opaque', totalOpaqueBytes, true);
+        if (auxOpaqueBytes > 0) {
+          this.device.queue.writeBuffer(opaqueBuf, 0, auxPacked.opaqueData);
+        }
+
+        const quadFloats = requestedComputeQuads * 36;
+        const quadSlice =
+          params.computeBaseQuadsIn!.length === quadFloats
+            ? params.computeBaseQuadsIn!
+            : params.computeBaseQuadsIn!.subarray(0, quadFloats);
+
+        const matFloats = requestedComputeQuads * 4;
+        let matSlice: Float32Array;
+        if (params.computeBaseQuadMatIn && params.computeBaseQuadMatIn.length >= matFloats) {
+          matSlice =
+            params.computeBaseQuadMatIn.length === matFloats
+              ? params.computeBaseQuadMatIn
+              : params.computeBaseQuadMatIn.subarray(0, matFloats);
+        } else {
+          matSlice = new Float32Array(matFloats);
+          for (let qi = 0; qi < requestedComputeQuads; qi += 1) {
+            matSlice[qi * 4] = 1;
+            matSlice[qi * 4 + 2] = 0.38;
+          }
+        }
+
+        const computeIo = this.ensureComputeInputBuffers(
+          quadSlice.byteLength,
+          matSlice.byteLength,
+          opaqueBuf,
+        );
+        this.device.queue.writeBuffer(computeIo.quadBuf, 0, quadSlice);
+        this.device.queue.writeBuffer(computeIo.matBuf, 0, matSlice);
+
+        this.computeParamsU32[0] = requestedComputeQuads >>> 0;
+        this.computeParamsU32[1] = auxPacked.opaqueVertexCount >>> 0;
+        this.computeParamsF32[2] = params.computeCurvatureStrength ?? 0.76;
+        this.computeParamsF32[3] = params.computeAoIntensity ?? 0.52;
+        this.device.queue.writeBuffer(this.computeParamsBuffer, 0, this.computeParamsF32);
+
+        const workgroups = Math.ceil(requestedComputeQuads / WGSL_COMPUTE_WORKGROUP_SIZE);
+        pendingComputeDispatch = {
+          bindGroup: computeIo.bindGroup,
+          workgroups,
+        };
+        this.lastComputeWorkgroups = workgroups;
+        totalOpaqueVertexCount = auxPacked.opaqueVertexCount + computeVertCount;
+        totalTriangles += requestedComputeQuads * 8;
+      } else if (requestedComputeQuads > 0) {
+        // Device without compute shader pipeline support: run deterministic CPU reference into VBO
+        this.lastUploadMode = 'zero-copy-worker-vbo';
+        const refVertices = evaluateWgslComputeTessellationCpuReference({
+          baseQuadsIn: params.computeBaseQuadsIn!,
+          baseQuadMatIn: params.computeBaseQuadMatIn,
+          baseQuadCount: requestedComputeQuads,
+          curvatureStrength: params.computeCurvatureStrength,
+          aoIntensity: params.computeAoIntensity,
+        });
+        const auxOpaqueBytes =
+          auxPacked.opaqueVertexCount > 0 ? auxPacked.opaqueData.byteLength : 0;
+        const totalOpaqueBytes = refVertices.byteLength + auxOpaqueBytes;
+        opaqueBuf = this.ensureVertexBuffer('opaque', totalOpaqueBytes);
+        this.device.queue.writeBuffer(opaqueBuf, 0, refVertices);
+        if (auxOpaqueBytes > 0) {
+          this.device.queue.writeBuffer(opaqueBuf, refVertices.byteLength, auxPacked.opaqueData);
+        }
+        totalOpaqueVertexCount =
+          requestedComputeQuads * VERTICES_PER_TESSELLATED_QUAD + auxPacked.opaqueVertexCount;
+        totalTriangles += requestedComputeQuads * 8;
+      } else if (params.prepackedOpaqueVertices && (params.prepackedOpaqueVertexCount ?? 0) > 0) {
         // True Zero-Copy Worker Float32Array -> WebGPU GPUBuffer upload (`queue.writeBuffer`)
         this.lastUploadMode = 'zero-copy-worker-vbo';
         const directVertCount = Math.min(
@@ -1023,6 +1618,21 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
 
       const resolveView = this.context.getCurrentTexture().createView();
       const encoder = this.device.createCommandEncoder({ label: 'studio3d-frame-encoder' });
+
+      if (
+        pendingComputeDispatch &&
+        this.computeTessellationPipeline &&
+        typeof encoder.beginComputePass === 'function'
+      ) {
+        const computePass = encoder.beginComputePass({
+          label: 'studio3d-phong-tessellation-compute-pass',
+        });
+        computePass.setPipeline(this.computeTessellationPipeline);
+        computePass.setBindGroup(0, pendingComputeDispatch.bindGroup);
+        computePass.dispatchWorkgroups(pendingComputeDispatch.workgroups);
+        computePass.end();
+      }
+
       const pass = encoder.beginRenderPass({
         colorAttachments: [
           {
@@ -1077,6 +1687,9 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
       this.depthTex?.destroy();
       this.opaqueVbo?.destroy();
       this.translucentVbo?.destroy();
+      this.computeQuadInBuf?.destroy();
+      this.computeMatInBuf?.destroy();
+      this.computeParamsBuffer?.destroy();
       this.uniformBuffer.destroy();
       this.context.unconfigure?.();
       this.device.destroy();
@@ -1089,6 +1702,9 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     this.depthView = null;
     this.opaqueVbo = null;
     this.translucentVbo = null;
+    this.computeQuadInBuf = null;
+    this.computeMatInBuf = null;
+    this.computeBindGroup = null;
     this.canvas.width = 0;
     this.canvas.height = 0;
   }

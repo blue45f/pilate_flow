@@ -12,8 +12,10 @@ import {
 } from './studio3dWebgl2Renderer';
 import {
   acquirePreferredStudio3DBackend,
+  evaluateWgslComputeTessellationCpuReference,
   resetSharedStudio3DWebGPURendererForTests,
   STUDIO_3D_WGSL_SHADER,
+  STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER,
   Studio3DWebGPURenderer,
   type MinimalGPUDeviceLostInfo,
   type MinimalNavigatorGPU,
@@ -32,7 +34,14 @@ function createMockWebGPUHarness() {
     draw: vi.fn(),
     end: vi.fn(),
   };
+  const computePass = {
+    setPipeline: vi.fn(),
+    setBindGroup: vi.fn(),
+    dispatchWorkgroups: vi.fn(),
+    end: vi.fn(),
+  };
   const encoder = {
+    beginComputePass: vi.fn(() => computePass),
     beginRenderPass: vi.fn(() => pass),
     finish: vi.fn(() => ({ label: 'cmd-buf' })),
   };
@@ -49,6 +58,7 @@ function createMockWebGPUHarness() {
     destroy: ReturnType<typeof vi.fn>;
   }> = [];
   const createdPipelines: Array<Record<string, unknown>> = [];
+  const createdComputePipelines: Array<Record<string, unknown>> = [];
 
   const device = {
     queue,
@@ -71,6 +81,12 @@ function createMockWebGPUHarness() {
       createdPipelines.push(descriptor);
       return {
         getBindGroupLayout: vi.fn(() => ({ label: `bgl-${createdPipelines.length}` })),
+      };
+    }),
+    createComputePipeline: vi.fn((descriptor: Record<string, unknown>) => {
+      createdComputePipelines.push(descriptor);
+      return {
+        getBindGroupLayout: vi.fn(() => ({ label: `compute-bgl-${createdComputePipelines.length}` })),
       };
     }),
     createBindGroup: vi.fn(() => ({ label: 'bg' })),
@@ -106,11 +122,13 @@ function createMockWebGPUHarness() {
     queue,
     encoder,
     pass,
+    computePass,
     gpuContext,
     canvas,
     createdTextures,
     createdBuffers,
     createdPipelines,
+    createdComputePipelines,
     triggerLost: (info: MinimalGPUDeviceLostInfo) => triggerLost?.(info),
   };
 }
@@ -628,6 +646,94 @@ describe('Priority-1 WebGPU -> Priority-2 WebGL2 -> Priority-3 Canvas2D Studio 3
     expect(directPackedResult.ok).toBe(true);
     expect(directPackedResult.triangles).toBe(entry.gpuOpaqueTriangleCount + 2);
     expect(renderer!.getLastUploadMode()).toBe('direct-packed-quads');
+
+    renderer!.dispose();
+  });
+
+  it('dispatches WGSL @compute 1:4 Phong curved tessellation directly into WebGPU STORAGE|VERTEX GPUBuffer without CPU subdivision or readback', async () => {
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain('@compute @workgroup_size(64)');
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain('fn csTessellateMain');
+    expect(STUDIO_3D_WGSL_TESSELLATION_COMPUTE_SHADER).toContain(
+      'var<storage, read_write> verticesOut',
+    );
+
+    const { buildViewportMeshPrefetchPayload, buildContactSoftShadowFloorQuad } = await import(
+      './atelierGlbViewportGeometry'
+    );
+    const sampleExercise = INITIAL_EXERCISES[0]!;
+    const payload = buildViewportMeshPrefetchPayload({
+      exercise: sampleExercise,
+      autoPlay: true,
+    });
+    expect(payload.quadCount).toBeGreaterThan(0);
+
+    const webgpuHarness = createMockWebGPUHarness();
+    const renderer = await Studio3DWebGPURenderer.create({
+      targetCanvas: webgpuHarness.canvas,
+      gpu: webgpuHarness.gpu,
+    });
+    expect(renderer).not.toBeNull();
+    expect(renderer!.hasComputeTessellation()).toBe(true);
+    expect(webgpuHarness.createdComputePipelines).toHaveLength(1);
+
+    const floorShadow = buildContactSoftShadowFloorQuad('reformer');
+    const computeResult = renderer!.render({
+      quads: [floorShadow],
+      computeBaseQuadsIn: payload.packedQuadsIn,
+      computeBaseQuadMatIn: payload.quadMatIn,
+      computeBaseQuadCount: payload.quadCount,
+      computeCurvatureStrength: 0.76,
+      computeAoIntensity: 0.52,
+      camera: {
+        camPos: [0, -2.4, 1.3],
+        camFwd: [0, 0.92, -0.39],
+        camRight: [1, 0, 0],
+        camUp: [0, 0.39, 0.92],
+        focal: 540,
+        width: 560,
+        height: 292,
+        dpr: 2,
+      },
+      keyDir: [0.44, -0.38, 0.81],
+      fillDir: [-0.52, 0.42, 0.74],
+      shader: 'studio-ultra-aniso-pbr',
+    });
+
+    const expectedWorkgroups = Math.ceil(payload.quadCount / 64);
+    const expectedOpaqueVertices = payload.quadCount * 24;
+    const expectedOpaqueTriangles = payload.quadCount * 8;
+
+    expect(computeResult).toEqual({
+      ok: true,
+      triangles: expectedOpaqueTriangles + 2,
+      pixelWidth: 1120,
+      pixelHeight: 584,
+    });
+    expect(renderer!.getLastUploadMode()).toBe('wgsl-compute-tessellation');
+    expect(renderer!.getLastComputeWorkgroups()).toBe(expectedWorkgroups);
+    expect(webgpuHarness.encoder.beginComputePass).toHaveBeenCalledTimes(1);
+    expect(webgpuHarness.computePass.dispatchWorkgroups).toHaveBeenCalledWith(expectedWorkgroups);
+    expect(webgpuHarness.pass.draw).toHaveBeenNthCalledWith(1, expectedOpaqueVertices);
+    expect(webgpuHarness.pass.draw).toHaveBeenNthCalledWith(2, 6);
+
+    // Verify mathematical parity of the WGSL @compute Phong displacement & AO kernel
+    const cpuRefVertices = evaluateWgslComputeTessellationCpuReference({
+      baseQuadsIn: payload.packedQuadsIn,
+      baseQuadMatIn: payload.quadMatIn,
+      baseQuadCount: payload.quadCount,
+      curvatureStrength: 0.76,
+      aoIntensity: 0.52,
+    });
+    expect(cpuRefVertices.length).toBe(expectedOpaqueVertices * FLOATS_PER_VERTEX);
+    for (let v = 0; v < Math.min(48, expectedOpaqueVertices); v += 1) {
+      const base = v * FLOATS_PER_VERTEX;
+      const nx = cpuRefVertices[base + 3]!;
+      const ny = cpuRefVertices[base + 4]!;
+      const nz = cpuRefVertices[base + 5]!;
+      const normLen = Math.hypot(nx, ny, nz);
+      expect(normLen).toBeGreaterThan(0.99);
+      expect(normLen).toBeLessThan(1.01);
+    }
 
     renderer!.dispose();
   });

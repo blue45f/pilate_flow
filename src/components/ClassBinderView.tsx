@@ -96,6 +96,7 @@ import {
   getSequenceDurations,
   isRestStep,
 } from '../utils/sequenceEngine';
+import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { getApparatusPrimary3DThumb } from '../utils/studio3dMotionCatalog';
 import * as teachingHistorySnapshot from '../utils/teachingHistorySnapshot';
 import { LightDismissDialog } from './LightDismissDialog';
@@ -1156,6 +1157,18 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     executeOpenCopy(sequence.id, expectedState);
   };
 
+  const prefetchHistoryLogLeadMeshes = (
+    log: ClassHistoryLog,
+    resolved: ResolvedTeachingHistoryView,
+  ) => {
+    const payload = buildHistoryRehearsalPayload(log, resolved, exercises);
+    if (payload.steps.length === 0) return;
+    prefetchSequenceLeadMeshesOffThread({
+      steps: payload.steps,
+      exercisesById: new Map(payload.exercises.map((ex) => [ex.id, ex])),
+    });
+  };
+
   const openSavedPreview = (
     sequence: SavedSequence,
     triggerEl?: HTMLButtonElement | null,
@@ -1168,6 +1181,10 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       setMessage('저장한 수업을 찾을 수 없어요. 목록에서 다시 선택해 주세요.');
       return;
     }
+    prefetchSequenceLeadMeshesOffThread({
+      steps: currentSource.steps,
+      exercisesById: exercisesMap,
+    });
     savedPreviewTriggerRef.current = triggerEl ?? null;
     setPendingDelete(null);
     setPendingOverwrite(null);
@@ -1193,6 +1210,10 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     sequence: SavedSequence,
     triggerEl?: HTMLButtonElement | null,
   ) => {
+    prefetchSequenceLeadMeshesOffThread({
+      steps: sequence.steps,
+      exercisesById: exercisesMap,
+    });
     rehearsalTriggerRef.current = triggerEl ?? null;
     setRehearsalTarget({
       sequenceTitle: sequence.title,
@@ -1211,6 +1232,10 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   ) => {
     const payload = buildHistoryRehearsalPayload(log, resolved, exercises);
     if (payload.steps.length === 0) return;
+    prefetchSequenceLeadMeshesOffThread({
+      steps: payload.steps,
+      exercisesById: new Map(payload.exercises.map((ex) => [ex.id, ex])),
+    });
     rehearsalTriggerRef.current = triggerEl ?? null;
     setRehearsalTarget({
       sequenceTitle: resolved.sequenceTitle,
@@ -1920,6 +1945,12 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       data-pf-reveal=""
                       data-pf-tilt=""
                       key={sequence.id}
+                      onPointerEnter={() =>
+                        prefetchSequenceLeadMeshesOffThread({
+                          steps: sequence.steps,
+                          exercisesById: exercisesMap,
+                        })
+                      }
                     >
                       <div
                         className="pf-binder-card-3d-strip"
@@ -2059,6 +2090,18 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           variant="ghost"
                           className="teaching-saved-preview-action"
                           aria-label={`${sequence.title} 미리보기`}
+                          onPointerEnter={() =>
+                            prefetchSequenceLeadMeshesOffThread({
+                              steps: sequence.steps,
+                              exercisesById: exercisesMap,
+                            })
+                          }
+                          onFocus={() =>
+                            prefetchSequenceLeadMeshesOffThread({
+                              steps: sequence.steps,
+                              exercisesById: exercisesMap,
+                            })
+                          }
                           onClick={(e) => openSavedPreview(sequence, e.currentTarget)}
                         >
                           <Eye size={16} /> 미리보기
@@ -2067,6 +2110,18 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           variant="ghost"
                           data-testid={`binder-saved-3d-rehearsal-btn-${sequence.id}`}
                           aria-label={`${sequence.title} 3D·음성 리허설`}
+                          onPointerEnter={() =>
+                            prefetchSequenceLeadMeshesOffThread({
+                              steps: sequence.steps,
+                              exercisesById: exercisesMap,
+                            })
+                          }
+                          onFocus={() =>
+                            prefetchSequenceLeadMeshesOffThread({
+                              steps: sequence.steps,
+                              exercisesById: exercisesMap,
+                            })
+                          }
                           onClick={(e) => openSaved3dRehearsal(sequence, e.currentTarget)}
                         >
                           <Orbit size={15} /> 3D 리허설
@@ -3087,6 +3142,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                         className="teaching-history-card"
                         data-pf-reveal=""
                         data-pf-tilt=""
+                        onPointerEnter={() => prefetchHistoryLogLeadMeshes(log, resolved)}
                       >
                         <div
                           className="pf-binder-card-3d-strip"
@@ -3185,6 +3241,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                                 variant="ghost"
                                 data-testid={`binder-history-3d-rehearsal-btn-${log.id}`}
                                 aria-label={`${resolved.sequenceTitle} 당시 3D·음성 리허설`}
+                                onPointerEnter={() => prefetchHistoryLogLeadMeshes(log, resolved)}
+                                onFocus={() => prefetchHistoryLogLeadMeshes(log, resolved)}
                                 onClick={(e) => openHistory3dRehearsal(log, resolved, e.currentTarget)}
                               >
                                 <Orbit size={15} />
@@ -3478,7 +3536,31 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       variant="ghost"
                       data-testid="binder-preview-3d-rehearsal-toggle"
                       aria-pressed={preview3dRehearsalOpen}
-                      onClick={() => setPreview3dRehearsalOpen((prev) => !prev)}
+                      onPointerEnter={() => {
+                        if (savedPreview) {
+                          prefetchSequenceLeadMeshesOffThread({
+                            steps: savedPreview.sequence.steps,
+                            exercisesById: exercisesMap,
+                          });
+                        }
+                      }}
+                      onFocus={() => {
+                        if (savedPreview) {
+                          prefetchSequenceLeadMeshesOffThread({
+                            steps: savedPreview.sequence.steps,
+                            exercisesById: exercisesMap,
+                          });
+                        }
+                      }}
+                      onClick={() => {
+                        if (savedPreview && !preview3dRehearsalOpen) {
+                          prefetchSequenceLeadMeshesOffThread({
+                            steps: savedPreview.sequence.steps,
+                            exercisesById: exercisesMap,
+                          });
+                        }
+                        setPreview3dRehearsalOpen((prev) => !prev);
+                      }}
                     >
                       <Orbit size={15} />
                       {preview3dRehearsalOpen ? '3D·음성 리허설 접기' : '3D·음성 리허설 펼치기'}
@@ -3801,6 +3883,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 <PfButton
                   variant="ghost"
                   data-testid="binder-history-modal-3d-rehearsal-btn"
+                  onPointerEnter={() => prefetchHistoryLogLeadMeshes(reopenedLog, reopenedView)}
+                  onFocus={() => prefetchHistoryLogLeadMeshes(reopenedLog, reopenedView)}
                   onClick={(e) => openHistory3dRehearsal(reopenedLog, reopenedView, e.currentTarget)}
                 >
                   <Orbit size={16} /> 당시 3D 리허설

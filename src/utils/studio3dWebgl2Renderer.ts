@@ -72,6 +72,7 @@ export interface StudioWebGLCameraParams {
 }
 
 export type StudioGpuUploadMode =
+  | 'wgsl-compute-tessellation'
   | 'zero-copy-worker-vbo'
   | 'direct-packed-quads'
   | 'welded-quads';
@@ -79,6 +80,16 @@ export type StudioGpuUploadMode =
 export interface StudioWebGLRenderParams {
   readonly quads: readonly StudioQuadFace[];
   readonly physicalLines?: readonly StudioRibbonLine[];
+  /**
+   * Compact 1x base quads (`36` floats/quad) + material metadata (`4` floats/quad)
+   * dispatched straight into `Studio3DWebGPURenderer`'s WGSL `@compute` 1:4 Phong
+   * curved tessellation pass so 4x curved vertices are generated 100% on the GPU.
+   */
+  readonly computeBaseQuadsIn?: Float32Array;
+  readonly computeBaseQuadMatIn?: Float32Array;
+  readonly computeBaseQuadCount?: number;
+  readonly computeCurvatureStrength?: number;
+  readonly computeAoIntensity?: number;
   /**
    * Zero-copy pre-assembled 16-float-stride (`64` B/vertex) hardware VBO stream
    * transferred from `atelierComputeWorker` (`gpuOpaqueVerticesOut`). Uploaded straight

@@ -40,13 +40,20 @@ import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
 } from '../components/AtelierGlbApparatusViewport';
-import { buildContactSoftShadowFloorQuad } from '../utils/atelierGlbViewportGeometry';
+import {
+  buildContactSoftShadowFloorQuad,
+  prefetchSequenceLeadMeshesOffThread,
+  resolveViewportPrefetchCacheKeyFast,
+} from '../utils/atelierGlbViewportGeometry';
 import {
   clearTessellationPrefetchCacheForTests,
   getTessellationPrefetchCacheStats,
+  hasPrefetchedTessellation,
 } from '../utils/atelierWorkerClient';
 import {
+  classifyExerciseMuscleChains,
   countSequenceSpringChanges,
+  recommendZeroSwitchChainOrUnilateralInsertion,
   recommendZeroSwitchMissingSpinalPlaneInsertion,
   summarizeSequenceSpinalAndFlowBalance,
 } from '../utils/pilatesKinesiologyIntelligence';
@@ -2269,5 +2276,346 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
       initialSteps.map((st) => st.stepId),
     );
+  });
+
+  it('prefetches lead 2 sequence step 4x curved meshes on pointer-hover in ClassBinderView and InstructorScheduleView before opening 3D rehearsal modal', async () => {
+    const exLead0 = INITIAL_EXERCISES.find((ex) => ex.apparatus === 'reformer')!;
+    const exLead1 = INITIAL_EXERCISES.find((ex) => ex.apparatus === 'cadillac')!;
+    const exTail2 = INITIAL_EXERCISES.find((ex) => ex.apparatus === 'chair')!;
+
+    const leadSteps: SequenceStep[] = [
+      {
+        stepId: 'rest-skip-0',
+        order: 1,
+        kind: 'rest',
+        exerciseId: '__rest__',
+        blockCategory: 'warmup',
+        durationMin: 1,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'lead-step-1',
+        order: 2,
+        exerciseId: exLead0.id,
+        blockCategory: exLead0.blockCategory,
+        durationMin: 15,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'lead-step-2',
+        order: 3,
+        exerciseId: exLead1.id,
+        blockCategory: exLead1.blockCategory,
+        durationMin: 17,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'tail-step-3',
+        order: 4,
+        exerciseId: exTail2.id,
+        blockCategory: exTail2.blockCategory,
+        durationMin: 17,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    const savedSeqId = 'seq-hover-prefetch-binder';
+    const prevState = usePilatesStore.getState();
+
+    usePilatesStore.setState({
+      savedSequences: [
+        {
+          id: savedSeqId,
+          title: '선행 프리페치 리포머 시퀀스',
+          subtitle: '포인터 호버 2단계 4x 곡면 프리페치 검증',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['코어'],
+          taughtCount: 0,
+          steps: leadSteps,
+          createdAt: '2026-04-20T08:00:00.000Z',
+          updatedAt: '2026-04-20T08:00:00.000Z',
+        },
+        ...prevState.savedSequences,
+      ],
+      instructorSchedule: {
+        ...prevState.instructorSchedule,
+        locations: [
+          {
+            id: 'loc-hover-1',
+            alias: '송파 아틀리에 1관',
+            equipmentIds: ['reformer', 'cadillac', 'chair', 'mat'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-hover-1',
+            title: '오전 리포머 코어 플로우',
+            participantAlias: '소그룹 4인',
+            locationId: 'loc-hover-1',
+            startDate: '2026-12-14',
+            startTime: '10:00',
+            endTime: '10:50',
+            recurrence: 'once',
+            weekdays: [],
+            linkSavedSequenceId: savedSeqId,
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    try {
+      clearTessellationPrefetchCacheForTests();
+      const { unmount: unmountBinder } = render(<ClassBinderView onOpenLogModal={() => {}} />);
+
+      const binderRehearsalBtn = await screen.findByTestId(
+        `binder-saved-3d-rehearsal-btn-${savedSeqId}`,
+      );
+      fireEvent.pointerEnter(binderRehearsalBtn);
+
+      const key0 = resolveViewportPrefetchCacheKeyFast({ exercise: exLead0, autoPlay: true });
+      const key1 = resolveViewportPrefetchCacheKeyFast({ exercise: exLead1, autoPlay: true });
+      const key2 = resolveViewportPrefetchCacheKeyFast({ exercise: exTail2, autoPlay: true });
+
+      await waitFor(() => {
+        expect(hasPrefetchedTessellation(key0)).toBe(true);
+        expect(hasPrefetchedTessellation(key1)).toBe(true);
+      });
+      // Capped strictly at lead 2 non-rest steps while skipping leading rest step
+      expect(hasPrefetchedTessellation(key2)).toBe(false);
+      expect(getTessellationPrefetchCacheStats().size).toBe(2);
+
+      unmountBinder();
+
+      // Frame-0 mount of 3D rehearsal viewport hits worker cache immediately
+      const { unmount: unmountViewport } = render(
+        <AtelierGlbApparatusViewport
+          exercise={exLead0}
+          defaultAutoPlay
+          defaultUltraQualityBoost
+          dataTestId="binder-prefetched-viewport"
+        />,
+      );
+      const vpRoot = screen.getByTestId('binder-prefetched-viewport');
+      expect(vpRoot.getAttribute('data-prefetch-cache')).toBe('worker-hit');
+      expect(vpRoot.getAttribute('data-gpu-upload-path')).toBe('zero-copy-worker-vbo');
+      unmountViewport();
+
+      // Now verify InstructorScheduleView card hover also prefetches lead 2 steps
+      clearTessellationPrefetchCacheForTests();
+      expect(getTessellationPrefetchCacheStats().size).toBe(0);
+
+      const { unmount: unmountSchedule } = render(<InstructorScheduleView today="2026-12-14" />);
+      const scheduleCard = await screen.findByLabelText('오전 리포머 코어 플로우 오전 10:00');
+      fireEvent.pointerEnter(scheduleCard);
+
+      await waitFor(() => {
+        expect(hasPrefetchedTessellation(key0)).toBe(true);
+        expect(hasPrefetchedTessellation(key1)).toBe(true);
+      });
+      expect(hasPrefetchedTessellation(key2)).toBe(false);
+      unmountSchedule();
+
+      // Direct helper idempotency check
+      clearTessellationPrefetchCacheForTests();
+      const scheduledKeys = prefetchSequenceLeadMeshesOffThread({
+        steps: leadSteps,
+        exercisesById: new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex])),
+        maxLeadSteps: 2,
+      });
+      expect(scheduledKeys).toEqual([key0, key1]);
+    } finally {
+      usePilatesStore.setState({
+        savedSequences: prevState.savedSequences,
+        instructorSchedule: prevState.instructorSchedule,
+      });
+    }
+  });
+
+  it('diagnoses skewed anterior/posterior chain or missing unilateral balance in SequenceStudioWorkbench Rust 16-shard quality bar and inserts a 1-tap zero-switch movement with single-step Undo', async () => {
+    const fullCatalog = usePilatesStore.getState().exercises;
+    const reformerAnteriorBilateral = fullCatalog.filter((ex) => {
+      if (ex.apparatus !== 'reformer') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.anterior && !c.posterior && !c.unilateral;
+    });
+    const reformerPosteriorBilateral = fullCatalog.filter((ex) => {
+      if (ex.apparatus !== 'reformer') return false;
+      const c = classifyExerciseMuscleChains(ex);
+      return c.posterior && !c.unilateral;
+    });
+    expect(reformerAnteriorBilateral.length).toBeGreaterThanOrEqual(3);
+    expect(reformerPosteriorBilateral.length).toBeGreaterThanOrEqual(2);
+
+    const warmEx =
+      reformerAnteriorBilateral.find((ex) => ex.blockCategory === 'warmup') ??
+      reformerAnteriorBilateral[0]!;
+    const mainA = reformerAnteriorBilateral[1] ?? reformerAnteriorBilateral[0]!;
+    const mainB = reformerAnteriorBilateral[2] ?? reformerAnteriorBilateral[0]!;
+    const coolEx =
+      reformerAnteriorBilateral.find((ex) => ex.blockCategory === 'cooldown') ??
+      reformerAnteriorBilateral.at(-1)!;
+
+    const skewedSteps: SequenceStep[] = [
+      {
+        stepId: 'chain-warm',
+        order: 1,
+        exerciseId: warmEx.id,
+        blockCategory: warmEx.blockCategory,
+        durationMin: 8,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'chain-main-1',
+        order: 2,
+        exerciseId: mainA.id,
+        blockCategory: mainA.blockCategory,
+        durationMin: 14,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'chain-main-2',
+        order: 3,
+        exerciseId: mainB.id,
+        blockCategory: mainB.blockCategory,
+        durationMin: 14,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'chain-cool',
+        order: 4,
+        exerciseId: coolEx.id,
+        blockCategory: coolEx.blockCategory,
+        durationMin: 8,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    const fullMap = new Map(fullCatalog.map((ex) => [ex.id, ex]));
+    const beforeSummary = summarizeSequenceSpinalAndFlowBalance(skewedSteps, fullMap);
+    expect(beforeSummary.chainImbalanceKind).toBe('needs-posterior');
+    expect(beforeSummary.posteriorChainCount).toBe(0);
+
+    const beforeSpringChanges = countSequenceSpringChanges(skewedSteps, fullMap);
+    const rec = recommendZeroSwitchChainOrUnilateralInsertion({
+      steps: skewedSteps,
+      exercisesById: fullMap,
+      candidatePool: fullCatalog,
+    });
+    expect(rec).not.toBeNull();
+    expect(rec!.imbalanceKind).toBe('needs-posterior');
+    expect(rec!.afterSpringChanges - rec!.beforeSpringChanges).toBeLessThanOrEqual(0);
+    expect(rec!.afterSpringChanges).toBeLessThanOrEqual(beforeSpringChanges);
+
+    // Also verify unilateral imbalance recommender equips sideMode: 'left-then-right'
+    const bilateralOnlySteps: SequenceStep[] = [
+      {
+        stepId: 'bi-1',
+        order: 1,
+        exerciseId: reformerAnteriorBilateral[0]!.id,
+        blockCategory: reformerAnteriorBilateral[0]!.blockCategory,
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'bi-2',
+        order: 2,
+        exerciseId: reformerPosteriorBilateral[0]!.id,
+        blockCategory: reformerPosteriorBilateral[0]!.blockCategory,
+        durationMin: 12,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'bi-3',
+        order: 3,
+        exerciseId: reformerAnteriorBilateral[1]!.id,
+        blockCategory: reformerAnteriorBilateral[1]!.blockCategory,
+        durationMin: 12,
+        selectedLayer: 'standard',
+      },
+      {
+        stepId: 'bi-4',
+        order: 4,
+        exerciseId: reformerPosteriorBilateral[1]!.id,
+        blockCategory: reformerPosteriorBilateral[1]!.blockCategory,
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+    ];
+    const uniSummary = summarizeSequenceSpinalAndFlowBalance(bilateralOnlySteps, fullMap);
+    expect(uniSummary.chainImbalanceKind).toBe('needs-unilateral');
+    const uniRec = recommendZeroSwitchChainOrUnilateralInsertion({
+      steps: bilateralOnlySteps,
+      exercisesById: fullMap,
+      candidatePool: fullCatalog,
+    });
+    expect(uniRec).not.toBeNull();
+    expect(uniRec!.imbalanceKind).toBe('needs-unilateral');
+    expect(uniRec!.afterSpringChanges - uniRec!.beforeSpringChanges).toBeLessThanOrEqual(0);
+    const insertedUniStep = uniRec!.afterSteps.find((s) => s.stepId === uniRec!.insertedStepId);
+    expect(insertedUniStep?.sideMode).toBe('left-then-right');
+
+    const prevActiveSteps = usePilatesStore.getState().activeSteps;
+    const prevUndoStack = usePilatesStore.getState().undoStack;
+    usePilatesStore.setState({
+      activeSteps: skewedSteps,
+      ownedEquipment: ['reformer', 'mat'],
+      undoStack: [],
+      redoStack: [],
+    });
+
+    try {
+      render(
+        <SequenceStudioWorkbench
+          onOpenYouTubePreview={() => {}}
+          onOpenClipper={() => {}}
+          onOpenLogModal={() => {}}
+          onOpenInventory={() => {}}
+          onStartClass={() => {}}
+        />,
+      );
+
+      const chainPill = await screen.findByTestId('workbench-rust-grid-chain-pill');
+      expect(chainPill.getAttribute('data-chain-imbalance')).toBe('needs-posterior');
+
+      const fillChainBtn = await screen.findByTestId('workbench-rust-grid-fill-chain-btn');
+      expect(fillChainBtn.getAttribute('data-imbalance-kind')).toBe('needs-posterior');
+      expect(fillChainBtn).toHaveTextContent('1탭 보완');
+      expect(fillChainBtn).toHaveTextContent('전환 +0');
+      expect(Number(fillChainBtn.getAttribute('data-spring-delta'))).toBeLessThanOrEqual(0);
+
+      act(() => {
+        fireEvent.click(fillChainBtn);
+      });
+
+      const afterSteps = usePilatesStore.getState().activeSteps;
+      expect(afterSteps.length).toBe(skewedSteps.length + 1);
+      expect(afterSteps[0]?.stepId).toBe('chain-warm');
+      expect(afterSteps.at(-1)?.stepId).toBe('chain-cool');
+      expect(countSequenceSpringChanges(afterSteps, fullMap)).toBeLessThanOrEqual(
+        beforeSpringChanges,
+      );
+
+      const afterSummary = summarizeSequenceSpinalAndFlowBalance(afterSteps, fullMap);
+      expect(afterSummary.posteriorChainCount).toBeGreaterThan(beforeSummary.posteriorChainCount);
+
+      // Single Undo restores original 4-step sequence cleanly
+      act(() => {
+        fireEvent.click(screen.getByRole('button', { name: '마지막 편집 되돌리기' }));
+      });
+      expect(usePilatesStore.getState().activeSteps.map((st) => st.stepId)).toEqual(
+        skewedSteps.map((st) => st.stepId),
+      );
+    } finally {
+      usePilatesStore.setState({
+        activeSteps: prevActiveSteps,
+        undoStack: prevUndoStack,
+      });
+    }
   });
 });

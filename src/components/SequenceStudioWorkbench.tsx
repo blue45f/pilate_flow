@@ -127,6 +127,7 @@ import {
   copyDraftRoutineTagsToSavedSequence,
 } from '../utils/studioRoutineTags';
 import {
+  recommendZeroSwitchChainOrUnilateralInsertion,
   recommendZeroSwitchMissingSpinalPlaneInsertion,
   summarizeSequenceSpinalAndFlowBalance,
 } from '../utils/pilatesKinesiologyIntelligence';
@@ -1118,6 +1119,27 @@ export function SequenceStudioWorkbench(props: Props) {
           candidatePool: unifiedExercisePool,
           isEligible: eligible,
         }));
+  const excludedForChain = missingPlaneRecommendation
+    ? new Set<string>([missingPlaneRecommendation.exercise.id])
+    : undefined;
+  const chainBalanceRecommendation =
+    spinalBalanceSummary.totalExerciseCount < 3 ||
+    spinalBalanceSummary.chainImbalanceKind === 'balanced'
+      ? null
+      : (recommendZeroSwitchChainOrUnilateralInsertion({
+          steps: s.activeSteps,
+          exercisesById: byId,
+          candidatePool: s.exercises,
+          isEligible: eligible,
+          excludeExerciseIds: excludedForChain,
+        }) ??
+        recommendZeroSwitchChainOrUnilateralInsertion({
+          steps: s.activeSteps,
+          exercisesById: byId,
+          candidatePool: unifiedExercisePool,
+          isEligible: eligible,
+          excludeExerciseIds: excludedForChain,
+        }));
   const nonRestGridSteps = s.activeSteps.filter((st) => !isRestStep(st));
   const rustGridPayload =
     nonRestGridSteps.length === 0
@@ -1989,6 +2011,23 @@ export function SequenceStudioWorkbench(props: Props) {
               스프링 하모닉 매끄러움 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}
             </span>
             <span
+              data-testid="workbench-rust-grid-chain-pill"
+              data-chain-imbalance={spinalBalanceSummary.chainImbalanceKind}
+              style={{
+                padding: '4px 9px',
+                borderRadius: '8px',
+                background:
+                  spinalBalanceSummary.chainImbalanceKind === 'balanced' ? '#EEF3ED' : '#FDF7F4',
+                color:
+                  spinalBalanceSummary.chainImbalanceKind === 'balanced' ? '#1E4636' : '#9C4A32',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              전·후면 {spinalBalanceSummary.anteriorChainCount}:{spinalBalanceSummary.posteriorChainCount} · 편측{' '}
+              {spinalBalanceSummary.unilateralStepCount}
+            </span>
+            <span
               data-testid="workbench-rust-grid-cache-pill"
               style={{
                 padding: '3px 8px',
@@ -2007,6 +2046,58 @@ export function SequenceStudioWorkbench(props: Props) {
             </span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {chainBalanceRecommendation && (
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid="workbench-rust-grid-fill-chain-btn"
+                data-imbalance-kind={chainBalanceRecommendation.imbalanceKind}
+                data-recommended-exercise-id={chainBalanceRecommendation.exercise.id}
+                data-insert-index={String(chainBalanceRecommendation.insertIndex)}
+                data-spring-delta={String(
+                  chainBalanceRecommendation.afterSpringChanges -
+                    chainBalanceRecommendation.beforeSpringChanges,
+                )}
+                style={{
+                  minHeight: '36px',
+                  padding: '5px 11px',
+                  fontSize: '0.8125rem',
+                  borderColor: 'rgba(30, 70, 54, 0.34)',
+                  background: '#EEF3ED',
+                  color: '#1E4636',
+                  fontWeight: 600,
+                }}
+                onClick={() => {
+                  ensureWorldExercisesInStore([chainBalanceRecommendation.exercise]);
+                  const current = usePilatesStore.getState();
+                  usePilatesStore.setState({
+                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                    redoStack: [],
+                    activeSteps: chainBalanceRecommendation.afterSteps,
+                    generationError: null,
+                    saveFeedback: null,
+                  });
+                  setRecentAddition({
+                    sequenceId: current.activeSequenceId,
+                    stepId: chainBalanceRecommendation.insertedStepId,
+                  });
+                  setMobilePane('plan');
+                  const savedDelta =
+                    chainBalanceRecommendation.beforeSpringChanges -
+                    chainBalanceRecommendation.afterSpringChanges;
+                  setNotice(
+                    `${chainBalanceRecommendation.focusLabelKo} 균형을 보완하는 ‘${chainBalanceRecommendation.exercise.nameKo}’(${chainBalanceRecommendation.matchedSpringLabelKo}) 동작을 ${chainBalanceRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
+                  );
+                }}
+              >
+                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
+                <span>
+                  {chainBalanceRecommendation.focusLabelKo} 1탭 보완 ·{' '}
+                  {chainBalanceRecommendation.exercise.nameKo} (
+                  {chainBalanceRecommendation.matchedSpringLabelKo} · 전환 +0)
+                </span>
+              </button>
+            )}
             {missingPlaneRecommendation && (
               <button
                 type="button"

@@ -100,6 +100,43 @@ const PLANE_LABEL_KO: Readonly<Record<SpinalPlane, string>> = {
   rotation: '회전',
 };
 
+const POSTERIOR_MUSCLE_RE = /둔근|햄스트링|기립근|능형근|승모근|광배근|후면|등|삼두|비복근/i;
+const ANTERIOR_MUSCLE_RE = /복직근|복횡근|복사근|장요근|대퇴사두|전면|복부|코어|대흉근|전거근/i;
+
+export type SequenceChainImbalanceKind =
+  | 'balanced'
+  | 'needs-posterior'
+  | 'needs-anterior'
+  | 'needs-unilateral';
+
+export function classifyExerciseMuscleChains(exercise: PilatesExercise): {
+  readonly anterior: boolean;
+  readonly posterior: boolean;
+  readonly unilateral: boolean;
+} {
+  const posteriorByRole =
+    exercise.blockCategory === 'extension' ||
+    exercise.blockCategory === 'bridging' ||
+    exercise.spinalPlanes.includes('extension') ||
+    exercise.bodyPosition === 'prone';
+  const anteriorByRole =
+    exercise.blockCategory === 'core' ||
+    exercise.blockCategory === 'plank' ||
+    exercise.spinalPlanes.includes('flexion');
+
+  const posteriorByMuscle = exercise.targetMuscles.some((m) => POSTERIOR_MUSCLE_RE.test(m));
+  const anteriorByMuscle = exercise.targetMuscles.some((m) => ANTERIOR_MUSCLE_RE.test(m));
+
+  const posterior = posteriorByRole || (!anteriorByRole && posteriorByMuscle);
+  const anterior = anteriorByRole || (!posteriorByRole && anteriorByMuscle);
+
+  return {
+    anterior,
+    posterior,
+    unilateral: Boolean(exercise.isUnilateral),
+  };
+}
+
 /**
  * Synthesizes Muscle & Motion-inspired 3-role kinesiology intelligence
  * (Prime Movers / Deep Stabilizers / Common Compensation Fault + Tactile Fix)
@@ -139,10 +176,14 @@ export function analyzeExerciseKinesiology(exercise: PilatesExercise): ExerciseK
 export interface SequenceSpinalBalanceSummary {
   readonly planeCounts: Readonly<Record<SpinalPlane, number>>;
   readonly coveredPlanesCount: number;
+  readonly anteriorChainCount: number;
+  readonly posteriorChainCount: number;
   readonly unilateralStepCount: number;
   readonly totalExerciseCount: number;
   readonly springChangeCount: number;
   readonly missingPlaneHintKo: string | null;
+  readonly chainImbalanceKind: SequenceChainImbalanceKind;
+  readonly chainImbalanceHintKo: string | null;
 }
 
 export function countSequenceSpringChanges(
@@ -177,6 +218,8 @@ export function summarizeSequenceSpinalAndFlowBalance(
     lateral: 0,
     rotation: 0,
   };
+  let anteriorChainCount = 0;
+  let posteriorChainCount = 0;
   let unilateralStepCount = 0;
   let totalExerciseCount = 0;
   let springChangeCount = 0;
@@ -187,6 +230,9 @@ export function summarizeSequenceSpinalAndFlowBalance(
     const ex = exercisesById.get(step.exerciseId);
     if (!ex) continue;
     totalExerciseCount += 1;
+    const chains = classifyExerciseMuscleChains(ex);
+    if (chains.anterior) anteriorChainCount += 1;
+    if (chains.posterior) posteriorChainCount += 1;
     if (ex.isUnilateral || (step.sideMode && step.sideMode !== 'together')) {
       unilateralStepCount += 1;
     }
@@ -216,14 +262,87 @@ export function summarizeSequenceSpinalAndFlowBalance(
     }
   }
 
+  let chainImbalanceKind: SequenceChainImbalanceKind = 'balanced';
+  let chainImbalanceHintKo: string | null = null;
+  if (totalExerciseCount >= 3) {
+    if (
+      anteriorChainCount >= posteriorChainCount + 2 ||
+      (anteriorChainCount >= 2 && posteriorChainCount === 0)
+    ) {
+      chainImbalanceKind = 'needs-posterior';
+      chainImbalanceHintKo = '전면 체인 비중이 높아요 · 후면 사슬(둔근·등 신전) 보완을 권장해요';
+    } else if (
+      posteriorChainCount >= anteriorChainCount + 2 ||
+      (posteriorChainCount >= 2 && anteriorChainCount === 0)
+    ) {
+      chainImbalanceKind = 'needs-anterior';
+      chainImbalanceHintKo = '후면 체인 비중이 높아요 · 전면 코어 안정화 보완을 권장해요';
+    } else if (unilateralStepCount === 0) {
+      chainImbalanceKind = 'needs-unilateral';
+      chainImbalanceHintKo = '양측 대칭 위주예요 · 좌우 편측 안정화 동작 1개 보완을 권장해요';
+    }
+  }
+
   return {
     planeCounts,
     coveredPlanesCount,
+    anteriorChainCount,
+    posteriorChainCount,
     unilateralStepCount,
     totalExerciseCount,
     springChangeCount,
     missingPlaneHintKo,
+    chainImbalanceKind,
+    chainImbalanceHintKo,
   };
+}
+
+interface SlotAnchor {
+  readonly pos: number;
+  readonly prevSpring: string;
+  readonly nextSpring: string;
+  readonly prevApparatus: string | null;
+  readonly isInsideMain: boolean;
+}
+
+function buildMainSectionSlotAnchors(
+  steps: readonly SequenceStep[],
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): SlotAnchor[] {
+  const minPos = steps.length >= 1 ? 1 : 0;
+  const lastStep = steps[steps.length - 1];
+  const hasTrailingCooldown = Boolean(
+    lastStep &&
+      !isRestStep(lastStep) &&
+      (lastStep.blockCategory === 'cooldown' || lastStep.classSection === 'cooldown'),
+  );
+
+  const slotAnchors: SlotAnchor[] = [];
+  for (let pos = minPos; pos <= steps.length; pos += 1) {
+    let prevSpring = '';
+    let prevApparatus: string | null = null;
+    for (let i = pos - 1; i >= 0; i -= 1) {
+      const st = steps[i]!;
+      if (isRestStep(st)) continue;
+      const ex = exercisesById.get(st.exerciseId);
+      if (!ex) continue;
+      prevSpring = (st.customSpringOverride ?? ex.springs ?? '').trim();
+      prevApparatus = ex.apparatus;
+      break;
+    }
+    let nextSpring = '';
+    for (let i = pos; i < steps.length; i += 1) {
+      const st = steps[i]!;
+      if (isRestStep(st)) continue;
+      const ex = exercisesById.get(st.exerciseId);
+      if (!ex) continue;
+      nextSpring = (st.customSpringOverride ?? ex.springs ?? '').trim();
+      break;
+    }
+    const isInsideMain = hasTrailingCooldown ? pos < steps.length : pos >= minPos;
+    slotAnchors.push({ pos, prevSpring, nextSpring, prevApparatus, isInsideMain });
+  }
+  return slotAnchors;
 }
 
 export interface ZeroSwitchMissingPlaneRecommendation {
@@ -291,48 +410,7 @@ export function recommendZeroSwitchMissingSpinalPlaneInsertion(params: {
     : coveringCandidates;
   const searchPool = eligibleCovering.length > 0 ? eligibleCovering : coveringCandidates;
 
-  // Valid insertion slots: preserve locked index 0 warm-up and prefer main section before trailing cooldown
-  const minPos = steps.length >= 1 ? 1 : 0;
-  const lastStep = steps[steps.length - 1];
-  const hasTrailingCooldown = Boolean(
-    lastStep &&
-      !isRestStep(lastStep) &&
-      (lastStep.blockCategory === 'cooldown' || lastStep.classSection === 'cooldown'),
-  );
-
-  // Precompute nearest non-rest neighbor springs for every insertion slot `pos` in `minPos .. steps.length`
-  const slotAnchors: Array<{
-    readonly pos: number;
-    readonly prevSpring: string;
-    readonly nextSpring: string;
-    readonly prevApparatus: string | null;
-    readonly isInsideMain: boolean;
-  }> = [];
-
-  for (let pos = minPos; pos <= steps.length; pos += 1) {
-    let prevSpring = '';
-    let prevApparatus: string | null = null;
-    for (let i = pos - 1; i >= 0; i -= 1) {
-      const st = steps[i]!;
-      if (isRestStep(st)) continue;
-      const ex = exercisesById.get(st.exerciseId);
-      if (!ex) continue;
-      prevSpring = (st.customSpringOverride ?? ex.springs ?? '').trim();
-      prevApparatus = ex.apparatus;
-      break;
-    }
-    let nextSpring = '';
-    for (let i = pos; i < steps.length; i += 1) {
-      const st = steps[i]!;
-      if (isRestStep(st)) continue;
-      const ex = exercisesById.get(st.exerciseId);
-      if (!ex) continue;
-      nextSpring = (st.customSpringOverride ?? ex.springs ?? '').trim();
-      break;
-    }
-    const isInsideMain = hasTrailingCooldown ? pos < steps.length : pos >= minPos;
-    slotAnchors.push({ pos, prevSpring, nextSpring, prevApparatus, isInsideMain });
-  }
+  const slotAnchors = buildMainSectionSlotAnchors(steps, exercisesById);
 
   const evalMap = new Map<string, PilatesExercise>(exercisesById);
   let bestChoice: {
@@ -458,6 +536,235 @@ export function recommendZeroSwitchMissingSpinalPlaneInsertion(params: {
     coveredMissingPlanesLabelKo: bestChoice.coveredMissing
       .map((p) => PLANE_LABEL_KO[p])
       .join('·'),
+    insertIndex: bestChoice.pos,
+    matchedSpringLabelKo,
+    ...(bestChoice.customSpringOverride
+      ? { customSpringOverride: bestChoice.customSpringOverride }
+      : {}),
+    beforeSpringChanges,
+    afterSpringChanges: bestChoice.afterSpringChanges,
+    insertedStepId,
+    afterSteps,
+  };
+}
+
+export interface ZeroSwitchChainBalanceRecommendation {
+  readonly exercise: PilatesExercise;
+  readonly imbalanceKind: Exclude<SequenceChainImbalanceKind, 'balanced'>;
+  readonly focusLabelKo: string;
+  readonly ratioSummaryKo: string;
+  readonly insertIndex: number;
+  readonly matchedSpringLabelKo: string;
+  readonly customSpringOverride?: string;
+  readonly beforeSpringChanges: number;
+  readonly afterSpringChanges: number;
+  readonly insertedStepId: string;
+  readonly afterSteps: SequenceStep[];
+}
+
+/**
+ * Recommends a single 1-tap movement insertion that balances skewed Anterior vs. Posterior
+ * muscle-chain volume (`needs-posterior` / `needs-anterior`) or fills missing unilateral
+ * Left/Right stabilizer work (`needs-unilateral`) with strictly zero extra spring switches
+ * (`afterSpringChanges <= beforeSpringChanges`).
+ */
+export function recommendZeroSwitchChainOrUnilateralInsertion(params: {
+  readonly steps: readonly SequenceStep[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly candidatePool: readonly PilatesExercise[];
+  readonly isEligible?: (exercise: PilatesExercise) => boolean;
+  readonly excludeExerciseIds?: ReadonlySet<string>;
+}): ZeroSwitchChainBalanceRecommendation | null {
+  const { steps, exercisesById, candidatePool, isEligible, excludeExerciseIds } = params;
+  const summary = summarizeSequenceSpinalAndFlowBalance(steps, exercisesById);
+  if (summary.totalExerciseCount < 3 || summary.chainImbalanceKind === 'balanced') {
+    return null;
+  }
+
+  const imbalanceKind = summary.chainImbalanceKind;
+  const includedIds = new Set<string>(steps.map((st) => st.exerciseId));
+  if (excludeExerciseIds) {
+    for (const id of excludeExerciseIds) includedIds.add(id);
+  }
+  const beforeSpringChanges = summary.springChangeCount;
+
+  const activeApparatusSet = new Set<string>();
+  for (const st of steps) {
+    if (isRestStep(st)) continue;
+    const ex = exercisesById.get(st.exerciseId);
+    if (ex) activeApparatusSet.add(ex.apparatus);
+  }
+  const singleApparatus =
+    activeApparatusSet.size === 1 ? [...activeApparatusSet][0]! : null;
+
+  const matchesBalanceTarget = (ex: PilatesExercise): boolean => {
+    const chains = classifyExerciseMuscleChains(ex);
+    if (imbalanceKind === 'needs-posterior') {
+      return chains.posterior;
+    }
+    if (imbalanceKind === 'needs-anterior') {
+      return chains.anterior;
+    }
+    return chains.unilateral;
+  };
+
+  const targetCandidates = candidatePool.filter(
+    (ex) =>
+      !includedIds.has(ex.id) &&
+      (!singleApparatus || ex.apparatus === singleApparatus) &&
+      matchesBalanceTarget(ex),
+  );
+  if (targetCandidates.length === 0) return null;
+
+  const eligibleTargets = isEligible
+    ? targetCandidates.filter((ex) => isEligible(ex))
+    : targetCandidates;
+  const searchPool = eligibleTargets.length > 0 ? eligibleTargets : targetCandidates;
+  const slotAnchors = buildMainSectionSlotAnchors(steps, exercisesById);
+  const evalMap = new Map<string, PilatesExercise>(exercisesById);
+
+  let bestChoice: {
+    readonly exercise: PilatesExercise;
+    readonly pos: number;
+    readonly customSpringOverride?: string;
+    readonly afterSpringChanges: number;
+    readonly score: number;
+  } | null = null;
+
+  const cappedPool = searchPool.slice(0, 320);
+
+  for (const cand of cappedPool) {
+    evalMap.set(cand.id, cand);
+    const chains = classifyExerciseMuscleChains(cand);
+    const candSpring = (cand.springs ?? '').trim();
+    const isNaturalEligible = isEligible ? isEligible(cand) : true;
+    const pureTargetBonus =
+      imbalanceKind === 'needs-posterior'
+        ? (chains.posterior && !chains.anterior ? 95 : 40) +
+          (chains.unilateral && summary.unilateralStepCount === 0 ? 35 : 0)
+        : imbalanceKind === 'needs-anterior'
+          ? (chains.anterior && !chains.posterior ? 95 : 40) +
+            (chains.unilateral && summary.unilateralStepCount === 0 ? 35 : 0)
+          : (chains.unilateral ? 100 : 0) +
+            (cand.spinalPlanes.includes('lateral') || cand.spinalPlanes.includes('rotation')
+              ? 30
+              : 0);
+
+    for (const slot of slotAnchors) {
+      const matchesNeighborNaturally =
+        !candSpring ||
+        (slot.prevSpring !== '' && candSpring === slot.prevSpring) ||
+        (slot.nextSpring !== '' && candSpring === slot.nextSpring);
+
+      const candidateOverrides: Array<string | undefined> = matchesNeighborNaturally
+        ? [undefined]
+        : slot.prevSpring &&
+            slot.prevSpring !== 'Bodyweight' &&
+            cand.apparatus !== 'mat' &&
+            cand.apparatus !== 'barrel' &&
+            (!slot.prevApparatus || slot.prevApparatus === cand.apparatus)
+          ? [slot.prevSpring]
+          : [];
+
+      for (const override of candidateOverrides) {
+        const probeStep: SequenceStep = {
+          stepId: '__probe_chain_balance__',
+          order: slot.pos + 1,
+          exerciseId: cand.id,
+          blockCategory:
+            cand.blockCategory === 'warmup' || cand.blockCategory === 'cooldown'
+              ? 'core'
+              : cand.blockCategory,
+          classSection: 'main',
+          durationMin: cand.defaultDurationMin || 4,
+          selectedLayer: 'standard',
+          ...(cand.isUnilateral ? { sideMode: 'left-then-right' as const } : {}),
+          ...(override ? { customSpringOverride: override } : {}),
+        };
+        const simulated = [
+          ...steps.slice(0, slot.pos),
+          probeStep,
+          ...steps.slice(slot.pos),
+        ];
+        const afterChanges = countSequenceSpringChanges(simulated, evalMap);
+        if (afterChanges > beforeSpringChanges) continue;
+
+        const score =
+          (beforeSpringChanges - afterChanges) * 500 +
+          pureTargetBonus +
+          (override === undefined ? 80 : 0) +
+          (slot.isInsideMain ? 45 : 0) +
+          (isNaturalEligible ? 30 : 0) +
+          (cand.favoriteTag !== 'none' ? 12 : 0) +
+          (cand.blockCategory !== 'warmup' && cand.blockCategory !== 'cooldown' ? 10 : 0);
+
+        if (!bestChoice || score > bestChoice.score) {
+          bestChoice = {
+            exercise: cand,
+            pos: slot.pos,
+            customSpringOverride: override,
+            afterSpringChanges: afterChanges,
+            score,
+          };
+        }
+      }
+    }
+  }
+
+  if (!bestChoice) return null;
+
+  const insertedStepId = `chain-fill-${bestChoice.exercise.id}-${steps.length + 1}`;
+  const insertedStep: SequenceStep = {
+    stepId: insertedStepId,
+    order: bestChoice.pos + 1,
+    exerciseId: bestChoice.exercise.id,
+    blockCategory:
+      bestChoice.exercise.blockCategory === 'warmup' ||
+      bestChoice.exercise.blockCategory === 'cooldown'
+        ? 'core'
+        : bestChoice.exercise.blockCategory,
+    classSection: 'main',
+    durationMin: bestChoice.exercise.defaultDurationMin || 4,
+    selectedLayer: 'standard',
+    ...(bestChoice.exercise.isUnilateral ? { sideMode: 'left-then-right' as const } : {}),
+    ...(bestChoice.customSpringOverride
+      ? { customSpringOverride: bestChoice.customSpringOverride }
+      : {}),
+  };
+
+  const afterSteps = [
+    ...steps.slice(0, bestChoice.pos),
+    insertedStep,
+    ...steps.slice(bestChoice.pos),
+  ].map((st, idx) => ({ ...st, order: idx + 1 }));
+
+  const effectiveSpringRaw = (
+    bestChoice.customSpringOverride ??
+    bestChoice.exercise.springs ??
+    ''
+  ).trim();
+  const matchedSpringLabelKo =
+    !effectiveSpringRaw || effectiveSpringRaw === 'Bodyweight'
+      ? '맨몸'
+      : effectiveSpringRaw;
+
+  const focusLabelKo =
+    imbalanceKind === 'needs-posterior'
+      ? '후면 체인'
+      : imbalanceKind === 'needs-anterior'
+        ? '전면 코어'
+        : '좌우 편측';
+
+  const ratioSummaryKo =
+    imbalanceKind === 'needs-unilateral'
+      ? `양측 ${summary.totalExerciseCount} · 편측 0`
+      : `전면 ${summary.anteriorChainCount} : 후면 ${summary.posteriorChainCount}`;
+
+  return {
+    exercise: bestChoice.exercise,
+    imbalanceKind,
+    focusLabelKo,
+    ratioSummaryKo,
     insertIndex: bestChoice.pos,
     matchedSpringLabelKo,
     ...(bestChoice.customSpringOverride

@@ -16,6 +16,7 @@ export interface SequenceGlbRehearsalDialogProps {
   readonly reformerBrand: ReformerBrand;
   readonly targetMinutes: number;
   readonly defaultVoiceEnabled?: boolean;
+  readonly defaultUltraQualityBoost?: boolean;
   readonly customGlbAsset?: ApparatusDynamicAsset | null;
   readonly threeRuntime?: MinimalThreeRuntime | null;
   readonly speechBridge?: RehearsalSpeechBridge | null;
@@ -34,6 +35,7 @@ export const SequenceGlbRehearsalDialog: React.FC<SequenceGlbRehearsalDialogProp
   reformerBrand,
   targetMinutes,
   defaultVoiceEnabled = true,
+  defaultUltraQualityBoost = false,
   customGlbAsset,
   threeRuntime,
   speechBridge,
@@ -68,6 +70,7 @@ export const SequenceGlbRehearsalDialog: React.FC<SequenceGlbRehearsalDialogProp
           reformerBrand={reformerBrand}
           targetMinutes={targetMinutes}
           defaultVoiceEnabled={defaultVoiceEnabled}
+          defaultUltraQualityBoost={defaultUltraQualityBoost}
           customGlbAsset={customGlbAsset}
           threeRuntime={threeRuntime}
           speechBridge={speechBridge}

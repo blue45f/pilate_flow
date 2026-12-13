@@ -110,6 +110,10 @@ export function getCachedPrefetchedTessellation(
   return found;
 }
 
+export function hasPrefetchedTessellation(cacheKey: string): boolean {
+  return prefetchLruMap.has(cacheKey) || inflightPrefetchMap.has(cacheKey);
+}
+
 export function getTessellationPrefetchCacheStats(): TessellationPrefetchCacheStats {
   return {
     size: prefetchLruMap.size,

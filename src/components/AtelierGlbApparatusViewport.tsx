@@ -505,6 +505,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     onUltraQualityBoostChange?.(next);
   }, [onUltraQualityBoostChange, ultraQualityBoost]);
   const [gpuBackendTier, setGpuBackendTier] = useState<'webgpu' | 'webgl2' | 'canvas2d'>('webgl2');
+  const [webgpuHasCompute, setWebgpuHasCompute] = useState<boolean>(false);
   const [loadedGlb, setLoadedGlb] = useState<ApparatusDynamicAsset | null>(
     () => customGlbAsset ?? getCachedAtelierApparatusSuiteGlb(),
   );
@@ -717,6 +718,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           if (!cancelled) {
             gpuRendererRef.current?.dispose();
             gpuRendererRef.current = null;
+            setWebgpuHasCompute(false);
             setGpuBackendTier('webgl2');
           }
         },
@@ -728,6 +730,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         if (webgpu && webgpu.isAvailable()) {
           gpuRendererRef.current?.dispose();
           gpuRendererRef.current = webgpu;
+          setWebgpuHasCompute(webgpu.hasComputeTessellation());
           setGpuBackendTier('webgpu');
         }
       });
@@ -842,7 +845,29 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         packedTessellatedQuads: undefined,
         packedTessellatedQuadCount: 0,
         packedSourceQuadMeta: undefined,
+        computeBaseQuadsIn: undefined,
+        computeBaseQuadMatIn: undefined,
+        computeBaseQuadCount: 0,
       };
+    }
+    if (gpuBackendTier === 'webgpu' && webgpuHasCompute) {
+      const opaqueBaseQuads = quads.filter((q) => q.alpha >= 0.995);
+      if (opaqueBaseQuads.length > 0) {
+        return {
+          cacheSource: 'gpu-compute' as const,
+          uploadPath: 'wgsl-compute-tessellation' as const,
+          tessellatedQuadCount: opaqueBaseQuads.length * 4,
+          prepackedOpaqueVertices: undefined,
+          prepackedOpaqueVertexCount: 0,
+          prepackedOpaqueTriangles: 0,
+          packedTessellatedQuads: undefined,
+          packedTessellatedQuadCount: 0,
+          packedSourceQuadMeta: undefined,
+          computeBaseQuadsIn: packQuadsForSimdTessellation(opaqueBaseQuads),
+          computeBaseQuadMatIn: packQuadMaterialMetaForSimd(opaqueBaseQuads),
+          computeBaseQuadCount: opaqueBaseQuads.length,
+        };
+      }
     }
     const prefetched = getCachedPrefetchedTessellation(meshCacheKey);
     if (prefetched && prefetched.outQuadCount === quads.length * 4) {
@@ -857,6 +882,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
           packedTessellatedQuads: prefetched.packedQuadsOut,
           packedTessellatedQuadCount: prefetched.outQuadCount,
           packedSourceQuadMeta: undefined,
+          computeBaseQuadsIn: undefined,
+          computeBaseQuadMatIn: undefined,
+          computeBaseQuadCount: 0,
         };
       }
       return {
@@ -869,6 +897,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         packedTessellatedQuads: prefetched.packedQuadsOut,
         packedTessellatedQuadCount: prefetched.outQuadCount,
         packedSourceQuadMeta: packQuadMaterialMetaForSimd(quads),
+        computeBaseQuadsIn: undefined,
+        computeBaseQuadMatIn: undefined,
+        computeBaseQuadCount: 0,
       };
     }
     const packedIn = packQuadsForSimdTessellation(quads);
@@ -898,6 +929,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         packedTessellatedQuads: undefined,
         packedTessellatedQuadCount: 0,
         packedSourceQuadMeta: undefined,
+        computeBaseQuadsIn: undefined,
+        computeBaseQuadMatIn: undefined,
+        computeBaseQuadCount: 0,
       };
     }
     return {
@@ -910,8 +944,11 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       packedTessellatedQuads: packedQuadsOut,
       packedTessellatedQuadCount: outQuadCount,
       packedSourceQuadMeta: quadMatIn,
+      computeBaseQuadsIn: undefined,
+      computeBaseQuadMatIn: undefined,
+      computeBaseQuadCount: 0,
     };
-  }, [meshCacheKey, quads, ultraQualityBoost]);
+  }, [gpuBackendTier, meshCacheKey, quads, ultraQualityBoost, webgpuHasCompute]);
 
   const gpuAuxQuads = useMemo(() => {
     if (tessellatedMeshState.uploadPath === 'standard-quads') {
@@ -1082,6 +1119,11 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     if (gpuRendererRef.current && gpuRendererRef.current.isAvailable()) {
       const res = gpuRendererRef.current.render({
         quads: gpuAuxQuads,
+        computeBaseQuadsIn: tessellatedMeshState.computeBaseQuadsIn,
+        computeBaseQuadMatIn: tessellatedMeshState.computeBaseQuadMatIn,
+        computeBaseQuadCount: tessellatedMeshState.computeBaseQuadCount,
+        computeCurvatureStrength: 0.76,
+        computeAoIntensity: 0.52,
         prepackedOpaqueVertices: tessellatedMeshState.prepackedOpaqueVertices,
         prepackedOpaqueVertexCount: tessellatedMeshState.prepackedOpaqueVertexCount,
         prepackedOpaqueTriangles: tessellatedMeshState.prepackedOpaqueTriangles,

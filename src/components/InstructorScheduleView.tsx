@@ -61,6 +61,7 @@ import { ScheduleChangeScopePanel, type ScheduleChangeScope } from './ScheduleCh
 import { resolveClassCardVisualMeta } from '../utils/memberBookingBridge';
 import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { analyzeHistoryLogsForNextClass } from '../utils/historyAdaptiveBridge';
+import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
 import { StudioCarePlaybookPanel } from './StudioCarePlaybookPanel';
 
@@ -327,6 +328,10 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     loadDatedSequencePlanAsDraft,
     replaceDatedSequencePlanSnapshot,
   } = usePilatesStore();
+  const exercisesById = useMemo(
+    () => new Map(exercises.map((exercise) => [exercise.id, exercise])),
+    [exercises],
+  );
   const { scheduleRaf } = useManagedRaf();
   const browseDefaults = useMemo<ScheduleBrowseState>(
     () => ({
@@ -1716,6 +1721,19 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                         data-pf-tilt=""
                         key={row.id}
                         aria-label={`${row.title} ${formatScheduleTime(row.startTime)}`}
+                        onPointerEnter={() => {
+                          if (row.status !== 'scheduled') return;
+                          const candidateSteps =
+                            datedAssignment && datedContextMatches
+                              ? datedAssignment.sequenceSnapshot.steps
+                              : linkedSequence?.steps;
+                          if (candidateSteps && candidateSteps.length > 0) {
+                            prefetchSequenceLeadMeshesOffThread({
+                              steps: candidateSteps,
+                              exercisesById,
+                            });
+                          }
+                        }}
                       >
                         <div
                           className="schedule-class-top"
@@ -1944,7 +1962,23 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                     className="btn-secondary"
                                     data-testid={`schedule-3d-rehearsal-btn-${row.id}`}
                                     aria-label={`${row.title} 3D·음성 리허설`}
-                                    onClick={() =>
+                                    onPointerEnter={() =>
+                                      prefetchSequenceLeadMeshesOffThread({
+                                        steps: datedAssignment.sequenceSnapshot.steps,
+                                        exercisesById,
+                                      })
+                                    }
+                                    onFocus={() =>
+                                      prefetchSequenceLeadMeshesOffThread({
+                                        steps: datedAssignment.sequenceSnapshot.steps,
+                                        exercisesById,
+                                      })
+                                    }
+                                    onClick={() => {
+                                      prefetchSequenceLeadMeshesOffThread({
+                                        steps: datedAssignment.sequenceSnapshot.steps,
+                                        exercisesById,
+                                      });
                                       setScheduleRehearsalTarget({
                                         sequenceTitle: datedAssignment.sequenceSnapshot.title,
                                         sequenceSubtitle: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)} · ${row.title}`,
@@ -1961,8 +1995,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                               if (result.success) setActiveTab('stage');
                                             }
                                           : undefined,
-                                      })
-                                    }
+                                      });
+                                    }}
                                   >
                                     <Orbit size={15} aria-hidden="true" /> 3D 리허설
                                   </button>
@@ -2018,7 +2052,23 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                   className="btn-secondary"
                                   data-testid={`schedule-3d-rehearsal-btn-${row.id}`}
                                   aria-label={`${row.title} 3D·음성 리허설`}
-                                  onClick={() =>
+                                  onPointerEnter={() =>
+                                    prefetchSequenceLeadMeshesOffThread({
+                                      steps: linkedSequence.steps,
+                                      exercisesById,
+                                    })
+                                  }
+                                  onFocus={() =>
+                                    prefetchSequenceLeadMeshesOffThread({
+                                      steps: linkedSequence.steps,
+                                      exercisesById,
+                                    })
+                                  }
+                                  onClick={() => {
+                                    prefetchSequenceLeadMeshesOffThread({
+                                      steps: linkedSequence.steps,
+                                      exercisesById,
+                                    });
                                     setScheduleRehearsalTarget({
                                       sequenceTitle: linkedSequence.title,
                                       sequenceSubtitle: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)} · ${row.title}`,
@@ -2031,8 +2081,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                             setActiveTab('stage');
                                           }
                                         : undefined,
-                                    })
-                                  }
+                                    });
+                                  }}
                                 >
                                   <Orbit size={15} aria-hidden="true" /> 3D 리허설
                                 </button>

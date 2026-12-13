@@ -1,4 +1,5 @@
-import type { ApparatusType, PilatesExercise } from '../types/pilates';
+import type { MovementSnapshot } from '../types/hierarchy';
+import type { ApparatusType, PilatesExercise, SequenceStep } from '../types/pilates';
 import {
   ATELIER_SPRING_ANCHOR_X,
   computeSpringStretchRatio,
@@ -14,6 +15,10 @@ import {
   type ApparatusDynamicNode,
   type ApparatusPivotMetadata,
 } from './apparatusDynamicGlbLoader';
+import {
+  hasPrefetchedTessellation,
+  prefetchSimdTessellatedMeshOffThread,
+} from './atelierWorkerClient';
 import type { StudioMaterialRole, StudioQuadFace, Vec3 } from './studio3dWebgl2Renderer';
 
 export interface MannequinArticulatedPose {
@@ -558,6 +563,55 @@ export function buildAtelierTessellationCacheKey(params: {
   ].join('|');
 }
 
+/**
+ * Zero-allocation O(1) cache-key resolver matching `buildViewportMeshPrefetchPayload`
+ * so repeated `onPointerEnter` / `onFocus` card hover checks avoid building geometry
+ * when `atelierComputeWorker` already holds or is computing the 4x Phong mesh.
+ */
+export function resolveViewportPrefetchCacheKeyFast(params: {
+  readonly exercise?: PilatesExercise | null;
+  readonly initialApparatus?: AtelierMotionViewApparatus;
+  readonly springOverride?: string;
+  readonly customGlbAsset?: ApparatusDynamicAsset | null;
+  readonly autoPlay?: boolean;
+  readonly elapsedMs?: number;
+  readonly showMannequin?: boolean;
+}): string {
+  const effectiveEx =
+    params.exercise && params.springOverride?.trim()
+      ? { ...params.exercise, springs: params.springOverride.trim() }
+      : (params.exercise ?? null);
+  const match = matchExerciseToAtelierMotionProfile(
+    effectiveEx,
+    params.initialApparatus ?? 'reformer',
+  );
+  const isKeyframe = params.autoPlay !== false;
+  const sample = evaluateAtelierMotionPresetAtMs(
+    match.presetId,
+    params.elapsedMs ?? ATELIER_AUTOPLAY_INITIAL_SEED_MS,
+  );
+  const travelCm = isKeyframe ? sample.travelCm : 24;
+  const travelMeters = travelCm / 100;
+  const ratio01 = Math.max(0, Math.min(1, travelMeters / 0.56));
+  const pedalDeg = isKeyframe
+    ? sample.pedalDeg
+    : Math.round((18 - ratio01 * 38) * 100) / 100;
+  const ptbDeg = isKeyframe
+    ? sample.ptbDeg
+    : Math.round((-18 + ratio01 * 54) * 100) / 100;
+  const showMannequin = params.showMannequin ?? true;
+  const asset = params.customGlbAsset ?? getCachedAtelierApparatusSuiteGlb();
+  return buildAtelierTessellationCacheKey({
+    apparatus: match.apparatus,
+    springToken: match.springToken,
+    travelCm,
+    pedalDeg,
+    ptbDeg,
+    showMannequin,
+    hasGlbAsset: Boolean(asset),
+  });
+}
+
 export function buildViewportMeshPrefetchPayload(params: {
   readonly exercise?: PilatesExercise | null;
   readonly initialApparatus?: AtelierMotionViewApparatus;
@@ -646,4 +700,101 @@ export function buildViewportMeshPrefetchPayload(params: {
     quadMatIn: packQuadMaterialMetaForSimd(builtQuads),
     quadCount: builtQuads.length,
   };
+}
+
+function snapshotToPrefetchExercise(snapshot: MovementSnapshot): PilatesExercise {
+  return {
+    id: snapshot.id,
+    nameKo: snapshot.nameKo,
+    nameEn: snapshot.nameEn,
+    apparatus: snapshot.apparatus,
+    props: [...snapshot.props],
+    blockCategory: snapshot.blockCategory,
+    spinalPlanes: [...snapshot.spinalPlanes],
+    bodyPosition: snapshot.bodyPosition,
+    level: snapshot.level,
+    defaultDurationMin: snapshot.defaultDurationMin,
+    isUnilateral: snapshot.isUnilateral,
+    springs: snapshot.springs,
+    box: snapshot.box,
+    footbar: snapshot.footbar,
+    headrest: snapshot.headrest,
+    targetMuscles: [...snapshot.targetMuscles],
+    breathPattern: snapshot.breathPattern,
+    cues: [...snapshot.cues],
+    precautions: snapshot.precautions,
+    layers: {
+      easy: snapshot.layers.easy,
+      standard: snapshot.layers.standard,
+      hard: snapshot.layers.hard,
+    },
+    youtube: {
+      videoId: '',
+      channelName: '',
+      videoTitle: snapshot.nameKo,
+      startSec: 0,
+      url: '',
+    },
+    favoriteTag: 'none',
+  };
+}
+
+/**
+ * Proactively prefetches the first `maxLeadSteps` (default `2`) non-rest movements'
+ * 4x Phong-curved meshes + 16-float-stride WebGPU `GPUBuffer` streams off-thread via
+ * `atelierComputeWorker` when hovering/focusing class binder or schedule cards or right
+ * before opening the 3D rehearsal modal.
+ */
+export function prefetchSequenceLeadMeshesOffThread(params: {
+  readonly steps: readonly SequenceStep[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly maxLeadSteps?: number;
+  readonly customGlbAsset?: ApparatusDynamicAsset | null;
+}): string[] {
+  const cap = Math.max(1, Math.min(4, params.maxLeadSteps ?? 2));
+  const scheduledKeys: string[] = [];
+  let matchedSteps = 0;
+
+  for (const step of params.steps) {
+    if (matchedSteps >= cap) break;
+    if (step.kind === 'rest' || (!step.exerciseId && !step.exerciseSnapshot)) {
+      continue;
+    }
+    const exercise =
+      params.exercisesById.get(step.exerciseId) ??
+      (step.exerciseSnapshot ? snapshotToPrefetchExercise(step.exerciseSnapshot) : undefined);
+    if (!exercise) continue;
+
+    matchedSteps += 1;
+    const fastKey = resolveViewportPrefetchCacheKeyFast({
+      exercise,
+      springOverride: step.customSpringOverride,
+      customGlbAsset: params.customGlbAsset,
+      autoPlay: true,
+    });
+    if (!scheduledKeys.includes(fastKey)) {
+      scheduledKeys.push(fastKey);
+    }
+    if (hasPrefetchedTessellation(fastKey)) {
+      continue;
+    }
+    const payload = buildViewportMeshPrefetchPayload({
+      exercise,
+      springOverride: step.customSpringOverride,
+      customGlbAsset: params.customGlbAsset,
+      autoPlay: true,
+    });
+    if (payload.quadCount > 0) {
+      void prefetchSimdTessellatedMeshOffThread({
+        cacheKey: payload.cacheKey,
+        packedQuadsIn: payload.packedQuadsIn,
+        quadMatIn: payload.quadMatIn,
+        quadCount: payload.quadCount,
+        curvatureStrength: 0.76,
+        aoIntensity: 0.52,
+      });
+    }
+  }
+
+  return scheduledKeys;
 }
