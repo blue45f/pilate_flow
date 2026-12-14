@@ -962,6 +962,7 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
   readonly trend: FourWeekGroupChainEfficiencyTrend;
   readonly groupLabelKo?: string;
   readonly weeklyScheduleSummaryKo?: string;
+  readonly weeklyAssignedPlanSummaryKo?: string;
 }): string {
   const { trend } = params;
   const groupName =
@@ -973,6 +974,10 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
   const weeklyScheduleLine =
     params.weeklyScheduleSummaryKo && params.weeklyScheduleSummaryKo.trim()
       ? `• 주간 예정 회차: ${params.weeklyScheduleSummaryKo.trim()}`
+      : null;
+  const weeklyAssignedLine =
+    params.weeklyAssignedPlanSummaryKo && params.weeklyAssignedPlanSummaryKo.trim()
+      ? `• 이번 주 배정 계획: ${params.weeklyAssignedPlanSummaryKo.trim()}`
       : null;
   const rangeStart = trend.buckets[0].dateRangeLabelKo.split('~')[0] ?? '';
   const rangeEnd = trend.buckets[3].dateRangeLabelKo.split('~')[1] ?? '';
@@ -988,6 +993,7 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
       '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
       `• 대상 그룹: ${groupName}`,
       ...(weeklyScheduleLine ? [weeklyScheduleLine] : []),
+      ...(weeklyAssignedLine ? [weeklyAssignedLine] : []),
       `• 집계 기간: ${periodText} · 완료 수업 0회`,
       '• 요약: 최근 4주 내 완료된 수업 기록이 없습니다. 수업을 마치면 주간 체인 비율과 기구·스프링 전환 효율 추이가 자동 집계됩니다.',
     ].join('\n');
@@ -1039,6 +1045,7 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
     '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
     `• 대상 그룹: ${groupName}`,
     ...(weeklyScheduleLine ? [weeklyScheduleLine] : []),
+    ...(weeklyAssignedLine ? [weeklyAssignedLine] : []),
     `• 집계 기간: ${periodText} · 총 ${trend.totalSessionsInWindow}회 완료 수업 (${trend.activeWeekCount}주 활성)`,
     `• 4주 평균 전·후면 체인: 전면 ${trend.overallAnteriorPct}% : 후면 ${trend.overallPosteriorPct}% (${chainBalanceStatusKo})`,
     `• 4주 평균 기구·스프링 전환 효율: ${trend.overallEfficiencyScore}점 (${efficiencyDeltaTextKo})`,
@@ -1059,6 +1066,8 @@ export interface WeeklyScheduledOccurrenceLike {
   readonly participantAlias?: string;
   readonly linkSavedSequenceId?: string;
   readonly datedSequenceId?: string;
+  readonly assignedSequenceTitle?: string;
+  readonly assignedSteps?: readonly SequenceStep[];
   readonly status: string;
 }
 
@@ -1071,6 +1080,11 @@ export interface WeeklyScheduledGroupOccurrenceSlot {
   readonly startTime: string;
   readonly endTime: string;
   readonly title: string;
+  readonly assignedSequenceTitle?: string;
+  readonly assignedChainRatioKo?: string;
+  readonly assignedAnteriorPct?: number;
+  readonly assignedPosteriorPct?: number;
+  readonly assignedEfficiencyScore?: number;
 }
 
 export interface WeeklyScheduledGroupChainReportEntry {
@@ -1177,6 +1191,23 @@ export function buildWeeklyScheduledGroupChainReportEntries(params: {
     if (row.datedSequenceId) bucket.linkedSeqIds.add(row.datedSequenceId);
     if (row.linkSavedSequenceId) bucket.linkedSeqIds.add(row.linkSavedSequenceId);
 
+    let assignedChainRatioKo: string | undefined;
+    let assignedAnteriorPct: number | undefined;
+    let assignedPosteriorPct: number | undefined;
+    let assignedEfficiencyScore: number | undefined;
+    if (row.assignedSteps && row.assignedSteps.length > 0) {
+      const slotAnalytics = computeSessionChainAndTransitionAnalytics({
+        steps: row.assignedSteps,
+        exercisesById: params.exercisesById,
+      });
+      if (slotAnalytics.executedExerciseCount > 0) {
+        assignedAnteriorPct = slotAnalytics.anteriorRatioPct;
+        assignedPosteriorPct = slotAnalytics.posteriorRatioPct;
+        assignedChainRatioKo = `${slotAnalytics.anteriorRatioPct}:${slotAnalytics.posteriorRatioPct}`;
+        assignedEfficiencyScore = slotAnalytics.transitionEfficiencyScore;
+      }
+    }
+
     bucket.slots.push({
       id: row.id,
       classId: row.classId,
@@ -1186,6 +1217,17 @@ export function buildWeeklyScheduledGroupChainReportEntries(params: {
       startTime: row.startTime,
       endTime: row.endTime,
       title: titleTrim,
+      ...(row.assignedSequenceTitle
+        ? { assignedSequenceTitle: row.assignedSequenceTitle }
+        : {}),
+      ...(assignedChainRatioKo
+        ? {
+            assignedChainRatioKo,
+            assignedAnteriorPct,
+            assignedPosteriorPct,
+            assignedEfficiencyScore,
+          }
+        : {}),
     });
   }
 
@@ -1244,10 +1286,37 @@ export function buildWeeklyScheduledGroupChainReportEntries(params: {
         : `${slotLabels.slice(0, 4).join(' · ')} 외 ${slotLabels.length - 4}회`;
     const scheduleSummaryKo = `${previewSlots} (이번 주 ${bucket.slots.length}회)`;
 
+    const assignedSlotsWithAnalytics = bucket.slots.filter(
+      (s) =>
+        typeof s.assignedAnteriorPct === 'number' &&
+        typeof s.assignedEfficiencyScore === 'number',
+    );
+    let weeklyAssignedPlanSummaryKo: string | undefined;
+    if (assignedSlotsWithAnalytics.length > 0) {
+      const avgAssignedAnt = Math.round(
+        assignedSlotsWithAnalytics.reduce(
+          (acc, s) => acc + (s.assignedAnteriorPct ?? 50),
+          0,
+        ) / assignedSlotsWithAnalytics.length,
+      );
+      const avgAssignedPost = 100 - avgAssignedAnt;
+      const avgAssignedEff =
+        Math.round(
+          (assignedSlotsWithAnalytics.reduce(
+            (acc, s) => acc + (s.assignedEfficiencyScore ?? 85),
+            0,
+          ) /
+            assignedSlotsWithAnalytics.length) *
+            10,
+        ) / 10;
+      weeklyAssignedPlanSummaryKo = `${assignedSlotsWithAnalytics.length}/${bucket.slots.length}회 시퀀스 연결 완료 (예상 평균 전·후면 ${avgAssignedAnt}:${avgAssignedPost} · 전환 효율 ${avgAssignedEff}점)`;
+    }
+
     const summaryReportKo = formatFourWeekChainEfficiencySummaryReportKo({
       trend,
       groupLabelKo: bucket.groupLabelKo,
       weeklyScheduleSummaryKo: scheduleSummaryKo,
+      weeklyAssignedPlanSummaryKo,
     });
 
     entries.push({

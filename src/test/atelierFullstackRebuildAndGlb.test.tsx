@@ -7659,6 +7659,11 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(satPrepared?.state).toBe('prepared');
       expect(satPrepared?.sourceSequenceId).toBe('seq-oneclick-prepared-sat');
 
+      // 4) Report preview & slot chips immediately reflect the newly assigned weekly plan
+      expect(
+        screen.getByTestId('schedule-weekly-group-report-preview-text'),
+      ).toHaveTextContent('• 이번 주 배정 계획: 3/4회 시퀀스 연결 완료');
+
       view.unmount();
     } finally {
       localStorage.removeItem('pilates-flow-browse-schedule');
@@ -7669,6 +7674,66 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         savedSequences: prevState.savedSequences,
         instructorSchedule: prevState.instructorSchedule,
         datedSequencePlanning: prevState.datedSequencePlanning,
+      });
+    }
+  });
+
+  it('launches zero-copy 3D continuous rehearsal directly from CurriculumProgressionSheet 1-to-4-week cards without overwriting the active Workbench draft', async () => {
+    const prevState = usePilatesStore.getState();
+    const reformerEx =
+      INITIAL_EXERCISES.find((ex) => ex.apparatus === 'reformer') ?? INITIAL_EXERCISES[0]!;
+
+    usePilatesStore.setState({
+      activeSequenceId: 'draft-protected-curriculum-check',
+      activeTitle: '보존되어야 하는 워크벤치 미저장 초안',
+      activeSteps: [
+        {
+          kind: 'exercise',
+          stepId: 'curr-keep-1',
+          order: 1,
+          exerciseId: reformerEx.id,
+          blockCategory: 'core',
+          durationMin: 10,
+          selectedLayer: 'standard',
+          customSpringOverride: '2R',
+          instructorNote: '커리큘럼 3D 리허설 중에도 보존',
+        },
+      ],
+    });
+
+    try {
+      const view = render(<CurriculumProgressionSheet />);
+      const week2RehearseBtn = screen.getByTestId('curriculum-rehearse-3d-week-2-btn');
+      fireEvent.pointerEnter(week2RehearseBtn);
+      fireEvent.click(week2RehearseBtn);
+
+      const rehearsalModal = await screen.findByTestId(
+        'curriculum-sequence-glb-rehearsal-dialog',
+      );
+      expect(rehearsalModal).toBeInTheDocument();
+
+      // Zero-copy guarantee: active Workbench draft remains untouched
+      const midState = usePilatesStore.getState();
+      expect(midState.activeSequenceId).toBe('draft-protected-curriculum-check');
+      expect(midState.activeTitle).toBe('보존되어야 하는 워크벤치 미저장 초안');
+      expect(midState.activeSteps).toHaveLength(1);
+      expect(midState.activeSteps[0]?.instructorNote).toBe('커리큘럼 3D 리허설 중에도 보존');
+
+      fireEvent.click(
+        screen.getByTestId('curriculum-sequence-glb-rehearsal-close-btn'),
+      );
+      await waitFor(() => {
+        expect(
+          screen.queryByTestId('curriculum-sequence-glb-rehearsal-dialog'),
+        ).toBeNull();
+      });
+
+      view.unmount();
+    } finally {
+      usePilatesStore.setState({
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSteps: prevState.activeSteps,
       });
     }
   });

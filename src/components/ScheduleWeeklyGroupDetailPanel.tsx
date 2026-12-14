@@ -504,23 +504,34 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                     key={slot.id}
                     type="button"
                     data-testid={`schedule-weekly-group-slot-${slot.id}`}
+                    data-assigned-chain-ratio={slot.assignedChainRatioKo}
+                    title={
+                      slot.assignedSequenceTitle
+                        ? `${slot.assignedSequenceTitle}${slot.assignedChainRatioKo ? ` (전·후면 ${slot.assignedChainRatioKo})` : ''}`
+                        : '해당 수업 카드로 이동'
+                    }
                     onClick={() =>
                       onJumpToOccurrence({ id: slot.id, date: slot.date })
                     }
                     style={{
                       fontSize: '0.75rem',
-                      fontWeight: 500,
+                      fontWeight: slot.assignedChainRatioKo ? 600 : 500,
                       padding: '3px 8px',
                       borderRadius: '6px',
-                      border: '1px solid rgba(30, 70, 54, 0.16)',
-                      background: '#FAF8F3',
+                      border: slot.assignedChainRatioKo
+                        ? '1px solid rgba(30, 70, 54, 0.28)'
+                        : '1px solid rgba(30, 70, 54, 0.16)',
+                      background: slot.assignedChainRatioKo ? '#EEF3ED' : '#FAF8F3',
                       color: '#1E4636',
                       cursor: 'pointer',
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
                     {slot.weekdayLabelKo ? `${slot.weekdayLabelKo} ` : ''}
-                    {slot.startTime} 회차 보기
+                    {slot.startTime}{' '}
+                    {slot.assignedChainRatioKo
+                      ? `· 배정 ${slot.assignedChainRatioKo}`
+                      : '회차 보기'}
                   </button>
                 ))}
               </div>

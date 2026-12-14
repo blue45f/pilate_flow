@@ -660,6 +660,10 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               item.originalDate === row.originalDate &&
               item.occurrenceSnapshot.date === row.date,
           );
+          const fallbackLinked = row.linkSavedSequenceId
+            ? savedSequences.find((seq) => seq.id === row.linkSavedSequenceId)
+            : undefined;
+          const activePlan = matchedAssign?.sequenceSnapshot ?? fallbackLinked;
           return {
             id: row.id,
             classId: row.classId,
@@ -671,6 +675,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             participantAlias: row.participantAlias,
             linkSavedSequenceId: row.linkSavedSequenceId,
             datedSequenceId: matchedAssign?.sequenceSnapshot.id,
+            assignedSequenceTitle: activePlan?.title,
+            assignedSteps: activePlan?.steps,
             status: row.status,
           };
         }),
@@ -680,7 +686,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         sampleHistoryIds,
         anchorDate: stripEnd,
       }),
-    [stripRows, assignments, classGroups, historyLogs, exercisesById, stripEnd],
+    [stripRows, assignments, savedSequences, classGroups, historyLogs, exercisesById, stripEnd],
   );
   const weeklyGroupEntryByRowId = useMemo(() => {
     const map = new Map<string, WeeklyScheduledGroupChainReportEntry>();

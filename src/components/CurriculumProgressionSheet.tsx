@@ -1,8 +1,9 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import { Activity, ArrowRight, BookmarkPlus, CalendarRange, Check, Copy, Layers } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import { Activity, ArrowRight, BookmarkPlus, CalendarRange, Check, Copy, Layers, Orbit } from 'lucide-react';
 import { APPARATUS_LABELS, INITIAL_HISTORY_LOGS } from '../data/pilatesCatalog';
 import { getLastStorageError, usePilatesStore } from '../store/usePilatesStore';
 import type { ApparatusType, DifficultyLevel } from '../types/pilates';
+import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import {
   buildSavedSequenceFromWeekDraft,
   CURRICULUM_THEME_OPTIONS,
@@ -13,6 +14,12 @@ import {
 } from '../utils/fourWeekProgressionEngine';
 import { buildFourWeekGroupChainEfficiencyTrend } from '../utils/sessionChainTransitionAnalytics';
 import { PfBadge, PfButton, PfInput, PfSelect } from '../design-system';
+
+const LazySequenceGlbRehearsalDialog = lazy(() =>
+  import('./SequenceGlbRehearsalDialog').then((m) => ({
+    default: m.SequenceGlbRehearsalDialog,
+  })),
+);
 
 interface CurriculumProgressionSheetProps {
   onSavedBatch?: (message: string) => void;
@@ -28,6 +35,7 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
   const exercises = usePilatesStore((s) => s.exercises);
   const classGroups = usePilatesStore((s) => s.classGroups);
   const historyLogs = usePilatesStore((s) => s.historyLogs);
+  const reformerBrand = usePilatesStore((s) => s.reformerBrand);
   const activeTargetMinutes = usePilatesStore((s) => s.activeTargetMinutes);
   const applyPresetDraft = usePilatesStore((s) => s.applyPresetDraft);
   const setActiveTab = usePilatesStore((s) => s.setActiveTab);
@@ -43,6 +51,7 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [reportPreviewOpen, setReportPreviewOpen] = useState<boolean>(false);
+  const [rehearsalWeek, setRehearsalWeek] = useState<ProgressiveWeekDraft | null>(null);
   const [copiedSnapshot, setCopiedSnapshot] = useState<{
     readonly reportText: string;
     readonly statusKo: string;
@@ -426,13 +435,48 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
               </span>
             </div>
 
-            <div className="pf-v70-week-actions">
+            <div
+              className="pf-v70-week-actions"
+              style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}
+            >
               <PfButton
                 variant="secondary"
                 data-testid={`curriculum-open-week-${wk.weekNumber}-btn`}
                 onClick={() => handleLoadSingleWeek(wk)}
               >
                 {wk.weekNumber}주차 작업대로 열기 <ArrowRight size={14} />
+              </PfButton>
+              <PfButton
+                variant="secondary"
+                data-testid={`curriculum-rehearse-3d-week-${wk.weekNumber}-btn`}
+                aria-label={`${wk.weekNumber}주차 ${wk.phaseFocusKo} 3D 연속 리허설 열기`}
+                onPointerEnter={() => {
+                  if (wk.steps.length > 0) {
+                    prefetchSequenceLeadMeshesOffThread({
+                      steps: wk.steps,
+                      exercisesById,
+                    });
+                  }
+                }}
+                onFocus={() => {
+                  if (wk.steps.length > 0) {
+                    prefetchSequenceLeadMeshesOffThread({
+                      steps: wk.steps,
+                      exercisesById,
+                    });
+                  }
+                }}
+                onClick={() => {
+                  if (wk.steps.length > 0) {
+                    prefetchSequenceLeadMeshesOffThread({
+                      steps: wk.steps,
+                      exercisesById,
+                    });
+                  }
+                  setRehearsalWeek(wk);
+                }}
+              >
+                <Orbit size={14} /> 3D 리허설
               </PfButton>
             </div>
           </div>
@@ -500,6 +544,27 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
         <p className="pf-v70-inline-status" role="status" data-testid="curriculum-saved-notice">
           <Check size={14} aria-hidden="true" /> {savedNotice}
         </p>
+      )}
+
+      {rehearsalWeek && (
+        <Suspense fallback={null}>
+          <LazySequenceGlbRehearsalDialog
+            open={Boolean(rehearsalWeek)}
+            onClose={() => setRehearsalWeek(null)}
+            sequenceTitle={rehearsalWeek.title}
+            sequenceSubtitle={`${curriculum.groupLabelKo} · ${rehearsalWeek.weekBadgeKo} 제로카피 미리보기`}
+            steps={rehearsalWeek.steps}
+            exercises={exercises}
+            reformerBrand={reformerBrand}
+            targetMinutes={rehearsalWeek.targetMinutes}
+            dataTestId="curriculum-sequence-glb-rehearsal"
+            onOpenCopyInWorkbench={() => {
+              const targetWeek = rehearsalWeek;
+              setRehearsalWeek(null);
+              handleLoadSingleWeek(targetWeek);
+            }}
+          />
+        </Suspense>
       )}
     </section>
   );
