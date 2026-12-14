@@ -695,3 +695,24 @@ export function buildCompensatingFiftyMinuteDraftForGroupTrend(params: {
     summaryKo,
   };
 }
+
+export function buildSavedSequenceFromCompensatingGroupDraft(
+  draft: CompensatingGroupDraftResult,
+  nowIso = new Date().toISOString(),
+): SavedSequence {
+  const focusTag =
+    draft.compensationTarget === 'posterior' ? '후면 신전·둔근 보완' : '전면 심부 코어 보완';
+  return {
+    id: `seq-comp-4w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: draft.title,
+    subtitle: draft.subtitle,
+    apparatus: draft.apparatus,
+    level: draft.level,
+    focusTags: [focusTag],
+    targetMinutes: draft.targetMinutes,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    taughtCount: 0,
+    steps: draft.steps.map((st, idx) => ({ ...st, order: idx + 1 })),
+  };
+}

@@ -7455,4 +7455,221 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
     }
   });
+
+  it('auto-generates a 50-minute compensating sequence, saves it to binder storage, and batch-assigns all remaining weekly occurrences in 1 tap from InstructorScheduleView weekly group detail panel', async () => {
+    const prevState = usePilatesStore.getState();
+    const anteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    usePilatesStore.setState({
+      activeTab: 'schedule',
+      classGroups: [
+        {
+          id: 'grp-oneclick-all',
+          name: '수금 후면보강 통합반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '월·수·금·토 10:30',
+          notes: '',
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-oneclick-1',
+          sequenceId: 'seq-oneclick-old',
+          sequenceTitle: '전면 복부 중심 수업',
+          groupId: 'grp-oneclick-all',
+          groupName: '수금 후면보강 통합반',
+          taughtAt: '2026-12-13T02:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [anteriorEx.id, posteriorEx.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '',
+          stepsSnapshot: [
+            {
+              kind: 'exercise',
+              stepId: 'oc-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 24,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'oc-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 18,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'oc-3',
+              order: 3,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 6,
+              selectedLayer: 'standard',
+              customSpringOverride: '1B',
+            },
+          ],
+        },
+      ],
+      savedSequences: [
+        {
+          id: 'seq-oneclick-prepared-sat',
+          title: '토요일 기존 준비 완료 전면 시퀀스',
+          subtitle: '토요일 확정 계획',
+          focusTags: ['코어'],
+          taughtCount: 1,
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          createdAt: '2026-12-14T01:00:00.000Z',
+          updatedAt: '2026-12-14T01:00:00.000Z',
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'ops-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 25,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'ops-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 25,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+          ],
+        },
+      ],
+      datedSequencePlanning: {
+        assignments: [],
+      },
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-oneclick',
+            alias: '리포머 스튜디오 2',
+            equipmentIds: ['reformer'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-oneclick',
+            title: '수금 후면보강 통합반 정규 수업',
+            participantAlias: '수금 후면보강 통합반',
+            locationId: 'loc-oneclick',
+            startDate: '2026-12-14',
+            untilDate: '2026-12-20',
+            startTime: '10:30',
+            endTime: '11:20',
+            recurrence: 'weekly',
+            weekdays: [1, 3, 5, 6],
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    // Pre-mark Saturday (2026-12-19) as 'prepared'
+    usePilatesStore.getState().assignSequenceToOccurrence({
+      sequenceId: 'seq-oneclick-prepared-sat',
+      classId: 'cls-oneclick',
+      originalDate: '2026-12-19',
+      state: 'prepared',
+    });
+
+    try {
+      // today = Tuesday 2026-12-15 -> Monday (14) is past; Wed (16), Fri (18), Sat (19) are 3 remaining slots
+      const view = render(<InstructorScheduleView today="2026-12-15" />);
+      fireEvent.click(screen.getByRole('button', { name: '주간 보기' }));
+
+      expect(screen.getByTestId('schedule-weekly-group-rec-empty')).toBeInTheDocument();
+      const oneClickBtn = screen.getByTestId(
+        'schedule-weekly-group-generate-save-assign-btn',
+      );
+      expect(oneClickBtn).toHaveAttribute('data-remaining-count', '3');
+      expect(oneClickBtn).toHaveTextContent(
+        '50분 보완 생성 · 보관함 저장 + 남은 3회 일괄 배정',
+      );
+
+      const beforeSavedCount = usePilatesStore.getState().savedSequences.length;
+      fireEvent.click(oneClickBtn);
+
+      // 1) Stays on schedule view, saves exact 50-min compensating sequence to binder storage
+      const afterState = usePilatesStore.getState();
+      expect(afterState.activeTab).toBe('schedule');
+      expect(afterState.savedSequences).toHaveLength(beforeSavedCount + 1);
+      const newlySaved = afterState.savedSequences[0]!;
+      expect(newlySaved.title).toContain('수금 후면보강 통합반');
+      expect(newlySaved.title).toContain('50분 맞춤 초안');
+      expect(newlySaved.targetMinutes).toBe(50);
+      expect(
+        newlySaved.steps.reduce((acc, st) => acc + st.durationMin, 0),
+      ).toBe(50);
+
+      // 2) Newly saved sequence immediately appears in the panel's recommended list
+      expect(screen.queryByTestId('schedule-weekly-group-rec-empty')).toBeNull();
+      expect(
+        screen.getByTestId(`schedule-weekly-group-rec-card-${newlySaved.id}`),
+      ).toBeInTheDocument();
+
+      // 3) Batch-assigns Wed (16) & Fri (18), skips past Mon (14), and preserves prepared Sat (19)
+      const statusBanner = screen.getByTestId('schedule-weekly-group-batch-assign-status');
+      expect(statusBanner).toHaveTextContent('보관함에 저장하고');
+      expect(statusBanner).toHaveTextContent('남은 예정 3회');
+      expect(statusBanner).toHaveTextContent('2회에 일괄 배정했습니다');
+      expect(statusBanner).toHaveTextContent('준비 완료 1회는 기존 계획 유지');
+
+      const assignments = afterState.datedSequencePlanning?.assignments ?? [];
+      expect(assignments.find((a) => a.originalDate === '2026-12-14')).toBeUndefined();
+      expect(
+        assignments.find((a) => a.originalDate === '2026-12-16')?.sourceSequenceId,
+      ).toBe(newlySaved.id);
+      expect(
+        assignments.find((a) => a.originalDate === '2026-12-18')?.sourceSequenceId,
+      ).toBe(newlySaved.id);
+      const satPrepared = assignments.find((a) => a.originalDate === '2026-12-19');
+      expect(satPrepared?.state).toBe('prepared');
+      expect(satPrepared?.sourceSequenceId).toBe('seq-oneclick-prepared-sat');
+
+      view.unmount();
+    } finally {
+      localStorage.removeItem('pilates-flow-browse-schedule');
+      usePilatesStore.setState({
+        activeTab: prevState.activeTab,
+        classGroups: prevState.classGroups,
+        historyLogs: prevState.historyLogs,
+        savedSequences: prevState.savedSequences,
+        instructorSchedule: prevState.instructorSchedule,
+        datedSequencePlanning: prevState.datedSequencePlanning,
+      });
+    }
+  });
 });

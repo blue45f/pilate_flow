@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  BookmarkPlus,
   CalendarCheck2,
   Check,
   ChevronDown,
@@ -56,6 +57,15 @@ export interface ScheduleWeeklyGroupDetailPanelProps {
     readonly entry: WeeklyScheduledGroupChainReportEntry;
     readonly compensationTarget: 'posterior' | 'anterior';
   }) => void;
+  readonly onGenerateSaveAndAssignCompensatingFiftyMin?: (params: {
+    readonly entry: WeeklyScheduledGroupChainReportEntry;
+    readonly compensationTarget: 'posterior' | 'anterior';
+    readonly remainingSlots: readonly WeeklyScheduledGroupOccurrenceSlot[];
+  }) => {
+    readonly savedSequenceId: string;
+    readonly assignedCount: number;
+    readonly statusKo: string;
+  } | void;
   readonly onPrefetchSequenceSteps?: (sequenceId: string) => void;
 }
 
@@ -74,6 +84,7 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
   onOpenRecommendedInWorkbench,
   onRehearseRecommended3D,
   onGenerateCompensatingFiftyMinDraft,
+  onGenerateSaveAndAssignCompensatingFiftyMin,
   onPrefetchSequenceSteps,
 }) => {
   const [internalGroupKey, setInternalGroupKey] = useState<string | null>(null);
@@ -919,48 +930,97 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                     );
                   })}
 
-                  {onGenerateCompensatingFiftyMinDraft && (
+                  {(onGenerateCompensatingFiftyMinDraft ||
+                    (remainingSlots.length > 0 &&
+                      onGenerateSaveAndAssignCompensatingFiftyMin)) && (
                     <div
                       style={{
                         display: 'flex',
+                        flexWrap: 'wrap',
                         justifyContent: 'flex-end',
+                        gap: '6px',
                         paddingTop: '2px',
                       }}
                     >
-                      <button
-                        type="button"
-                        data-testid="schedule-weekly-group-generate-compensating-draft-btn"
-                        aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
-                        onClick={() =>
-                          onGenerateCompensatingFiftyMinDraft({
-                            entry: activeEntry,
-                            compensationTarget,
-                          })
-                        }
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          fontSize: '0.75rem',
-                          fontWeight: 600,
-                          padding: '5px 10px',
-                          borderRadius: '7px',
-                          border: '1px solid rgba(30, 70, 54, 0.22)',
-                          background: '#FFFFFF',
-                          color: '#1E4636',
-                          cursor: 'pointer',
-                          wordBreak: 'keep-all',
-                        }}
-                      >
-                        <Wand2 size={13} aria-hidden="true" />
-                        <span>
-                          새 50분{' '}
-                          {compensationTarget === 'posterior'
-                            ? '후면 보완'
-                            : '전면 코어 보완'}{' '}
-                          초안 자동 생성 → 워크벤치
-                        </span>
-                      </button>
+                      {remainingSlots.length > 0 &&
+                        onGenerateSaveAndAssignCompensatingFiftyMin && (
+                          <button
+                            type="button"
+                            data-testid="schedule-weekly-group-generate-save-assign-btn"
+                            data-remaining-count={String(remainingSlots.length)}
+                            aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 생성·보관함 저장 및 이번 주 남은 ${remainingSlots.length}회 일괄 배정`}
+                            onClick={() => {
+                              const res = onGenerateSaveAndAssignCompensatingFiftyMin({
+                                entry: activeEntry,
+                                compensationTarget,
+                                remainingSlots,
+                              });
+                              if (res && res.statusKo) {
+                                setBatchAssignFeedback({
+                                  groupKey: activeEntry.groupKey,
+                                  sequenceId: res.savedSequenceId,
+                                  statusKo: res.statusKo,
+                                });
+                              }
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              padding: '5px 10px',
+                              borderRadius: '7px',
+                              border: '1px solid rgba(30, 70, 54, 0.28)',
+                              background: '#EEF3ED',
+                              color: '#1E4636',
+                              cursor: 'pointer',
+                              wordBreak: 'keep-all',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            <BookmarkPlus size={13} aria-hidden="true" />
+                            <span>
+                              새 50분 보완 생성 · 저장 + 남은 {remainingSlots.length}회 일괄 배정
+                            </span>
+                          </button>
+                        )}
+                      {onGenerateCompensatingFiftyMinDraft && (
+                        <button
+                          type="button"
+                          data-testid="schedule-weekly-group-generate-compensating-draft-btn"
+                          aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
+                          onClick={() =>
+                            onGenerateCompensatingFiftyMinDraft({
+                              entry: activeEntry,
+                              compensationTarget,
+                            })
+                          }
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            padding: '5px 10px',
+                            borderRadius: '7px',
+                            border: '1px solid rgba(30, 70, 54, 0.22)',
+                            background: '#FFFFFF',
+                            color: '#1E4636',
+                            cursor: 'pointer',
+                            wordBreak: 'keep-all',
+                          }}
+                        >
+                          <Wand2 size={13} aria-hidden="true" />
+                          <span>
+                            새 50분{' '}
+                            {compensationTarget === 'posterior'
+                              ? '후면 보완'
+                              : '전면 코어 보완'}{' '}
+                            초안 자동 생성 → 워크벤치
+                          </span>
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -993,44 +1053,96 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                     {compensationTarget === 'posterior'
                       ? '후면 신전·둔근'
                       : '전면 심부 코어'}
-                    )을 보완할 적합한 저장 시퀀스가 없습니다. 부족 체인 비중과 동일 스프링 흐름을 맞춘 50분 초안을 바로 생성해 워크벤치에서 확인해 보세요.
+                    )을 보완할 적합한 저장 시퀀스가 없습니다. 부족 체인 비중과 동일 스프링 흐름을 맞춘 50분 초안을 바로 생성해 보관함 저장·일괄 배정하거나 워크벤치에서 확인해 보세요.
                   </p>
-                  {onGenerateCompensatingFiftyMinDraft && (
-                    <button
-                      type="button"
-                      data-testid="schedule-weekly-group-generate-compensating-draft-btn"
-                      aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
-                      onClick={() =>
-                        onGenerateCompensatingFiftyMinDraft({
-                          entry: activeEntry,
-                          compensationTarget,
-                        })
-                      }
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        fontSize: '0.77rem',
-                        fontWeight: 600,
-                        padding: '7px 12px',
-                        borderRadius: '8px',
-                        border: '1px solid rgba(30, 70, 54, 0.36)',
-                        background: '#1E4636',
-                        color: '#FAF8F3',
-                        cursor: 'pointer',
-                        wordBreak: 'keep-all',
-                      }}
-                    >
-                      <Wand2 size={14} aria-hidden="true" />
-                      <span>
-                        50분{' '}
-                        {compensationTarget === 'posterior'
-                          ? '후면 신전·둔근 보완'
-                          : '전면 심부 코어 보완'}{' '}
-                        초안 자동 생성 → 워크벤치
-                      </span>
-                    </button>
-                  )}
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    {remainingSlots.length > 0 &&
+                      onGenerateSaveAndAssignCompensatingFiftyMin && (
+                        <button
+                          type="button"
+                          data-testid="schedule-weekly-group-generate-save-assign-btn"
+                          data-remaining-count={String(remainingSlots.length)}
+                          aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 생성·보관함 저장 및 이번 주 남은 ${remainingSlots.length}회 일괄 배정`}
+                          onClick={() => {
+                            const res = onGenerateSaveAndAssignCompensatingFiftyMin({
+                              entry: activeEntry,
+                              compensationTarget,
+                              remainingSlots,
+                            });
+                            if (res && res.statusKo) {
+                              setBatchAssignFeedback({
+                                groupKey: activeEntry.groupKey,
+                                sequenceId: res.savedSequenceId,
+                                statusKo: res.statusKo,
+                              });
+                            }
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            fontSize: '0.77rem',
+                            fontWeight: 600,
+                            padding: '7px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid rgba(30, 70, 54, 0.36)',
+                            background: '#1E4636',
+                            color: '#FAF8F3',
+                            cursor: 'pointer',
+                            wordBreak: 'keep-all',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          <BookmarkPlus size={14} aria-hidden="true" />
+                          <span>
+                            50분 보완 생성 · 보관함 저장 + 남은 {remainingSlots.length}회 일괄 배정
+                          </span>
+                        </button>
+                      )}
+                    {onGenerateCompensatingFiftyMinDraft && (
+                      <button
+                        type="button"
+                        data-testid="schedule-weekly-group-generate-compensating-draft-btn"
+                        aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
+                        onClick={() =>
+                          onGenerateCompensatingFiftyMinDraft({
+                            entry: activeEntry,
+                            compensationTarget,
+                          })
+                        }
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          fontSize: '0.76rem',
+                          fontWeight: 600,
+                          padding: '7px 11px',
+                          borderRadius: '8px',
+                          border: '1px solid rgba(30, 70, 54, 0.24)',
+                          background: '#FAF8F3',
+                          color: '#1E4636',
+                          cursor: 'pointer',
+                          wordBreak: 'keep-all',
+                        }}
+                      >
+                        <Wand2 size={14} aria-hidden="true" />
+                        <span>
+                          50분{' '}
+                          {compensationTarget === 'posterior'
+                            ? '후면 신전·둔근 보완'
+                            : '전면 심부 코어 보완'}{' '}
+                          초안 자동 생성 → 워크벤치
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>

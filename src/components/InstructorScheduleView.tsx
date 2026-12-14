@@ -56,7 +56,10 @@ import type {
   SavedSequence,
   SequenceStep,
 } from '../types/pilates';
-import { buildCompensatingFiftyMinuteDraftForGroupTrend } from '../utils/fourWeekProgressionEngine';
+import {
+  buildCompensatingFiftyMinuteDraftForGroupTrend,
+  buildSavedSequenceFromCompensatingGroupDraft,
+} from '../utils/fourWeekProgressionEngine';
 import { isExerciseAuthoringEligible } from '../utils/exerciseAuthoring';
 import { isRestStep } from '../utils/sequenceEngine';
 import { buildSequenceSimulation } from '../utils/sequenceSimulation';
@@ -1774,6 +1777,109 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                 badgeLabelKo: `4주 평균 전·후면 ${entry.trend.overallAnteriorPct ?? 75}:${entry.trend.overallPosteriorPct ?? 25}`,
                 loadedSequenceTitleKo: generated.title,
               });
+            }}
+            onGenerateSaveAndAssignCompensatingFiftyMin={({
+              entry,
+              compensationTarget,
+              remainingSlots,
+            }) => {
+              const firstSlot = entry.occurrences[0];
+              const matchedClass = firstSlot
+                ? data.classes.find((cls) => cls.id === firstSlot.classId)
+                : undefined;
+              const matchedLoc = matchedClass
+                ? data.locations.find((loc) => loc.id === matchedClass.locationId)
+                : undefined;
+              const locEquips = matchedLoc?.equipmentIds ?? [];
+              const apparatusCandidates: readonly ApparatusType[] = [
+                'reformer',
+                'cadillac',
+                'chair',
+                'barrel',
+                'mat',
+              ];
+              const preferredApparatus: ApparatusType =
+                apparatusCandidates.find((app) => locEquips.includes(app)) ??
+                'reformer';
+              const matchedGroup = entry.matchedGroupId
+                ? classGroups.find((g) => g.id === entry.matchedGroupId)
+                : undefined;
+              const generated = buildCompensatingFiftyMinuteDraftForGroupTrend({
+                exercises,
+                groupLabelKo: entry.groupLabelKo,
+                trend: {
+                  ...entry.trend,
+                  overallAnteriorPct:
+                    entry.trend.overallAnteriorPct ??
+                    (compensationTarget === 'posterior' ? 75 : 25),
+                  overallPosteriorPct:
+                    entry.trend.overallPosteriorPct ??
+                    (compensationTarget === 'posterior' ? 25 : 75),
+                },
+                preferredApparatus,
+                baseLevel: matchedGroup?.defaultLevel ?? '1.5',
+                targetMinutes: 50,
+              });
+              if (!generated) {
+                const errKo = '보완 시퀀스 초안을 생성할 동작 데이터를 확인해 주세요.';
+                setMessage(errKo);
+                return { savedSequenceId: '', assignedCount: 0, statusKo: errKo };
+              }
+              const savedSeq = buildSavedSequenceFromCompensatingGroupDraft(generated);
+              usePilatesStore.setState((prev) => ({
+                savedSequences: [savedSeq, ...prev.savedSequences],
+                saveFeedback: `'${savedSeq.title}' 시퀀스를 보관함에 저장했습니다.`,
+              }));
+              const targetFingerprint = getDatedPlanSourceFingerprint(savedSeq);
+              let assignedCount = 0;
+              let preservedPreparedCount = 0;
+              for (const slot of remainingSlots) {
+                const currentAssignments =
+                  usePilatesStore.getState().datedSequencePlanning?.assignments ?? [];
+                const existing = currentAssignments.find(
+                  (item) =>
+                    item.classId === slot.classId &&
+                    item.originalDate === slot.originalDate,
+                );
+                if (!existing) {
+                  const res = assignSequenceToOccurrence({
+                    sequenceId: savedSeq.id,
+                    classId: slot.classId,
+                    originalDate: slot.originalDate,
+                    state: 'draft',
+                  });
+                  if (res.success) assignedCount += 1;
+                } else if (existing.state === 'prepared') {
+                  preservedPreparedCount += 1;
+                } else {
+                  const res = replaceDatedSequencePlanSnapshot({
+                    assignmentId: existing.id,
+                    sequenceId: savedSeq.id,
+                    expectedUpdatedAt: existing.updatedAt,
+                    expectedOccurrenceSnapshot: existing.occurrenceSnapshot,
+                    expectedSourceFingerprint: targetFingerprint,
+                  });
+                  if (res.success) assignedCount += 1;
+                }
+              }
+              const slotDesc = remainingSlots
+                .slice(0, 4)
+                .map((s) => `${s.weekdayLabelKo ? `${s.weekdayLabelKo} ` : ''}${s.startTime}`)
+                .join(' · ');
+              const preservedNote =
+                preservedPreparedCount > 0
+                  ? ` (준비 완료 ${preservedPreparedCount}회는 기존 계획 유지)`
+                  : '';
+              const statusKo = `'${savedSeq.title}'을 보관함에 저장하고 이번 주 남은 예정 ${remainingSlots.length}회(${slotDesc}) 중 ${assignedCount}회에 일괄 배정했습니다.${preservedNote}`;
+              setMessage(statusKo);
+              if (remainingSlots[0]) {
+                setHighlightedRowId(remainingSlots[0].id);
+              }
+              return {
+                savedSequenceId: savedSeq.id,
+                assignedCount,
+                statusKo,
+              };
             }}
             onOpenRecommendedInWorkbench={({ candidate, entry }) => {
               loadSequenceIntoWorkbench(candidate.sequenceId);
