@@ -955,6 +955,7 @@ export function evaluateSequenceCarryoverCompensationFit(params: {
 export function formatFourWeekChainEfficiencySummaryReportKo(params: {
   readonly trend: FourWeekGroupChainEfficiencyTrend;
   readonly groupLabelKo?: string;
+  readonly weeklyScheduleSummaryKo?: string;
 }): string {
   const { trend } = params;
   const groupName =
@@ -963,6 +964,10 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
       : trend.groupId === 'all'
         ? '전체 그룹 통합'
         : trend.groupId;
+  const weeklyScheduleLine =
+    params.weeklyScheduleSummaryKo && params.weeklyScheduleSummaryKo.trim()
+      ? `• 주간 예정 회차: ${params.weeklyScheduleSummaryKo.trim()}`
+      : null;
   const rangeStart = trend.buckets[0].dateRangeLabelKo.split('~')[0] ?? '';
   const rangeEnd = trend.buckets[3].dateRangeLabelKo.split('~')[1] ?? '';
   const periodText = rangeStart && rangeEnd ? `${rangeStart}~${rangeEnd}` : '최근 4주';
@@ -976,6 +981,7 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
     return [
       '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
       `• 대상 그룹: ${groupName}`,
+      ...(weeklyScheduleLine ? [weeklyScheduleLine] : []),
       `• 집계 기간: ${periodText} · 완료 수업 0회`,
       '• 요약: 최근 4주 내 완료된 수업 기록이 없습니다. 수업을 마치면 주간 체인 비율과 기구·스프링 전환 효율 추이가 자동 집계됩니다.',
     ].join('\n');
@@ -1026,6 +1032,7 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
   return [
     '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
     `• 대상 그룹: ${groupName}`,
+    ...(weeklyScheduleLine ? [weeklyScheduleLine] : []),
     `• 집계 기간: ${periodText} · 총 ${trend.totalSessionsInWindow}회 완료 수업 (${trend.activeWeekCount}주 활성)`,
     `• 4주 평균 전·후면 체인: 전면 ${trend.overallAnteriorPct}% : 후면 ${trend.overallPosteriorPct}% (${chainBalanceStatusKo})`,
     `• 4주 평균 기구·스프링 전환 효율: ${trend.overallEfficiencyScore}점 (${efficiencyDeltaTextKo})`,
@@ -1033,6 +1040,224 @@ export function formatFourWeekChainEfficiencySummaryReportKo(params: {
     ...weeklyLines,
     `• 다음 주 수업 설계 포인트: ${nextChainFocusGuideKo}${nextTransitionGuideKo}`,
   ].join('\n');
+}
+
+export interface WeeklyScheduledOccurrenceLike {
+  readonly id: string;
+  readonly classId: string;
+  readonly date: string;
+  readonly originalDate: string;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly title: string;
+  readonly participantAlias?: string;
+  readonly linkSavedSequenceId?: string;
+  readonly datedSequenceId?: string;
+  readonly status: string;
+}
+
+export interface WeeklyScheduledGroupOccurrenceSlot {
+  readonly id: string;
+  readonly classId: string;
+  readonly date: string;
+  readonly originalDate: string;
+  readonly weekdayLabelKo: string;
+  readonly startTime: string;
+  readonly endTime: string;
+  readonly title: string;
+}
+
+export interface WeeklyScheduledGroupChainReportEntry {
+  readonly groupKey: string;
+  readonly matchedGroupId: string | null;
+  readonly groupLabelKo: string;
+  readonly scheduleSummaryKo: string;
+  readonly weeklyScheduledCount: number;
+  readonly occurrences: readonly WeeklyScheduledGroupOccurrenceSlot[];
+  readonly occurrenceIds: readonly string[];
+  readonly trend: FourWeekGroupChainEfficiencyTrend;
+  readonly summaryReportKo: string;
+}
+
+const KO_SHORT_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
+
+function resolveShortWeekdayKo(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return '';
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return KO_SHORT_WEEKDAYS[dt.getDay()] ?? '';
+}
+
+export function buildWeeklyScheduledGroupChainReportEntries(params: {
+  readonly occurrences: readonly WeeklyScheduledOccurrenceLike[];
+  readonly classGroups: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly type: 'group' | 'private';
+  }>;
+  readonly historyLogs: readonly FourWeekChainEfficiencyLogLike[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly sampleHistoryIds?: ReadonlySet<string>;
+  readonly anchorDate?: string | Date;
+}): WeeklyScheduledGroupChainReportEntry[] {
+  const scheduled = [...params.occurrences]
+    .filter((row) => row.status === 'scheduled')
+    .sort((a, b) =>
+      a.date !== b.date ? a.date.localeCompare(b.date) : a.startTime.localeCompare(b.startTime),
+    );
+
+  interface GroupBucket {
+    readonly groupKey: string;
+    readonly matchedGroupId: string | null;
+    readonly groupLabelKo: string;
+    readonly slots: WeeklyScheduledGroupOccurrenceSlot[];
+    readonly matchTokensNorm: Set<string>;
+    readonly linkedSeqIds: Set<string>;
+  }
+
+  const buckets = new Map<string, GroupBucket>();
+
+  for (const row of scheduled) {
+    const titleTrim = row.title.trim();
+    const aliasTrim = (row.participantAlias ?? '').trim();
+    const titleNorm = titleTrim.toLowerCase();
+    const aliasNorm = aliasTrim.toLowerCase();
+
+    const matchedGroup =
+      params.classGroups.find((g) => {
+        const gNorm = g.name.trim().toLowerCase();
+        if (!gNorm) return false;
+        return (
+          (aliasNorm.length > 0 &&
+            (aliasNorm === gNorm || aliasNorm.includes(gNorm) || gNorm.includes(aliasNorm))) ||
+          (titleNorm.length > 0 && titleNorm.includes(gNorm))
+        );
+      }) ?? null;
+
+    if (matchedGroup?.type === 'private') continue;
+    if (!matchedGroup && PRIVATE_LESSON_HINT_RE.test(`${titleTrim} ${aliasTrim}`)) {
+      continue;
+    }
+
+    const groupKey = matchedGroup
+      ? matchedGroup.id
+      : aliasNorm.length > 0
+        ? `alias:${aliasNorm}`
+        : `class:${row.classId || titleNorm || row.id}`;
+    const groupLabelKo = matchedGroup
+      ? matchedGroup.name.trim()
+      : aliasTrim.length > 0
+        ? aliasTrim
+        : titleTrim || '주간 그룹반';
+
+    let bucket = buckets.get(groupKey);
+    if (!bucket) {
+      bucket = {
+        groupKey,
+        matchedGroupId: matchedGroup?.id ?? null,
+        groupLabelKo,
+        slots: [],
+        matchTokensNorm: new Set<string>(),
+        linkedSeqIds: new Set<string>(),
+      };
+      if (matchedGroup?.name.trim()) {
+        bucket.matchTokensNorm.add(matchedGroup.name.trim().toLowerCase());
+      }
+      buckets.set(groupKey, bucket);
+    }
+
+    if (aliasNorm) bucket.matchTokensNorm.add(aliasNorm);
+    if (titleNorm) bucket.matchTokensNorm.add(titleNorm);
+    if (row.datedSequenceId) bucket.linkedSeqIds.add(row.datedSequenceId);
+    if (row.linkSavedSequenceId) bucket.linkedSeqIds.add(row.linkSavedSequenceId);
+
+    bucket.slots.push({
+      id: row.id,
+      classId: row.classId,
+      date: row.date,
+      originalDate: row.originalDate,
+      weekdayLabelKo: resolveShortWeekdayKo(row.date),
+      startTime: row.startTime,
+      endTime: row.endTime,
+      title: titleTrim,
+    });
+  }
+
+  let resolvedNow: Date | undefined;
+  if (params.anchorDate instanceof Date && Number.isFinite(params.anchorDate.getTime())) {
+    resolvedNow = params.anchorDate;
+  } else if (
+    typeof params.anchorDate === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(params.anchorDate.trim())
+  ) {
+    resolvedNow = new Date(`${params.anchorDate.trim()}T23:59:59.000Z`);
+  }
+
+  const privateGroupIds = new Set(
+    params.classGroups.filter((g) => g.type === 'private').map((g) => g.id),
+  );
+
+  const entries: WeeklyScheduledGroupChainReportEntry[] = [];
+  for (const bucket of buckets.values()) {
+    const tokens = Array.from(bucket.matchTokensNorm);
+    const matchedLogs = params.historyLogs.filter((log) => {
+      if (params.sampleHistoryIds?.has(log.id)) return false;
+      if (privateGroupIds.has(log.groupId)) return false;
+      if (bucket.matchedGroupId && log.groupId === bucket.matchedGroupId) return true;
+      const logGroupNorm = (log.groupName ?? '').trim().toLowerCase();
+      if (logGroupNorm.length > 0) {
+        for (const tok of tokens) {
+          if (tok.includes(logGroupNorm) || logGroupNorm.includes(tok)) {
+            return true;
+          }
+        }
+      }
+      if (!bucket.matchedGroupId && log.sequenceId && bucket.linkedSeqIds.has(log.sequenceId)) {
+        return true;
+      }
+      return false;
+    });
+
+    const rawTrend = buildFourWeekGroupChainEfficiencyTrend({
+      logs: matchedLogs,
+      exercisesById: params.exercisesById,
+      groupId: 'all',
+      now: resolvedNow,
+    });
+    const trend: FourWeekGroupChainEfficiencyTrend = {
+      ...rawTrend,
+      groupId: bucket.matchedGroupId ?? bucket.groupKey,
+    };
+
+    const slotLabels = bucket.slots.map((slot) =>
+      `${slot.weekdayLabelKo ? `${slot.weekdayLabelKo} ` : ''}${slot.startTime}`.trim(),
+    );
+    const previewSlots =
+      slotLabels.length <= 4
+        ? slotLabels.join(' · ')
+        : `${slotLabels.slice(0, 4).join(' · ')} 외 ${slotLabels.length - 4}회`;
+    const scheduleSummaryKo = `${previewSlots} (이번 주 ${bucket.slots.length}회)`;
+
+    const summaryReportKo = formatFourWeekChainEfficiencySummaryReportKo({
+      trend,
+      groupLabelKo: bucket.groupLabelKo,
+      weeklyScheduleSummaryKo: scheduleSummaryKo,
+    });
+
+    entries.push({
+      groupKey: bucket.groupKey,
+      matchedGroupId: bucket.matchedGroupId,
+      groupLabelKo: bucket.groupLabelKo,
+      scheduleSummaryKo,
+      weeklyScheduledCount: bucket.slots.length,
+      occurrences: bucket.slots,
+      occurrenceIds: bucket.slots.map((s) => s.id),
+      trend,
+      summaryReportKo,
+    });
+  }
+
+  return entries;
 }
 
 export type BinderSavedFlowFilterRelay = 'all' | 'high-efficiency' | 'balanced-chain';

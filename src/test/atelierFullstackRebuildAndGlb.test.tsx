@@ -6128,4 +6128,450 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
     }
   });
+
+  it('copies per-group 4-week chain balance & transition efficiency summary reports in 1 tap from InstructorScheduleView weekly group detail panel while excluding 1:1 private slots', async () => {
+    const prevState = usePilatesStore.getState();
+    const anteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    const prevClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    usePilatesStore.setState({
+      classGroups: [
+        {
+          id: 'grp-sched-4w-core',
+          name: '화목 오전 코어반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 10:00',
+          notes: '',
+        },
+        {
+          id: 'grp-sched-4w-post',
+          name: '수금 저녁 신전반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '수·금 19:00',
+          notes: '',
+        },
+        {
+          id: 'grp-sched-4w-priv',
+          name: '박회원 1:1 프라이빗',
+          type: 'private',
+          defaultLevel: '1.0',
+          scheduleLabel: '화 15:00',
+          notes: '',
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-sched-4w-core-1',
+          sequenceId: 'seq-sched-4w-core',
+          sequenceTitle: '코어반 3주 전 수업',
+          groupId: 'grp-sched-4w-core',
+          groupName: '화목 오전 코어반',
+          taughtAt: '2026-11-26T01:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [anteriorEx.id, posteriorEx.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '',
+          stepsSnapshot: [
+            {
+              kind: 'exercise',
+              stepId: 'st-c1-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 14,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-c1-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 14,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-c1-3',
+              order: 3,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R',
+            },
+          ],
+        },
+        {
+          id: 'hist-sched-4w-core-2',
+          sequenceId: 'seq-sched-4w-core',
+          sequenceTitle: '코어반 최근 1주 수업',
+          groupId: 'grp-sched-4w-core',
+          groupName: '화목 오전 코어반',
+          taughtAt: '2026-12-15T01:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [anteriorEx.id, posteriorEx.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '',
+          stepsSnapshot: [
+            {
+              kind: 'exercise',
+              stepId: 'st-c2-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 15,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-c2-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 15,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-c2-3',
+              order: 3,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 10,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+          ],
+        },
+        {
+          id: 'hist-sched-4w-post-1',
+          sequenceId: 'seq-sched-4w-post',
+          sequenceTitle: '신전반 최근 1주 수업',
+          groupId: 'grp-sched-4w-post',
+          groupName: '수금 저녁 신전반',
+          taughtAt: '2026-12-16T10:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [posteriorEx.id, anteriorEx.id],
+          rating: 5,
+          intensity: 'intense',
+          instructorReflection: '',
+          stepsSnapshot: [
+            {
+              kind: 'exercise',
+              stepId: 'st-p1-1',
+              order: 1,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 16,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-p1-2',
+              order: 2,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 16,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-p1-3',
+              order: 3,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+          ],
+        },
+      ],
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-sched-4w',
+            alias: '메인 리포머 룸',
+            equipmentIds: ['reformer'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-sched-4w-core',
+            title: '화목 오전 코어반 정규 수업',
+            participantAlias: '화목 오전 코어반',
+            locationId: 'loc-sched-4w',
+            startDate: '2026-12-15',
+            untilDate: '2026-12-20',
+            startTime: '10:00',
+            endTime: '10:50',
+            recurrence: 'weekly',
+            weekdays: [2, 4],
+            notes: '',
+          },
+          {
+            id: 'cls-sched-4w-post',
+            title: '수금 저녁 신전반 정규 수업',
+            participantAlias: '수금 저녁 신전반',
+            locationId: 'loc-sched-4w',
+            startDate: '2026-12-16',
+            untilDate: '2026-12-20',
+            startTime: '19:00',
+            endTime: '19:50',
+            recurrence: 'weekly',
+            weekdays: [3, 5],
+            notes: '',
+          },
+          {
+            id: 'cls-sched-4w-priv',
+            title: '박회원 1:1 개인 레슨',
+            participantAlias: '박회원 1:1 프라이빗',
+            locationId: 'loc-sched-4w',
+            startDate: '2026-12-15',
+            startTime: '15:00',
+            endTime: '15:50',
+            recurrence: 'once',
+            weekdays: [],
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    try {
+      const view = render(<InstructorScheduleView today="2026-12-15" />);
+      fireEvent.click(screen.getByRole('button', { name: '주간 보기' }));
+
+      const panel = screen.getByTestId('schedule-weekly-group-detail-panel');
+      expect(panel).toBeInTheDocument();
+
+      // Private 1:1 slot is excluded from weekly group detail tabs
+      expect(screen.getByTestId('schedule-weekly-group-tab-grp-sched-4w-core')).toBeInTheDocument();
+      expect(screen.getByTestId('schedule-weekly-group-tab-grp-sched-4w-post')).toBeInTheDocument();
+      expect(screen.queryByTestId('schedule-weekly-group-tab-grp-sched-4w-priv')).toBeNull();
+
+      // Default active group: 화목 오전 코어반 (2 weekly scheduled occurrences, 2 history sessions)
+      const chainBadge = screen.getByTestId('schedule-weekly-group-chain-badge');
+      expect(Number(chainBadge.getAttribute('data-anterior-pct'))).toBeGreaterThanOrEqual(62);
+      expect(chainBadge).toHaveTextContent('후면 보강 권장');
+
+      const effBadge = screen.getByTestId('schedule-weekly-group-efficiency-badge');
+      expect(effBadge.getAttribute('data-total-sessions')).toBe('2');
+
+      // 1-tap copy report for 화목 오전 코어반
+      const copyBtn = screen.getByTestId('schedule-weekly-group-copy-report-btn');
+      fireEvent.click(copyBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      const copiedCoreReport = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(copiedCoreReport).toContain(
+        '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
+      );
+      expect(copiedCoreReport).toContain('• 대상 그룹: 화목 오전 코어반');
+      expect(copiedCoreReport).toContain('• 주간 예정 회차: 화 10:00 · 목 10:00 (이번 주 2회)');
+      expect(copiedCoreReport).toContain('• 4주 평균 전·후면 체인:');
+      expect(copiedCoreReport).toContain('• 4주 평균 기구·스프링 전환 효율:');
+      expect(copiedCoreReport).toContain('• 다음 주 수업 설계 포인트:');
+      expect(screen.getByTestId('schedule-weekly-group-copy-report-status')).toHaveTextContent(
+        '화목 오전 코어반',
+      );
+      expect(copyBtn).toHaveTextContent('4주 요약 리포트 복사됨');
+
+      // Switching to 수금 저녁 신전반 resets copied button state and updates report to posterior-dominant group
+      fireEvent.click(screen.getByTestId('schedule-weekly-group-tab-grp-sched-4w-post'));
+      expect(copyBtn).toHaveTextContent('4주 요약 리포트 복사');
+      expect(screen.queryByTestId('schedule-weekly-group-copy-report-status')).toBeNull();
+      expect(screen.getByTestId('schedule-weekly-group-chain-badge')).toHaveTextContent(
+        '전면 보강 권장',
+      );
+
+      // Simulate clipboard rejection fallback -> automatically opens report preview disclosure
+      writeTextMock.mockRejectedValueOnce(new Error('Clipboard denied'));
+      fireEvent.click(copyBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(2);
+      });
+      expect(
+        screen.getByTestId('schedule-weekly-group-report-preview-disclosure'),
+      ).toHaveAttribute('open');
+      expect(screen.getByTestId('schedule-weekly-group-report-preview-text')).toHaveTextContent(
+        '• 대상 그룹: 수금 저녁 신전반',
+      );
+      expect(screen.getByTestId('schedule-weekly-group-report-preview-text')).toHaveTextContent(
+        '• 주간 예정 회차: 수 19:00 · 금 19:00 (이번 주 2회)',
+      );
+
+      view.unmount();
+    } finally {
+      if (prevClipboardDescriptor) {
+        Object.defineProperty(navigator, 'clipboard', prevClipboardDescriptor);
+      }
+      localStorage.removeItem('pilates-flow-browse-schedule');
+      usePilatesStore.setState({
+        classGroups: prevState.classGroups,
+        historyLogs: prevState.historyLogs,
+        instructorSchedule: prevState.instructorSchedule,
+      });
+    }
+  });
+
+  it('launches zero-copy 3D continuous rehearsal from StudioCommandPalette (Cmd+K) saved sequence cards and Shift+Enter without overwriting the active Workbench draft', async () => {
+    const prevState = usePilatesStore.getState();
+    const reformerEx =
+      INITIAL_EXERCISES.find((ex) => ex.apparatus === 'reformer') ?? INITIAL_EXERCISES[0]!;
+    const snapshotOnlyExercise: MovementSnapshot = {
+      ...reformerEx,
+      id: 'ex-cmdk-snapshot-custom-3d',
+      nameKo: '커스텀 스냅샷 리포머 롱스트레치',
+      nameEn: 'Custom Snapshot Long Stretch',
+      capturedAt: '2026-12-14T02:00:00.000Z',
+    };
+
+    usePilatesStore.setState({
+      activeSequenceId: 'draft-protected-workbench-id',
+      activeTitle: '작성 중인 미저장 워크벤치 초안',
+      activeSteps: [
+        {
+          kind: 'exercise',
+          stepId: 'draft-step-keep-1',
+          order: 1,
+          exerciseId: reformerEx.id,
+          blockCategory: 'core',
+          durationMin: 7,
+          selectedLayer: 'standard',
+          customSpringOverride: '2R',
+          instructorNote: '절대 덮어쓰면 안 되는 초안 메모',
+        },
+      ],
+      savedSequences: [
+        {
+          id: 'seq-cmdk-zerocopy-3d',
+          title: '⌘K 제로카피 3D 리허설 시퀀스',
+          subtitle: '워크벤치 초안 보존 리허설',
+          focusTags: ['리포머'],
+          taughtCount: 0,
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          createdAt: '2026-12-14T02:00:00.000Z',
+          updatedAt: '2026-12-14T02:00:00.000Z',
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'st-zc-1',
+              order: 1,
+              exerciseId: reformerEx.id,
+              blockCategory: 'core',
+              durationMin: 12,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'st-zc-2',
+              order: 2,
+              exerciseId: snapshotOnlyExercise.id,
+              exerciseSnapshot: snapshotOnlyExercise,
+              blockCategory: 'core',
+              durationMin: 12,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+          ],
+        },
+        ...prevState.savedSequences,
+      ],
+    });
+
+    const onLoadSequence = vi.fn();
+    const onClose = vi.fn();
+
+    try {
+      const view = render(
+        <StudioCommandPalette
+          open
+          onClose={onClose}
+          onNavigateTab={vi.fn()}
+          onLoadSequence={onLoadSequence}
+          onSwitchPortalRole={vi.fn()}
+          onInspectExercise3D={vi.fn()}
+          onOpenNewIdea={vi.fn()}
+          canStartLiveStage
+        />,
+      );
+
+      const rehearseBtn = screen.getByTestId('cmdk-seq-rehearse-3d-seq-cmdk-zerocopy-3d');
+      fireEvent.pointerEnter(rehearseBtn);
+      fireEvent.click(rehearseBtn);
+
+      const rehearsalDialog = await screen.findByTestId('cmdk-sequence-glb-rehearsal-dialog');
+      expect(rehearsalDialog).toBeInTheDocument();
+      expect(rehearsalDialog).toHaveTextContent('⌘K 제로카피 3D 리허설 시퀀스');
+
+      // Zero-copy guarantee: Workbench draft & store remain 100% untouched
+      expect(onLoadSequence).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      const midState = usePilatesStore.getState();
+      expect(midState.activeSequenceId).toBe('draft-protected-workbench-id');
+      expect(midState.activeTitle).toBe('작성 중인 미저장 워크벤치 초안');
+      expect(midState.activeSteps).toHaveLength(1);
+      expect(midState.activeSteps[0]?.instructorNote).toBe('절대 덮어쓰면 안 되는 초안 메모');
+
+      // Close modal via close button inside rehearsal studio, then verify Shift+Enter shortcut
+      fireEvent.click(screen.getByTestId('cmdk-sequence-glb-rehearsal-close-btn'));
+      await waitFor(() => {
+        expect(screen.queryByTestId('cmdk-sequence-glb-rehearsal-dialog')).toBeNull();
+      });
+
+      const searchInput = screen.getByTestId('studio-command-palette-input');
+      fireEvent.change(searchInput, { target: { value: '고효율' } });
+      fireEvent.keyDown(searchInput, { key: 'Enter', shiftKey: true });
+
+      expect(await screen.findByTestId('cmdk-sequence-glb-rehearsal-dialog')).toBeInTheDocument();
+      expect(onLoadSequence).not.toHaveBeenCalled();
+      expect(usePilatesStore.getState().activeTitle).toBe('작성 중인 미저장 워크벤치 초안');
+
+      view.unmount();
+    } finally {
+      usePilatesStore.setState({
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSteps: prevState.activeSteps,
+        savedSequences: prevState.savedSequences,
+      });
+    }
+  });
 });

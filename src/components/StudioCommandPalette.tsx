@@ -10,6 +10,7 @@ import {
   Clock3,
   Compass,
   Library,
+  Orbit,
   Play,
   Plus,
   Search,
@@ -36,13 +37,19 @@ import {
   setPendingBinderSavedFlowFilter,
   type SessionChainTransitionAnalytics,
 } from '../utils/sessionChainTransitionAnalytics';
+import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { getRoutineTagsForId, useStudioRoutineTags } from '../utils/studioRoutineTags';
 import type { ActiveWorkspaceTab } from '../store/usePilatesStore';
 import { usePilatesStore } from '../store/usePilatesStore';
-import type { PilatesExercise } from '../types/pilates';
+import type { PilatesExercise, SavedSequence } from '../types/pilates';
 
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
+);
+const LazySequenceGlbRehearsalDialog = lazy(() =>
+  import('./SequenceGlbRehearsalDialog').then((m) => ({
+    default: m.SequenceGlbRehearsalDialog,
+  })),
 );
 
 export type CmdkSequenceFilterMode = 'all' | 'high-efficiency' | 'balanced-chain';
@@ -82,6 +89,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
+  const [rehearsalTarget, setRehearsalTarget] = useState<SavedSequence | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -101,6 +109,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     () => new Map(unifiedPool.map((ex) => [ex.id, ex])),
     [unifiedPool],
   );
+
 
   const sequenceAnalyticsById = useMemo(() => {
     const map = new Map<string, SessionChainTransitionAnalytics>();
@@ -385,6 +394,16 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     onClose();
   };
 
+  const handleOpenSequenceRehearsal3D = (seq: SavedSequence) => {
+    if (seq.steps.length > 0) {
+      prefetchSequenceLeadMeshesOffThread({
+        steps: seq.steps,
+        exercisesById,
+      });
+    }
+    setRehearsalTarget(seq);
+  };
+
   const prioritizeSequenceNavigation =
     seqFilter !== 'all' || (isSequenceEfficiencySearchIntent && matchedSequences.length > 0);
 
@@ -399,6 +418,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
         items.push({
           key: `seq:${seq.id}`,
           runPrimary: () => handleLoadSequence(seq.id),
+          runSecondary: () => handleOpenSequenceRehearsal3D(seq),
         });
       }
     };
@@ -691,83 +711,130 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                     seq.apparatus === 'mixed'
                       ? '복합 기구'
                       : APPARATUS_LABELS[seq.apparatus]?.ko ?? seq.apparatus;
+                  const triggerSeqPrefetch = () => {
+                    if (seq.steps.length > 0) {
+                      prefetchSequenceLeadMeshesOffThread({
+                        steps: seq.steps,
+                        exercisesById,
+                      });
+                    }
+                  };
                   return (
-                    <button
+                    <div
                       key={seq.id}
-                      type="button"
-                      data-testid={`cmdk-seq-card-${seq.id}`}
-                      className={`pf-cmdk-seq-card ${isKbActive ? 'is-kb-active' : ''}`.trim()}
-                      data-kb-active={isKbActive || undefined}
-                      aria-label={`${seq.title} 불러오기`}
-                      onClick={() => handleLoadSequence(seq.id)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'stretch',
+                        gap: '6px',
+                      }}
                     >
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                        <strong>{seq.title}</strong>
-                        <small>
-                          {seqApparatusKo} · {seq.targetMinutes}분 · Lv {seq.level} · 동작{' '}
-                          {seq.steps.filter((st) => !isRestStep(st)).length}개
-                          {seqTags.length > 0
-                            ? ` · ${seqTags.map((t) => `#${t}`).join(' ')}`
-                            : ''}
-                        </small>
-                        {seqAnalytics && seqAnalytics.executedExerciseCount > 0 && (
-                          <span
-                            style={{
-                              display: 'inline-flex',
-                              flexWrap: 'wrap',
-                              gap: '5px',
-                              marginTop: '2px',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                          >
+                      <button
+                        type="button"
+                        data-testid={`cmdk-seq-card-${seq.id}`}
+                        className={`pf-cmdk-seq-card ${isKbActive ? 'is-kb-active' : ''}`.trim()}
+                        data-kb-active={isKbActive || undefined}
+                        aria-label={`${seq.title} 불러오기`}
+                        style={{ flex: 1, minWidth: 0 }}
+                        onPointerEnter={triggerSeqPrefetch}
+                        onClick={() => handleLoadSequence(seq.id)}
+                      >
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                          <strong>{seq.title}</strong>
+                          <small>
+                            {seqApparatusKo} · {seq.targetMinutes}분 · Lv {seq.level} · 동작{' '}
+                            {seq.steps.filter((st) => !isRestStep(st)).length}개
+                            {seqTags.length > 0
+                              ? ` · ${seqTags.map((t) => `#${t}`).join(' ')}`
+                              : ''}
+                          </small>
+                          {seqAnalytics && seqAnalytics.executedExerciseCount > 0 && (
                             <span
-                              data-testid={`cmdk-seq-chain-badge-${seq.id}`}
-                              data-anterior-pct={String(seqAnalytics.anteriorRatioPct)}
-                              data-posterior-pct={String(seqAnalytics.posteriorRatioPct)}
-                              data-chain-focus={seqAnalytics.chainBalanceFocus}
                               style={{
-                                fontSize: '0.72rem',
-                                fontWeight: 600,
-                                padding: '2px 7px',
-                                borderRadius: '999px',
-                                background:
-                                  seqAnalytics.chainBalanceFocus === 'balanced'
-                                    ? '#EEF3ED'
-                                    : '#F6EAE4',
-                                color:
-                                  seqAnalytics.chainBalanceFocus === 'balanced'
-                                    ? '#1E4636'
-                                    : '#9C4A32',
+                                display: 'inline-flex',
+                                flexWrap: 'wrap',
+                                gap: '5px',
+                                marginTop: '2px',
+                                fontVariantNumeric: 'tabular-nums',
                               }}
                             >
-                              전·후면 {seqAnalytics.anteriorRatioPct}:
-                              {seqAnalytics.posteriorRatioPct}
+                              <span
+                                data-testid={`cmdk-seq-chain-badge-${seq.id}`}
+                                data-anterior-pct={String(seqAnalytics.anteriorRatioPct)}
+                                data-posterior-pct={String(seqAnalytics.posteriorRatioPct)}
+                                data-chain-focus={seqAnalytics.chainBalanceFocus}
+                                style={{
+                                  fontSize: '0.75rem',
+                                  fontWeight: 600,
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  background:
+                                    seqAnalytics.chainBalanceFocus === 'balanced'
+                                      ? '#EEF3ED'
+                                      : '#F6EAE4',
+                                  color:
+                                    seqAnalytics.chainBalanceFocus === 'balanced'
+                                      ? '#1E4636'
+                                      : '#9C4A32',
+                                }}
+                              >
+                                전·후면 {seqAnalytics.anteriorRatioPct}:
+                                {seqAnalytics.posteriorRatioPct}
+                              </span>
+                              <span
+                                data-testid={`cmdk-seq-efficiency-badge-${seq.id}`}
+                                data-efficiency-score={String(
+                                  seqAnalytics.transitionEfficiencyScore,
+                                )}
+                                data-high-efficiency={String(isHighEfficiency)}
+                                data-transition-count={String(seqAnalytics.totalTransitionCount)}
+                                style={{
+                                  fontSize: '0.75rem',
+                                  fontWeight: 600,
+                                  padding: '2px 7px',
+                                  borderRadius: '999px',
+                                  background: isHighEfficiency ? '#EEF3ED' : '#F4EFE6',
+                                  color: isHighEfficiency ? '#1E4636' : '#585248',
+                                }}
+                              >
+                                전환 효율 {seqAnalytics.transitionEfficiencyScore}점 ·{' '}
+                                {seqAnalytics.efficiencyGradeKo} (전환{' '}
+                                {seqAnalytics.totalTransitionCount}회)
+                              </span>
                             </span>
-                            <span
-                              data-testid={`cmdk-seq-efficiency-badge-${seq.id}`}
-                              data-efficiency-score={String(
-                                seqAnalytics.transitionEfficiencyScore,
-                              )}
-                              data-high-efficiency={String(isHighEfficiency)}
-                              data-transition-count={String(seqAnalytics.totalTransitionCount)}
-                              style={{
-                                fontSize: '0.72rem',
-                                fontWeight: 600,
-                                padding: '2px 7px',
-                                borderRadius: '999px',
-                                background: isHighEfficiency ? '#EEF3ED' : '#F4EFE6',
-                                color: isHighEfficiency ? '#1E4636' : '#585248',
-                              }}
-                            >
-                              전환 효율 {seqAnalytics.transitionEfficiencyScore}점 ·{' '}
-                              {seqAnalytics.efficiencyGradeKo} (전환{' '}
-                              {seqAnalytics.totalTransitionCount}회)
-                            </span>
-                          </span>
-                        )}
-                      </div>
-                      <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
-                    </button>
+                          )}
+                        </div>
+                        <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        data-testid={`cmdk-seq-rehearse-3d-${seq.id}`}
+                        aria-label={`${seq.title} 3D 연속 리허설 열기`}
+                        title="현재 작업대 초안을 덮어쓰지 않고 3D 연속 리허설 열기 (Shift+Enter)"
+                        onPointerEnter={triggerSeqPrefetch}
+                        onFocus={triggerSeqPrefetch}
+                        onClick={() => handleOpenSequenceRehearsal3D(seq)}
+                        style={{
+                          display: 'inline-flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '4px',
+                          padding: '8px 10px',
+                          borderRadius: '13px',
+                          border: '1px solid rgba(30, 70, 54, 0.22)',
+                          background: '#FAF8F3',
+                          color: '#1E4636',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                          wordBreak: 'keep-all',
+                        }}
+                      >
+                        <Orbit size={15} strokeWidth={1.65} aria-hidden="true" />
+                        <span>3D 리허설</span>
+                      </button>
+                    </div>
                   );
                 })}
               </div>
@@ -878,6 +945,26 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
             open={Boolean(aiCoachTarget)}
             onClose={() => setAiCoachTarget(null)}
             initialExercise={aiCoachTarget}
+          />
+        </Suspense>
+      )}
+      {rehearsalTarget && (
+        <Suspense fallback={null}>
+          <LazySequenceGlbRehearsalDialog
+            open={Boolean(rehearsalTarget)}
+            onClose={() => setRehearsalTarget(null)}
+            sequenceTitle={rehearsalTarget.title}
+            sequenceSubtitle="⌘K 빠른 검색 · 제로카피 미리보기"
+            steps={rehearsalTarget.steps}
+            exercises={unifiedPool}
+            reformerBrand={reformerBrand}
+            targetMinutes={rehearsalTarget.targetMinutes}
+            dataTestId="cmdk-sequence-glb-rehearsal"
+            onOpenCopyInWorkbench={() => {
+              const targetId = rehearsalTarget.id;
+              setRehearsalTarget(null);
+              handleLoadSequence(targetId);
+            }}
           />
         </Suspense>
       )}

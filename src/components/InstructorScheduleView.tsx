@@ -62,11 +62,14 @@ import { resolveClassCardVisualMeta } from '../utils/memberBookingBridge';
 import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { analyzeHistoryLogsForNextClass } from '../utils/historyAdaptiveBridge';
 import {
+  buildWeeklyScheduledGroupChainReportEntries,
   publishScheduleCarryoverWorkbenchRelay,
   resolveScheduledGroupChainCarryoverBadge,
+  type WeeklyScheduledGroupChainReportEntry,
 } from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
+import { ScheduleWeeklyGroupDetailPanel } from './ScheduleWeeklyGroupDetailPanel';
 import { StudioCarePlaybookPanel } from './StudioCarePlaybookPanel';
 
 const LazySequenceGlbRehearsalDialog = lazy(() =>
@@ -631,6 +634,48 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     () => datedSequencePlanning?.assignments ?? [],
     [datedSequencePlanning],
   );
+  const [selectedWeeklyGroupKey, setSelectedWeeklyGroupKey] = useState<string | null>(null);
+  const weeklyGroupReportEntries = useMemo(
+    () =>
+      buildWeeklyScheduledGroupChainReportEntries({
+        occurrences: stripRows.map((row) => {
+          const matchedAssign = assignments.find(
+            (item) =>
+              item.classId === row.classId &&
+              item.originalDate === row.originalDate &&
+              item.occurrenceSnapshot.date === row.date,
+          );
+          return {
+            id: row.id,
+            classId: row.classId,
+            date: row.date,
+            originalDate: row.originalDate,
+            startTime: row.startTime,
+            endTime: row.endTime,
+            title: row.title,
+            participantAlias: row.participantAlias,
+            linkSavedSequenceId: row.linkSavedSequenceId,
+            datedSequenceId: matchedAssign?.sequenceSnapshot.id,
+            status: row.status,
+          };
+        }),
+        classGroups,
+        historyLogs,
+        exercisesById,
+        sampleHistoryIds,
+        anchorDate: stripEnd,
+      }),
+    [stripRows, assignments, classGroups, historyLogs, exercisesById, stripEnd],
+  );
+  const weeklyGroupEntryByRowId = useMemo(() => {
+    const map = new Map<string, WeeklyScheduledGroupChainReportEntry>();
+    for (const entry of weeklyGroupReportEntries) {
+      for (const occId of entry.occurrenceIds) {
+        map.set(occId, entry);
+      }
+    }
+    return map;
+  }, [weeklyGroupReportEntries]);
   const prepByRowId = useMemo(() => {
     const map = new Map<string, OccurrencePrepInfo>();
     for (const row of rows) {
@@ -1523,6 +1568,31 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             </div>
           </div>
         )}
+        {weeklyGroupReportEntries.length > 0 && (
+          <ScheduleWeeklyGroupDetailPanel
+            entries={weeklyGroupReportEntries}
+            weekRangeLabelKo={`${formatScheduleDate(stripStart)} – ${formatScheduleDate(stripEnd)}`}
+            selectedGroupKey={selectedWeeklyGroupKey}
+            onSelectGroupKey={setSelectedWeeklyGroupKey}
+            onCopySummaryReport={(_reportText, groupLabelKo) =>
+              setMessage(
+                `'${groupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 복사했습니다.`,
+              )
+            }
+            onJumpToOccurrence={({ id, date }) => {
+              if (mode === 'day' && date !== selectedDate) {
+                selectDate(date);
+              }
+              setHighlightedRowId(id);
+              scheduleRaf(() => {
+                occurrenceCardRefs.current.get(id)?.scrollIntoView?.({
+                  behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+                  block: 'center',
+                });
+              });
+            }}
+          />
+        )}
         <div className="schedule-agenda-workspace" data-has-change-scope={!!changeTarget}>
           {changeTarget && (
             <ScheduleChangeScopePanel
@@ -2007,6 +2077,47 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                     {chainCarryoverBadge.fullLabelKo} · 워크벤치 보완 →
                                   </button>
                                 )}
+                                {(() => {
+                                  const matchedWeeklyGroup = weeklyGroupEntryByRowId.get(row.id);
+                                  if (!matchedWeeklyGroup) return null;
+                                  const has4w =
+                                    matchedWeeklyGroup.trend.totalSessionsInWindow > 0 &&
+                                    matchedWeeklyGroup.trend.overallAnteriorPct !== null &&
+                                    matchedWeeklyGroup.trend.overallPosteriorPct !== null;
+                                  return (
+                                    <button
+                                      type="button"
+                                      className="pf-v70-briefing-chip"
+                                      data-testid={`schedule-card-group-4week-report-chip-${row.id}`}
+                                      aria-label={`${matchedWeeklyGroup.groupLabelKo} 주간 반별 4주 요약 패널에서 보기`}
+                                      onClick={() => {
+                                        setSelectedWeeklyGroupKey(matchedWeeklyGroup.groupKey);
+                                        scheduleRaf(() => {
+                                          document
+                                            .querySelector(
+                                              '[data-testid="schedule-weekly-group-detail-panel"]',
+                                            )
+                                            ?.scrollIntoView?.({
+                                              behavior: prefersReducedMotion() ? 'instant' : 'smooth',
+                                              block: 'nearest',
+                                            });
+                                        });
+                                      }}
+                                      style={{
+                                        background: '#FAF8F3',
+                                        color: '#1E4636',
+                                        border: '1px solid rgba(30, 70, 54, 0.22)',
+                                        cursor: 'pointer',
+                                        fontWeight: 600,
+                                        fontVariantNumeric: 'tabular-nums',
+                                      }}
+                                    >
+                                      {has4w
+                                        ? `4주 평균 ${matchedWeeklyGroup.trend.overallAnteriorPct}:${matchedWeeklyGroup.trend.overallPosteriorPct} · 리포트`
+                                        : '반별 4주 리포트'}
+                                    </button>
+                                  );
+                                })()}
                                 {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (
                                   <span className="pf-v70-briefing-chip is-caution">
                                     지난 메모: {recentSignal.cautionLabelsKo[0]}
