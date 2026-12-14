@@ -19,6 +19,7 @@ import { EQUIPMENT_OPTIONS, getEquipmentFamilies } from '../data/equipmentCatalo
 import { CANONICAL_BLOCKS, INITIAL_EXERCISES, PROP_LABELS } from '../data/pilatesCatalog';
 import { GLOBAL_CRAWLED_REPERTOIRE_EXERCISES } from '../data/globalCrawledRepertoirePack';
 import { isRestStep } from './sequenceEngine';
+import { computeSessionChainAndTransitionAnalytics } from './sessionChainTransitionAnalytics';
 import {
   getApparatusPrimary3DThumb,
   resolveStudio3DMotionForExercise,
@@ -169,6 +170,61 @@ export interface SequenceLikeForCardMeta {
   readonly steps?: readonly SequenceStep[];
 }
 
+export interface MemberChainBalanceGuide {
+  readonly focusKind: 'balanced' | 'anterior' | 'posterior';
+  readonly anteriorPct: number;
+  readonly posteriorPct: number;
+  readonly badgeTagKo: string;
+  readonly friendlyGuideKo: string;
+}
+
+export function buildMemberFriendlyChainBalanceGuide(params: {
+  readonly anteriorPct: number;
+  readonly posteriorPct: number;
+}): MemberChainBalanceGuide {
+  const ant = Math.max(0, Math.min(100, Math.round(params.anteriorPct)));
+  const post = 100 - ant;
+  if (ant >= 62) {
+    return {
+      focusKind: 'anterior',
+      anteriorPct: ant,
+      posteriorPct: post,
+      badgeTagKo: `오늘의 밸런스 · 앞쪽 복부·속코어 집중 (${ant}:${post})`,
+      friendlyGuideKo:
+        '배를 감싸는 앞쪽 속코어 힘을 중심으로 몸통 흔들림을 잡아 주고, 등·엉덩이 지지 움직임을 함께 연결해요.',
+    };
+  }
+  if (post >= 62) {
+    return {
+      focusKind: 'posterior',
+      anteriorPct: ant,
+      posteriorPct: post,
+      badgeTagKo: `오늘의 밸런스 · 뒤쪽 등·엉덩이 지지 집중 (${ant}:${post})`,
+      friendlyGuideKo:
+        '굽기 쉬운 등과 엉덩이·허벅지 뒤쪽 지지력을 깨워 몸을 길게 펴 주고, 앞쪽 복부 중심을 함께 받쳐 줘요.',
+    };
+  }
+  return {
+    focusKind: 'balanced',
+    anteriorPct: ant,
+    posteriorPct: post,
+    badgeTagKo: `오늘의 밸런스 · 앞·뒤 코어 고른 균형 (${ant}:${post})`,
+    friendlyGuideKo:
+      '배 앞쪽 속근육과 등·엉덩이 뒤쪽 근육을 고르게 깨워 앞뒤로 치우치지 않는 편안한 몸통 중심을 만들어요.',
+  };
+}
+
+function inferFallbackMemberChainBalance(title?: string): MemberChainBalanceGuide {
+  const hay = (title ?? '').toLowerCase();
+  if (/스완|신전|둔근|힙|브릿지|브리지|후면|스트레치/.test(hay)) {
+    return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 36, posteriorPct: 64 });
+  }
+  if (/복부|속코어|플랭크|파이크/.test(hay)) {
+    return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 64, posteriorPct: 36 });
+  }
+  return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 50, posteriorPct: 50 });
+}
+
 export interface ClassCardVisualMeta {
   readonly apparatus: ApparatusType | 'mixed';
   readonly apparatusLabelKo: string;
@@ -186,6 +242,7 @@ export interface ClassCardVisualMeta {
   readonly propBadgesKo: readonly string[];
   readonly flowPhaseSummaryKo: string;
   readonly memberPrepTipKo: string;
+  readonly memberChainBalance: MemberChainBalanceGuide;
 }
 
 function mapPropIdToLabelKo(propId: string): string | null {
@@ -366,6 +423,18 @@ export function resolveClassCardVisualMeta(params: {
       ? `수업에 쓸 소도구(${[...collectedProps].slice(0, 2).join('·')})는 스튜디오에 있어요.`
       : '개인 소도구는 챙기지 않아도 돼요.';
   const memberPrepTipKo = `미끄럼 방지 양말을 신으면 좋아요. ${propPrepNote}`;
+  const memberChainBalance = isSequenceLinked && sequence?.steps
+    ? (() => {
+        const seqAnalytics = computeSessionChainAndTransitionAnalytics({
+          steps: sequence.steps,
+          exercisesById: byId,
+        });
+        return buildMemberFriendlyChainBalanceGuide({
+          anteriorPct: seqAnalytics.anteriorRatioPct,
+          posteriorPct: seqAnalytics.posteriorRatioPct,
+        });
+      })()
+    : inferFallbackMemberChainBalance(title ?? sequence?.title);
 
   return {
     apparatus,
@@ -382,6 +451,7 @@ export function resolveClassCardVisualMeta(params: {
     propBadgesKo,
     flowPhaseSummaryKo,
     memberPrepTipKo,
+    memberChainBalance,
   };
 }
 
@@ -426,6 +496,7 @@ export interface MemberBookableSlot {
   readonly propBadgesKo?: readonly string[];
   readonly flowPhaseSummaryKo?: string;
   readonly memberPrepTipKo?: string;
+  readonly memberChainBalance?: MemberChainBalanceGuide;
 }
 
 export type PersistedMemberSlotDecision = {
@@ -815,6 +886,7 @@ function buildFallbackStudioWeekSlots(
       propBadgesKo: tpl.propBadgesKo,
       flowPhaseSummaryKo: tpl.flowPhaseSummaryKo,
       memberPrepTipKo: tpl.memberPrepTipKo,
+      memberChainBalance: inferFallbackMemberChainBalance(tpl.title),
     };
   });
 }
@@ -922,6 +994,7 @@ export function buildMemberSlotsForDate(params: {
       propBadgesKo: visualMeta.propBadgesKo,
       flowPhaseSummaryKo: visualMeta.flowPhaseSummaryKo,
       memberPrepTipKo: visualMeta.memberPrepTipKo,
+      memberChainBalance: visualMeta.memberChainBalance,
     };
   });
 

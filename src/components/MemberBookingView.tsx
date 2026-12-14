@@ -1925,6 +1925,47 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                         <span className="mb-card-details__label">{slotSpringSource}</span>
                         <SpringVisualPills springs={slotSprings} />
                       </div>
+                      {slot.memberChainBalance && (
+                        <div
+                          data-testid={`member-slot-chain-balance-tag-${slot.id}`}
+                          data-chain-focus={slot.memberChainBalance.focusKind}
+                          data-anterior-pct={String(slot.memberChainBalance.anteriorPct)}
+                          data-posterior-pct={String(slot.memberChainBalance.posteriorPct)}
+                          style={{
+                            margin: '6px 0',
+                            padding: '7px 10px',
+                            borderRadius: '8px',
+                            background:
+                              slot.memberChainBalance.focusKind === 'balanced'
+                                ? '#EEF3ED'
+                                : '#FAF4EF',
+                            border:
+                              slot.memberChainBalance.focusKind === 'balanced'
+                                ? '1px solid rgba(30, 70, 54, 0.2)'
+                                : '1px solid rgba(156, 74, 50, 0.24)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '3px',
+                            fontVariantNumeric: 'tabular-nums',
+                            wordBreak: 'keep-all',
+                          }}
+                        >
+                          <strong
+                            style={{
+                              fontSize: '0.78rem',
+                              color:
+                                slot.memberChainBalance.focusKind === 'balanced'
+                                  ? '#1E4636'
+                                  : '#9C4A32',
+                            }}
+                          >
+                            {slot.memberChainBalance.badgeTagKo}
+                          </strong>
+                          <small style={{ fontSize: '0.75rem', color: '#4F4940', lineHeight: 1.45 }}>
+                            {slot.memberChainBalance.friendlyGuideKo}
+                          </small>
+                        </div>
+                      )}
                       {(slot.focusTagsKo?.length ||
                         slot.propBadgesKo?.length ||
                         slot.flowPhaseSummaryKo) && (
@@ -2272,12 +2313,34 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                     </div>
                     {(pendingAction.slot.focusTagsKo?.length ||
                       pendingAction.slot.propBadgesKo?.length ||
-                      pendingAction.slot.memberPrepTipKo) && (
+                      pendingAction.slot.memberPrepTipKo ||
+                      pendingAction.slot.memberChainBalance) && (
                       <div
                         className="pf-member-dialog-bridge"
                         data-testid="member-dialog-focus-props-bridge"
                       >
                         <div className="mb-card-details__meta">
+                          {pendingAction.slot.memberChainBalance && (
+                            <span
+                              className="mb-card-meta-item"
+                              data-testid="member-dialog-chain-balance-tag"
+                              data-chain-focus={pendingAction.slot.memberChainBalance.focusKind}
+                              style={{
+                                background:
+                                  pendingAction.slot.memberChainBalance.focusKind === 'balanced'
+                                    ? '#EEF3ED'
+                                    : '#F6EAE4',
+                                color:
+                                  pendingAction.slot.memberChainBalance.focusKind === 'balanced'
+                                    ? '#1E4636'
+                                    : '#9C4A32',
+                                fontWeight: 600,
+                                fontVariantNumeric: 'tabular-nums',
+                              }}
+                            >
+                              {pendingAction.slot.memberChainBalance.badgeTagKo}
+                            </span>
+                          )}
                           {pendingAction.slot.focusTagsKo?.slice(0, 3).map((tag) => (
                             <span key={tag} className="mb-card-meta-item">
                               {MEMBER_FOCUS_LABELS[tag] ?? tag}
@@ -2321,6 +2384,83 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                       동작 3D 미리보기 · 드래그 회전
                     </summary>
                     <div className="pf-member-360-drawer__body">
+                      {pendingAction.slot.memberChainBalance && (
+                        <div
+                          data-testid="member-360-drawer-chain-balance-guide"
+                          data-chain-focus={pendingAction.slot.memberChainBalance.focusKind}
+                          data-anterior-pct={String(
+                            pendingAction.slot.memberChainBalance.anteriorPct,
+                          )}
+                          data-posterior-pct={String(
+                            pendingAction.slot.memberChainBalance.posteriorPct,
+                          )}
+                          style={{
+                            marginBottom: '10px',
+                            padding: '9px 12px',
+                            borderRadius: '10px',
+                            background: '#FAF8F3',
+                            border: '1px solid rgba(30, 70, 54, 0.18)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '5px',
+                            fontVariantNumeric: 'tabular-nums',
+                            wordBreak: 'keep-all',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '6px',
+                              fontSize: '0.79rem',
+                            }}
+                          >
+                            <strong
+                              style={{
+                                color:
+                                  pendingAction.slot.memberChainBalance.focusKind === 'balanced'
+                                    ? '#1E4636'
+                                    : '#9C4A32',
+                              }}
+                            >
+                              {pendingAction.slot.memberChainBalance.badgeTagKo}
+                            </strong>
+                            <span style={{ fontSize: '0.74rem', color: '#585248', fontWeight: 500 }}>
+                              앞쪽 속코어 {pendingAction.slot.memberChainBalance.anteriorPct}% · 뒤쪽
+                              등·엉덩이 {pendingAction.slot.memberChainBalance.posteriorPct}%
+                            </span>
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              display: 'flex',
+                              width: '100%',
+                              height: '6px',
+                              borderRadius: '999px',
+                              overflow: 'hidden',
+                              background: '#E8E3D9',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: `${pendingAction.slot.memberChainBalance.anteriorPct}%`,
+                                background: '#9C4A32',
+                              }}
+                            />
+                            <span
+                              style={{
+                                width: `${pendingAction.slot.memberChainBalance.posteriorPct}%`,
+                                background: '#1E4636',
+                              }}
+                            />
+                          </div>
+                          <small style={{ fontSize: '0.77rem', color: '#3F3A32', lineHeight: 1.48 }}>
+                            {pendingAction.slot.memberChainBalance.friendlyGuideKo}
+                          </small>
+                        </div>
+                      )}
                       <React.Suspense
                         fallback={
                           <p className="pf-member-360-drawer__note" role="status">

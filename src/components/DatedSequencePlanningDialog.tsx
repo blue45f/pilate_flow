@@ -40,6 +40,13 @@ import {
   getStepTiming,
   isRestStep,
 } from '../utils/sequenceEngine';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  evaluateSequenceCarryoverCompensationFit,
+  resolveScheduledGroupChainCarryoverBadge,
+  type FourWeekChainEfficiencyLogLike,
+  type SequenceCarryoverCompensationFit,
+} from '../utils/sessionChainTransitionAnalytics';
 import { LightDismissDialog } from './LightDismissDialog';
 import '../styles/dated-sequence-planning.css';
 import '../styles/schedule-planning-calendar.css';
@@ -128,6 +135,13 @@ export interface DatedSequencePlanningDialogProps {
   readonly schedule: InstructorScheduleData;
   readonly savedSequences: readonly SavedSequence[];
   readonly exercises: readonly PilatesExercise[];
+  readonly classGroups?: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly type: 'group' | 'private';
+  }>;
+  readonly historyLogs?: readonly FourWeekChainEfficiencyLogLike[];
+  readonly sampleHistoryIds?: ReadonlySet<string>;
   readonly planning?: DatedSequencePlanningData;
   readonly onAssign: (input: {
     sequenceId: string;
@@ -595,6 +609,54 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
     ? resolveDatedPlanOccurrence(schedule, identity.classId, identity.originalDate)
     : null;
   const occurrence = resolved?.occurrence;
+  const exercisesById = useMemo(
+    () => new Map(exercises.map((exercise) => [exercise.id, exercise])),
+    [exercises],
+  );
+  const occurrenceCarryover = useMemo(() => {
+    if (!identity || !occurrence) return null;
+    if (!props.historyLogs || props.historyLogs.length === 0) return null;
+    const baseClass = schedule.classes.find((cls) => cls.id === identity.classId);
+    return resolveScheduledGroupChainCarryoverBadge({
+      classTitle: baseClass?.title ?? occurrence.title,
+      participantAlias: baseClass?.participantAlias ?? occurrence.participantAlias,
+      linkedSequenceId: baseClass?.linkSavedSequenceId,
+      classGroups: props.classGroups ?? [],
+      historyLogs: props.historyLogs,
+      exercisesById,
+      sampleHistoryIds: props.sampleHistoryIds,
+    });
+  }, [
+    identity,
+    occurrence,
+    props.historyLogs,
+    props.classGroups,
+    props.sampleHistoryIds,
+    schedule.classes,
+    exercisesById,
+  ]);
+  const fitBySequenceId = useMemo(() => {
+    const map = new Map<string, SequenceCarryoverCompensationFit>();
+    if (!occurrenceCarryover) return map;
+    for (const seq of savedSequences) {
+      const seqAnalytics = computeSessionChainAndTransitionAnalytics({
+        steps: seq.steps,
+        exercisesById,
+      });
+      map.set(
+        seq.id,
+        evaluateSequenceCarryoverCompensationFit({
+          carryover: occurrenceCarryover,
+          sequenceAnalytics: seqAnalytics,
+        }),
+      );
+    }
+    return map;
+  }, [occurrenceCarryover, savedSequences, exercisesById]);
+  const selectedSequenceFit = sequenceId ? (fitBySequenceId.get(sequenceId) ?? null) : null;
+  const revisionCandidateFit = revisionSequenceId
+    ? (fitBySequenceId.get(revisionSequenceId) ?? null)
+    : null;
   const selectedSequenceWarnings = useMemo(() => {
     if (!selectedSequence || !occurrence || resolved?.status !== 'scheduled') return [];
     return getSchedulePlanWarnings(
@@ -1504,6 +1566,36 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   }
                 }}
               >
+                {occurrenceCarryover && (
+                  <div
+                    data-testid="dated-planning-prior-chain-banner"
+                    data-today-focus-chain={occurrenceCarryover.todayFocusChain}
+                    data-prior-anterior-pct={String(occurrenceCarryover.priorAnteriorPct)}
+                    data-prior-posterior-pct={String(occurrenceCarryover.priorPosteriorPct)}
+                    style={{
+                      margin: '8px 0 10px',
+                      padding: '9px 12px',
+                      borderRadius: '10px',
+                      background:
+                        occurrenceCarryover.todayFocusChain !== 'balanced'
+                          ? '#FDF7F4'
+                          : '#EEF3ED',
+                      border:
+                        occurrenceCarryover.todayFocusChain !== 'balanced'
+                          ? '1px solid rgba(156, 74, 50, 0.28)'
+                          : '1px solid rgba(30, 70, 54, 0.22)',
+                      fontSize: '0.82rem',
+                      color:
+                        occurrenceCarryover.todayFocusChain !== 'balanced'
+                          ? '#9C4A32'
+                          : '#1E4636',
+                      fontWeight: 600,
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {occurrenceCarryover.matchedGroupName} · {occurrenceCarryover.fullLabelKo}
+                  </div>
+                )}
                 <label>
                   이 회차에 사용할 저장 시퀀스
                   <select
@@ -1532,6 +1624,92 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     ))}
                   </select>
                 </label>
+                {occurrenceCarryover && savedSequences.length > 0 && (
+                  <div
+                    data-testid="dated-planning-sequence-fit-list"
+                    role="group"
+                    aria-label="직전 수업 체인 편중 대비 저장 시퀀스 보완 적합도"
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                      margin: '8px 0 10px',
+                      fontVariantNumeric: 'tabular-nums',
+                    }}
+                  >
+                    {savedSequences.map((sequence) => {
+                      const fit = fitBySequenceId.get(sequence.id);
+                      if (!fit) return null;
+                      const picked = sequenceId === sequence.id;
+                      return (
+                        <button
+                          key={sequence.id}
+                          type="button"
+                          data-testid={`dated-planning-seq-fit-option-${sequence.id}`}
+                          aria-pressed={picked}
+                          onClick={() => {
+                            hasUserChangedDraftRef.current = true;
+                            lastCommittedKeyRef.current = null;
+                            setSequenceId(sequence.id);
+                            setDraftRestored(false);
+                            writeDatedPlanningDraft(identity, {
+                              sequenceId: sequence.id,
+                              revisionSequenceId,
+                            });
+                          }}
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            padding: '8px 11px',
+                            borderRadius: '10px',
+                            textAlign: 'left',
+                            cursor: 'pointer',
+                            background: picked ? '#F4F7F4' : '#FAF8F3',
+                            border: picked
+                              ? '1.5px solid #1E4636'
+                              : '1px solid rgba(28, 27, 24, 0.12)',
+                          }}
+                        >
+                          <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#1C1B18' }}>
+                            {sequence.title}{' '}
+                            <small style={{ fontWeight: 500, color: '#585248' }}>
+                              (전·후면 {fit.candidateChainRatioKo} · 전환{' '}
+                              {fit.candidateEfficiencyScore}점)
+                            </small>
+                          </span>
+                          <span
+                            data-testid={`dated-planning-seq-fit-badge-${sequence.id}`}
+                            data-fit-score={String(fit.fitScore)}
+                            data-fit-grade={fit.fitGrade}
+                            style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              padding: '3px 9px',
+                              borderRadius: '999px',
+                              background:
+                                fit.fitGrade === 'optimal'
+                                  ? '#EEF3ED'
+                                  : fit.fitGrade === 'good'
+                                    ? '#F4EFE6'
+                                    : '#F6EAE4',
+                              color:
+                                fit.fitGrade === 'optimal'
+                                  ? '#1E4636'
+                                  : fit.fitGrade === 'good'
+                                    ? '#5B4631'
+                                    : '#9C4A32',
+                            }}
+                          >
+                            {fit.fitBadgeKo}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {!savedSequences.length && (
                   <p className="dated-planning-note">먼저 작업대에서 시퀀스를 저장해 주세요.</p>
                 )}
@@ -1546,6 +1724,35 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       {apparatusLabel(selectedSequence.apparatus)} · 단계{' '}
                       {selectedSequence.steps.length}개
                     </p>
+                    {selectedSequenceFit && (
+                      <p
+                        data-testid="dated-planning-selected-fit-badge"
+                        data-fit-score={String(selectedSequenceFit.fitScore)}
+                        data-fit-grade={selectedSequenceFit.fitGrade}
+                        style={{
+                          margin: '6px 0',
+                          padding: '6px 10px',
+                          borderRadius: '8px',
+                          background:
+                            selectedSequenceFit.fitGrade === 'optimal'
+                              ? '#EEF3ED'
+                              : selectedSequenceFit.fitGrade === 'good'
+                                ? '#F4EFE6'
+                                : '#F6EAE4',
+                          color:
+                            selectedSequenceFit.fitGrade === 'optimal'
+                              ? '#1E4636'
+                              : selectedSequenceFit.fitGrade === 'good'
+                                ? '#5B4631'
+                                : '#9C4A32',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        {selectedSequenceFit.fitBadgeKo} · {selectedSequenceFit.summaryKo}
+                      </p>
+                    )}
                     {selectedSequenceWarnings.length > 0 ? (
                       selectedSequenceWarnings.map((warning) => (
                         <p className="dated-planning-warning" key={warning}>
@@ -1814,6 +2021,35 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       ))}
                     </select>
                   </label>
+                  {revisionCandidateFit && (
+                    <p
+                      data-testid="dated-planning-revision-fit-badge"
+                      data-fit-score={String(revisionCandidateFit.fitScore)}
+                      data-fit-grade={revisionCandidateFit.fitGrade}
+                      style={{
+                        margin: '6px 0',
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        background:
+                          revisionCandidateFit.fitGrade === 'optimal'
+                            ? '#EEF3ED'
+                            : revisionCandidateFit.fitGrade === 'good'
+                              ? '#F4EFE6'
+                              : '#F6EAE4',
+                        color:
+                          revisionCandidateFit.fitGrade === 'optimal'
+                            ? '#1E4636'
+                            : revisionCandidateFit.fitGrade === 'good'
+                              ? '#5B4631'
+                              : '#9C4A32',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {revisionCandidateFit.fitBadgeKo} · {revisionCandidateFit.summaryKo}
+                    </p>
+                  )}
                   {!savedSequences.length && (
                     <p className="dated-planning-note">
                       연결할 저장 시퀀스가 없습니다. 작업대에서 수정본을 먼저 저장해 주세요.

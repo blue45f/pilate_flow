@@ -873,3 +873,81 @@ export function resolveScheduledGroupChainCarryoverBadge(params: {
     fullLabelKo: `${badgeTextKo} · ${todayFocusPointKo}`,
   };
 }
+
+export type CarryoverCompensationFitGrade = 'optimal' | 'good' | 'caution';
+
+export interface SequenceCarryoverCompensationFit {
+  readonly fitScore: number;
+  readonly fitGrade: CarryoverCompensationFitGrade;
+  readonly fitBadgeKo: string;
+  readonly candidateChainRatioKo: string;
+  readonly candidateEfficiencyScore: number;
+  readonly combinedTwoSessionRatioKo: string;
+  readonly summaryKo: string;
+}
+
+export function evaluateSequenceCarryoverCompensationFit(params: {
+  readonly carryover: ScheduledGroupChainCarryoverBadge;
+  readonly sequenceAnalytics: SessionChainTransitionAnalytics;
+}): SequenceCarryoverCompensationFit {
+  const { carryover, sequenceAnalytics } = params;
+  const seqAnt = sequenceAnalytics.anteriorRatioPct;
+  const seqPost = sequenceAnalytics.posteriorRatioPct;
+  const eff = sequenceAnalytics.transitionEfficiencyScore;
+  const effBonus = Math.round((eff / 100) * 15);
+
+  const combinedAnt = Math.round((carryover.priorAnteriorPct + seqAnt) / 2);
+  const combinedPost = 100 - combinedAnt;
+  const combinedTwoSessionRatioKo = `${combinedAnt}:${combinedPost}`;
+  const candidateChainRatioKo = `${seqAnt}:${seqPost}`;
+
+  let rawScore: number;
+  let fitBadgeKo: string;
+  let summaryKo: string;
+  let fitGrade: CarryoverCompensationFitGrade;
+
+  if (carryover.todayFocusChain === 'posterior') {
+    const chainScore = Math.min(85, Math.max(15, Math.round(25 + (seqPost - 30) * 1.35)));
+    rawScore = Math.max(15, Math.min(100, chainScore + effBonus));
+    fitGrade = rawScore >= 78 ? 'optimal' : rawScore >= 60 ? 'good' : 'caution';
+    fitBadgeKo =
+      fitGrade === 'optimal'
+        ? `보완 적합도 ${rawScore}점 · 후면 최적 보완`
+        : fitGrade === 'good'
+          ? `보완 적합도 ${rawScore}점 · 후면 양호 보완`
+          : `보완 적합도 ${rawScore}점 · 전면 편중 유지 주의`;
+    summaryKo = `직전 전면 우세(${carryover.priorAnteriorPct}:${carryover.priorPosteriorPct}) 대비 이 시퀀스 전·후면 ${candidateChainRatioKo} → 2회 합산 ${combinedTwoSessionRatioKo} · 전환 효율 ${eff}점`;
+  } else if (carryover.todayFocusChain === 'anterior') {
+    const chainScore = Math.min(85, Math.max(15, Math.round(25 + (seqAnt - 30) * 1.35)));
+    rawScore = Math.max(15, Math.min(100, chainScore + effBonus));
+    fitGrade = rawScore >= 78 ? 'optimal' : rawScore >= 60 ? 'good' : 'caution';
+    fitBadgeKo =
+      fitGrade === 'optimal'
+        ? `보완 적합도 ${rawScore}점 · 전면 코어 최적 보완`
+        : fitGrade === 'good'
+          ? `보완 적합도 ${rawScore}점 · 전면 코어 양호 보완`
+          : `보완 적합도 ${rawScore}점 · 후면 편중 유지 주의`;
+    summaryKo = `직전 후면 우세(${carryover.priorAnteriorPct}:${carryover.priorPosteriorPct}) 대비 이 시퀀스 전·후면 ${candidateChainRatioKo} → 2회 합산 ${combinedTwoSessionRatioKo} · 전환 효율 ${eff}점`;
+  } else {
+    const balanceScore = Math.max(20, 85 - Math.round(Math.abs(50 - seqAnt) * 1.8));
+    rawScore = Math.max(20, Math.min(100, balanceScore + effBonus));
+    fitGrade = rawScore >= 80 ? 'optimal' : rawScore >= 62 ? 'good' : 'caution';
+    fitBadgeKo =
+      fitGrade === 'optimal'
+        ? `균형 적합도 ${rawScore}점 · 균형 유지 최적`
+        : fitGrade === 'good'
+          ? `균형 적합도 ${rawScore}점 · 균형 유지 양호`
+          : `균형 적합도 ${rawScore}점 · 체인 편중 확인`;
+    summaryKo = `직전 균형(${carryover.priorAnteriorPct}:${carryover.priorPosteriorPct})에 이어 전·후면 ${candidateChainRatioKo} · 전환 효율 ${eff}점`;
+  }
+
+  return {
+    fitScore: rawScore,
+    fitGrade,
+    fitBadgeKo,
+    candidateChainRatioKo,
+    candidateEfficiencyScore: eff,
+    combinedTwoSessionRatioKo,
+    summaryKo,
+  };
+}

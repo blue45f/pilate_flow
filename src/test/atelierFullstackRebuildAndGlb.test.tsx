@@ -44,8 +44,10 @@ import {
   buildFourWeekGroupChainEfficiencyTrend,
   clearScheduleCarryoverWorkbenchRelay,
   computeSessionChainAndTransitionAnalytics,
+  evaluateSequenceCarryoverCompensationFit,
   getScheduleCarryoverWorkbenchRelay,
 } from '../utils/sessionChainTransitionAnalytics';
+import { buildMemberFriendlyChainBalanceGuide } from '../utils/memberBookingBridge';
 import {
   buildMemberFeedbackDraft,
   formatMemberFeedbackKakaoText,
@@ -98,10 +100,14 @@ import {
   SequenceQrImportDialog,
   SequenceQrShareDialog,
 } from '../components/SequenceQrShareDialog';
+import { DatedSequencePlanningDialog } from '../components/DatedSequencePlanningDialog';
+import { MemberBookingView } from '../components/MemberBookingView';
+import { OfflinePresetPicker } from '../components/OfflinePresetPicker';
 import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
 import { StudioCommandPalette } from '../components/StudioCommandPalette';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { RealTimeAiCoachStudio } from '../components/RealTimeAiCoachStudio';
+import { OFFLINE_BLOCK_PRESETS, OFFLINE_CLASS_PRESETS } from '../data/classBlockPresets';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { MovementSnapshot } from '../types/hierarchy';
@@ -4599,6 +4605,423 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     } finally {
       usePilatesStore.setState({
         savedSequences: prevState.savedSequences,
+      });
+    }
+  });
+
+  it('surfaces projected chain ratio & transition efficiency badges and filters high-efficiency / balanced-chain templates in OfflinePresetPicker without mutating frozen presets', () => {
+    const frozenClassBefore = JSON.stringify(OFFLINE_CLASS_PRESETS);
+    const frozenBlockBefore = JSON.stringify(OFFLINE_BLOCK_PRESETS);
+    window.sessionStorage.clear();
+
+    const { unmount } = render(<OfflinePresetPicker onApplied={vi.fn()} />);
+
+    expect(screen.getByTestId('preset-chain-efficiency-filter-bar')).toBeInTheDocument();
+    const firstPreset = OFFLINE_CLASS_PRESETS[0]!;
+    const firstChainBadge = screen.getByTestId(`preset-card-chain-badge-${firstPreset.id}`);
+    const firstEffBadge = screen.getByTestId(`preset-card-efficiency-badge-${firstPreset.id}`);
+    expect(
+      Number(firstChainBadge.getAttribute('data-anterior-pct')) +
+        Number(firstChainBadge.getAttribute('data-posterior-pct')),
+    ).toBe(100);
+    expect(Number(firstEffBadge.getAttribute('data-efficiency-score'))).toBeGreaterThan(0);
+
+    // Select first preset -> preview summary strip renders projected chain ratio & transition efficiency
+    fireEvent.click(firstChainBadge.closest('button')!);
+    const selectedSummary = screen.getByTestId('preset-selected-chain-efficiency-summary');
+    expect(selectedSummary).toHaveTextContent('예상 전·후면');
+    expect(selectedSummary).toHaveTextContent('기구·스프링 전환 효율');
+
+    // Filter by High-Efficiency (85+) -> every rendered preset efficiency badge has score >= 85
+    fireEvent.click(screen.getByTestId('preset-flow-filter-high-efficiency'));
+    expect(screen.getByTestId('preset-flow-filter-high-efficiency')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const highEffBadges = screen.queryAllByTestId(/^preset-card-efficiency-badge-/);
+    for (const badge of highEffBadges) {
+      expect(Number(badge.getAttribute('data-efficiency-score'))).toBeGreaterThanOrEqual(85);
+      expect(badge.getAttribute('data-high-efficiency')).toBe('true');
+    }
+
+    // Filter by Balanced-Chain -> every rendered preset chain badge has data-chain-focus='balanced'
+    fireEvent.click(screen.getByTestId('preset-flow-filter-balanced-chain'));
+    expect(screen.getByTestId('preset-flow-filter-balanced-chain')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const balancedBadges = screen.queryAllByTestId(/^preset-card-chain-badge-/);
+    for (const badge of balancedBadges) {
+      expect(badge.getAttribute('data-chain-focus')).toBe('balanced');
+    }
+
+    // Switch to Block presets tab and restore All filter
+    fireEvent.click(screen.getByTestId('preset-flow-filter-all'));
+    fireEvent.click(screen.getByRole('button', { name: /^연계 동작 묶음/ }));
+    const firstBlock = OFFLINE_BLOCK_PRESETS[0]!;
+    expect(screen.getByTestId(`preset-card-chain-badge-${firstBlock.id}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`preset-card-efficiency-badge-${firstBlock.id}`)).toBeInTheDocument();
+
+    unmount();
+    window.sessionStorage.clear();
+    expect(JSON.stringify(OFFLINE_CLASS_PRESETS)).toBe(frozenClassBefore);
+    expect(JSON.stringify(OFFLINE_BLOCK_PRESETS)).toBe(frozenBlockBefore);
+  });
+
+  it('evaluates and badges prior-session chain carryover compensation fit when selecting saved sequences in DatedSequencePlanningDialog', () => {
+    window.sessionStorage.clear();
+    const exercisesById = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const posteriorCompSeq = {
+      id: 'seq-dated-post-comp',
+      title: '후면 보강 무전환 리포머 50분',
+      subtitle: '직전 전면 편중 보완용',
+      apparatus: 'reformer' as const,
+      level: '1.5' as const,
+      targetMinutes: 50 as const,
+      focusTags: ['둔근·후면'],
+      createdAt: '2026-12-12T08:00:00.000Z',
+      updatedAt: '2026-12-12T08:00:00.000Z',
+      taughtCount: 0,
+      steps: [
+        {
+          kind: 'exercise' as const,
+          stepId: 'dp-post-1',
+          order: 1,
+          exerciseId: refPost.id,
+          blockCategory: 'extension' as const,
+          durationMin: 7,
+          selectedLayer: 'standard' as const,
+          customSpringOverride: '2R',
+        },
+        {
+          kind: 'exercise' as const,
+          stepId: 'dp-post-2',
+          order: 2,
+          exerciseId: refAnt.id,
+          blockCategory: 'core' as const,
+          durationMin: 3,
+          selectedLayer: 'standard' as const,
+          customSpringOverride: '2R',
+        },
+      ],
+    };
+
+    const anteriorRepeatSeq = {
+      id: 'seq-dated-ant-repeat',
+      title: '전면 복부 반복 리포머 50분',
+      subtitle: '전면 재편중 시퀀스',
+      apparatus: 'reformer' as const,
+      level: '1.5' as const,
+      targetMinutes: 50 as const,
+      focusTags: ['복부'],
+      createdAt: '2026-12-12T09:00:00.000Z',
+      updatedAt: '2026-12-12T09:00:00.000Z',
+      taughtCount: 0,
+      steps: [
+        {
+          kind: 'exercise' as const,
+          stepId: 'dp-ant-1',
+          order: 1,
+          exerciseId: refAnt.id,
+          blockCategory: 'core' as const,
+          durationMin: 9,
+          selectedLayer: 'standard' as const,
+          customSpringOverride: '2R',
+        },
+        {
+          kind: 'exercise' as const,
+          stepId: 'dp-ant-2',
+          order: 2,
+          exerciseId: refPost.id,
+          blockCategory: 'extension' as const,
+          durationMin: 1,
+          selectedLayer: 'standard' as const,
+          customSpringOverride: '1B',
+        },
+      ],
+    };
+
+    const carryoverStub = {
+      matchedGroupId: 'grp-dated-a',
+      matchedGroupName: '화·목 오전 그룹반',
+      latestHistoryLogId: 'hist-dated-prior',
+      priorAnteriorPct: 82,
+      priorPosteriorPct: 18,
+      priorEfficiencyScore: 88,
+      todayFocusChain: 'posterior' as const,
+      badgeTextKo: '직전 전·후면 82:18',
+      todayFocusPointKo: '오늘 보강: 후면 체인(신전·둔근)',
+      fullLabelKo: '직전 전·후면 82:18 · 오늘 보강: 후면 체인(신전·둔근)',
+    };
+    const compFit = evaluateSequenceCarryoverCompensationFit({
+      carryover: carryoverStub,
+      sequenceAnalytics: computeSessionChainAndTransitionAnalytics({
+        steps: posteriorCompSeq.steps,
+        exercisesById,
+      }),
+    });
+    const repeatFit = evaluateSequenceCarryoverCompensationFit({
+      carryover: carryoverStub,
+      sequenceAnalytics: computeSessionChainAndTransitionAnalytics({
+        steps: anteriorRepeatSeq.steps,
+        exercisesById,
+      }),
+    });
+    expect(compFit.fitGrade).toBe('optimal');
+    expect(repeatFit.fitGrade).toBe('caution');
+    expect(compFit.fitScore).toBeGreaterThan(repeatFit.fitScore);
+
+    const onAssign = vi.fn(() => ({ success: true, message: '회차 계획 사본 저장됨' }));
+    const { unmount } = render(
+      <DatedSequencePlanningDialog
+        onClose={vi.fn()}
+        initialDate="2026-12-15"
+        initialMode="day"
+        initialOccurrence={{ classId: 'cls-dated-fit', originalDate: '2026-12-15' }}
+        schedule={{
+          locations: [
+            {
+              id: 'loc-dated-1',
+              alias: '송파 아틀리에 본관',
+              equipmentIds: ['reformer', 'mat'],
+              propIds: [],
+              notes: '',
+            },
+          ],
+          classes: [
+            {
+              id: 'cls-dated-fit',
+              title: '화요 오전 리포머 정규',
+              participantAlias: '화·목 오전 그룹반',
+              locationId: 'loc-dated-1',
+              startDate: '2026-12-15',
+              startTime: '10:00',
+              endTime: '10:50',
+              recurrence: 'once',
+              weekdays: [],
+              notes: '',
+            },
+          ],
+          exceptions: [],
+        }}
+        savedSequences={[posteriorCompSeq, anteriorRepeatSeq]}
+        exercises={INITIAL_EXERCISES}
+        classGroups={[
+          {
+            id: 'grp-dated-a',
+            name: '화·목 오전 그룹반',
+            type: 'group',
+          },
+        ]}
+        historyLogs={[
+          {
+            id: 'hist-dated-prior',
+            sequenceId: 'seq-dated-prior',
+            groupId: 'grp-dated-a',
+            groupName: '화·목 오전 그룹반',
+            taughtAt: '2026-12-12T10:00:00.000Z',
+            sessionAnalytics: {
+              executedExerciseCount: 4,
+              executedDurationSec: 1200,
+              anteriorStepCount: 3,
+              posteriorStepCount: 1,
+              coActivationStepCount: 0,
+              unilateralStepCount: 1,
+              anteriorRatioPct: 82,
+              posteriorRatioPct: 18,
+              chainBalanceFocus: 'anterior-dominant',
+              chainBalanceLabelKo: '전면 우세 (82:18)',
+              apparatusSwitchCount: 0,
+              springSwitchCount: 0,
+              totalTransitionCount: 0,
+              chainStreakCount: 1,
+              transitionEfficiencyScore: 88,
+              efficiencyGradeKo: '최적 흐름',
+              nextClassChainRecommendationKo: '후면 체인 보강 권장',
+              summaryLineKo: '전·후면 체인 82:18 · 전환 효율 88점',
+            },
+          },
+        ]}
+        onAssign={onAssign}
+        onSetState={vi.fn(() => ({ success: true, message: 'ok' }))}
+        onPreviewWeekCopy={vi.fn((sourceStartDate: string, targetStartDate: string) => ({
+          success: true as const,
+          message: 'ok',
+          sourceStartDate,
+          targetStartDate,
+          proposals: [],
+          skipped: [],
+          conflicts: 0,
+        }))}
+        onCopyWeek={vi.fn(() => ({ success: true, message: 'ok', added: 0 }))}
+        onLoadDraft={vi.fn(() => ({ success: true, message: 'ok' }))}
+        onReplaceSnapshot={vi.fn(() => ({ success: true, message: 'ok' }))}
+      />,
+    );
+
+    const banner = screen.getByTestId('dated-planning-prior-chain-banner');
+    expect(banner.getAttribute('data-today-focus-chain')).toBe('posterior');
+    expect(banner.getAttribute('data-prior-anterior-pct')).toBe('82');
+
+    const compBadge = screen.getByTestId('dated-planning-seq-fit-badge-seq-dated-post-comp');
+    const repeatBadge = screen.getByTestId('dated-planning-seq-fit-badge-seq-dated-ant-repeat');
+    expect(compBadge.getAttribute('data-fit-grade')).toBe('optimal');
+    expect(repeatBadge.getAttribute('data-fit-grade')).toBe('caution');
+
+    // 1-tap select compensating sequence from fit list -> updates candidate summary fit badge & submits
+    fireEvent.click(screen.getByTestId('dated-planning-seq-fit-option-seq-dated-post-comp'));
+    const selectedBadge = screen.getByTestId('dated-planning-selected-fit-badge');
+    expect(selectedBadge.getAttribute('data-fit-grade')).toBe('optimal');
+    expect(selectedBadge).toHaveTextContent('후면 최적 보완');
+
+    fireEvent.click(screen.getByRole('button', { name: '이 회차에 계획 사본 저장' }));
+    expect(onAssign).toHaveBeenCalledWith({
+      sequenceId: 'seq-dated-post-comp',
+      classId: 'cls-dated-fit',
+      originalDate: '2026-12-15',
+      state: 'draft',
+    });
+
+    unmount();
+    window.sessionStorage.clear();
+  });
+
+  it('renders member-friendly non-medical front/back core balance guidance tags in MemberBookingView class card details, spot booking dialog, and 360 3D preview drawer', async () => {
+    const clinicalForbidden = /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+    for (const [ant, post] of [
+      [50, 50],
+      [74, 26],
+      [28, 72],
+    ] as const) {
+      const guide = buildMemberFriendlyChainBalanceGuide({
+        anteriorPct: ant,
+        posteriorPct: post,
+      });
+      expect(guide.anteriorPct + guide.posteriorPct).toBe(100);
+      expect(clinicalForbidden.test(guide.badgeTagKo)).toBe(false);
+      expect(clinicalForbidden.test(guide.friendlyGuideKo)).toBe(false);
+    }
+
+    const prevState = usePilatesStore.getState();
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const futureDate = '2099-05-12';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2099-05-12T07:00:00'));
+
+    usePilatesStore.setState({
+      savedSequences: [
+        {
+          id: 'seq-member-360-balance',
+          title: '오전 리포머 코어 밸런스 50분',
+          subtitle: '회원 친화 코어 안내',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['심부 코어'],
+          createdAt: '2099-05-01T08:00:00.000Z',
+          updatedAt: '2099-05-01T08:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'mb-step-1',
+              order: 1,
+              exerciseId: refAnt.id,
+              blockCategory: 'core',
+              durationMin: 5,
+              selectedLayer: 'standard',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'mb-step-2',
+              order: 2,
+              exerciseId: refPost.id,
+              blockCategory: 'extension',
+              durationMin: 5,
+              selectedLayer: 'standard',
+            },
+          ],
+        },
+      ],
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-member-1',
+            alias: '송파 아틀리에 1룸',
+            equipmentIds: ['reformer', 'mat'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-member-balance-1',
+            title: '모닝 리포머 코어 밸런스',
+            participantAlias: '소그룹 6인',
+            locationId: 'loc-member-1',
+            startDate: futureDate,
+            startTime: '11:00',
+            endTime: '11:50',
+            recurrence: 'once',
+            weekdays: [],
+            linkSavedSequenceId: 'seq-member-360-balance',
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    try {
+      const { unmount } = render(<MemberBookingView />);
+      const slotCardTags = screen.getAllByTestId(/^member-slot-chain-balance-tag-/);
+      expect(slotCardTags.length).toBeGreaterThanOrEqual(1);
+      const cardTag = slotCardTags[0]!;
+      expect(cardTag.getAttribute('data-chain-focus')).toBe('balanced');
+      expect(cardTag.getAttribute('data-anterior-pct')).toBe('50');
+      expect(cardTag.getAttribute('data-posterior-pct')).toBe('50');
+      expect(cardTag).toHaveTextContent('오늘의 밸런스');
+      expect(clinicalForbidden.test(cardTag.textContent ?? '')).toBe(false);
+
+      // Open spot booking sheet -> verify dialog header tag & 360 preview drawer core balance guide
+      fireEvent.click(screen.getByRole('button', { name: '모닝 리포머 코어 밸런스 예약하기' }));
+      const dialogTag = screen.getByTestId('member-dialog-chain-balance-tag');
+      expect(dialogTag.getAttribute('data-chain-focus')).toBe('balanced');
+      expect(dialogTag).toHaveTextContent('오늘의 밸런스 · 앞·뒤 코어 고른 균형');
+
+      const drawerGuide = screen.getByTestId('member-360-drawer-chain-balance-guide');
+      expect(drawerGuide.getAttribute('data-anterior-pct')).toBe('50');
+      expect(drawerGuide.getAttribute('data-posterior-pct')).toBe('50');
+      expect(drawerGuide).toHaveTextContent('앞쪽 속코어 50% · 뒤쪽 등·엉덩이 50%');
+      expect(clinicalForbidden.test(drawerGuide.textContent ?? '')).toBe(false);
+
+      unmount();
+    } finally {
+      vi.useRealTimers();
+      usePilatesStore.setState({
+        savedSequences: prevState.savedSequences,
+        instructorSchedule: prevState.instructorSchedule,
       });
     }
   });

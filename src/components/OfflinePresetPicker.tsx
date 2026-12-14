@@ -17,8 +17,13 @@ import {
   getSavedReusableBlocks,
 } from '../utils/movementIdeaDraft';
 import { formatSecondsToMMSS, getStepTiming, isRestStep } from '../utils/sequenceEngine';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  type SessionChainTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { PilatesStudioState } from '../store/usePilatesStore';
+import type { ReusableBlockItem } from '../types/hierarchy';
 import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { PresetSuggestionCandidatePreview } from '../features/presetSuggestionCandidate';
 import {
@@ -34,6 +39,8 @@ import './OfflinePresetPicker.css';
 
 export const PRESET_PICKER_DRAFT_STORAGE_KEY = 'pf_preset_picker_draft_v1';
 
+export type PresetFlowFilterMode = 'all' | 'high-efficiency' | 'balanced-chain';
+
 type Kind = 'class' | 'block' | 'reusable' | 'suggested';
 interface Selection {
   kind: 'class' | 'block' | 'reusable';
@@ -48,6 +55,7 @@ interface PresetPickerDraftSnapshot {
   apparatus: string;
   theme: string;
   minutes: string;
+  flowFilter?: PresetFlowFilterMode;
   selectedPreset: { kind: 'class' | 'block' | 'reusable'; id: string } | null;
   mode: 'append' | 'replace';
 }
@@ -77,6 +85,24 @@ function matchesPresetQuery(fields: readonly (string | undefined)[], rawQuery: s
 function apparatusLabelKo(apparatus: string): string {
   if (apparatus === 'mixed') return '혼합 기구';
   return APPARATUS_LABELS[apparatus as keyof typeof APPARATUS_LABELS]?.ko ?? apparatus;
+}
+
+function blockItemsToAnalyticsSteps(
+  prefixId: string,
+  items: readonly ReusableBlockItem[],
+): SequenceStep[] {
+  return items.map((item, idx) => ({
+    kind: 'exercise',
+    stepId: `${prefixId}-an-${idx + 1}`,
+    order: idx + 1,
+    exerciseId: item.exerciseId,
+    blockCategory: item.blockCategory,
+    durationMin: item.durationMin,
+    selectedLayer: item.selectedLayer ?? 'standard',
+    ...(item.customSpringOverride ? { customSpringOverride: item.customSpringOverride } : {}),
+    ...(item.sideMode ? { sideMode: item.sideMode } : {}),
+    ...(item.exerciseSnapshot ? { exerciseSnapshot: item.exerciseSnapshot } : {}),
+  }));
 }
 
 function summarizeStepsCanonical(
@@ -146,6 +172,10 @@ function readPresetPickerDraft(): PresetPickerDraftSnapshot | null {
         ? parsed.kind
         : 'class';
     const validMode: 'append' | 'replace' = parsed.mode === 'replace' ? 'replace' : 'append';
+    const validFlowFilter: PresetFlowFilterMode =
+      parsed.flowFilter === 'high-efficiency' || parsed.flowFilter === 'balanced-chain'
+        ? parsed.flowFilter
+        : 'all';
     const selectedPreset =
       parsed.selectedPreset &&
       typeof parsed.selectedPreset === 'object' &&
@@ -162,6 +192,7 @@ function readPresetPickerDraft(): PresetPickerDraftSnapshot | null {
       apparatus: typeof parsed.apparatus === 'string' ? parsed.apparatus : 'all',
       theme: typeof parsed.theme === 'string' ? parsed.theme : 'all',
       minutes: typeof parsed.minutes === 'string' ? parsed.minutes : 'all',
+      flowFilter: validFlowFilter,
       selectedPreset,
       mode: validMode,
     };
@@ -196,6 +227,104 @@ const TAB_SCOPE_DESCRIPTIONS: Record<Kind, string> = {
     '시간·휴식 맞춤 후보 · 고정 프리셋 대신 현재 목표 시간·휴식·보유 장비 조건에 맞춘 초안을 계산합니다.',
 };
 
+const FLOW_FILTER_LABELS: Record<Exclude<PresetFlowFilterMode, 'all'>, string> = {
+  'high-efficiency': '고효율 전환 85점+',
+  'balanced-chain': '전·후면 균형',
+};
+
+function matchesPresetFlowFilter(
+  flowFilter: PresetFlowFilterMode,
+  analyticsById: ReadonlyMap<string, SessionChainTransitionAnalytics>,
+  id: string,
+): boolean {
+  if (flowFilter === 'all') return true;
+  const an = analyticsById.get(id);
+  if (!an || an.executedExerciseCount === 0) return false;
+  if (flowFilter === 'high-efficiency') {
+    return an.transitionEfficiencyScore >= 85;
+  }
+  return an.chainBalanceFocus === 'balanced';
+}
+
+function sortPresetsByFlowFilter<T extends { readonly id: string }>(
+  flowFilter: PresetFlowFilterMode,
+  analyticsById: ReadonlyMap<string, SessionChainTransitionAnalytics>,
+  items: readonly T[],
+): T[] {
+  if (flowFilter === 'all') return [...items];
+  const copied = [...items];
+  if (flowFilter === 'high-efficiency') {
+    copied.sort((a, b) => {
+      const sA = analyticsById.get(a.id)?.transitionEfficiencyScore ?? 0;
+      const sB = analyticsById.get(b.id)?.transitionEfficiencyScore ?? 0;
+      return sB - sA;
+    });
+  } else if (flowFilter === 'balanced-chain') {
+    copied.sort((a, b) => {
+      const anA = analyticsById.get(a.id);
+      const anB = analyticsById.get(b.id);
+      const dA = Math.abs(50 - (anA?.anteriorRatioPct ?? 50));
+      const dB = Math.abs(50 - (anB?.anteriorRatioPct ?? 50));
+      if (dA !== dB) return dA - dB;
+      return (anB?.transitionEfficiencyScore ?? 0) - (anA?.transitionEfficiencyScore ?? 0);
+    });
+  }
+  return copied;
+}
+
+function renderPresetChainEfficiencyBadges(
+  presetId: string,
+  analytics: SessionChainTransitionAnalytics | undefined,
+) {
+  if (!analytics || analytics.executedExerciseCount === 0) return null;
+  const isHighEff = analytics.transitionEfficiencyScore >= 85;
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        flexWrap: 'wrap',
+        gap: '5px',
+        marginTop: '4px',
+        fontVariantNumeric: 'tabular-nums',
+      }}
+    >
+      <em
+        data-testid={`preset-card-chain-badge-${presetId}`}
+        data-anterior-pct={String(analytics.anteriorRatioPct)}
+        data-posterior-pct={String(analytics.posteriorRatioPct)}
+        data-chain-focus={analytics.chainBalanceFocus}
+        style={{
+          fontStyle: 'normal',
+          fontSize: '0.73rem',
+          fontWeight: 600,
+          padding: '2px 8px',
+          borderRadius: '999px',
+          background: analytics.chainBalanceFocus === 'balanced' ? '#EEF3ED' : '#F6EAE4',
+          color: analytics.chainBalanceFocus === 'balanced' ? '#1E4636' : '#9C4A32',
+        }}
+      >
+        예상 전·후면 {analytics.anteriorRatioPct}:{analytics.posteriorRatioPct}
+      </em>
+      <em
+        data-testid={`preset-card-efficiency-badge-${presetId}`}
+        data-efficiency-score={String(analytics.transitionEfficiencyScore)}
+        data-high-efficiency={String(isHighEff)}
+        style={{
+          fontStyle: 'normal',
+          fontSize: '0.73rem',
+          fontWeight: 600,
+          padding: '2px 8px',
+          borderRadius: '999px',
+          background: isHighEff ? '#EEF3ED' : '#F4EFE6',
+          color: isHighEff ? '#1E4636' : '#585248',
+        }}
+      >
+        전환 효율 {analytics.transitionEfficiencyScore}점 · {analytics.efficiencyGradeKo}
+      </em>
+    </span>
+  );
+}
+
 /** Templates are copied only after a deliberate click. Browsing never changes a plan. */
 export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string) => void }) {
   const state = usePilatesStore();
@@ -205,6 +334,9 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
   const [apparatus, setApparatus] = useState(() => initialDraft?.apparatus ?? 'all');
   const [theme, setTheme] = useState(() => initialDraft?.theme ?? 'all');
   const [minutes, setMinutes] = useState(() => initialDraft?.minutes ?? 'all');
+  const [flowFilter, setFlowFilter] = useState<PresetFlowFilterMode>(
+    () => initialDraft?.flowFilter ?? 'all',
+  );
   const [limit, setLimit] = useState(6);
   const [selection, setSelection] = useState<Selection | null>(() => {
     const saved = initialDraft?.selectedPreset;
@@ -233,7 +365,8 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
   const activeConditionChipCount =
     (apparatus !== 'all' ? 1 : 0) +
     (kind !== 'reusable' && theme !== 'all' ? 1 : 0) +
-    (kind === 'class' && minutes !== 'all' ? 1 : 0);
+    (kind === 'class' && minutes !== 'all' ? 1 : 0) +
+    (flowFilter !== 'all' ? 1 : 0);
 
   useEffect(() => {
     if (!selection) return;
@@ -267,7 +400,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
       typeof window !== 'undefined' &&
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
     cardBtn.scrollIntoView?.({ block: 'nearest', behavior: reduced ? 'auto' : 'instant' });
-  }, [kind, query, apparatus, theme, minutes, limit]);
+  }, [kind, query, apparatus, theme, minutes, flowFilter, limit]);
 
   useEffect(() => {
     const index = pendingChipFocusIndexRef.current;
@@ -309,6 +442,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
       apparatus,
       theme,
       minutes,
+      flowFilter,
       selectedPreset: selection ? { kind: selection.kind, id: selection.id } : null,
       mode,
     };
@@ -317,17 +451,57 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
     } catch {
       // Ignore storage errors
     }
-  }, [kind, query, apparatus, theme, minutes, selection, mode]);
+  }, [kind, query, apparatus, theme, minutes, flowFilter, selection, mode]);
+
+  const names = useMemo(
+    () => new Map(state.exercises.map((item) => [item.id, item])),
+    [state.exercises],
+  );
 
   const savedReusableBlocks = getSavedReusableBlocks();
+
+  const presetAnalyticsById = useMemo(() => {
+    const map = new Map<string, SessionChainTransitionAnalytics>();
+    for (const cls of OFFLINE_CLASS_PRESETS) {
+      map.set(
+        cls.id,
+        computeSessionChainAndTransitionAnalytics({
+          steps: cls.steps,
+          exercisesById: names,
+        }),
+      );
+    }
+    for (const blk of OFFLINE_BLOCK_PRESETS) {
+      map.set(
+        blk.id,
+        computeSessionChainAndTransitionAnalytics({
+          steps: blockItemsToAnalyticsSteps(blk.id, blk.items),
+          exercisesById: names,
+        }),
+      );
+    }
+    for (const rblk of savedReusableBlocks) {
+      map.set(
+        rblk.id,
+        computeSessionChainAndTransitionAnalytics({
+          steps: blockItemsToAnalyticsSteps(rblk.id, rblk.items),
+          exercisesById: names,
+        }),
+      );
+    }
+    return map;
+  }, [names, savedReusableBlocks]);
+
   const matches = useMemo(() => {
     if (kind === 'reusable' || kind === 'suggested') return [];
     if (kind === 'class') {
-      return OFFLINE_CLASS_PRESETS.filter(
-        (item) =>
+      const filtered = OFFLINE_CLASS_PRESETS.filter((item) => {
+        const an = presetAnalyticsById.get(item.id);
+        return (
           (apparatus === 'all' || item.apparatus === apparatus) &&
           (theme === 'all' || item.theme === theme) &&
           (minutes === 'all' || item.durationMinutes === Number(minutes)) &&
+          matchesPresetFlowFilter(flowFilter, presetAnalyticsById, item.id) &&
           matchesPresetQuery(
             [
               item.title,
@@ -336,19 +510,30 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
               item.themeLabelKo,
               apparatusLabelKo(item.apparatus),
               ...item.focusTags,
+              ...(an
+                ? [
+                    an.chainBalanceLabelKo,
+                    an.efficiencyGradeKo,
+                    an.transitionEfficiencyScore >= 85 ? '고효율 전환' : '',
+                  ]
+                : []),
               ...getRoutineTagsForId(
                 routineTagState,
                 presetRoutineTagTargetId('class', item.id),
               ).flatMap((tag) => [tag, `#${tag}`]),
             ],
             query,
-          ),
-      );
+          )
+        );
+      });
+      return sortPresetsByFlowFilter(flowFilter, presetAnalyticsById, filtered);
     }
-    return OFFLINE_BLOCK_PRESETS.filter(
-      (item) =>
+    const filteredBlocks = OFFLINE_BLOCK_PRESETS.filter((item) => {
+      const an = presetAnalyticsById.get(item.id);
+      return (
         (apparatus === 'all' || item.apparatus === apparatus) &&
         (theme === 'all' || item.theme === theme) &&
+        matchesPresetFlowFilter(flowFilter, presetAnalyticsById, item.id) &&
         matchesPresetQuery(
           [
             item.title,
@@ -356,35 +541,55 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
             item.targetAudienceSummaryKo,
             item.themeLabelKo,
             apparatusLabelKo(item.apparatus),
+            ...(an
+              ? [
+                  an.chainBalanceLabelKo,
+                  an.efficiencyGradeKo,
+                  an.transitionEfficiencyScore >= 85 ? '고효율 전환' : '',
+                ]
+              : []),
             ...getRoutineTagsForId(
               routineTagState,
               presetRoutineTagTargetId('block', item.id),
             ).flatMap((tag) => [tag, `#${tag}`]),
           ],
           query,
-        ),
-    );
-  }, [kind, apparatus, theme, minutes, query, routineTagState]);
+        )
+      );
+    });
+    return sortPresetsByFlowFilter(flowFilter, presetAnalyticsById, filteredBlocks);
+  }, [kind, apparatus, theme, minutes, flowFilter, query, routineTagState, presetAnalyticsById]);
 
   const reusableMatches = useMemo(() => {
     if (kind !== 'reusable') return [];
-    return savedReusableBlocks.filter(
-      (block) =>
+    const filtered = savedReusableBlocks.filter((block) => {
+      const an = presetAnalyticsById.get(block.id);
+      return (
         (apparatus === 'all' || block.apparatus === apparatus) &&
+        matchesPresetFlowFilter(flowFilter, presetAnalyticsById, block.id) &&
         matchesPresetQuery(
           [
             block.title,
             block.description,
             apparatusLabelKo(block.apparatus),
+            ...(an
+              ? [
+                  an.chainBalanceLabelKo,
+                  an.efficiencyGradeKo,
+                  an.transitionEfficiencyScore >= 85 ? '고효율 전환' : '',
+                ]
+              : []),
             ...getRoutineTagsForId(
               routineTagState,
               presetRoutineTagTargetId('reusable', block.id),
             ).flatMap((tag) => [tag, `#${tag}`]),
           ],
           query,
-        ),
-    );
-  }, [kind, savedReusableBlocks, apparatus, query, routineTagState]);
+        )
+      );
+    });
+    return sortPresetsByFlowFilter(flowFilter, presetAnalyticsById, filtered);
+  }, [kind, savedReusableBlocks, apparatus, flowFilter, query, routineTagState, presetAnalyticsById]);
 
   const selected =
     selection?.kind === 'class'
@@ -449,6 +654,17 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
     }
   }, [selected, selection]);
 
+  const selectedPresetAnalytics = useMemo(
+    () =>
+      prepared
+        ? computeSessionChainAndTransitionAnalytics({
+            steps: prepared.steps,
+            exercisesById: names,
+          })
+        : null,
+    [prepared, names],
+  );
+
   // Distinguish this picker's own apply transition from external class/account mutations.
   const alreadyApplied = Boolean(
     selection &&
@@ -484,6 +700,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
     setApparatus('all');
     setTheme('all');
     setMinutes('all');
+    setFlowFilter('all');
     setLimit(6);
     searchInputRef.current?.focus();
   };
@@ -550,6 +767,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
       setApparatus('all');
       setTheme('all');
       setMinutes('all');
+      setFlowFilter('all');
       const fullList =
         selection.kind === 'reusable'
           ? savedReusableBlocks
@@ -608,10 +826,6 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
     }
   };
 
-  const names = useMemo(
-    () => new Map(state.exercises.map((item) => [item.id, item])),
-    [state.exercises],
-  );
   const currentSummary = useMemo(
     () => summarizeStepsCanonical(state.activeSteps, names),
     [state.activeSteps, names],
@@ -686,6 +900,19 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
             ariaLabel: `계획 시간 ${minutes}분 조건 해제`,
             remove: () => {
               setMinutes('all');
+              setLimit(6);
+            },
+          },
+        ]
+      : []),
+    ...(flowFilter !== 'all'
+      ? [
+          {
+            key: `flow-${flowFilter}`,
+            label: `흐름: ${FLOW_FILTER_LABELS[flowFilter]}`,
+            ariaLabel: `흐름 ${FLOW_FILTER_LABELS[flowFilter]} 조건 해제`,
+            remove: () => {
+              setFlowFilter('all');
               setLimit(6);
             },
           },
@@ -900,6 +1127,58 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
               </label>
             )}
           </div>
+          <div
+            data-testid="preset-chain-efficiency-filter-bar"
+            role="group"
+            aria-label="프리셋 체인 균형 및 전환 효율 필터"
+            onKeyDown={handleChipGroupKeyDown}
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '6px',
+              margin: '2px 0 8px',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: '#585248' }}>
+              체인·전환 흐름
+            </span>
+            {(
+              [
+                { id: 'all' as const, label: '전체' },
+                { id: 'high-efficiency' as const, label: '고효율 전환 85점+' },
+                { id: 'balanced-chain' as const, label: '전·후면 균형' },
+              ] as const
+            ).map((opt) => {
+              const active = flowFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`preset-flow-filter-${opt.id}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setFlowFilter(opt.id);
+                    setLimit(6);
+                  }}
+                  style={{
+                    minHeight: '34px',
+                    padding: '4px 11px',
+                    borderRadius: '999px',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: active ? '1px solid #1E4636' : '1px solid rgba(28, 27, 24, 0.16)',
+                    background: active ? '#1E4636' : '#FAF8F3',
+                    color: active ? '#FFFFFF' : '#585248',
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
           {activeConditionChips.length > 0 && (
             <div
               ref={chipBarRef}
@@ -967,6 +1246,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
                       it.sideMode === 'right',
                   ).length;
                   const repItems = block.items.filter((it) => it.repetitions !== undefined);
+                  const blockAnalytics = presetAnalyticsById.get(block.id);
                   return (
                     <button
                       type="button"
@@ -984,6 +1264,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
                         {repItems.length > 0 ? ` · 반복 설정 ${repItems.length}` : ''} · v
                         {block.version}
                       </span>
+                      {renderPresetChainEfficiencyBadges(block.id, blockAnalytics)}
                     </button>
                   );
                 })
@@ -995,6 +1276,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
                       item.id,
                     ),
                   );
+                  const itemAnalytics = presetAnalyticsById.get(item.id);
                   return (
                     <button
                       type="button"
@@ -1030,6 +1312,7 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
                             ? ` · ${assignedTags.map((t) => `#${t}`).join(' ')}`
                             : ''}
                         </span>
+                        {renderPresetChainEfficiencyBadges(item.id, itemAnalytics)}
                       </span>
                     </button>
                   );
@@ -1132,6 +1415,39 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
               .map((id) => APPARATUS_LABELS[id as keyof typeof APPARATUS_LABELS]?.ko ?? id)
               .join(' · ')}
           </p>
+          {selectedPresetAnalytics && selectedPresetAnalytics.executedExerciseCount > 0 && (
+            <div
+              data-testid="preset-selected-chain-efficiency-summary"
+              data-anterior-pct={String(selectedPresetAnalytics.anteriorRatioPct)}
+              data-posterior-pct={String(selectedPresetAnalytics.posteriorRatioPct)}
+              data-efficiency-score={String(selectedPresetAnalytics.transitionEfficiencyScore)}
+              style={{
+                padding: '8px 12px',
+                borderRadius: '10px',
+                background: '#FAF8F3',
+                border: '1px solid rgba(30, 70, 54, 0.18)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                fontSize: '0.8rem',
+                fontVariantNumeric: 'tabular-nums',
+                marginBottom: '8px',
+              }}
+            >
+              <strong style={{ color: '#1E4636' }}>
+                예상 전·후면 {selectedPresetAnalytics.anteriorRatioPct}:
+                {selectedPresetAnalytics.posteriorRatioPct} (
+                {selectedPresetAnalytics.chainBalanceLabelKo})
+              </strong>
+              <span style={{ color: '#585248', fontWeight: 600 }}>
+                기구·스프링 전환 효율 {selectedPresetAnalytics.transitionEfficiencyScore}점 (
+                {selectedPresetAnalytics.efficiencyGradeKo} · 전환{' '}
+                {selectedPresetAnalytics.totalTransitionCount}회)
+              </span>
+            </div>
+          )}
           {prepared && incomingSummary && projectedSummary && (
             <div
               className="offline-preset-impact"
