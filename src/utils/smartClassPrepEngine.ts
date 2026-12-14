@@ -1,14 +1,4 @@
 import { APPARATUS_LABELS, CANONICAL_BLOCKS } from '../data/pilatesCatalog';
-
-const PLAIN_POSITION_KO: Readonly<Record<BodyPosition, string>> = {
-  supine: '누운 자세',
-  prone: '엎드린 자세',
-  'side-lying': '옆으로 누운 자세',
-  seated: '앉은 자세',
-  kneeling: '무릎 선 자세',
-  standing: '선 자세',
-  quadruped: '네발기기',
-};
 import { getExerciseEquipment } from '../data/equipmentCatalog';
 import {
   WORLD_PILATES_BY_ID,
@@ -27,7 +17,26 @@ import type {
   SequenceStep,
   SpinalPlane,
 } from '../types/pilates';
+import {
+  buildCoreBalance5MinMatPointFromRatios,
+  type MemberCoreBalance5MinMatPoint,
+} from './memberHomeCareRecap';
 import { getMovementKey, isRestStep } from './sequenceEngine';
+import {
+  classifyExerciseMuscleChains,
+  computeSessionChainAndTransitionAnalytics,
+  type SessionChainBalanceFocus,
+} from './sessionChainTransitionAnalytics';
+
+const PLAIN_POSITION_KO: Readonly<Record<BodyPosition, string>> = {
+  supine: '누운 자세',
+  prone: '엎드린 자세',
+  'side-lying': '옆으로 누운 자세',
+  seated: '앉은 자세',
+  kneeling: '무릎 선 자세',
+  standing: '선 자세',
+  quadruped: '네발기기',
+};
 
 export type FourSpinalPlane = 'flexion' | 'extension' | 'lateral' | 'rotation';
 
@@ -53,6 +62,7 @@ export interface SmartCoachRecommendation {
   readonly unusedInRecent3: boolean;
   readonly fillsMissingPlane: FourSpinalPlane | null;
   readonly fillsMissingBlock: ClassBlockCategory | null;
+  readonly balancesSkewedChain: boolean;
   readonly badgesKo: readonly string[];
   readonly reasonKo: string;
 }
@@ -84,6 +94,10 @@ export interface SmartClassPrepAnalysis {
   readonly coveredPlaneCount: number;
   readonly missingPlanes: readonly FourSpinalPlane[];
   readonly missingKeyBlocks: readonly MissingBlockItem[];
+  readonly anteriorRatioPct: number;
+  readonly posteriorRatioPct: number;
+  readonly chainBalanceFocus: SessionChainBalanceFocus;
+  readonly coreBalance5MinPoint: MemberCoreBalance5MinMatPoint;
   readonly diagnosisHeadlineKo: string;
   readonly warmupPrereqNoticeKo: string | null;
   readonly recommendations: readonly SmartCoachRecommendation[];
@@ -129,7 +143,8 @@ const BLOCK_ORDER_INDEX: Readonly<Record<ClassBlockCategory, number>> = Object.f
   CANONICAL_BLOCKS.map((item, idx) => [item.category, idx]),
 ) as Record<ClassBlockCategory, number>;
 
-const BODYWEIGHT_SPRING_RE = /^(?:$|bodyweight|맨몸|매트\s*체중\s*저항|바렐\s*지지\s*체중\s*저항|스프링\s*없음)$/i;
+const BODYWEIGHT_SPRING_RE =
+  /^(?:$|bodyweight|맨몸|매트\s*체중\s*저항|바렐\s*지지\s*체중\s*저항|스프링\s*없음)$/i;
 
 export function normalizeSpringSignature(raw?: string | null): string {
   const cleaned = (raw ?? '')
@@ -147,7 +162,6 @@ function levelRank(level: DifficultyLevel): number {
 function toWorldExercise(ex: PilatesExercise | WorldPilatesExercise): WorldPilatesExercise {
   const known = WORLD_PILATES_BY_ID.get(ex.id);
   if (known) {
-    // Preserve any user-edited favoriteTag/springs/notes from store while attaching world metadata
     if (known === ex) return known;
     return {
       ...known,
@@ -194,7 +208,9 @@ function buildUnifiedWorldPool(catalog?: readonly PilatesExercise[]): {
 }
 
 function isSpinalFourPlane(plane: SpinalPlane): plane is FourSpinalPlane {
-  return plane === 'flexion' || plane === 'extension' || plane === 'lateral' || plane === 'rotation';
+  return (
+    plane === 'flexion' || plane === 'extension' || plane === 'lateral' || plane === 'rotation'
+  );
 }
 
 function formatSpringLabel(raw?: string | null): string {
@@ -205,7 +221,8 @@ function formatSpringLabel(raw?: string | null): string {
 
 /**
  * Analyzes the active class sequence, the most recent 3 history logs, and the
- * unified 1,752-movement Pilates repertoire to compute real 4-plane spinal balance
+ * unified 1,752-movement Pilates repertoire to compute real 4-plane spinal balance,
+ * anterior/posterior core-chain ratios + auto-linked 5-minute mat recap point,
  * and top-4 low-transition, non-repeating next movement recommendations.
  */
 export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPrepAnalysis {
@@ -246,9 +263,14 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
   }
 
   // 2. Analyze active sequence steps (non-rest movements)
-  const activeMovementSteps = activeSteps.filter((step) => !isRestStep(step) && Boolean(step.exerciseId));
+  const activeMovementSteps = activeSteps.filter(
+    (step) => !isRestStep(step) && Boolean(step.exerciseId),
+  );
   const plannedMinutes = Math.round(
-    activeSteps.reduce((acc, step) => acc + (Number.isFinite(step.durationMin) ? step.durationMin : 0), 0),
+    activeSteps.reduce(
+      (acc, step) => acc + (Number.isFinite(step.durationMin) ? step.durationMin : 0),
+      0,
+    ),
   );
 
   const planeCounts: Record<FourSpinalPlane, number> = {
@@ -282,6 +304,21 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
       planeCounts[plane] += 1;
     }
   }
+
+  const chainAnalytics = computeSessionChainAndTransitionAnalytics({
+    steps: activeMovementSteps,
+    exercisesById: byId,
+  });
+  const anteriorRatioPct = chainAnalytics.anteriorRatioPct;
+  const posteriorRatioPct = chainAnalytics.posteriorRatioPct;
+  const chainBalanceFocus = chainAnalytics.chainBalanceFocus;
+  const coreBalance5MinPoint = buildCoreBalance5MinMatPointFromRatios(
+    {
+      anteriorPct: anteriorRatioPct,
+      posteriorPct: posteriorRatioPct,
+    },
+    catalog && catalog.length > 0 ? { exercises: catalog } : undefined,
+  );
 
   const totalPlaneHits =
     planeCounts.flexion + planeCounts.extension + planeCounts.lateral + planeCounts.rotation;
@@ -331,14 +368,15 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
   const anchorBodyPosition = anchorExercise?.bodyPosition ?? null;
 
   const preferredApparatus: ApparatusType | null =
-    activeApparatus !== 'mixed'
-      ? activeApparatus
-      : anchorExercise?.apparatus ?? null;
+    activeApparatus !== 'mixed' ? activeApparatus : (anchorExercise?.apparatus ?? null);
 
   const maxLevelRank = levelRank(activeLevel);
   const missingPlaneSet = new Set<FourSpinalPlane>(missingPlanes);
   const missingBlockSet = new Set<ClassBlockCategory>(missingKeyBlocks.map((b) => b.category));
   const anchorBlockOrder = anchorExercise ? BLOCK_ORDER_INDEX[anchorExercise.blockCategory] : -1;
+
+  const checkChainCounterbalance =
+    activeMovementSteps.length >= 3 && chainBalanceFocus !== 'balanced';
 
   // 4. Score candidates from unified 1,752 catalog
   interface ScoredCandidate {
@@ -350,6 +388,7 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     readonly unusedInRecent3: boolean;
     readonly fillsMissingPlane: FourSpinalPlane | null;
     readonly fillsMissingBlock: ClassBlockCategory | null;
+    readonly balancesSkewedChain: boolean;
   }
 
   const ownedEqSet = ownedEquipment && ownedEquipment.length > 0 ? new Set(ownedEquipment) : null;
@@ -359,10 +398,8 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
 
   for (const cand of pool) {
     if (activeExerciseIds.has(cand.id)) continue;
-    // Avoid exact same movement family already in sequence (appendExerciseToSequence rejects family duplicates)
     if (activeMovementKeys.has(getMovementKey(cand))) continue;
 
-    // Respect owned equipment & props when provided so 1-tap add succeeds cleanly
     const eqMeta = getExerciseEquipment(cand);
     if (ownedEqSet && !eqMeta.requiredEquipment.every((id) => ownedEqSet.has(id))) {
       continue;
@@ -372,11 +409,9 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     }
 
     const candLevelRank = levelRank(cand.level);
-    // Keep within active level ceiling so store append validation passes
     if (candLevelRank > maxLevelRank) continue;
 
     const sameApparatus = preferredApparatus ? cand.apparatus === preferredApparatus : true;
-    // If the class is fixed to a single apparatus, keep recommendations strictly on that apparatus
     if (activeApparatus !== 'mixed' && !sameApparatus) continue;
 
     const candSpringSig = normalizeSpringSignature(cand.springs);
@@ -396,10 +431,22 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     const unusedInRecent3 = !recent3Ids.has(cand.id);
 
     const matchedMissingPlane =
-      cand.spinalPlanes.find((p): p is FourSpinalPlane => isSpinalFourPlane(p) && missingPlaneSet.has(p)) ??
-      null;
+      cand.spinalPlanes.find(
+        (p): p is FourSpinalPlane => isSpinalFourPlane(p) && missingPlaneSet.has(p),
+      ) ?? null;
 
     const matchedMissingBlock = missingBlockSet.has(cand.blockCategory) ? cand.blockCategory : null;
+
+    let balancesSkewedChain = false;
+    if (checkChainCounterbalance) {
+      const chains = classifyExerciseMuscleChains(cand);
+      balancesSkewedChain =
+        chainBalanceFocus === 'anterior-dominant'
+          ? chains.posterior
+          : chainBalanceFocus === 'posterior-dominant'
+            ? chains.anterior
+            : false;
+    }
 
     let score = 0;
 
@@ -415,7 +462,6 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
 
     if (matchedMissingPlane) {
       score += 48;
-      // Extra boost if it covers multiple missing planes
       const missingCovered = cand.spinalPlanes.filter(
         (p): p is FourSpinalPlane => isSpinalFourPlane(p) && missingPlaneSet.has(p),
       ).length;
@@ -423,18 +469,20 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     }
 
     if (matchedMissingBlock) score += 28;
+    if (balancesSkewedChain) score += 34;
 
-    // Same box setup on reformer avoids extra hardware transition
     if (anchorExercise && cand.apparatus === 'reformer' && cand.box === anchorExercise.box) {
       score += 18;
     }
 
-    // Sequence flow progression bonus
     if (activeMovementSteps.length === 0) {
       if (cand.blockCategory === 'warmup' || cand.blockCategory === 'footwork') {
         score += 55;
       }
-      if (cand.level === '2.0' && (cand.blockCategory === 'extension' || cand.blockCategory === 'plank')) {
+      if (
+        cand.level === '2.0' &&
+        (cand.blockCategory === 'extension' || cand.blockCategory === 'plank')
+      ) {
         score -= 50;
       }
     } else {
@@ -442,7 +490,10 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
       if (candBlockOrder >= anchorBlockOrder && candBlockOrder <= anchorBlockOrder + 3) {
         score += 16;
       }
-      if (!hasWarmupOpening && (cand.blockCategory === 'warmup' || cand.blockCategory === 'footwork')) {
+      if (
+        !hasWarmupOpening &&
+        (cand.blockCategory === 'warmup' || cand.blockCategory === 'footwork')
+      ) {
         score += 36;
       }
       if (!hasWarmupOpening && cand.level === '2.0' && cand.blockCategory === 'extension') {
@@ -450,12 +501,10 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
       }
     }
 
-    // Prefer fresh archetypes over repeating same parent family
     if (activeArchetypeIds.has(cand.parentArchetypeId)) {
       score -= 35;
     }
 
-    // Slight preference for atomic canonical movements when scores tie
     if (cand.tier === 'atomic') score += 8;
 
     scored.push({
@@ -467,6 +516,7 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
       unusedInRecent3,
       fillsMissingPlane: matchedMissingPlane,
       fillsMissingBlock: matchedMissingBlock,
+      balancesSkewedChain,
     });
   }
 
@@ -485,7 +535,6 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
   const usedArchetypes = new Set<string>();
   const usedMovementKeys = new Set<string>();
 
-  // Pass A: distinct parent archetype & distinct movement key
   for (const item of scored) {
     if (selected.length >= safeLimit) break;
     const mKey = getMovementKey(item.exercise);
@@ -497,7 +546,6 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     usedMovementKeys.add(mKey);
   }
 
-  // Pass B: fallback if strict diversity yielded fewer than safeLimit
   if (selected.length < safeLimit) {
     const selectedIds = new Set(selected.map((s) => s.exercise.id));
     for (const item of scored) {
@@ -515,6 +563,11 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     if (item.unusedInRecent3 && scopedLogs.length > 0) badgesKo.push('최근 3회 미사용');
     else if (item.unusedInRecent3 && scopedLogs.length === 0) badgesKo.push('신규 추천');
     if (item.fillsMissingPlane) badgesKo.push(`${PLANE_LABEL_KO[item.fillsMissingPlane]} 보완`);
+    if (item.balancesSkewedChain) {
+      badgesKo.push(
+        chainBalanceFocus === 'anterior-dominant' ? '후면 코어 균형 보완' : '전면 코어 균형 보완',
+      );
+    }
 
     const posKo = PLAIN_POSITION_KO[item.exercise.bodyPosition] ?? '기본 자세';
     const springText = formatSpringLabel(item.exercise.springs);
@@ -552,6 +605,7 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
       unusedInRecent3: item.unusedInRecent3,
       fillsMissingPlane: item.fillsMissingPlane,
       fillsMissingBlock: item.fillsMissingBlock,
+      balancesSkewedChain: item.balancesSkewedChain,
       badgesKo: badgesKo.slice(0, 4),
       reasonKo,
     };
@@ -589,6 +643,10 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     coveredPlaneCount,
     missingPlanes,
     missingKeyBlocks,
+    anteriorRatioPct,
+    posteriorRatioPct,
+    chainBalanceFocus,
+    coreBalance5MinPoint,
     diagnosisHeadlineKo,
     warmupPrereqNoticeKo,
     recommendations,

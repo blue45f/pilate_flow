@@ -238,6 +238,9 @@ describe('next class context from actual local schedule', () => {
     expect(screen.getByText('합성 이동 수업')).toBeInTheDocument();
     expect(screen.getByText('계획 60분 · 휴식 포함')).toBeInTheDocument();
     expect(screen.getByText('일정 50분')).toBeInTheDocument();
+    expect(screen.getByTestId('next-class-homecare-tag').textContent).toMatch(
+      /5분 매트 · 앞·뒤 \d+:\d+/,
+    );
     expect(screen.getByText('준비물 메모: 캐딜락 · 루프 밴드')).toBeInTheDocument();
     expect(screen.queryByText(/타워/)).not.toBeInTheDocument();
     expect(screen.queryByText(/99분/)).not.toBeInTheDocument();

@@ -6,7 +6,7 @@ import {
   getExerciseEquipment,
   PROP_OPTIONS,
 } from '../data/equipmentCatalog';
-import type { ApparatusType } from '../types/pilates';
+import type { ApparatusType, PilatesExercise } from '../types/pilates';
 import { usePilatesStore } from '../store/usePilatesStore';
 import {
   addScheduleDays,
@@ -15,7 +15,9 @@ import {
   localScheduleDate,
   scheduleMinutes,
 } from '../utils/instructorSchedule';
+import { buildCoreBalance5MinMatPointFromRatios } from '../utils/memberHomeCareRecap';
 import { getSequenceDurations, isRestStep } from '../utils/sequenceEngine';
+import { computeSessionChainAndTransitionAnalytics } from '../utils/sessionChainTransitionAnalytics';
 import '../styles/next-class-banner.css';
 
 interface NextClassBannerProps {
@@ -81,6 +83,7 @@ export function NextClassBanner({
     const props = new Set<string>();
     const families = new Set<ApparatusType>();
     const movementSteps = plan?.steps.filter((step) => !isRestStep(step)) ?? [];
+    const lookup = new Map<string, PilatesExercise>();
     let unknown = !movementSteps.length;
     for (const step of movementSteps) {
       const exercise = exercises.find((item) => item.id === step.exerciseId);
@@ -88,6 +91,7 @@ export function NextClassBanner({
         unknown = true;
         continue;
       }
+      lookup.set(exercise.id, exercise);
       const requirements = getExerciseEquipment(exercise);
       if (!requirements.requirementsKnown) unknown = true;
       requirements.requiredEquipment.forEach((id) => {
@@ -100,6 +104,17 @@ export function NextClassBanner({
         const option = PROP_OPTIONS.find((item) => item.id === id);
         if (option) props.add(option.labelKo);
       });
+    }
+    let homeCarePillKo: string | null = null;
+    if (movementSteps.length > 0) {
+      const analytics = computeSessionChainAndTransitionAnalytics({
+        steps: movementSteps,
+        exercisesById: lookup,
+      });
+      homeCarePillKo = buildCoreBalance5MinMatPointFromRatios({
+        anteriorPct: analytics.anteriorRatioPct,
+        posteriorPct: analytics.posteriorRatioPct,
+      }).shortSummaryPillKo;
     }
     const reformer = families.has('reformer');
     const cadillac = families.has('cadillac');
@@ -126,6 +141,7 @@ export function NextClassBanner({
       barrel,
       mat,
       referenceImageSrc,
+      homeCarePillKo,
     };
   }, [plan, exercises]);
 
@@ -202,6 +218,9 @@ export function NextClassBanner({
             <span>{durationLabel}</span>
             {plan && Math.abs((planDuration ?? 0) - slotMinutes) > 0.05 && (
               <span>일정 {slotMinutes}분</span>
+            )}
+            {planRequirements.homeCarePillKo && (
+              <span data-testid="next-class-homecare-tag">{planRequirements.homeCarePillKo}</span>
             )}
           </div>
           <p className="next-class-equipment">{requirementsLabel}</p>

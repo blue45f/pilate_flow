@@ -224,4 +224,51 @@ describe('smartClassPrepEngine & SmartClassPrepCoachPanel', () => {
     fireEvent.click(pills[0]!);
     expect(screen.getByTestId('smart-class-prep-coach-panel')).toBeVisible();
   });
+
+  it('shows live anterior/posterior core-balance card with 5-min mat recap copy and boosts posterior counter-balance on 3+ anterior-skewed steps', async () => {
+    const anteriorReformerPool = WORLD_PILATES_EXERCISES.filter(
+      (ex) =>
+        ex.apparatus === 'reformer' &&
+        (ex.blockCategory === 'core' ||
+          ex.blockCategory === 'plank' ||
+          ex.spinalPlanes.includes('flexion')) &&
+        !ex.spinalPlanes.includes('extension'),
+    ).slice(0, 3);
+
+    const threeAnteriorSteps: SequenceStep[] = anteriorReformerPool.map((ex, idx) => ({
+      stepId: `skew-ant-${idx + 1}`,
+      order: idx + 1,
+      blockCategory: ex.blockCategory,
+      exerciseId: ex.id,
+      durationMin: 4,
+      selectedLayer: 'standard',
+    }));
+
+    const skewedAnalysis = analyzeSmartClassPrep({
+      activeSteps: threeAnteriorSteps,
+      historyLogs: [],
+      activeApparatus: 'reformer',
+      activeLevel: '2.0',
+      ownedEquipment: ['reformer'],
+      ownedProps: ['none', 'mini-ball', 'magic-circle', 'foam-roller', 'loop-band', 'theraband'],
+    });
+
+    expect(skewedAnalysis.anteriorRatioPct).toBeGreaterThanOrEqual(62);
+    expect(skewedAnalysis.chainBalanceFocus).toBe('anterior-dominant');
+    expect(skewedAnalysis.coreBalance5MinPoint.focusKind).toBe('anterior');
+    expect(skewedAnalysis.recommendations.some((rec) => rec.balancesSkewedChain)).toBe(true);
+
+    render(<SmartClassPrepCoachPanel activeSteps={threeAnteriorSteps} />);
+    expect(screen.getByTestId('smart-coach-core-balance-card')).toBeVisible();
+    expect(screen.getByTestId('smart-coach-core-balance-ratio').textContent).toMatch(
+      /앞·뒤 코어 \d+:\d+/,
+    );
+
+    fireEvent.click(screen.getByTestId('smart-coach-copy-homecare-btn'));
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('smart-coach-copy-homecare-btn')).toHaveTextContent(
+        '5분 홈케어 복사됨',
+      ),
+    );
+  });
 });

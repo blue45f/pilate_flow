@@ -5,7 +5,7 @@ import {
   type MemberBookableSlot,
   type MemberChainBalanceGuide,
 } from './memberBookingBridge';
-import { classifyExerciseMuscleChains } from './pilatesKinesiologyIntelligence';
+import { classifyExerciseMuscleChains } from './sessionChainTransitionAnalytics';
 
 export const MEMBER_COMPANION_STORAGE_KEY = 'pf_member_companion_v1';
 

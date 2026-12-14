@@ -4,12 +4,17 @@ import type { InstructorScheduleData } from '../types/instructorSchedule';
 import type { ApparatusType, PilatesExercise, SavedSequence, SequenceStep } from '../types/pilates';
 import { expandInstructorSchedule, localScheduleDate } from './instructorSchedule';
 import {
+  buildCoreBalance5MinMatPointFromRatios,
+  type MemberCoreBalance5MinMatPoint,
+} from './memberHomeCareRecap';
+import {
   NATURAL_VOICE_PROSODY_BY_TONE,
   buildNaturalExerciseScript,
   formatSpringsSpokenKo,
   type NaturalVoiceSegment,
 } from './naturalVoiceScriptBuilder';
 import { isRestStep } from './sequenceEngine';
+import { computeSessionChainAndTransitionAnalytics } from './sessionChainTransitionAnalytics';
 
 export type DailyBriefingMode = 'quick-1min' | 'full-continuous';
 export type DailyBriefingSourceKind = 'today-schedule' | 'saved-selection' | 'active-draft';
@@ -27,6 +32,9 @@ export interface DailyBriefingClassItem {
   readonly anchorExerciseIds: readonly string[];
   readonly anchorExerciseNamesKo: readonly string[];
   readonly steps: readonly SequenceStep[];
+  readonly anteriorRatioPct: number;
+  readonly posteriorRatioPct: number;
+  readonly coreBalance5MinPoint: MemberCoreBalance5MinMatPoint;
 }
 
 export interface DailyBriefingPlaylist {
@@ -63,6 +71,9 @@ function summarizeClassSteps(
   readonly anchorExerciseIds: readonly string[];
   readonly anchorExerciseNamesKo: readonly string[];
   readonly movementSteps: readonly SequenceStep[];
+  readonly anteriorRatioPct: number;
+  readonly posteriorRatioPct: number;
+  readonly coreBalance5MinPoint: MemberCoreBalance5MinMatPoint;
 } {
   const movementSteps = steps.filter((s) => !isRestStep(s) && Boolean(s.exerciseId));
   const resolved = movementSteps
@@ -85,11 +96,29 @@ function summarizeClassSteps(
   const anchorExerciseIds = pickedIndices.map((idx) => resolved[idx]!.ex.id);
   const anchorExerciseNamesKo = pickedIndices.map((idx) => resolved[idx]!.ex.nameKo);
 
+  const stepLookup = new Map<string, PilatesExercise>();
+  for (const item of resolved) {
+    stepLookup.set(item.ex.id, item.ex);
+  }
+  const chainAnalytics = computeSessionChainAndTransitionAnalytics({
+    steps: movementSteps,
+    exercisesById: stepLookup.size > 0 ? stepLookup : exercisesById,
+  });
+  const anteriorRatioPct = chainAnalytics.anteriorRatioPct;
+  const posteriorRatioPct = chainAnalytics.posteriorRatioPct;
+  const coreBalance5MinPoint = buildCoreBalance5MinMatPointFromRatios({
+    anteriorPct: anteriorRatioPct,
+    posteriorPct: posteriorRatioPct,
+  });
+
   return {
     startingSpringKo,
     anchorExerciseIds,
     anchorExerciseNamesKo,
     movementSteps,
+    anteriorRatioPct,
+    posteriorRatioPct,
+    coreBalance5MinPoint,
   };
 }
 
@@ -143,6 +172,9 @@ export function resolveDailyBriefingCandidates(params: {
         anchorExerciseIds: summary.anchorExerciseIds,
         anchorExerciseNamesKo: summary.anchorExerciseNamesKo,
         steps: summary.movementSteps,
+        anteriorRatioPct: summary.anteriorRatioPct,
+        posteriorRatioPct: summary.posteriorRatioPct,
+        coreBalance5MinPoint: summary.coreBalance5MinPoint,
       };
     });
 
@@ -174,6 +206,9 @@ export function resolveDailyBriefingCandidates(params: {
       anchorExerciseIds: summary.anchorExerciseIds,
       anchorExerciseNamesKo: summary.anchorExerciseNamesKo,
       steps: summary.movementSteps,
+      anteriorRatioPct: summary.anteriorRatioPct,
+      posteriorRatioPct: summary.posteriorRatioPct,
+      coreBalance5MinPoint: summary.coreBalance5MinPoint,
     });
   }
 
@@ -194,6 +229,9 @@ export function resolveDailyBriefingCandidates(params: {
       anchorExerciseIds: summary.anchorExerciseIds,
       anchorExerciseNamesKo: summary.anchorExerciseNamesKo,
       steps: summary.movementSteps,
+      anteriorRatioPct: summary.anteriorRatioPct,
+      posteriorRatioPct: summary.posteriorRatioPct,
+      coreBalance5MinPoint: summary.coreBalance5MinPoint,
     });
   }
 
@@ -320,6 +358,21 @@ export function buildDailyCommuteBriefingPlaylist(params: {
           labelKo: `${cls.titleKo} · ${ex.nameKo}`,
         });
       }
+    });
+
+    const pt = cls.coreBalance5MinPoint;
+    segments.push({
+      id: `brief-homecare-${cls.id}`,
+      index: segments.length,
+      tone: 'tip',
+      labelKo: `${cls.titleKo} · 5분 매트 마무리 안내`,
+      textKo: `수업 마무리 홈케어는 앞뒤 코어 ${pt.anteriorPct} 대 ${pt.posteriorPct} 균형에 맞춰, ${pt.matchedMatExerciseNameKo} 포함 5분 매트 복습으로 안내해 주세요.`,
+      pauseMs: 550,
+      prosody: {
+        rateScale: NATURAL_VOICE_PROSODY_BY_TONE.tip.rateScale,
+        pitch: NATURAL_VOICE_PROSODY_BY_TONE.tip.pitch,
+        breathChime: 'exhale',
+      },
     });
   });
 

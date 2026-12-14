@@ -188,4 +188,28 @@ describe('DailyCommuteBriefingPanel & Multi-Persona AI Studio Voice', () => {
       'true',
     );
   });
+
+  it('surfaces per-class 5-min mat core-balance pills and 1-tap non-medical closing brief copy', async () => {
+    const mock = createMockAudioEnv();
+    render(<DailyCommuteBriefingPanel todayDate="2026-11-24" engineOptions={mock.env} />);
+
+    const pills = screen.getAllByTestId(/^briefing-class-homecare-pill-/);
+    expect(pills).toHaveLength(2);
+    expect(pills[0]!.textContent).toMatch(/5분 매트 · 앞·뒤 \d+:\d+/);
+
+    const copyBtns = screen.getAllByTestId(/^briefing-copy-homecare-/);
+    expect(copyBtns).toHaveLength(2);
+    await act(async () => {
+      fireEvent.click(copyBtns[0]!);
+    });
+    expect(copyBtns[0]).toHaveTextContent('복사됨');
+
+    const preview = screen.queryByTestId(
+      'briefing-homecare-copy-preview',
+    ) as HTMLTextAreaElement | null;
+    if (preview) {
+      expect(preview.value).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내]');
+      expect(preview.value).not.toMatch(/진단|치료|완치|처방|교정|환자/);
+    }
+  });
 });

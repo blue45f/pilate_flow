@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, Compass, Info, Plus, Sparkles } from 'lucide-react';
+import { Check, Compass, Copy, Info, Plus, Sparkles } from 'lucide-react';
 import { APPARATUS_LABELS, POSITION_LABELS } from '../data/pilatesCatalog';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type {
@@ -10,7 +10,9 @@ import type {
   PropType,
   SequenceStep,
 } from '../types/pilates';
+import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
 import { formatDifficultyMeta } from '../utils/instructorUxHelpers';
+import { formatInstructor5MinMatClosingBriefKo } from '../utils/memberHomeCareRecap';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { analyzeSmartClassPrep } from '../utils/smartClassPrepEngine';
 import { NaturalVoiceSpeakButton } from './NaturalVoiceSpeakButton';
@@ -48,6 +50,7 @@ export const SmartClassPrepCoachPanel: React.FC<SmartClassPrepCoachPanelProps> =
   const storeGroupId = usePilatesStore((s) => s.activeTargetGroupId);
   const storeOwnedEquipment = usePilatesStore((s) => s.ownedEquipment);
   const storeOwnedProps = usePilatesStore((s) => s.ownedProps);
+  const activeTitle = usePilatesStore((s) => s.activeTitle);
 
   const activeSteps = stepsProp ?? storeSteps;
   const historyLogs = logsProp ?? storeLogs;
@@ -60,6 +63,8 @@ export const SmartClassPrepCoachPanel: React.FC<SmartClassPrepCoachPanelProps> =
 
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
   const [recentlyAddedIds, setRecentlyAddedIds] = useState<readonly string[]>([]);
+  const [homeCareCopied, setHomeCareCopied] = useState(false);
+  const [homeCareCopyFallbackText, setHomeCareCopyFallbackText] = useState<string | null>(null);
 
   const analysis = useMemo(
     () =>
@@ -114,6 +119,16 @@ export const SmartClassPrepCoachPanel: React.FC<SmartClassPrepCoachPanelProps> =
           '현재 수업 기구·난이도·보유 소도구 조건을 확인한 뒤 다시 담아 주세요.',
       });
     }
+  };
+
+  const handleCopyHomeCareBrief = async () => {
+    const text = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: activeTitle || '현재 수업안',
+      point: analysis.coreBalance5MinPoint,
+    });
+    const ok = await copyTextToClipboardSafe(text);
+    setHomeCareCopied(true);
+    setHomeCareCopyFallbackText(ok ? null : text);
   };
 
   return (
@@ -181,6 +196,58 @@ export const SmartClassPrepCoachPanel: React.FC<SmartClassPrepCoachPanelProps> =
               </span>
             </div>
           ))}
+        </div>
+
+        <div
+          className="pf-smart-coach__core-balance"
+          data-testid="smart-coach-core-balance-card"
+        >
+          <div className="pf-smart-coach__core-balance-top">
+            <div className="pf-smart-coach__core-balance-copy">
+              <strong data-testid="smart-coach-core-balance-ratio">
+                앞·뒤 코어 {analysis.anteriorRatioPct}:{analysis.posteriorRatioPct}
+              </strong>
+              <span>
+                수업 후 자동 연결: {analysis.coreBalance5MinPoint.shortSummaryPillKo} ·{' '}
+                {analysis.coreBalance5MinPoint.matchedMatExerciseNameKo}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="pf-smart-coach__homecare-copy-btn"
+              data-testid="smart-coach-copy-homecare-btn"
+              onClick={() => {
+                void handleCopyHomeCareBrief();
+              }}
+            >
+              {homeCareCopied ? (
+                <Check size={14} strokeWidth={1.8} aria-hidden="true" />
+              ) : (
+                <Copy size={14} strokeWidth={1.6} aria-hidden="true" />
+              )}
+              <span>{homeCareCopied ? '5분 홈케어 복사됨' : '5분 홈케어 안내 복사'}</span>
+            </button>
+          </div>
+          <div className="pf-smart-coach__core-dual-bar" aria-hidden="true">
+            <div
+              className="pf-smart-coach__core-dual-ant"
+              style={{ width: `${analysis.anteriorRatioPct}%` }}
+            />
+            <div
+              className="pf-smart-coach__core-dual-post"
+              style={{ width: `${analysis.posteriorRatioPct}%` }}
+            />
+          </div>
+          {homeCareCopyFallbackText && (
+            <textarea
+              readOnly
+              rows={3}
+              className="pf-smart-coach__homecare-fallback"
+              data-testid="smart-coach-homecare-copy-preview"
+              aria-label="현재 수업 5분 매트 복습 안내문"
+              value={homeCareCopyFallbackText}
+            />
+          )}
         </div>
 
         {analysis.missingKeyBlocks.length > 0 && (

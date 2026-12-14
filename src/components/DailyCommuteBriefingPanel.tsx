@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Clock3,
+  Copy,
   Headphones,
   Pause,
   Play,
@@ -16,8 +17,11 @@ import type { PilatesExercise } from '../types/pilates';
 import {
   buildDailyCommuteBriefingPlaylist,
   resolveDailyBriefingCandidates,
+  type DailyBriefingClassItem,
   type DailyBriefingMode,
 } from '../utils/dailyCommuteBriefingEngine';
+import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
+import { formatInstructor5MinMatClosingBriefKo } from '../utils/memberHomeCareRecap';
 import {
   NATURAL_VOICE_SPEED_OPTIONS,
   createNaturalVoiceController,
@@ -70,6 +74,8 @@ export const DailyCommuteBriefingPanel: React.FC<DailyCommuteBriefingPanelProps>
     getPreferredStudioVoicePersona(),
   );
   const [deselectedIds, setDeselectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [copiedClassId, setCopiedClassId] = useState<string | null>(null);
+  const [copiedPreviewText, setCopiedPreviewText] = useState<string | null>(null);
 
   const exercisesById = useMemo(() => {
     const map = new Map<string, PilatesExercise>();
@@ -222,6 +228,17 @@ export const DailyCommuteBriefingPanel: React.FC<DailyCommuteBriefingPanelProps>
     controllerRef.current?.setSpeed(nextSpeed);
   };
 
+  const handleCopyClassHomeCare = async (cls: DailyBriefingClassItem) => {
+    const text = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: cls.titleKo,
+      dateLabelKo: `${resolved.dateLabelKo} ${cls.timeLabelKo}`,
+      point: cls.coreBalance5MinPoint,
+    });
+    const ok = await copyTextToClipboardSafe(text);
+    setCopiedClassId(cls.id);
+    setCopiedPreviewText(ok ? null : text);
+  };
+
   return (
     <section
       className="pf-briefing-panel"
@@ -237,7 +254,7 @@ export const DailyCommuteBriefingPanel: React.FC<DailyCommuteBriefingPanelProps>
             </span>
           </span>
           <p className="pf-briefing-subcopy">
-            이어폰을 꽂고 오늘 수업 1~5개의 기구·스프링·핵심 동작 흐름을 연속으로 들어보세요.
+            이어폰을 꽂고 오늘 수업 1~5개의 기구·스프링·핵심 동작 흐름과 마무리 5분 매트 복습 포인트를 연속으로 들어보세요.
           </p>
         </div>
 
@@ -409,6 +426,7 @@ export const DailyCommuteBriefingPanel: React.FC<DailyCommuteBriefingPanelProps>
             {resolved.candidates.map((cls, idx) => {
               const included = !deselectedIds.has(cls.id);
               const jumpIdx = playlist.classStartSegmentIndex.get(cls.id);
+              const isCopied = copiedClassId === cls.id;
               return (
                 <li
                   key={cls.id}
@@ -437,21 +455,60 @@ export const DailyCommuteBriefingPanel: React.FC<DailyCommuteBriefingPanelProps>
                         ? ` · 핵심: ${cls.anchorExerciseNamesKo.join(' → ')}`
                         : ''}
                     </p>
+                    <div className="pf-briefing-homecare-row">
+                      <span
+                        className="pf-briefing-homecare-pill"
+                        data-testid={`briefing-class-homecare-pill-${cls.id}`}
+                      >
+                        {cls.coreBalance5MinPoint.shortSummaryPillKo} ·{' '}
+                        {cls.coreBalance5MinPoint.matchedMatExerciseNameKo}
+                      </span>
+                    </div>
                   </div>
 
-                  {included && jumpIdx !== undefined && (
+                  <div className="pf-briefing-row-actions">
                     <button
                       type="button"
-                      className="pf-briefing-jump-btn"
-                      onClick={() => controllerRef.current?.jumpTo(jumpIdx)}
+                      className="pf-briefing-copy-btn"
+                      data-testid={`briefing-copy-homecare-${cls.id}`}
+                      aria-label={`${cls.titleKo} 5분 매트 복습 안내 복사`}
+                      onClick={() => {
+                        void handleCopyClassHomeCare(cls);
+                      }}
                     >
-                      여기부터
+                      {isCopied ? (
+                        <Check size={14} strokeWidth={1.8} aria-hidden="true" />
+                      ) : (
+                        <Copy size={14} strokeWidth={1.6} aria-hidden="true" />
+                      )}
+                      <span>{isCopied ? '복사됨' : '5분 복습 복사'}</span>
                     </button>
-                  )}
+
+                    {included && jumpIdx !== undefined && (
+                      <button
+                        type="button"
+                        className="pf-briefing-jump-btn"
+                        onClick={() => controllerRef.current?.jumpTo(jumpIdx)}
+                      >
+                        여기부터
+                      </button>
+                    )}
+                  </div>
                 </li>
               );
             })}
           </ul>
+        )}
+
+        {copiedPreviewText && (
+          <textarea
+            readOnly
+            rows={4}
+            className="pf-briefing-copy-fallback"
+            data-testid="briefing-homecare-copy-preview"
+            aria-label="출근길 수업 5분 매트 복습 안내문"
+            value={copiedPreviewText}
+          />
         )}
       </div>
     </section>
