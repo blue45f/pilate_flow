@@ -8616,6 +8616,13 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(fitForZeroBookings.badgeKo).toBe('첫 수업 앞·뒤 균형 추천');
 
     // 2. Live MemberBookingView wallet -> schedule 1-tap complement filter loop
+    // Pin local clock to 10:00 so evening sample slots (`pm-cadillac`) remain bookable on `todayIso`
+    // even when tests execute late at night (20:00-23:59 KST).
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const pinnedMorning = new Date();
+    pinnedMorning.setHours(10, 0, 0, 0);
+    vi.setSystemTime(pinnedMorning);
+
     const prevStore = usePilatesStore.getState();
     const todayIso = new Date().toLocaleDateString('sv-SE');
     window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
@@ -8695,6 +8702,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(window.localStorage.getItem(MEMBER_COMPANION_STORAGE_KEY)).toBe(beforeCompanionRaw);
       view.unmount();
     } finally {
+      vi.useRealTimers();
       window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
       window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
       usePilatesStore.setState({

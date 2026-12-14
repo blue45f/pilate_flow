@@ -297,7 +297,7 @@
   padding: 6px 10px;
   background: #f3f5ee;
   color: #5e554a;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.4;
   word-break: keep-all;
 }
@@ -621,13 +621,13 @@
   cursor: pointer;
   list-style: none;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   color: #1f4435;
   word-break: keep-all;
 }
 
 .pf-prop3d-disclosure__badge {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #355441;
   background: #eef3ed;
@@ -702,7 +702,7 @@
 }
 
 .pf-prop3d-preview figcaption {
-  font-size: 12px;
+  font-size: 13px;
   color: #4f6358;
   word-break: keep-all;
   font-variant-numeric: tabular-nums;
@@ -717,7 +717,7 @@
 .pf-prop3d-meta__title {
   margin: 0;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: 600;
   color: #1f4435;
   word-break: keep-all;
 }
@@ -776,7 +776,7 @@
 }
 
 .pf-prop3d-room-card figcaption {
-  font-size: 12px;
+  font-size: 13px;
   color: #4f6358;
   word-break: keep-all;
 }

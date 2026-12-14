@@ -9,6 +9,7 @@ export interface EditorialApparatusImageProps {
   readonly className?: string;
   readonly alt?: string;
   readonly eager?: boolean;
+  readonly preferPortrait?: boolean;
 }
 
 export const EditorialApparatusImage: React.FC<EditorialApparatusImageProps> = ({
@@ -16,23 +17,36 @@ export const EditorialApparatusImage: React.FC<EditorialApparatusImageProps> = (
   className = '',
   alt,
   eager = false,
+  preferPortrait = false,
 }) => {
   const hero = getApparatusEditorialHero(apparatus);
   const [stage, setStage] = useState<'webp' | 'png' | 'fallback'>('webp');
-  const src = stage === 'webp' ? hero.webpSrc : stage === 'png' ? hero.pngSrc : hero.fallbackSrc;
+  const src =
+    stage === 'webp'
+      ? preferPortrait
+        ? hero.portraitWebpSrc
+        : hero.webpSrc
+      : stage === 'png'
+        ? hero.pngSrc
+        : hero.fallbackSrc;
 
   return (
-    <img
-      key={`${apparatus}-${stage}`}
-      src={src}
-      alt={alt ?? `${hero.labelKo} 스튜디오 화보`}
-      loading={eager ? 'eager' : 'lazy'}
-      decoding="async"
-      className={className}
-      onError={() => {
-        setStage((prev) => (prev === 'webp' ? 'png' : 'fallback'));
-      }}
-    />
+    <picture>
+      {stage === 'webp' && !preferPortrait && (
+        <source media="(max-width: 640px)" srcSet={hero.portraitWebpSrc} type="image/webp" />
+      )}
+      <img
+        key={`${apparatus}-${stage}-${preferPortrait ? 'portrait' : 'wide'}`}
+        src={src}
+        alt={alt ?? `${hero.labelKo} 스튜디오 화보`}
+        loading={eager ? 'eager' : 'lazy'}
+        decoding="async"
+        className={className}
+        onError={() => {
+          setStage((prev) => (prev === 'webp' ? 'png' : 'fallback'));
+        }}
+      />
+    </picture>
   );
 };
 

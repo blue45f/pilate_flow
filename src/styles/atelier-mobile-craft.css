@@ -223,8 +223,8 @@ html #root .topbar {
     font-weight: 600 !important;
   }
 
-  /* Slim segmented mode bar: unified linen track, no heavy white tiles */
-  html #root .pf-mobile-mode-strip {
+  /* Slim quiet capsule mode strip: unobtrusive single row below mobile header */
+  html body #root .vnext-shell.flow-app .pf-mobile-mode-strip {
     position: sticky !important;
     top: calc(52px + env(safe-area-inset-top, 0px)) !important;
     z-index: 25 !important;
@@ -232,21 +232,21 @@ html #root .topbar {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 4px !important;
     margin: 0 !important;
-    padding: 6px 12px 8px !important;
+    padding: 4px 12px 6px !important;
     background: rgba(250, 248, 244, 0.94) !important;
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     border-bottom: 1px solid rgba(31, 27, 22, 0.06) !important;
   }
 
-  html #root .pf-mobile-mode-strip__btn {
-    min-height: 44px !important;
-    height: 44px !important;
+  html body #root .vnext-shell.flow-app .pf-mobile-mode-strip__btn {
+    min-height: 36px !important;
+    height: 36px !important;
     padding: 0 8px !important;
-    border-radius: 10px !important;
+    border-radius: 999px !important;
     border: 1px solid transparent !important;
-    background: #efece4 !important;
-    color: #464239 !important;
+    background: transparent !important;
+    color: #5c574d !important;
     font-size: 0.8125rem !important;
     font-weight: 500 !important;
     box-shadow: none !important;
@@ -256,12 +256,12 @@ html #root .topbar {
     white-space: nowrap !important;
   }
 
-  html #root .pf-mobile-mode-strip__btn[aria-pressed='true'] {
+  html body #root .vnext-shell.flow-app .pf-mobile-mode-strip__btn[aria-pressed='true'] {
     background: #1e4636 !important;
     color: #ffffff !important;
     font-weight: 600 !important;
     border-color: #1e4636 !important;
-    box-shadow: 0 2px 8px rgba(30, 70, 54, 0.18) !important;
+    box-shadow: 0 1px 4px rgba(30, 70, 54, 0.16) !important;
   }
 }
 
@@ -301,7 +301,7 @@ html #root .topbar {
     box-shadow: none !important;
     color: #646056 !important;
     gap: 3px !important;
-    font-size: 0.75rem !important;
+    font-size: 0.8125rem !important;
     font-weight: 500 !important;
   }
 
@@ -322,7 +322,7 @@ html #root .topbar {
    5. Restore True Mobile Bottom Sheets (Fixes v17 Centered Modal Override)
    -------------------------------------------------------------------------- */
 @media (max-width: 767px) {
-  html #root dialog.light-dismiss-dialog[open] {
+  html body #root dialog.light-dismiss-dialog[open] {
     width: 100vw !important;
     max-width: 100vw !important;
     max-height: 90dvh !important;
@@ -452,7 +452,7 @@ html #root .flow-mobile-brief-toggle {
 
 /* Enforce 44px thumb target on mobile workbench switcher (overrides v17's 40px) */
 @media (max-width: 640px) {
-  html #root .flow-mobile-panes {
+  html body #root .vnext-shell.flow-app .flow-studio .flow-mobile-panes {
     padding: 4px !important;
     border-radius: 14px !important;
     background: #eae6dc !important;
@@ -460,7 +460,7 @@ html #root .flow-mobile-brief-toggle {
     gap: 4px !important;
   }
 
-  html #root .flow-mobile-panes > button {
+  html body #root .vnext-shell.flow-app .flow-studio .flow-mobile-panes > button {
     min-height: 44px !important;
     height: 44px !important;
     border-radius: 10px !important;
@@ -469,7 +469,7 @@ html #root .flow-mobile-brief-toggle {
     gap: 6px !important;
   }
 
-  html #root .flow-mobile-panes > button[aria-pressed='true'] {
+  html body #root .vnext-shell.flow-app .flow-studio .flow-mobile-panes > button[aria-pressed='true'] {
     background: #ffffff !important;
     color: #1e4636 !important;
     box-shadow: 0 2px 6px rgba(24, 34, 28, 0.08) !important;
@@ -705,4 +705,384 @@ html #root .pf-glb-orbit-lock-btn {
     gap: 6px !important;
   }
 }
+
+/* --------------------------------------------------------------------------
+   12. Today Studio Home Card (Proposal 1 — Single Calm Instructor Entry)
+   -------------------------------------------------------------------------- */
+html body #root .vnext-shell.flow-app .pf-today-home-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid rgba(30, 70, 54, 0.11);
+  box-shadow: 0 6px 20px rgba(24, 40, 32, 0.05);
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__eyebrow {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #355441;
+  letter-spacing: 0;
+  word-break: keep-all;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #172722;
+  letter-spacing: 0;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__meta {
+  margin: 0;
+  font-size: 0.84375rem;
+  color: #534f46;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__media {
+  width: 84px;
+  aspect-ratio: 4 / 5;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f2ede3;
+  outline: 1px solid rgba(31, 27, 22, 0.08);
+  outline-offset: -1px;
+  flex-shrink: 0;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__video,
+html body #root .vnext-shell.flow-app .pf-today-home-card__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  word-break: keep-all;
+  cursor: pointer;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-btn--primary {
+  background: #1e4636;
+  border: 1px solid #1e4636;
+  color: #ffffff;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-btn--secondary {
+  background: #ffffff;
+  border: 1px solid rgba(30, 70, 54, 0.22);
+  color: #1e4636;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-btn--quiet {
+  background: #f3efe6;
+  border: 1px solid rgba(31, 27, 22, 0.08);
+  color: #2c2924;
+  font-weight: 500;
+}
+
+@media (max-width: 640px) {
+  html body #root .vnext-shell.flow-app .pf-today-home-card {
+    padding: 14px;
+    gap: 12px;
+  }
+
+  html body #root .vnext-shell.flow-app .pf-today-home-card__media {
+    width: 72px;
+  }
+
+  html body #root .vnext-shell.flow-app .pf-today-home-card__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  html body #root .vnext-shell.flow-app .pf-today-home-btn--primary {
+    grid-column: 1 / -1;
+    min-height: 46px;
+  }
+
+  html body #root .vnext-shell.flow-app .pf-today-home-btn {
+    width: 100%;
+    padding: 0 10px;
+    font-size: 0.84375rem;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   13. Compact 1-Line Sequence Cards & Bottom-Sheet Quick Edit (Proposal 2)
+   -------------------------------------------------------------------------- */
+html body #root .vnext-shell.flow-app .pf-step-more-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid rgba(31, 27, 22, 0.1);
+  background: #faf8f4;
+  color: #2c2924;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+html body #root .vnext-shell.flow-app .pf-step-compact-duration {
+  display: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #1e4636;
+}
+
+@media (max-width: 767px) {
+  html body #root .vnext-shell.flow-app article.flow-sequence-row {
+    position: relative !important;
+    display: grid !important;
+    grid-template-columns: 24px 48px minmax(0, 1fr) 44px !important;
+    align-items: center !important;
+    gap: 10px !important;
+    padding: 10px 12px !important;
+    border-radius: 14px !important;
+    background: #ffffff !important;
+    border: 1px solid rgba(31, 27, 22, 0.08) !important;
+    touch-action: pan-y;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-drag-handle {
+    display: none !important;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-number {
+    width: 24px !important;
+    text-align: center !important;
+    font-size: 0.8125rem !important;
+    font-weight: 600 !important;
+    color: #534f46 !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-art,
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-rest {
+    width: 48px !important;
+    height: 36px !important;
+    border-radius: 8px !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+    flex-shrink: 0 !important;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-content {
+    min-width: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 3px !important;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-name-button {
+    font-size: 0.9375rem !important;
+    font-weight: 600 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-height: 24px !important;
+    padding: 0 !important;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-meta {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px 6px !important;
+    font-size: 0.8125rem !important;
+  }
+
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .pf-step-compact-duration {
+    display: inline-flex !important;
+  }
+
+  /* Keep inline secondary controls in the accessibility tree while visually tucking them behind `···` sheet */
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-layers:not(:focus-within),
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-time-group:not(:focus-within),
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-actions:not(:focus-within) {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+}
+
+/* Bottom Sheet Quick Edit Layout */
+html body #root .pf-step-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+html body #root .pf-step-sheet__section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+html body #root .pf-step-sheet__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #534f46;
+  font-variant-numeric: tabular-nums;
+}
+
+html body #root .pf-step-sheet__replace-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(156, 74, 50, 0.25);
+  background: #fbf3ef;
+  color: #7d3621;
+  font-size: 0.875rem;
+  font-weight: 600;
+  word-break: keep-all;
+}
+
+html body #root .pf-step-sheet__segments {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #f1ede4;
+}
+
+html body #root .pf-step-sheet__seg-btn {
+  min-height: 44px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #3d3931;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+html body #root .pf-step-sheet__seg-btn.is-active {
+  background: #1e4636;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+html body #root .pf-step-sheet__duration-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+html body #root .pf-step-sheet__time-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 0 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(31, 27, 22, 0.12);
+  background: #ffffff;
+  color: #1c1b18;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+html body #root .pf-step-sheet__time-btn.is-primary-detail {
+  background: #eef3ef;
+  border-color: rgba(30, 70, 54, 0.24);
+  color: #1e4636;
+}
+
+html body #root .pf-step-sheet__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+html body #root .pf-step-sheet__action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 48px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(31, 27, 22, 0.1);
+  background: #ffffff;
+  color: #1c1b18;
+  font-size: 0.875rem;
+  font-weight: 500;
+  word-break: keep-all;
+}
+
+html body #root .pf-step-sheet__action-btn.is-danger {
+  color: #9c4a32;
+  border-color: rgba(156, 74, 50, 0.22);
+  background: #fdf8f6;
+  font-weight: 600;
+}
+
+html body #root .pf-step-sheet__action-btn:disabled,
+html body #root .pf-step-sheet__time-btn:disabled,
+html body #root .pf-step-sheet__seg-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 

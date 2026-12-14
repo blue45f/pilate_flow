@@ -71,6 +71,8 @@ export function formatDifficultyMeta(level: DifficultyLevel): DifficultyDisplayM
 
 export interface EditorialHeroAsset {
   readonly webpSrc: string;
+  readonly portraitWebpSrc: string;
+  readonly ambientLoopWebmSrc?: string;
   readonly pngSrc: string;
   readonly fallbackSrc: string;
   readonly labelKo: string;
@@ -80,6 +82,8 @@ export interface EditorialHeroAsset {
 export const APPARATUS_EDITORIAL_HEROES: Readonly<Record<ApparatusType | 'mixed', EditorialHeroAsset>> = {
   reformer: {
     webpSrc: '/images/atelier-editorial/reformer-atelier-hero.webp',
+    portraitWebpSrc: '/images/atelier-mobile-cards/reformer-portrait.webp',
+    ambientLoopWebmSrc: '/media/atelier-ambient/reformer-breath-loop.webm',
     pngSrc: '/images/atelier-editorial/reformer-atelier-hero.png',
     fallbackSrc: '/images/atelier-v2/reformer-studio-3d.png',
     labelKo: '리포머',
@@ -87,6 +91,7 @@ export const APPARATUS_EDITORIAL_HEROES: Readonly<Record<ApparatusType | 'mixed'
   },
   cadillac: {
     webpSrc: '/images/atelier-editorial/cadillac-atelier-hero.webp',
+    portraitWebpSrc: '/images/atelier-mobile-cards/cadillac-portrait.webp',
     pngSrc: '/images/atelier-editorial/cadillac-atelier-hero.png',
     fallbackSrc: '/images/atelier-v2/cadillac-studio-3d.png',
     labelKo: '캐딜락',
@@ -94,6 +99,7 @@ export const APPARATUS_EDITORIAL_HEROES: Readonly<Record<ApparatusType | 'mixed'
   },
   chair: {
     webpSrc: '/images/atelier-editorial/chair-atelier-hero.webp',
+    portraitWebpSrc: '/images/atelier-mobile-cards/chair-portrait.webp',
     pngSrc: '/images/atelier-editorial/chair-atelier-hero.png',
     fallbackSrc: '/images/atelier-v2/chair-studio-3d.png',
     labelKo: '체어',
@@ -101,6 +107,7 @@ export const APPARATUS_EDITORIAL_HEROES: Readonly<Record<ApparatusType | 'mixed'
   },
   barrel: {
     webpSrc: '/images/atelier-editorial/barrel-atelier-hero.webp',
+    portraitWebpSrc: '/images/atelier-mobile-cards/barrel-portrait.webp',
     pngSrc: '/images/atelier-editorial/barrel-atelier-hero.png',
     fallbackSrc: '/images/atelier-v2/barrel-studio-3d.png',
     labelKo: '바렐',
@@ -108,6 +115,7 @@ export const APPARATUS_EDITORIAL_HEROES: Readonly<Record<ApparatusType | 'mixed'
   },
   mat: {
     webpSrc: '/images/atelier-editorial/mat-props-atelier-hero.webp',
+    portraitWebpSrc: '/images/atelier-mobile-cards/mat-portrait.webp',
     pngSrc: '/images/atelier-editorial/mat-props-atelier-hero.png',
     fallbackSrc: '/images/atelier-ring-still-life.png',
     labelKo: '매트 · 소도구',
@@ -115,6 +123,8 @@ export const APPARATUS_EDITORIAL_HEROES: Readonly<Record<ApparatusType | 'mixed'
   },
   mixed: {
     webpSrc: '/images/atelier-editorial/reformer-atelier-hero.webp',
+    portraitWebpSrc: '/images/atelier-mobile-cards/reformer-portrait.webp',
+    ambientLoopWebmSrc: '/media/atelier-ambient/reformer-breath-loop.webm',
     pngSrc: '/images/atelier-editorial/reformer-atelier-hero.png',
     fallbackSrc: '/images/atelier-reformer-still-life.png',
     labelKo: '여러 기구',

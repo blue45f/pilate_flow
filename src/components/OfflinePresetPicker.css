@@ -344,7 +344,7 @@
   padding: 5px 8px;
   background: #f3f5ee;
   color: var(--pf-unslop-text-secondary, #5e554a);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.4;
   word-break: keep-all;
 }

@@ -103,6 +103,8 @@ import {
   summarizeGapFillHarmony,
 } from '../utils/sequenceGapFill';
 import { getSequenceStepClassSection } from '../utils/sequenceMotionBinding';
+import { TodayStudioHomeCard } from './TodayStudioHomeCard';
+import { StepQuickActionSheet } from './StepQuickActionSheet';
 import { buildSequenceSimulation } from '../utils/sequenceSimulation';
 import {
   resolveSequenceInsertion,
@@ -833,6 +835,8 @@ export function SequenceStudioWorkbench(props: Props) {
     stepId: string;
   } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [quickSheetStepId, setQuickSheetStepId] = useState<string | null>(null);
+  const rowSwipeRef = useRef<{ stepId: string; startX: number; startY: number } | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [briefExpanded, setBriefExpanded] = useState(false);
@@ -1479,6 +1483,58 @@ export function SequenceStudioWorkbench(props: Props) {
 
   return (
     <section className="flow-studio" data-testid="sequence-studio" data-mobile-pane={mobilePane}>
+      <TodayStudioHomeCard
+        apparatus={criteria.apparatus}
+        activeTitle={s.activeTitle}
+        plannedMinutes={Math.round(total / 60)}
+        targetMinutes={s.activeTargetMinutes}
+        exerciseCount={exerciseCount}
+        canStartNow={simulation.gate.canRehearse}
+        nextScheduled={
+          nextScheduledContext
+            ? {
+                title: nextScheduledContext.occurrence.title,
+                timeLabel: `${nextScheduledContext.occurrence.startTime}–${nextScheduledContext.occurrence.endTime}`,
+                locationLabel: nextScheduledContext.location?.alias,
+                inProgress: nextScheduledContext.inProgress,
+              }
+            : null
+        }
+        recentSaved={
+          s.savedSequences[0]
+            ? {
+                id: s.savedSequences[0].id,
+                title: s.savedSequences[0].title,
+                durationMinutes: s.savedSequences[0].targetMinutes,
+              }
+            : null
+        }
+        onStartOrQuickPrepare={() => {
+          if (simulation.gate.canRehearse) {
+            start();
+            return;
+          }
+          s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
+          setMobilePane('plan');
+          setNotice('50분 수업을 바로 구성했어요. 구성을 확인한 뒤 수업을 시작해 보세요.');
+        }}
+        onAutoGenerate50m={() => {
+          s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
+          setMobilePane('plan');
+          setNotice('척추 균형을 맞춘 50분 수업을 자동 구성했어요.');
+        }}
+        onResumeRecent={() => {
+          const latest = s.savedSequences[0];
+          if (latest) {
+            s.loadSequenceIntoWorkbench(latest.id);
+            setMobilePane('plan');
+            setNotice(`최근 수업 ‘${latest.title}’을 불러왔어요.`);
+          } else {
+            setPresetsOpen(true);
+          }
+        }}
+      />
+
       <MovementWorkspaceCover
         apparatus={criteria.apparatus}
         title="수업 만들기"
@@ -2505,6 +2561,27 @@ export function SequenceStudioWorkbench(props: Props) {
                         data-testid="sequence-studio-row"
                         data-step-id={step.stepId}
                         draggable={!step.locked}
+                        onTouchStart={(event) => {
+                          const touch = event.touches[0];
+                          if (!touch) return;
+                          rowSwipeRef.current = {
+                            stepId: step.stepId,
+                            startX: touch.clientX,
+                            startY: touch.clientY,
+                          };
+                        }}
+                        onTouchEnd={(event) => {
+                          const origin = rowSwipeRef.current;
+                          rowSwipeRef.current = null;
+                          if (!origin || origin.stepId !== step.stepId) return;
+                          const touch = event.changedTouches[0];
+                          if (!touch) return;
+                          const dx = touch.clientX - origin.startX;
+                          const dy = touch.clientY - origin.startY;
+                          if (dx < -54 && Math.abs(dx) > Math.abs(dy) * 1.8) {
+                            setQuickSheetStepId(step.stepId);
+                          }
+                        }}
                         onDragStart={(event) => {
                           dragStep.current = step.stepId;
                           event.dataTransfer.setData('application/x-pilates-step', step.stepId);
@@ -2589,6 +2666,9 @@ export function SequenceStudioWorkbench(props: Props) {
                               </span>
                             )}
                             {step.repetitions && <span>{step.repetitions}회</span>}
+                            <span className="pf-step-compact-duration">
+                              {minutes(getStepTiming(step).totalSec)}
+                            </span>
                             {step.locked && (
                               <span>
                                 <LockKeyhole size={12} strokeWidth={1.5} /> 잠김
@@ -2791,6 +2871,16 @@ export function SequenceStudioWorkbench(props: Props) {
                             <Trash2 size={16} strokeWidth={1.5} />
                           </button>
                         </div>
+                        <button
+                          type="button"
+                          className="pf-step-more-trigger"
+                          data-testid={`step-quick-actions-btn-${step.stepId}`}
+                          aria-label={`${title} 빠른 편집 시트 열기`}
+                          title="빠른 편집"
+                          onClick={() => setQuickSheetStepId(step.stepId)}
+                        >
+                          <MoreHorizontal size={18} strokeWidth={1.75} aria-hidden="true" />
+                        </button>
                       </article>
                     </Fragment>
                   );
@@ -4107,6 +4197,103 @@ export function SequenceStudioWorkbench(props: Props) {
         onClose={() => setRemixTarget(null)}
         onCreateAndAdd={handleCreateAndAddRemix}
       />
+      {(() => {
+        const sheetIndex = quickSheetStepId
+          ? s.activeSteps.findIndex((st) => st.stepId === quickSheetStepId)
+          : -1;
+        const sheetStep = sheetIndex >= 0 ? (s.activeSteps[sheetIndex] ?? null) : null;
+        const sheetExercise =
+          sheetStep && !isRestStep(sheetStep) ? (byId.get(sheetStep.exerciseId) ?? null) : null;
+        const sheetIsRest = sheetStep ? isRestStep(sheetStep) : false;
+        const sheetTitle = sheetStep
+          ? sheetIsRest
+            ? '중간 휴식'
+            : (sheetExercise?.nameKo ?? '동작')
+          : '';
+        const sheetSetup =
+          sheetStep && sheetExercise && !sheetIsRest
+            ? resolveStepSetup(sheetStep, sheetExercise, s.reformerBrand)
+            : null;
+        const sheetNeedsReplacement =
+          Boolean(sheetStep && sheetExercise && !sheetIsRest && !eligible(sheetExercise));
+
+        return (
+          <StepQuickActionSheet
+            open={Boolean(sheetStep)}
+            onClose={() => setQuickSheetStepId(null)}
+            step={sheetStep}
+            exercise={sheetExercise}
+            index={Math.max(0, sheetIndex)}
+            total={s.activeSteps.length}
+            title={sheetTitle}
+            apparatusLabel={sheetExercise ? APPARATUS_LABELS[sheetExercise.apparatus].short : undefined}
+            springLabel={sheetSetup?.springLabelKo}
+            durationLabel={sheetStep ? minutes(getStepTiming(sheetStep).totalSec) : ''}
+            isRest={sheetIsRest}
+            canMoveUp={
+              sheetIndex > 0 &&
+              !sheetStep?.locked &&
+              !s.activeSteps[sheetIndex - 1]?.locked
+            }
+            canMoveDown={
+              sheetIndex >= 0 &&
+              sheetIndex < s.activeSteps.length - 1 &&
+              !sheetStep?.locked &&
+              !s.activeSteps[sheetIndex + 1]?.locked
+            }
+            needsReplacement={sheetNeedsReplacement}
+            onChangeLayer={(layer) => {
+              if (sheetIndex < 0) return;
+              s.setStepLayer(sheetIndex, layer);
+              const layerKo =
+                layer === 'easy' ? '완화' : layer === 'hard' ? '심화' : '기본';
+              setNotice(`${sheetTitle} 단계를 ‘${layerKo}’으로 바꿨어요.`);
+            }}
+            onAdjustDuration={(deltaMin) => {
+              if (sheetIndex < 0) return;
+              s.adjustStepDuration(sheetIndex, deltaMin);
+            }}
+            onOpenDetailEdit={() => {
+              if (!sheetStep) return;
+              setEditingId(sheetStep.stepId);
+            }}
+            onMoveUp={() => {
+              if (sheetIndex <= 0) return;
+              s.moveStep(sheetIndex, 'up');
+              setNotice(`${sheetTitle}을 위로 이동했어요.`);
+            }}
+            onMoveDown={() => {
+              if (sheetIndex < 0 || sheetIndex >= s.activeSteps.length - 1) return;
+              s.moveStep(sheetIndex, 'down');
+              setNotice(`${sheetTitle}을 아래로 이동했어요.`);
+            }}
+            onRemix={() => {
+              if (sheetExercise) setRemixTarget(sheetExercise);
+            }}
+            onDuplicate={() => {
+              if (!sheetStep) return;
+              const res = usePilatesStore.getState().duplicateSequenceStep(sheetStep.stepId);
+              setNotice(res.message);
+              if (res.success && res.stepId) {
+                setRecentAddition({ sequenceId: s.activeSequenceId, stepId: res.stepId });
+              }
+            }}
+            onToggleLock={() => {
+              if (sheetIndex < 0) return;
+              s.toggleStepLock(sheetIndex);
+            }}
+            onReplace={() => {
+              if (sheetIndex < 0) return;
+              setReplacingStepIndex(sheetIndex);
+            }}
+            onDelete={() => {
+              if (sheetIndex < 0) return;
+              s.removeStep(sheetIndex);
+              setNotice(`${sheetTitle}을 삭제했어요. 되돌리기로 복원할 수 있어요.`);
+            }}
+          />
+        );
+      })()}
       {aiCoachOpen && (
         <Suspense fallback={null}>
           <LazyRealTimeAiCoachDialog

@@ -65,6 +65,7 @@ import './styles/rea-studio-advancement.css';
 import './styles/mobile-atelier-unslop-flagship.css';
 import './styles/atelier-studio-os-v6.css';
 import './styles/calm-atelier-consolidated.css';
+import './styles/mobile-readability-unslop-v17.css';
 import { createEmptyInstructorStudyState } from './types/instructorStudy';
 import { isMovementIdeaExercise } from './utils/movementIdeaDraft';
 import { cycleWorkspaceLandmark } from './utils/workspaceLandmarkNavigation';
@@ -1592,7 +1593,19 @@ function StudioFullWorkspaceApp() {
         subtitle="보유 장비를 고르고 수업 자료를 안전하게 보관하세요."
         maxWidth="640px"
       >
-        <div className="button-row" style={{ marginBottom: '12px' }}>
+        <div className="button-row" style={{ marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="settings-preview-member-portal-btn"
+            onClick={() => {
+              setSettingsOpen(false);
+              focusMemberSection('schedule');
+            }}
+          >
+            <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span>회원 예약 화면 미리보기</span>
+          </button>
           <button
             type="button"
             className="btn-secondary"
