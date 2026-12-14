@@ -288,3 +288,261 @@ export function computeSessionChainAndTransitionAnalytics(
     summaryLineKo,
   };
 }
+
+export interface FourWeekChainEfficiencyLogLike {
+  readonly id: string;
+  readonly groupId: string;
+  readonly groupName?: string;
+  readonly taughtAt: string;
+  readonly exerciseIds?: readonly string[];
+  readonly stepsSnapshot?: readonly SequenceStep[];
+  readonly sessionAnalytics?: SessionChainTransitionAnalytics;
+}
+
+export interface FourWeekChainEfficiencyBucket {
+  readonly weekKey: 'w1' | 'w2' | 'w3' | 'w4';
+  readonly weekIndex: 0 | 1 | 2 | 3;
+  readonly weekLabelKo: '3주 전' | '2주 전' | '1주 전' | '최근 1주';
+  readonly dateRangeLabelKo: string;
+  readonly sessionCount: number;
+  readonly avgAnteriorPct: number | null;
+  readonly avgPosteriorPct: number | null;
+  readonly avgTransitionEfficiencyScore: number | null;
+  readonly avgSwitchCount: number | null;
+}
+
+export interface FourWeekGroupChainEfficiencyTrend {
+  readonly groupId: string;
+  readonly totalSessionsInWindow: number;
+  readonly activeWeekCount: number;
+  readonly overallAnteriorPct: number | null;
+  readonly overallPosteriorPct: number | null;
+  readonly overallEfficiencyScore: number | null;
+  readonly efficiencyDeltaPt: number | null;
+  readonly trendHeadlineKo: string;
+  readonly buckets: readonly [
+    FourWeekChainEfficiencyBucket,
+    FourWeekChainEfficiencyBucket,
+    FourWeekChainEfficiencyBucket,
+    FourWeekChainEfficiencyBucket,
+  ];
+}
+
+export function resolveHistoryLogChainAnalytics(
+  log: FourWeekChainEfficiencyLogLike,
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): SessionChainTransitionAnalytics | null {
+  if (log.sessionAnalytics && log.sessionAnalytics.executedExerciseCount > 0) {
+    return log.sessionAnalytics;
+  }
+  if (log.stepsSnapshot && log.stepsSnapshot.some((st) => !isRestStep(st))) {
+    return computeSessionChainAndTransitionAnalytics({
+      steps: log.stepsSnapshot,
+      exercisesById,
+    });
+  }
+  if (log.exerciseIds && log.exerciseIds.length > 0) {
+    const syntheticSteps: SequenceStep[] = log.exerciseIds.map((exerciseId, idx) => {
+      const ex = exercisesById.get(exerciseId);
+      return {
+        kind: 'exercise',
+        stepId: `hist-synth-${log.id}-${idx + 1}`,
+        order: idx + 1,
+        exerciseId,
+        blockCategory: ex?.blockCategory ?? 'core',
+        durationMin: ex?.defaultDurationMin ?? 4,
+        selectedLayer: 'standard',
+      };
+    });
+    return computeSessionChainAndTransitionAnalytics({
+      steps: syntheticSteps,
+      exercisesById,
+    });
+  }
+  return null;
+}
+
+function formatShortMonthDay(ms: number): string {
+  const d = new Date(ms);
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${m}.${day}`;
+}
+
+export function buildFourWeekGroupChainEfficiencyTrend(params: {
+  readonly logs: readonly FourWeekChainEfficiencyLogLike[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly groupId?: string;
+  readonly now?: Date;
+}): FourWeekGroupChainEfficiencyTrend {
+  const targetGroupId = params.groupId && params.groupId.trim() ? params.groupId.trim() : 'all';
+  const filtered = params.logs.filter(
+    (log) => targetGroupId === 'all' || log.groupId === targetGroupId,
+  );
+
+  const parsedEntries: Array<{
+    readonly timeMs: number;
+    readonly analytics: SessionChainTransitionAnalytics;
+  }> = [];
+
+  for (const log of filtered) {
+    const t = Date.parse(log.taughtAt);
+    if (!Number.isFinite(t)) continue;
+    const analytics = resolveHistoryLogChainAnalytics(log, params.exercisesById);
+    if (!analytics || analytics.executedExerciseCount === 0) continue;
+    parsedEntries.push({ timeMs: t, analytics });
+  }
+
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  let anchorMs =
+    params.now instanceof Date && Number.isFinite(params.now.getTime())
+      ? params.now.getTime()
+      : parsedEntries.length > 0
+        ? Math.max(...parsedEntries.map((e) => e.timeMs))
+        : Date.now();
+  if (parsedEntries.length > 0) {
+    const latestLogMs = Math.max(...parsedEntries.map((e) => e.timeMs));
+    if (latestLogMs > anchorMs) {
+      anchorMs = latestLogMs;
+    }
+  }
+  const anchorDayEndMs = Math.floor(anchorMs / DAY_MS) * DAY_MS + (DAY_MS - 1);
+  const windowStartMs = anchorDayEndMs - 28 * DAY_MS + 1;
+
+  const weekSpecs = [
+    { weekKey: 'w1' as const, weekIndex: 0 as const, weekLabelKo: '3주 전' as const },
+    { weekKey: 'w2' as const, weekIndex: 1 as const, weekLabelKo: '2주 전' as const },
+    { weekKey: 'w3' as const, weekIndex: 2 as const, weekLabelKo: '1주 전' as const },
+    { weekKey: 'w4' as const, weekIndex: 3 as const, weekLabelKo: '최근 1주' as const },
+  ];
+
+  const bucketItems: [
+    SessionChainTransitionAnalytics[],
+    SessionChainTransitionAnalytics[],
+    SessionChainTransitionAnalytics[],
+    SessionChainTransitionAnalytics[],
+  ] = [[], [], [], []];
+
+  for (const entry of parsedEntries) {
+    if (entry.timeMs < windowStartMs || entry.timeMs > anchorDayEndMs) continue;
+    const daysAgo = Math.floor((anchorDayEndMs - entry.timeMs) / DAY_MS);
+    const revIdx = Math.min(3, Math.max(0, Math.floor(daysAgo / 7)));
+    const chronologicalIdx = (3 - revIdx) as 0 | 1 | 2 | 3;
+    bucketItems[chronologicalIdx].push(entry.analytics);
+  }
+
+  const buckets = weekSpecs.map((spec) => {
+    const items = bucketItems[spec.weekIndex];
+    const startMs = windowStartMs + spec.weekIndex * 7 * DAY_MS;
+    const endMs = startMs + 7 * DAY_MS - 1;
+    const dateRangeLabelKo = `${formatShortMonthDay(startMs)}~${formatShortMonthDay(endMs)}`;
+
+    if (items.length === 0) {
+      return {
+        weekKey: spec.weekKey,
+        weekIndex: spec.weekIndex,
+        weekLabelKo: spec.weekLabelKo,
+        dateRangeLabelKo,
+        sessionCount: 0,
+        avgAnteriorPct: null,
+        avgPosteriorPct: null,
+        avgTransitionEfficiencyScore: null,
+        avgSwitchCount: null,
+      } satisfies FourWeekChainEfficiencyBucket;
+    }
+
+    const avgAnteriorPct = Math.round(
+      items.reduce((acc, it) => acc + it.anteriorRatioPct, 0) / items.length,
+    );
+    const avgPosteriorPct = 100 - avgAnteriorPct;
+    const avgTransitionEfficiencyScore =
+      Math.round(
+        (items.reduce((acc, it) => acc + it.transitionEfficiencyScore, 0) / items.length) * 10,
+      ) / 10;
+    const avgSwitchCount =
+      Math.round(
+        (items.reduce((acc, it) => acc + it.totalTransitionCount, 0) / items.length) * 10,
+      ) / 10;
+
+    return {
+      weekKey: spec.weekKey,
+      weekIndex: spec.weekIndex,
+      weekLabelKo: spec.weekLabelKo,
+      dateRangeLabelKo,
+      sessionCount: items.length,
+      avgAnteriorPct,
+      avgPosteriorPct,
+      avgTransitionEfficiencyScore,
+      avgSwitchCount,
+    } satisfies FourWeekChainEfficiencyBucket;
+  }) as unknown as FourWeekGroupChainEfficiencyTrend['buckets'];
+
+  const allWindowAnalytics = bucketItems.flat();
+  const activeBuckets = buckets.filter((b) => b.sessionCount > 0);
+  const totalSessionsInWindow = allWindowAnalytics.length;
+
+  if (totalSessionsInWindow === 0) {
+    return {
+      groupId: targetGroupId,
+      totalSessionsInWindow: 0,
+      activeWeekCount: 0,
+      overallAnteriorPct: null,
+      overallPosteriorPct: null,
+      overallEfficiencyScore: null,
+      efficiencyDeltaPt: null,
+      trendHeadlineKo:
+        '최근 4주 내 완료된 수업 기록이 없습니다. 수업을 마치면 주간 체인·전환 추이가 자동 집계됩니다.',
+      buckets,
+    };
+  }
+
+  const overallAnteriorPct = Math.round(
+    allWindowAnalytics.reduce((acc, it) => acc + it.anteriorRatioPct, 0) / totalSessionsInWindow,
+  );
+  const overallPosteriorPct = 100 - overallAnteriorPct;
+  const overallEfficiencyScore =
+    Math.round(
+      (allWindowAnalytics.reduce((acc, it) => acc + it.transitionEfficiencyScore, 0) /
+        totalSessionsInWindow) *
+        10,
+    ) / 10;
+
+  const efficiencyDeltaPt =
+    activeBuckets.length >= 2 &&
+    activeBuckets[0]!.avgTransitionEfficiencyScore !== null &&
+    activeBuckets[activeBuckets.length - 1]!.avgTransitionEfficiencyScore !== null
+      ? Math.round(
+          (activeBuckets[activeBuckets.length - 1]!.avgTransitionEfficiencyScore! -
+            activeBuckets[0]!.avgTransitionEfficiencyScore!) *
+            10,
+        ) / 10
+      : null;
+
+  const chainFocusText =
+    overallAnteriorPct >= 62
+      ? `전면 체인 우세(${overallAnteriorPct}:${overallPosteriorPct}) · 다음 주 후면 신전·둔근 보강 권장`
+      : overallPosteriorPct >= 62
+        ? `후면 체인 우세(${overallAnteriorPct}:${overallPosteriorPct}) · 다음 주 전면 코어·굴곡 보강 권장`
+        : `전·후면 균형 안정(${overallAnteriorPct}:${overallPosteriorPct})`;
+
+  const deltaText =
+    efficiencyDeltaPt === null
+      ? `전환 효율 평균 ${overallEfficiencyScore}점`
+      : efficiencyDeltaPt > 0
+        ? `전환 효율 +${efficiencyDeltaPt}점 향상 (평균 ${overallEfficiencyScore}점)`
+        : efficiencyDeltaPt < 0
+          ? `전환 효율 ${efficiencyDeltaPt}점 변화 (평균 ${overallEfficiencyScore}점)`
+          : `전환 효율 ${overallEfficiencyScore}점 유지`;
+
+  return {
+    groupId: targetGroupId,
+    totalSessionsInWindow,
+    activeWeekCount: activeBuckets.length,
+    overallAnteriorPct,
+    overallPosteriorPct,
+    overallEfficiencyScore,
+    efficiencyDeltaPt,
+    trendHeadlineKo: `최근 4주 ${totalSessionsInWindow}회 수업 · ${chainFocusText} · ${deltaText}`,
+    buckets,
+  };
+}

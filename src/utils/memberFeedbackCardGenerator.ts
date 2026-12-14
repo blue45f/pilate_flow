@@ -12,6 +12,7 @@ import type {
 import { getExerciseArtworkFrame } from './exerciseArtworkCache';
 import { inspectSensitiveHealthText } from './sensitiveHealthPrivacy';
 import { isRestStep } from './sequenceEngine';
+import { computeSessionChainAndTransitionAnalytics } from './sessionChainTransitionAnalytics';
 
 export type FeedbackCardRatio = '4:5' | '9:16';
 
@@ -106,6 +107,14 @@ export interface FeedbackHomePractice {
   readonly fromCurrentSequence: boolean;
 }
 
+export interface FeedbackChainAlignmentSummary {
+  readonly anteriorRatioPct: number;
+  readonly posteriorRatioPct: number;
+  readonly balanceBadgeKo: string;
+  readonly coreAlignmentPointKo: string;
+  readonly cardSummaryLineKo: string;
+}
+
 export interface MemberFeedbackDraft {
   readonly sequenceTitle: string;
   readonly dateLabel: string;
@@ -114,6 +123,7 @@ export interface MemberFeedbackDraft {
   readonly totalDurationMin: number;
   readonly totalExerciseCount: number;
   readonly ratio: FeedbackCardRatio;
+  readonly chainAlignmentSummary: FeedbackChainAlignmentSummary;
   readonly highlights: readonly FeedbackHighlightMove[];
   readonly homePractice: FeedbackHomePractice;
   readonly instructorNote: string;
@@ -488,6 +498,46 @@ export function buildMemberFeedbackDraft(
   const apparatusLabelKo =
     apparatus === 'mixed' ? '복합 기구' : (APPARATUS_LABELS[apparatus]?.ko ?? apparatus);
 
+  const analyticsLookup = new Map<string, PilatesExercise>();
+  for (const entry of nonRestEntries) {
+    analyticsLookup.set(entry.exercise.id, entry.exercise);
+  }
+  const chainAnalytics = computeSessionChainAndTransitionAnalytics({
+    steps: nonRestEntries.map((entry) => entry.step),
+    exercisesById: analyticsLookup,
+  });
+  const hasLateralOrRotation = nonRestEntries.some(
+    (entry) =>
+      entry.exercise.spinalPlanes.includes('lateral') ||
+      entry.exercise.spinalPlanes.includes('rotation') ||
+      entry.exercise.isUnilateral ||
+      Boolean(entry.step.sideMode && entry.step.sideMode !== 'together'),
+  );
+  const hasExtensionOrBridge = nonRestEntries.some(
+    (entry) =>
+      entry.exercise.blockCategory === 'extension' ||
+      entry.exercise.blockCategory === 'bridging' ||
+      entry.exercise.spinalPlanes.includes('extension'),
+  );
+  const balanceBadgeKo =
+    chainAnalytics.chainBalanceFocus === 'anterior-dominant'
+      ? `전·후면 체인 ${chainAnalytics.anteriorRatioPct}:${chainAnalytics.posteriorRatioPct} · 복부 중심 코어 집중`
+      : chainAnalytics.chainBalanceFocus === 'posterior-dominant'
+        ? `전·후면 체인 ${chainAnalytics.anteriorRatioPct}:${chainAnalytics.posteriorRatioPct} · 등·둔근 후면 지지 집중`
+        : `전·후면 체인 ${chainAnalytics.anteriorRatioPct}:${chainAnalytics.posteriorRatioPct} · 전후면 고른 중심 협응`;
+  const coreAlignmentPointKo = hasLateralOrRotation
+    ? '갈비뼈 닫기 호흡으로 복부 중심을 안정시키고 골반·어깨 좌우 수평 정렬을 차분히 연결했어요.'
+    : hasExtensionOrBridge
+      ? '내쉬는 호흡에 복부 코어와 등·둔근 지지력을 함께 깨우며 척추를 길게 세우는 정렬 감각을 익혔어요.'
+      : '어깨 긴장을 내려놓고 깊은 흉곽 호흡과 골반 중립 중심축을 일정한 템포로 유지했어요.';
+  const chainAlignmentSummary: FeedbackChainAlignmentSummary = {
+    anteriorRatioPct: chainAnalytics.anteriorRatioPct,
+    posteriorRatioPct: chainAnalytics.posteriorRatioPct,
+    balanceBadgeKo,
+    coreAlignmentPointKo,
+    cardSummaryLineKo: `${balanceBadgeKo} · ${coreAlignmentPointKo}`,
+  };
+
   return {
     sequenceTitle: sequenceTitle.trim() || '오늘의 필라테스 수업',
     dateLabel,
@@ -496,6 +546,7 @@ export function buildMemberFeedbackDraft(
     totalDurationMin: Math.round(totalDurationMin),
     totalExerciseCount: nonRestEntries.length,
     ratio,
+    chainAlignmentSummary,
     highlights,
     homePractice,
     instructorNote,
@@ -509,6 +560,10 @@ export function formatMemberFeedbackKakaoText(draft: MemberFeedbackDraft): strin
   const lines: string[] = [
     `[오늘의 필라테스 수업 정리 · ${draft.dateLabel}]`,
     `${draft.sequenceTitle} (${draft.apparatusLabelKo}${draft.totalDurationMin > 0 ? ` · ${draft.totalDurationMin}분` : ''})`,
+    '',
+    '■ 오늘의 체인 밸런스 & 코어·정렬 포인트',
+    `· ${draft.chainAlignmentSummary.balanceBadgeKo}`,
+    `· 코어·정렬: ${draft.chainAlignmentSummary.coreAlignmentPointKo}`,
     '',
     '■ 오늘의 핵심 동작',
   ];
@@ -850,19 +905,48 @@ export async function renderMemberFeedbackCardToCanvas(
   ].filter(Boolean);
   ctx.fillText(metaParts.join('  ·  '), padX, cursorY);
 
-  cursorY += isStory ? 48 : 38;
+  cursorY += isStory ? 40 : 32;
   ctx.fillStyle = 'rgba(31, 27, 22, 0.1)';
   ctx.fillRect(padX, cursorY, contentW, 1.5);
-  cursorY += isStory ? 36 : 24;
+  cursorY += isStory ? 24 : 16;
+
+  // 2.5) Chain Balance & Core-Alignment Coaching Summary Strip
+  const chainStripH = isStory ? 104 : 84;
+  drawRoundedBox(ctx, padX, cursorY, contentW, chainStripH, 16, '#EEF3ED', 'rgba(31, 68, 53, 0.16)', 1.5);
+  ctx.fillStyle = '#1F4435';
+  ctx.font = `600 ${isStory ? 21 : 19}px ${fontFamily}`;
+  ctx.fillText(draft.chainAlignmentSummary.balanceBadgeKo, padX + 20, cursorY + (isStory ? 16 : 13));
+
+  const barW = isStory ? 180 : 160;
+  const barH = 10;
+  const barX = padX + contentW - barW - 20;
+  const barY = cursorY + (isStory ? 22 : 18);
+  drawRoundedBox(ctx, barX, barY, barW, barH, 5, '#1F4435');
+  const antW = Math.round((barW * draft.chainAlignmentSummary.anteriorRatioPct) / 100);
+  if (antW > 0) {
+    drawRoundedBox(ctx, barX, barY, Math.max(8, Math.min(barW, antW)), barH, 5, '#9C4A32');
+  }
+
+  ctx.fillStyle = '#3B342C';
+  ctx.font = `400 ${isStory ? 20 : 18}px ${fontFamily}`;
+  const alignLine =
+    wrapKoreanTextLines(
+      measure,
+      draft.chainAlignmentSummary.coreAlignmentPointKo,
+      contentW - 40,
+      1,
+    )[0] ?? draft.chainAlignmentSummary.coreAlignmentPointKo;
+  ctx.fillText(alignLine, padX + 20, cursorY + (isStory ? 54 : 44));
+  cursorY += chainStripH + (isStory ? 24 : 16);
 
   // 3) Core 3 Highlights Section
   ctx.fillStyle = '#1F4435';
   ctx.font = `600 25px ${fontFamily}`;
   ctx.fillText(`오늘의 핵심 동작 (${draft.highlights.length}가지)`, padX, cursorY);
-  cursorY += isStory ? 44 : 36;
+  cursorY += isStory ? 38 : 30;
 
-  const cardHeight = isStory ? 214 : 170;
-  const cardGap = isStory ? 24 : 16;
+  const cardHeight = isStory ? 202 : 154;
+  const cardGap = isStory ? 20 : 12;
   const thumbW = isStory ? 244 : 212;
   const thumbH = cardHeight - 32;
 

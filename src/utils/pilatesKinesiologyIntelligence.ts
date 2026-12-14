@@ -546,14 +546,24 @@ export function recommendZeroSwitchChainOrUnilateralInsertion(params: {
   readonly candidatePool: readonly PilatesExercise[];
   readonly isEligible?: (exercise: PilatesExercise) => boolean;
   readonly excludeExerciseIds?: ReadonlySet<string>;
+  readonly targetImbalanceOverride?: Exclude<SequenceChainImbalanceKind, 'balanced'>;
 }): ZeroSwitchChainBalanceRecommendation | null {
-  const { steps, exercisesById, candidatePool, isEligible, excludeExerciseIds } = params;
+  const {
+    steps,
+    exercisesById,
+    candidatePool,
+    isEligible,
+    excludeExerciseIds,
+    targetImbalanceOverride,
+  } = params;
   const summary = summarizeSequenceSpinalAndFlowBalance(steps, exercisesById);
-  if (summary.totalExerciseCount < 3 || summary.chainImbalanceKind === 'balanced') {
+  const resolvedImbalance = targetImbalanceOverride ?? summary.chainImbalanceKind;
+  const minRequiredExercises = targetImbalanceOverride ? 1 : 3;
+  if (summary.totalExerciseCount < minRequiredExercises || resolvedImbalance === 'balanced') {
     return null;
   }
 
-  const imbalanceKind = summary.chainImbalanceKind;
+  const imbalanceKind = resolvedImbalance;
   const includedIds = new Set<string>(steps.map((st) => st.exerciseId));
   if (excludeExerciseIds) {
     for (const id of excludeExerciseIds) includedIds.add(id);

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowUpDown, Check, Copy, Sliders } from 'lucide-react';
+import { ArrowUpDown, Check, Copy, Plus, Sliders } from 'lucide-react';
 import {
   buildGroupStationWorkbenchRecommendations,
   optimizeGroupStationChainAndSpringOrder,
@@ -8,25 +8,33 @@ import {
 } from '../utils/groupStationSetupRecommender';
 import type { GroupSessionObservationReport } from '../utils/groupSessionSummaryNote';
 import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
+import {
+  recommendZeroSwitchChainOrUnilateralInsertion,
+  type ZeroSwitchChainBalanceRecommendation,
+} from '../utils/pilatesKinesiologyIntelligence';
 import type { LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
 
 export interface GroupStationWorkbenchSetupCardProps {
   readonly customReports?: readonly GroupSessionObservationReport[];
   readonly activeSteps?: readonly SequenceStep[];
   readonly exercisesById?: ReadonlyMap<string, PilatesExercise>;
+  readonly candidatePool?: readonly PilatesExercise[];
   readonly onApplyRecommendedLayerToActiveSteps?: (
     dominantLayer: LayerMode,
     oneLineMemoKo: string,
   ) => void;
   readonly onApplyJointChainSpringReorder?: (plan: GroupStationJointReorderPlan) => void;
+  readonly onApplyCarryoverChainFill?: (rec: ZeroSwitchChainBalanceRecommendation) => void;
 }
 
 export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetupCardProps> = ({
   customReports,
   activeSteps,
   exercisesById,
+  candidatePool,
   onApplyRecommendedLayerToActiveSteps,
   onApplyJointChainSpringReorder,
+  onApplyCarryoverChainFill,
 }) => {
   const [feedbackKo, setFeedbackKo] = useState<string | null>(null);
 
@@ -42,6 +50,22 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
       exercisesById,
     });
   }, [activeSteps, exercisesById]);
+
+  const carryoverFillRec: ZeroSwitchChainBalanceRecommendation | null = useMemo(() => {
+    if (!bundle.carryoverDeficitChain || !activeSteps || !exercisesById) return null;
+    const pool =
+      candidatePool && candidatePool.length > 0
+        ? candidatePool
+        : [...exercisesById.values()];
+    if (pool.length === 0) return null;
+    return recommendZeroSwitchChainOrUnilateralInsertion({
+      steps: activeSteps,
+      exercisesById,
+      candidatePool: pool,
+      targetImbalanceOverride:
+        bundle.carryoverDeficitChain === 'posterior' ? 'needs-posterior' : 'needs-anterior',
+    });
+  }, [activeSteps, bundle.carryoverDeficitChain, candidatePool, exercisesById]);
 
   const dominantLayer: LayerMode = useMemo(() => {
     const counts: Record<LayerMode, number> = { easy: 0, standard: 0, hard: 0 };
@@ -68,6 +92,14 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
     onApplyJointChainSpringReorder?.(jointReorderPlan);
     setFeedbackKo(
       `그룹 스테이션 동시 재배치 완료 (${jointReorderPlan.improvementHintKo} · 균형 ${jointReorderPlan.afterJointScore}점).`,
+    );
+  };
+
+  const handleApplyCarryoverFill = () => {
+    if (!carryoverFillRec || !onApplyCarryoverChainFill) return;
+    onApplyCarryoverChainFill(carryoverFillRec);
+    setFeedbackKo(
+      `직전 수업 부족 ${carryoverFillRec.focusLabelKo} 보완 동작 ‘${carryoverFillRec.exercise.nameKo}’을(를) 스프링 전환 증가 없이(+0회) 현재 수업안에 추가했습니다.`,
     );
   };
 
@@ -112,21 +144,63 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
           {bundle.latestChainRatioLabelKo && (
             <div
               data-testid="group-station-prev-session-chain-carryover"
+              data-carryover-deficit-chain={bundle.carryoverDeficitChain ?? 'none'}
               style={{
-                marginTop: '4px',
+                marginTop: '6px',
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '8px',
                 fontSize: '0.78125rem',
                 color: '#9C4A32',
                 fontWeight: 600,
                 fontVariantNumeric: 'tabular-nums',
               }}
             >
-              직전 수업 집계 · {bundle.latestChainRatioLabelKo}
-              {bundle.latestTransitionEfficiencyScore !== null
-                ? ` · 전환 효율 ${bundle.latestTransitionEfficiencyScore}점`
-                : ''}
-              {bundle.nextClassCarryoverRecommendationKo
-                ? ` · ${bundle.nextClassCarryoverRecommendationKo}`
-                : ''}
+              <span>
+                직전 수업 집계 · {bundle.latestChainRatioLabelKo}
+                {bundle.latestTransitionEfficiencyScore !== null
+                  ? ` · 전환 효율 ${bundle.latestTransitionEfficiencyScore}점`
+                  : ''}
+                {bundle.nextClassCarryoverRecommendationKo
+                  ? ` · ${bundle.nextClassCarryoverRecommendationKo}`
+                  : ''}
+              </span>
+              {carryoverFillRec && onApplyCarryoverChainFill && (
+                <button
+                  type="button"
+                  className="pf-atelier-btn-secondary"
+                  data-testid="group-station-carryover-fill-btn"
+                  data-target-chain={bundle.carryoverDeficitChain ?? ''}
+                  data-recommended-exercise-id={carryoverFillRec.exercise.id}
+                  data-spring-switch-delta={String(
+                    carryoverFillRec.afterSpringChanges - carryoverFillRec.beforeSpringChanges,
+                  )}
+                  onClick={handleApplyCarryoverFill}
+                  style={{
+                    minHeight: '30px',
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    borderColor: 'rgba(156, 74, 50, 0.35)',
+                    background: '#F6EAE4',
+                    color: '#9C4A32',
+                    fontSize: '0.78125rem',
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <Plus
+                    size={13}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                    style={{ verticalAlign: 'middle', marginRight: '3px' }}
+                  />
+                  <span>
+                    부족 {carryoverFillRec.focusLabelKo} 1탭 보완 (+
+                    {carryoverFillRec.exercise.nameKo} · 전환 +0회)
+                  </span>
+                </button>
+              )}
             </div>
           )}
           {jointReorderPlan && (

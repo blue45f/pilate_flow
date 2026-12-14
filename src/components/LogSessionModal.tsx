@@ -1339,7 +1339,11 @@ const SessionLogForm: React.FC<
           open={feedbackCardOpen}
           onClose={() => setFeedbackCardOpen(false)}
           sequenceTitle={title || '오늘의 필라테스 수업'}
-          steps={snapshot}
+          steps={
+            selectedExerciseCount > 0
+              ? snapshot.filter((step) => selectedSteps.has(step.stepId))
+              : snapshot
+          }
           exercises={exercisesAtOpen}
           apparatus={saved?.apparatus ?? activeApparatus}
           dateLabel={taughtDate}

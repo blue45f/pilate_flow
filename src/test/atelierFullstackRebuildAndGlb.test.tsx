@@ -36,11 +36,22 @@ import {
 } from '../utils/liveHandsfreeController';
 import {
   GROUP_OBSERVATION_STORAGE_KEY,
+  buildPostClassGroupObservationReport,
   loadGroupObservationLocalHistory,
+  saveGroupObservationToLocalHistory,
 } from '../utils/groupSessionSummaryNote';
-import { computeSessionChainAndTransitionAnalytics } from '../utils/sessionChainTransitionAnalytics';
+import {
+  buildFourWeekGroupChainEfficiencyTrend,
+  computeSessionChainAndTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
+import {
+  buildMemberFeedbackDraft,
+  formatMemberFeedbackKakaoText,
+  renderMemberFeedbackCardToCanvas,
+} from '../utils/memberFeedbackCardGenerator';
 import { GroupObservationHistoryPanel } from '../components/GroupObservationHistoryPanel';
 import { LogSessionModal } from '../components/LogSessionModal';
+import { MemberFeedbackCardModal } from '../components/MemberFeedbackCardModal';
 import {
   CONSOLIDATED_SETTINGS_SECTIONS,
   PRIMARY_INSTRUCTOR_SURFACES,
@@ -3304,6 +3315,438 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         activeTargetGroupId: prevState.activeTargetGroupId,
         historyLogs: prevState.historyLogs,
         classGroups: prevState.classGroups,
+      });
+    }
+  });
+
+  it('renders 4-week group anterior/posterior chain ratio stacked bars and apparatus/spring transition efficiency trend SVG in ClassBinderView completed class statistics', async () => {
+    const exercisesById = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const makeAnalytics = (anteriorPct: number, efficiencyScore: number) => ({
+      executedExerciseCount: 4,
+      executedDurationSec: 1200,
+      anteriorStepCount: 2,
+      posteriorStepCount: 2,
+      coActivationStepCount: 0,
+      unilateralStepCount: 1,
+      anteriorRatioPct: anteriorPct,
+      posteriorRatioPct: 100 - anteriorPct,
+      chainBalanceFocus:
+        anteriorPct >= 62
+          ? ('anterior-dominant' as const)
+          : 100 - anteriorPct >= 62
+            ? ('posterior-dominant' as const)
+            : ('balanced' as const),
+      chainBalanceLabelKo: `전·후면 (${anteriorPct}:${100 - anteriorPct})`,
+      apparatusSwitchCount: 0,
+      springSwitchCount: efficiencyScore >= 90 ? 0 : 2,
+      totalTransitionCount: efficiencyScore >= 90 ? 0 : 2,
+      chainStreakCount: 0,
+      transitionEfficiencyScore: efficiencyScore,
+      efficiencyGradeKo:
+        efficiencyScore >= 88 ? ('최적 흐름' as const) : ('안정 흐름' as const),
+      nextClassChainRecommendationKo: '전·후면 체인 활성 균형 양호',
+      summaryLineKo: `전·후면 체인 ${anteriorPct}:${100 - anteriorPct} · 기구·스프링 전환 효율 ${efficiencyScore}점`,
+    });
+
+    const anchorDate = new Date('2026-12-14T10:00:00Z');
+    const dayMs = 24 * 60 * 60 * 1000;
+    const logs = [
+      {
+        id: 'log-w1-morning',
+        sequenceId: 'seq-1',
+        sequenceTitle: '3주 전 오전 수업',
+        groupId: 'grp-morning',
+        groupName: '오전 A반',
+        taughtAt: new Date(anchorDate.getTime() - 24 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refAnt.id, refPost.id],
+        rating: 4 as const,
+        intensity: 'moderate' as const,
+        instructorReflection: '3주 전 기록',
+        sessionAnalytics: makeAnalytics(72, 70),
+      },
+      {
+        id: 'log-w3-morning',
+        sequenceId: 'seq-2',
+        sequenceTitle: '1주 전 오전 수업',
+        groupId: 'grp-morning',
+        groupName: '오전 A반',
+        taughtAt: new Date(anchorDate.getTime() - 9 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refAnt.id, refPost.id],
+        rating: 5 as const,
+        intensity: 'moderate' as const,
+        instructorReflection: '1주 전 기록',
+        sessionAnalytics: makeAnalytics(58, 84),
+      },
+      {
+        id: 'log-w4-morning',
+        sequenceId: 'seq-3',
+        sequenceTitle: '최근 1주 오전 수업',
+        groupId: 'grp-morning',
+        groupName: '오전 A반',
+        taughtAt: new Date(anchorDate.getTime() - 1 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refAnt.id, refPost.id],
+        rating: 5 as const,
+        intensity: 'moderate' as const,
+        instructorReflection: '최근 1주 기록',
+        sessionAnalytics: makeAnalytics(52, 94),
+      },
+      {
+        id: 'log-w4-evening',
+        sequenceId: 'seq-4',
+        sequenceTitle: '최근 1주 저녁 수업',
+        groupId: 'grp-evening',
+        groupName: '저녁 B반',
+        taughtAt: new Date(anchorDate.getTime() - 2 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refPost.id],
+        rating: 5 as const,
+        intensity: 'intense' as const,
+        instructorReflection: '저녁 후면 집중',
+        sessionAnalytics: makeAnalytics(30, 88),
+      },
+    ];
+
+    const morningTrend = buildFourWeekGroupChainEfficiencyTrend({
+      logs,
+      exercisesById,
+      groupId: 'grp-morning',
+      now: anchorDate,
+    });
+    expect(morningTrend.totalSessionsInWindow).toBe(3);
+    expect(morningTrend.buckets[0].avgAnteriorPct).toBe(72);
+    expect(morningTrend.buckets[3].avgAnteriorPct).toBe(52);
+    expect(morningTrend.efficiencyDeltaPt).toBe(24);
+
+    const prevState = usePilatesStore.getState();
+    usePilatesStore.setState({
+      historyLogs: logs,
+      classGroups: [
+        {
+          id: 'grp-morning',
+          name: '오전 A반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '월·수 10:00',
+          notes: '',
+        },
+        {
+          id: 'grp-evening',
+          name: '저녁 B반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 19:00',
+          notes: '',
+        },
+      ],
+    });
+
+    try {
+      const { unmount } = render(
+        <ClassBinderView view="history" onOpenLogModal={() => {}} />,
+      );
+      const chart = await screen.findByTestId('binder-4week-chain-efficiency-chart');
+      expect(chart.getAttribute('data-total-sessions')).toBe('4');
+      expect(screen.getByTestId('binder-4week-efficiency-line-svg')).toBeInTheDocument();
+
+      // Filter directly to grp-morning via the chart group select
+      const groupSelect = screen.getByTestId('binder-4week-group-select');
+      fireEvent.change(groupSelect, { target: { value: 'grp-morning' } });
+      expect(chart.getAttribute('data-selected-group')).toBe('grp-morning');
+      expect(chart.getAttribute('data-total-sessions')).toBe('3');
+      expect(chart.getAttribute('data-efficiency-delta')).toBe('24');
+      expect(screen.getByTestId('binder-4week-efficiency-delta-badge')).toHaveTextContent(
+        '+24점 향상',
+      );
+      expect(
+        screen.getByTestId('binder-4week-chain-row-w1').getAttribute('data-anterior-pct'),
+      ).toBe('72');
+      expect(
+        screen.getByTestId('binder-4week-chain-row-w4').getAttribute('data-anterior-pct'),
+      ).toBe('52');
+
+      // Switch to grp-evening
+      fireEvent.change(groupSelect, { target: { value: 'grp-evening' } });
+      expect(chart.getAttribute('data-total-sessions')).toBe('1');
+      expect(
+        screen.getByTestId('binder-4week-chain-row-w4').getAttribute('data-anterior-pct'),
+      ).toBe('30');
+      unmount();
+    } finally {
+      usePilatesStore.setState({
+        historyLogs: prevState.historyLogs,
+        classGroups: prevState.classGroups,
+      });
+    }
+  });
+
+  it('embeds non-medical anterior/posterior chain balance and core/alignment coaching summary into MemberFeedbackCardModal preview, Canvas PNG image, and KakaoTalk share text', async () => {
+    const exercisesById = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const steps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'fb-chain-1',
+        order: 1,
+        exerciseId: refAnt.id,
+        blockCategory: refAnt.blockCategory,
+        durationMin: 6,
+        selectedLayer: 'standard',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'fb-chain-2',
+        order: 2,
+        exerciseId: refPost.id,
+        blockCategory: refPost.blockCategory,
+        durationMin: 4,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    const draft = buildMemberFeedbackDraft({
+      sequenceTitle: '오늘의 체인 밸런스 리포머',
+      steps,
+      exercisesById,
+      apparatus: 'reformer',
+      dateLabel: '2026.12.14 (월)',
+    });
+    expect(draft.chainAlignmentSummary.anteriorRatioPct).toBe(60);
+    expect(draft.chainAlignmentSummary.posteriorRatioPct).toBe(40);
+    expect(draft.chainAlignmentSummary.balanceBadgeKo).toContain('전·후면 체인 60:40');
+    expect(draft.chainAlignmentSummary.coreAlignmentPointKo.length).toBeGreaterThan(10);
+
+    // Verify KakaoTalk shared text contains the chain balance & alignment section
+    const kakaoText = formatMemberFeedbackKakaoText(draft);
+    expect(kakaoText).toContain('■ 오늘의 체인 밸런스 & 코어·정렬 포인트');
+    expect(kakaoText).toContain('전·후면 체인 60:40');
+    expect(kakaoText).toContain(draft.chainAlignmentSummary.coreAlignmentPointKo);
+
+    // Verify Canvas 2D renderer draws the chain balance badge onto the exported card image
+    const drawnTexts: string[] = [];
+    const fakeCanvas = document.createElement('canvas');
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textBaseline: 'top',
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      closePath: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      clip: vi.fn(),
+      drawImage: vi.fn(),
+      fillText: vi.fn((txt: string) => {
+        drawnTexts.push(txt);
+      }),
+      measureText: vi.fn((txt: string) => ({ width: txt.length * 12 })),
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(fakeCanvas, 'getContext').mockReturnValue(mockCtx);
+    await renderMemberFeedbackCardToCanvas(fakeCanvas, draft, {
+      imageLoader: async () => null,
+    });
+    expect(drawnTexts.some((t) => t.includes('전·후면 체인 60:40'))).toBe(true);
+
+    // Verify MemberFeedbackCardModal live preview renders chain alignment card
+    const { unmount } = render(
+      <MemberFeedbackCardModal
+        embedded
+        sequenceTitle="오늘의 체인 밸런스 리포머"
+        steps={steps}
+        exercisesById={exercisesById}
+        apparatus="reformer"
+        dateLabel="2026.12.14 (월)"
+      />,
+    );
+    const previewStrip = screen.getByTestId('feedback-preview-chain-alignment');
+    expect(previewStrip.getAttribute('data-anterior-pct')).toBe('60');
+    expect(previewStrip.getAttribute('data-posterior-pct')).toBe('40');
+    expect(previewStrip).toHaveTextContent('전·후면 체인 60:40');
+    unmount();
+  });
+
+  it('inserts a zero-spring-switch deficit chain movement in 1 tap from GroupStationWorkbenchSetupCard carryover banner inside SequenceStudioWorkbench with single-step Undo', async () => {
+    const exercisesById = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+    const refAnt1 =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost1 =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const prevObsRaw = window.localStorage.getItem(GROUP_OBSERVATION_STORAGE_KEY);
+    window.localStorage.removeItem(GROUP_OBSERVATION_STORAGE_KEY);
+    const prevState = usePilatesStore.getState();
+
+    // Seed previous group observation report with anterior-heavy 85:15 -> deficit chain is 'posterior'
+    const priorSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'prior-ant-1',
+        order: 1,
+        exerciseId: refAnt1.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 8.5,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R 1B',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'prior-post-1',
+        order: 2,
+        exerciseId: refPost1.id,
+        blockCategory: 'extension',
+        classSection: 'main',
+        durationMin: 1.5,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R 1B',
+      },
+    ];
+    const seededReport = buildPostClassGroupObservationReport({
+      sequenceTitle: '직전 전면 집중 그룹 수업',
+      executedSteps: priorSteps,
+      exercisesById,
+    });
+    saveGroupObservationToLocalHistory(seededReport);
+
+    // Current new draft starts balanced (1 anterior + 1 posterior on 1R 1B) -> still offers carryover posterior fill!
+    const currentDraftSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'cur-draft-1',
+        order: 1,
+        exerciseId: refAnt1.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R 1B',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'cur-draft-2',
+        order: 2,
+        exerciseId: refPost1.id,
+        blockCategory: 'extension',
+        classSection: 'main',
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '1R 1B',
+      },
+    ];
+
+    usePilatesStore.setState({
+      activeSequenceId: 'seq-carryover-1tap',
+      activeTitle: '다음 수업 이월 보완 초안',
+      activeApparatus: 'reformer',
+      activeSteps: currentDraftSteps,
+      undoStack: [],
+      redoStack: [],
+    });
+
+    try {
+      const beforeChanges = countSequenceSpringChanges(currentDraftSteps, exercisesById);
+      const { unmount } = render(
+        <SequenceStudioWorkbench
+          onOpenYouTubePreview={() => {}}
+          onOpenClipper={() => {}}
+          onOpenLogModal={() => {}}
+          onOpenInventory={() => {}}
+          onStartClass={() => {}}
+        />,
+      );
+
+      const carryoverBanner = await screen.findByTestId(
+        'group-station-prev-session-chain-carryover',
+      );
+      expect(carryoverBanner.getAttribute('data-carryover-deficit-chain')).toBe('posterior');
+
+      const fillBtn = screen.getByTestId('group-station-carryover-fill-btn');
+      expect(fillBtn.getAttribute('data-target-chain')).toBe('posterior');
+      expect(Number(fillBtn.getAttribute('data-spring-switch-delta'))).toBeLessThanOrEqual(0);
+
+      const recommendedId = fillBtn.getAttribute('data-recommended-exercise-id') ?? '';
+      expect(recommendedId.length).toBeGreaterThan(0);
+
+      act(() => {
+        fireEvent.click(fillBtn);
+      });
+
+      const afterSteps = usePilatesStore.getState().activeSteps;
+      expect(afterSteps.length).toBe(currentDraftSteps.length + 1);
+      expect(afterSteps.some((st) => st.exerciseId === recommendedId)).toBe(true);
+
+      const updatedLookup = new Map(usePilatesStore.getState().exercises.map((e) => [e.id, e]));
+      const insertedEx = updatedLookup.get(recommendedId);
+      if (insertedEx) {
+        expect(classifyExerciseMuscleChains(insertedEx).posterior).toBe(true);
+      }
+      const afterChanges = countSequenceSpringChanges(afterSteps, updatedLookup);
+      expect(afterChanges).toBeLessThanOrEqual(beforeChanges);
+
+      // Single-step Undo restores exact 2-step draft
+      act(() => {
+        usePilatesStore.getState().undoSequence();
+      });
+      expect(usePilatesStore.getState().activeSteps.map((s) => s.stepId)).toEqual([
+        'cur-draft-1',
+        'cur-draft-2',
+      ]);
+
+      unmount();
+    } finally {
+      if (prevObsRaw === null) {
+        window.localStorage.removeItem(GROUP_OBSERVATION_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(GROUP_OBSERVATION_STORAGE_KEY, prevObsRaw);
+      }
+      usePilatesStore.setState({
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeApparatus: prevState.activeApparatus,
+        activeSteps: prevState.activeSteps,
+        undoStack: prevState.undoStack,
+        redoStack: prevState.redoStack,
       });
     }
   });

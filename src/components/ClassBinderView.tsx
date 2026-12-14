@@ -120,6 +120,7 @@ import {
   type AdaptiveNextClassPrescription,
 } from '../utils/historyAdaptiveBridge';
 import { loadGroupObservationLocalHistory } from '../utils/groupSessionSummaryNote';
+import { FourWeekChainEfficiencyTrendCard } from './FourWeekChainEfficiencyTrendCard';
 import { GroupObservationHistoryPanel } from './GroupObservationHistoryPanel';
 import type { TeachingLogContext } from './LogSessionModal';
 import '../styles/design-tokens.css';
@@ -2978,6 +2979,19 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
               <span> · 예시 {logs.length - actualLogs.length}개 (분석 제외)</span>
             )}
           </p>
+          {actualLogs.length > 0 && (
+            <FourWeekChainEfficiencyTrendCard
+              logs={actualLogs}
+              classGroups={classGroups}
+              exercisesById={exercisesMap}
+              selectedGroup={selectedGroup}
+              onSelectGroup={(nextGroupId) => {
+                setSelectedGroup(nextGroupId);
+                setSelectedDate('all');
+                setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+              }}
+            />
+          )}
           {(() => {
             const adaptiveDraft =
               actualLogs.length > 0

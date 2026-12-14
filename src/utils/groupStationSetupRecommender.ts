@@ -34,6 +34,7 @@ export interface GroupWorkbenchSetupBundle {
   readonly latestChainRatioLabelKo: string | null;
   readonly latestTransitionEfficiencyScore: number | null;
   readonly nextClassCarryoverRecommendationKo: string | null;
+  readonly carryoverDeficitChain: 'posterior' | 'anterior' | null;
   readonly stations: readonly StationWorkbenchSetupRecommendation[];
   readonly oneLineStepMemoKo: string;
 }
@@ -70,6 +71,7 @@ export function buildGroupStationWorkbenchRecommendations(
       latestChainRatioLabelKo: null,
       latestTransitionEfficiencyScore: null,
       nextClassCarryoverRecommendationKo: null,
+      carryoverDeficitChain: null,
       stations: fallbackStations,
       oneLineStepMemoKo: '[1~4번 기구 표준 세팅] 1R+1B 기본 스프링 · 3-1-3초 호흡 템포 유지',
     };
@@ -128,6 +130,12 @@ export function buildGroupStationWorkbenchRecommendations(
     .join(' · ');
 
   const latestAnalytics = latest.sessionAnalytics ?? null;
+  const carryoverDeficitChain: 'posterior' | 'anterior' | null =
+    latestAnalytics?.chainBalanceFocus === 'anterior-dominant'
+      ? 'posterior'
+      : latestAnalytics?.chainBalanceFocus === 'posterior-dominant'
+        ? 'anterior'
+        : null;
   return {
     hasHistory: true,
     latestSessionLabelKo: `${latest.createdAtKstLabel} · ${latest.exerciseNameKo}`,
@@ -140,6 +148,7 @@ export function buildGroupStationWorkbenchRecommendations(
     nextClassCarryoverRecommendationKo: latestAnalytics
       ? latestAnalytics.nextClassChainRecommendationKo
       : null,
+    carryoverDeficitChain,
     stations,
     oneLineStepMemoKo: latestAnalytics
       ? `[기구별 맞춤 레이어] ${summaryTokens} · 직전 ${latestAnalytics.summaryLineKo}`

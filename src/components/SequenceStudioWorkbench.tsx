@@ -2233,6 +2233,21 @@ export function SequenceStudioWorkbench(props: Props) {
       <GroupStationWorkbenchSetupCard
         activeSteps={s.activeSteps}
         exercisesById={byId}
+        candidatePool={unifiedExercisePool}
+        onApplyCarryoverChainFill={(rec) => {
+          const cur = usePilatesStore.getState();
+          usePilatesStore.setState({
+            undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
+            redoStack: [],
+            activeSteps: rec.afterSteps,
+            generationError: null,
+            saveFeedback: null,
+          });
+          setMobilePane('plan');
+          setNotice(
+            `직전 수업 부족 ${rec.focusLabelKo} 보완 동작 ‘${rec.exercise.nameKo}’을(를) 스프링 전환 증가 없이(+0회) 추가했습니다 (되돌리기 가능).`,
+          );
+        }}
         onApplyJointChainSpringReorder={(plan) => {
           const cur = usePilatesStore.getState();
           usePilatesStore.setState({

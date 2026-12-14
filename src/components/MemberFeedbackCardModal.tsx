@@ -243,6 +243,58 @@ export const MemberFeedbackCardModal: React.FC<MemberFeedbackCardModalProps> = (
               </span>
             </header>
 
+            <div
+              data-testid="feedback-preview-chain-alignment"
+              data-anterior-pct={String(draft.chainAlignmentSummary.anteriorRatioPct)}
+              data-posterior-pct={String(draft.chainAlignmentSummary.posteriorRatioPct)}
+              style={{
+                padding: '10px 12px',
+                borderRadius: '12px',
+                background: '#EEF3ED',
+                border: '1px solid rgba(30, 70, 54, 0.14)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                fontVariantNumeric: 'tabular-nums',
+                wordBreak: 'keep-all',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}
+              >
+                <strong style={{ fontSize: '0.8125rem', color: '#1E4636' }}>
+                  {draft.chainAlignmentSummary.balanceBadgeKo}
+                </strong>
+                <div
+                  aria-hidden="true"
+                  style={{
+                    width: '88px',
+                    height: '7px',
+                    borderRadius: '999px',
+                    overflow: 'hidden',
+                    background: '#1E4636',
+                    display: 'flex',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${draft.chainAlignmentSummary.anteriorRatioPct}%`,
+                      background: '#9C4A32',
+                    }}
+                  />
+                </div>
+              </div>
+              <p style={{ margin: 0, fontSize: '0.78125rem', color: '#3B342C', lineHeight: 1.4 }}>
+                {draft.chainAlignmentSummary.coreAlignmentPointKo}
+              </p>
+            </div>
+
             {draft.highlights.length > 0 ? (
               <h4 className="pf-feedback-preview-section-title">
                 오늘의 핵심 동작 ({draft.highlights.length}가지)
