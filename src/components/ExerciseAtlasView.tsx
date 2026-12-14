@@ -1840,7 +1840,8 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
             setQuickModal('ai-coach');
           }}
         >
-          <Activity size={16} strokeWidth={1.5} aria-hidden="true" /> 실시간 AI 코치
+          <Activity size={16} strokeWidth={1.5} aria-hidden="true" />
+          <span>AI 자세 코치</span>
         </button>
         <button
           className="flow-atlas__button flow-atlas__button--quiet"
@@ -1848,7 +1849,8 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           data-testid="atlas-open-specialty-btn"
           onClick={() => setQuickModal('specialty')}
         >
-          <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> 전문·클래식 확장 도감 (+{SPECIALTY_PILATES_EXERCISES.length})
+          <Layers size={16} strokeWidth={1.5} aria-hidden="true" />
+          <span>확장 도감 (+{SPECIALTY_PILATES_EXERCISES.length})</span>
         </button>
         <button
           className="flow-atlas__button flow-atlas__button--quiet"

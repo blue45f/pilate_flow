@@ -1256,8 +1256,13 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     zoomScale,
   ]);
 
+  const [touchOrbitUnlocked, setTouchOrbitUnlocked] = useState(false);
+
   const handlePointerDown = useCallback(
     (event: React.PointerEvent<HTMLCanvasElement>) => {
+      if (event.pointerType === 'touch' && !touchOrbitUnlocked) {
+        return;
+      }
       dragRef.current = {
         startX: event.clientX,
         startY: event.clientY,
@@ -1271,7 +1276,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         // Ignore in synthetic test events
       }
     },
-    [pitchDeg, yawDeg, zoomScale],
+    [pitchDeg, touchOrbitUnlocked, yawDeg, zoomScale],
   );
 
   const handlePointerMove = useCallback(
@@ -1824,8 +1829,8 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
                     isActivePreset ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'
                   }
                   style={{
-                    minHeight: '28px',
-                    padding: '2px 8px',
+                    minHeight: '36px',
+                    padding: '4px 10px',
                     fontSize: '0.75rem',
                   }}
                   onClick={() => selectCameraAnglePreset(preset.id)}
@@ -1867,41 +1872,40 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             width: '100%',
             height: `${canvasHeightPx}px`,
             cursor: 'grab',
-            touchAction: 'none',
+            touchAction: touchOrbitUnlocked ? 'none' : 'pan-y',
           }}
         />
 
         <div
+          className="pf-glb-hud-caption"
           data-testid={`${dataTestId}-hud-readout`}
-          style={{
-            position: 'absolute',
-            left: '10px',
-            bottom: '10px',
-            right: '10px',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '6px 12px',
-            padding: '6px 10px',
-            borderRadius: '8px',
-            background: 'rgba(248, 246, 240, 0.92)',
-            border: '1px solid rgba(28, 27, 24, 0.08)',
-            fontSize: '0.8125rem',
-            color: '#1C1B18',
-            pointerEvents: 'none',
-            fontVariantNumeric: 'tabular-nums',
-          }}
         >
-          <span>
-            회전 {yawDeg}° / 고도 {pitchDeg}° · 배율 {zoomScale.toFixed(2)}x · 배속{' '}
-            {activePlaybackRate}x
-          </span>
           <span style={{ color: '#1E4636', fontWeight: 600 }}>
             {activeSpringToken} ({schematic.estimatedForceNewtons} N
             {ultraQualityBoost ? ` · 탄성 ${activeSpringElasticJoules.toFixed(1)} J` : ''}) · {kinematicDetailReadout}
             {' · '}이동 {effectiveTravelCm} cm · {schematic.tempoRingArcs.labelKo}
           </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <span style={{ color: '#585248', fontSize: '0.75rem' }}>
+              회전 {yawDeg}° / 고도 {pitchDeg}° · 배율 {zoomScale.toFixed(2)}x · 배속 {activePlaybackRate}x
+            </span>
+            {!pipMode && (
+              <button
+                type="button"
+                className={
+                  touchOrbitUnlocked
+                    ? 'pf-atelier-btn-primary pf-glb-orbit-lock-btn'
+                    : 'pf-atelier-btn-secondary pf-glb-orbit-lock-btn'
+                }
+                aria-pressed={touchOrbitUnlocked}
+                data-testid={`${dataTestId}-touch-orbit-toggle`}
+                onClick={() => setTouchOrbitUnlocked((v) => !v)}
+              >
+                <Orbit size={13} strokeWidth={1.6} aria-hidden="true" />
+                <span>{touchOrbitUnlocked ? '터치 회전 켜짐' : '터치 회전'}</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
 

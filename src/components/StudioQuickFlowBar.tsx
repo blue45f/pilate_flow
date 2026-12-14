@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock3, Layers, Orbit, Play, Sparkles } from 'lucide-react';
+import { Clock3, Orbit, Play, Sparkles } from 'lucide-react';
 
 export interface StudioQuickFlowBarProps {
   readonly sequenceTitle: string;
@@ -43,32 +43,31 @@ export const StudioQuickFlowBar: React.FC<StudioQuickFlowBarProps> = ({
       aria-label="수업 흐름 요약 및 즉시 티칭 바"
       style={{
         display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: '12px 16px',
+        flexDirection: 'column',
+        gap: '10px',
         padding: '14px 16px',
-        marginBottom: '12px',
+        marginBottom: '0',
       }}
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '200px' }}>
-        <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: '#585248' }}>
-          빠른 수업 준비 브리프
-        </span>
-        <strong style={{ fontSize: '1rem', fontWeight: 600, color: '#1C1B18' }}>
-          {sequenceTitle || '50분 필라테스 정규 시퀀스'}
-        </strong>
-      </div>
-
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
-          gap: '8px',
+          justifyContent: 'space-between',
+          gap: '8px 12px',
           fontVariantNumeric: 'tabular-nums',
         }}
       >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: '160px' }}>
+          <strong style={{ fontSize: '0.9375rem', fontWeight: 600, color: '#1C1B18' }}>
+            {sequenceTitle || '50분 필라테스 정규 시퀀스'}
+          </strong>
+          <span style={{ fontSize: '0.8125rem', color: '#585248' }} data-testid="quick-flow-step-spring-pill">
+            동작 {activeStepCount}개 · 스프링 전환 {springSwitchCount}회
+          </span>
+        </div>
+
         <span
           style={{
             display: 'inline-flex',
@@ -79,7 +78,7 @@ export const StudioQuickFlowBar: React.FC<StudioQuickFlowBarProps> = ({
             background: '#F1EEE6',
             color: '#1C1B18',
             fontSize: '0.8125rem',
-            fontWeight: 500,
+            fontWeight: 600,
           }}
           data-testid="quick-flow-duration-pill"
         >
@@ -88,26 +87,27 @@ export const StudioQuickFlowBar: React.FC<StudioQuickFlowBarProps> = ({
             {plannedMinutes}분 / {targetMinutes}분 ({progressPct}% · {deltaLabel})
           </span>
         </span>
+      </div>
 
-        <span
+      <div
+        aria-hidden="true"
+        style={{
+          width: '100%',
+          height: '6px',
+          borderRadius: '999px',
+          background: '#EAE6DC',
+          overflow: 'hidden',
+        }}
+      >
+        <div
           style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '6px 10px',
-            borderRadius: '8px',
-            background: '#F1EEE6',
-            color: '#1C1B18',
-            fontSize: '0.8125rem',
-            fontWeight: 500,
+            width: `${progressPct}%`,
+            height: '100%',
+            borderRadius: '999px',
+            background: deltaMinutes > 5 ? '#9C4A32' : '#1E4636',
+            transition: 'width 200ms cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          data-testid="quick-flow-step-spring-pill"
-        >
-          <Layers size={14} strokeWidth={1.6} aria-hidden="true" />
-          <span>
-            동작 {activeStepCount}개 · 스프링 전환 {springSwitchCount}회
-          </span>
-        </span>
+        />
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>

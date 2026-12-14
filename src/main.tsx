@@ -20,6 +20,7 @@ import './styles/atelier-covers.css';
 import './styles/movement-workspace.css';
 import './styles/atelier-unified-redesign.css';
 import './styles/mobile-readability-unslop-v17.css';
+import './styles/atelier-mobile-craft.css';
 import { bootstrapCloudSession } from './lib/cloudSync';
 import { initAllStudioTrackAdapters } from './utils/registerAllStudioAdapters';
 

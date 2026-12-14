@@ -1418,7 +1418,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             setMemberAiCoachOpen(true);
           }}
         >
-          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 홈케어 코치
+          <Activity size={14} strokeWidth={1.6} aria-hidden="true" />
+          <span>AI 홈케어 코치</span>
         </button>
         <button
           type="button"
@@ -1426,7 +1427,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           data-testid="member-open-tele-room-btn"
           onClick={() => setMemberTeleRoomOpen(true)}
         >
-          <Video size={14} strokeWidth={1.6} aria-hidden="true" /> 원격 라이브 수업 · 프라이버시 캠
+          <Video size={14} strokeWidth={1.6} aria-hidden="true" />
+          <span>원격 라이브 수업</span>
         </button>
         {onSwitchToInstructor && (
           <button type="button" className="pf-member-chip" onClick={onSwitchToInstructor}>

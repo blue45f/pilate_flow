@@ -1490,7 +1490,7 @@ export function SequenceStudioWorkbench(props: Props) {
         {props.onOpenStudioHub && (
           <button
             type="button"
-            className="flow-button"
+            className="flow-button pf-workbench-hub-cover-btn"
             data-testid="workbench-open-studio-hub-btn"
             onClick={props.onOpenStudioHub}
           >
@@ -1820,467 +1820,6 @@ export function SequenceStudioWorkbench(props: Props) {
           <span>수업 조건</span>
         </button>
       </div>
-
-      <AiQuickSequenceBar
-        compact
-        onApplied={(composed) => {
-          const current = usePilatesStore.getState();
-          const preUndoSnapshot = createSequenceSnapshot(current);
-          const nextAvailableEquipment = EQUIPMENT_OPTIONS.filter(
-            (opt) =>
-              current.ownedEquipment.includes(opt.id) &&
-              (composed.intent.apparatus === 'mixed' ||
-                opt.apparatusFamily === composed.intent.apparatus),
-          ).map((opt) => opt.id);
-          if (nextAvailableEquipment.length === 0) {
-            setEligibleOnly(false);
-          }
-          const baseCriteria = getActiveSequencePlanningCriteria(current);
-          const nextCriteria: AutoGenerateCriteria = {
-            ...baseCriteria,
-            apparatus: composed.intent.apparatus,
-            availableEquipment:
-              nextAvailableEquipment.length > 0
-                ? nextAvailableEquipment
-                : EQUIPMENT_OPTIONS.filter(
-                    (opt) =>
-                      composed.intent.apparatus === 'mixed' ||
-                      opt.apparatusFamily === composed.intent.apparatus,
-                  ).map((opt) => opt.id),
-            level: composed.intent.level,
-            targetMinutes: composed.intent.targetMinutes,
-            focusPreset: composed.intent.focusPreset,
-          };
-          usePilatesStore.setState({
-            undoStack: [...current.undoStack.slice(-19), preUndoSnapshot],
-            redoStack: [],
-            activeTitle: composed.title,
-            activeSubtitle: composed.subtitle,
-            activeApparatus: composed.intent.apparatus,
-            activeLevel: composed.intent.level,
-            activeTargetMinutes: composed.intent.targetMinutes,
-            activeSteps: composed.steps,
-            lastCriteria: nextCriteria,
-            draftCriteria: nextCriteria,
-            generationError: null,
-            saveFeedback: null,
-          });
-          setMobilePane('plan');
-          setNotice(composed.summaryKo);
-        }}
-        onError={(msg) => setNotice(msg)}
-      />
-
-      <details
-        className="pf-detail-progressive-drawer"
-        data-testid="workbench-strategy-intel-drawer"
-        open={strategyDrawerOpen || undefined}
-        onToggle={(event) => setStrategyDrawerOpen(event.currentTarget.open)}
-      >
-        <summary>
-          <span>
-            수업 흐름 통계 · 5각도 리믹스(SRT/큐시트) · 5인 자문단 검증
-          </span>
-          <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
-        </summary>
-        {strategyDrawerOpen && (
-          <Suspense fallback={<p role="status">수업 흐름 분석을 준비하는 중…</p>}>
-            <LazyStrategyAnalyticsPanel />
-          </Suspense>
-        )}
-      </details>
-
-      <details
-        className="pf-detail-progressive-drawer"
-        data-testid="workbench-startup-suite-drawer"
-        open={startupSuiteDrawerOpen || undefined}
-        onToggle={(event) => setStartupSuiteDrawerOpen(event.currentTarget.open)}
-      >
-        <summary>
-          <span>
-            5초 맞춤 수업 조합 · 스프링 교체 최소화 · 호흡 페이서 · 국내외 48개 벤치마크 도구함
-          </span>
-          <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
-        </summary>
-        {startupSuiteDrawerOpen && (
-          <Suspense fallback={<p role="status">스마트 스튜디오 도구함을 여는 중…</p>}>
-            <LazyStartupEcosystemMegaHub
-              compactInline
-              exercises={s.exercises}
-              currentSequenceSteps={s.activeSteps}
-              onSelectExercisePreview={(ex) => props.onOpenYouTubePreview(ex)}
-              onApplyComposedExercises={(picked, summaryTitle) => {
-                ensureWorldExercisesInStore(picked);
-                const current = usePilatesStore.getState();
-                const nextSteps: SequenceStep[] = picked.map((ex, idx) => ({
-                  stepId: `composed-${Date.now()}-${idx}`,
-                  order: idx + 1,
-                  exerciseId: ex.id,
-                  blockCategory: ex.blockCategory,
-                  durationMin: ex.defaultDurationMin || 5,
-                  selectedLayer: 'standard',
-                }));
-                usePilatesStore.setState({
-                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                  redoStack: [],
-                  activeTitle: summaryTitle,
-                  activeSteps: nextSteps,
-                });
-                setMobilePane('plan');
-                setNotice(`‘${summaryTitle}’ (${picked.length}개 동작)를 수업 순서에 담았습니다.`);
-              }}
-              onApplyMinimizedSpringSteps={(reordered) => {
-                const current = usePilatesStore.getState();
-                usePilatesStore.setState({
-                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                  redoStack: [],
-                  activeSteps: reordered,
-                });
-                setMobilePane('plan');
-                setNotice('첫 준비와 마지막 마무리를 보존하고 스프링 교체 횟수를 줄였습니다.');
-              }}
-            />
-          </Suspense>
-        )}
-      </details>
-
-      {activeRustGridReport && (
-        <section
-          className="pf-atelier-card"
-          data-testid="workbench-rust-grid-quality-bar"
-          data-grid-mode={activeRustGridReport.mode}
-          data-grid-cache-hit={activeRustGridReport.cacheHit ? 'true' : 'false'}
-          aria-label="Rust 16샤드 그리드 실시간 시퀀스 품질 및 전환 최소화"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px 14px',
-            padding: '10px 14px',
-            marginBottom: '10px',
-            borderRadius: '12px',
-            background: '#FAF8F3',
-            border: '1px solid rgba(30, 70, 54, 0.2)',
-            fontVariantNumeric: 'tabular-nums',
-            wordBreak: 'keep-all',
-          }}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-            <span
-              data-testid="workbench-rust-grid-total-score"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                background: '#1E4636',
-                color: '#F8F6F0',
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-              }}
-            >
-              <Sparkles size={13} strokeWidth={1.7} aria-hidden="true" />
-              <span>시퀀스 품질 {activeRustGridReport.ultraQualityScore.toFixed(1)}점</span>
-            </span>
-            <span
-              data-testid="workbench-rust-grid-plane-score"
-              style={{
-                padding: '4px 9px',
-                borderRadius: '8px',
-                background: '#EEF3ED',
-                color: '#1E4636',
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-              }}
-            >
-              다평면 균형 {activeRustGridReport.spinalPlaneBalanceScore.toFixed(1)} ({spinalBalanceSummary.coveredPlanesCount}/4면)
-            </span>
-            <span
-              data-testid="workbench-rust-grid-harmonic-score"
-              style={{
-                padding: '4px 9px',
-                borderRadius: '8px',
-                background: '#F4EFE4',
-                color: '#5B4631',
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-              }}
-            >
-              스프링 하모닉 매끄러움 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}
-            </span>
-            <span
-              data-testid="workbench-rust-grid-chain-pill"
-              data-chain-imbalance={spinalBalanceSummary.chainImbalanceKind}
-              style={{
-                padding: '4px 9px',
-                borderRadius: '8px',
-                background:
-                  spinalBalanceSummary.chainImbalanceKind === 'balanced' ? '#EEF3ED' : '#FDF7F4',
-                color:
-                  spinalBalanceSummary.chainImbalanceKind === 'balanced' ? '#1E4636' : '#9C4A32',
-                fontSize: '0.8125rem',
-                fontWeight: 600,
-              }}
-            >
-              전·후면 {spinalBalanceSummary.anteriorChainCount}:{spinalBalanceSummary.posteriorChainCount} · 편측{' '}
-              {spinalBalanceSummary.unilateralStepCount}
-            </span>
-            <span
-              data-testid="workbench-rust-grid-cache-pill"
-              style={{
-                padding: '3px 8px',
-                borderRadius: '7px',
-                background: '#FFFFFF',
-                border: '1px solid rgba(28, 27, 24, 0.1)',
-                color: '#585248',
-                fontSize: '0.75rem',
-                fontWeight: 500,
-              }}
-            >
-              {activeRustGridReport.mode === 'rust-native-server'
-                ? 'Rust 16샤드 서버'
-                : 'Rust 16샤드 그리드'}{' '}
-              · {activeRustGridReport.cacheHit ? '캐시 HIT' : '실시간 분석'}
-            </span>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-            {chainBalanceRecommendation && (
-              <button
-                type="button"
-                className="pf-atelier-btn-secondary"
-                data-testid="workbench-rust-grid-fill-chain-btn"
-                data-imbalance-kind={chainBalanceRecommendation.imbalanceKind}
-                data-recommended-exercise-id={chainBalanceRecommendation.exercise.id}
-                data-insert-index={String(chainBalanceRecommendation.insertIndex)}
-                data-spring-delta={String(
-                  chainBalanceRecommendation.afterSpringChanges -
-                    chainBalanceRecommendation.beforeSpringChanges,
-                )}
-                style={{
-                  minHeight: '36px',
-                  padding: '5px 11px',
-                  fontSize: '0.8125rem',
-                  borderColor: 'rgba(30, 70, 54, 0.34)',
-                  background: '#EEF3ED',
-                  color: '#1E4636',
-                  fontWeight: 600,
-                }}
-                onClick={() => {
-                  ensureWorldExercisesInStore([chainBalanceRecommendation.exercise]);
-                  const current = usePilatesStore.getState();
-                  usePilatesStore.setState({
-                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                    redoStack: [],
-                    activeSteps: chainBalanceRecommendation.afterSteps,
-                    generationError: null,
-                    saveFeedback: null,
-                  });
-                  setRecentAddition({
-                    sequenceId: current.activeSequenceId,
-                    stepId: chainBalanceRecommendation.insertedStepId,
-                  });
-                  setMobilePane('plan');
-                  const savedDelta =
-                    chainBalanceRecommendation.beforeSpringChanges -
-                    chainBalanceRecommendation.afterSpringChanges;
-                  setNotice(
-                    `${chainBalanceRecommendation.focusLabelKo} 균형을 보완하는 ‘${chainBalanceRecommendation.exercise.nameKo}’(${chainBalanceRecommendation.matchedSpringLabelKo}) 동작을 ${chainBalanceRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
-                  );
-                }}
-              >
-                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
-                <span>
-                  {chainBalanceRecommendation.focusLabelKo} 1탭 보완 ·{' '}
-                  {chainBalanceRecommendation.exercise.nameKo} (
-                  {chainBalanceRecommendation.matchedSpringLabelKo} · 전환 +0)
-                </span>
-              </button>
-            )}
-            {missingPlaneRecommendation && (
-              <button
-                type="button"
-                className="pf-atelier-btn-secondary"
-                data-testid="workbench-rust-grid-fill-plane-btn"
-                data-missing-planes={missingPlaneRecommendation.missingPlanes.join(',')}
-                data-covered-planes={missingPlaneRecommendation.coveredMissingPlanes.join(',')}
-                data-recommended-exercise-id={missingPlaneRecommendation.exercise.id}
-                data-insert-index={String(missingPlaneRecommendation.insertIndex)}
-                data-spring-delta={String(
-                  missingPlaneRecommendation.afterSpringChanges -
-                    missingPlaneRecommendation.beforeSpringChanges,
-                )}
-                style={{
-                  minHeight: '36px',
-                  padding: '5px 11px',
-                  fontSize: '0.8125rem',
-                  borderColor: 'rgba(156, 74, 50, 0.36)',
-                  background: '#FDF7F4',
-                  color: '#9C4A32',
-                  fontWeight: 600,
-                }}
-                onClick={() => {
-                  ensureWorldExercisesInStore([missingPlaneRecommendation.exercise]);
-                  const current = usePilatesStore.getState();
-                  usePilatesStore.setState({
-                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                    redoStack: [],
-                    activeSteps: missingPlaneRecommendation.afterSteps,
-                    generationError: null,
-                    saveFeedback: null,
-                  });
-                  setRecentAddition({
-                    sequenceId: current.activeSequenceId,
-                    stepId: missingPlaneRecommendation.insertedStepId,
-                  });
-                  setMobilePane('plan');
-                  const savedDelta =
-                    missingPlaneRecommendation.beforeSpringChanges -
-                    missingPlaneRecommendation.afterSpringChanges;
-                  setNotice(
-                    `누락된 척추 ${missingPlaneRecommendation.coveredMissingPlanesLabelKo} 평면을 보완하는 ‘${missingPlaneRecommendation.exercise.nameKo}’(${missingPlaneRecommendation.matchedSpringLabelKo}) 동작을 ${missingPlaneRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
-                  );
-                }}
-              >
-                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
-                <span>
-                  {missingPlaneRecommendation.coveredMissingPlanesLabelKo} 1탭 보완 ·{' '}
-                  {missingPlaneRecommendation.exercise.nameKo} (
-                  {missingPlaneRecommendation.matchedSpringLabelKo} · 전환 +0)
-                </span>
-              </button>
-            )}
-            {transitionOptimization.savedTransitionCount > 0 ? (
-              <button
-                type="button"
-                className="pf-atelier-btn-primary"
-                data-testid="workbench-rust-grid-optimize-btn"
-                style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
-                onClick={() => {
-                  const current = usePilatesStore.getState();
-                  usePilatesStore.setState({
-                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                    redoStack: [],
-                    activeSteps: transitionOptimization.afterSteps,
-                    generationError: null,
-                    saveFeedback: null,
-                  });
-                  setMobilePane('plan');
-                  setNotice(
-                    `준비·마무리와 잠금·휴식을 보존하고 스프링 전환을 ${transitionOptimization.savedTransitionCount}회 줄였습니다. 되돌리기로 복원할 수 있어요.`,
-                  );
-                }}
-              >
-                <ArrowDownUp size={13} strokeWidth={1.7} aria-hidden="true" />
-                <span>스프링 전환 {transitionOptimization.savedTransitionCount}회 즉시 줄이기</span>
-              </button>
-            ) : (
-              <span
-                data-testid="workbench-rust-grid-optimal-pill"
-                style={{
-                  padding: '4px 9px',
-                  borderRadius: '8px',
-                  background: '#EEF3ED',
-                  color: '#1E4636',
-                  fontSize: '0.75rem',
-                  fontWeight: 600,
-                }}
-              >
-                전환 동선 최적화됨
-              </span>
-            )}
-          </div>
-        </section>
-      )}
-
-      <StudioQuickFlowBar
-        sequenceTitle={s.activeTitle}
-        activeStepCount={exerciseCount}
-        plannedMinutes={Math.round(total / 60)}
-        targetMinutes={s.activeTargetMinutes}
-        springSwitchCount={spinalBalanceSummary.springChangeCount}
-        canStartLiveStage={simulation.gate.canRehearse}
-        onStartLiveStage={start}
-        is3dRehearsalOpen={glbRehearsalOpen}
-        onToggle3dRehearsal={() => setGlbRehearsalOpen((v) => !v)}
-      />
-
-      {glbRehearsalOpen && (
-        <Suspense fallback={<p role="status">3D 시퀀스 리허설을 준비하는 중…</p>}>
-          <LazySequenceGlbRehearsalStudio
-            sequenceTitle={s.activeTitle}
-            steps={s.activeSteps}
-            exercisesById={byId}
-            reformerBrand={s.reformerBrand}
-            targetMinutes={s.activeTargetMinutes}
-            onEditStep={(stepId) => setEditingId(stepId)}
-            onRevealStep={(stepId) => revealStep(stepId)}
-            onOpenExerciseDetail={(ex) => props.onOpenYouTubePreview(ex)}
-            onClose={() => setGlbRehearsalOpen(false)}
-          />
-        </Suspense>
-      )}
-
-      {lastExerciseInPlan && (
-        <ApparatusLoadDiagramCard
-          exerciseTitleKo={lastExerciseInPlan.nameKo}
-          rawSprings={lastExerciseInPlan.springs}
-          carriageTravelMeters={0.38}
-        />
-      )}
-
-      <GroupStationWorkbenchSetupCard
-        activeSteps={s.activeSteps}
-        exercisesById={byId}
-        candidatePool={unifiedExercisePool}
-        preferredApparatus={s.activeApparatus === 'mixed' ? undefined : s.activeApparatus}
-        onApplyCarryoverChainFill={(rec) => {
-          ensureWorldExercisesInStore([rec.exercise]);
-          const cur = usePilatesStore.getState();
-          usePilatesStore.setState({
-            undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
-            redoStack: [],
-            activeSteps: rec.afterSteps,
-            generationError: null,
-            saveFeedback: null,
-          });
-          setMobilePane('plan');
-          setNotice(
-            `직전 수업 부족 ${rec.focusLabelKo} 보완 동작 ‘${rec.exercise.nameKo}’을(를) 스프링 전환 증가 없이(+0회) 추가했습니다 (되돌리기 가능).`,
-          );
-        }}
-        onApplyJointChainSpringReorder={(plan) => {
-          const cur = usePilatesStore.getState();
-          usePilatesStore.setState({
-            undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
-            redoStack: [],
-            activeSteps: plan.optimizedSteps,
-            generationError: null,
-            saveFeedback: null,
-          });
-          setMobilePane('plan');
-          setNotice(
-            `그룹 스테이션 체인·스프링 동시 재배치를 적용했습니다 (${plan.improvementHintKo} · 균형 ${plan.afterJointScore}점 · 되돌리기 가능).`,
-          );
-        }}
-        onApplyRecommendedLayerToActiveSteps={(dominantLayer, oneLineMemoKo) => {
-          const cur = usePilatesStore.getState();
-          const firstIdx = cur.activeSteps.findIndex((st) => !isRestStep(st));
-          if (firstIdx >= 0) {
-            const targetStep = cur.activeSteps[firstIdx]!;
-            const prevNote = targetStep.instructorNote?.trim() ?? '';
-            const mergedNote = prevNote.includes(oneLineMemoKo)
-              ? prevNote
-              : prevNote
-                ? `${prevNote}\n${oneLineMemoKo}`
-                : oneLineMemoKo;
-            cur.setStepLayer(firstIdx, dominantLayer);
-            cur.setStepBlockOptions(firstIdx, { instructorNote: mergedNote }, targetStep);
-            setNotice('1번~4번 기구별 맞춤 레이어·세팅 메모를 첫 동작에 반영했습니다.');
-          }
-        }}
-      />
 
       <div className="flow-mobile-panes" role="group" aria-label="작성 화면 선택">
         <button aria-pressed={mobilePane === 'plan'} onClick={showPlan}>
@@ -3619,6 +3158,471 @@ export function SequenceStudioWorkbench(props: Props) {
           </div>
         </div>
       </div>
+
+      <section className="pf-workbench-secondary-tools" aria-label="수업 분석과 맞춤 도구">
+        <p className="pf-workbench-secondary-heading">수업 분석 · 맞춤 도구</p>
+      <AiQuickSequenceBar
+        compact
+        onApplied={(composed) => {
+          const current = usePilatesStore.getState();
+          const preUndoSnapshot = createSequenceSnapshot(current);
+          const nextAvailableEquipment = EQUIPMENT_OPTIONS.filter(
+            (opt) =>
+              current.ownedEquipment.includes(opt.id) &&
+              (composed.intent.apparatus === 'mixed' ||
+                opt.apparatusFamily === composed.intent.apparatus),
+          ).map((opt) => opt.id);
+          if (nextAvailableEquipment.length === 0) {
+            setEligibleOnly(false);
+          }
+          const baseCriteria = getActiveSequencePlanningCriteria(current);
+          const nextCriteria: AutoGenerateCriteria = {
+            ...baseCriteria,
+            apparatus: composed.intent.apparatus,
+            availableEquipment:
+              nextAvailableEquipment.length > 0
+                ? nextAvailableEquipment
+                : EQUIPMENT_OPTIONS.filter(
+                    (opt) =>
+                      composed.intent.apparatus === 'mixed' ||
+                      opt.apparatusFamily === composed.intent.apparatus,
+                  ).map((opt) => opt.id),
+            level: composed.intent.level,
+            targetMinutes: composed.intent.targetMinutes,
+            focusPreset: composed.intent.focusPreset,
+          };
+          usePilatesStore.setState({
+            undoStack: [...current.undoStack.slice(-19), preUndoSnapshot],
+            redoStack: [],
+            activeTitle: composed.title,
+            activeSubtitle: composed.subtitle,
+            activeApparatus: composed.intent.apparatus,
+            activeLevel: composed.intent.level,
+            activeTargetMinutes: composed.intent.targetMinutes,
+            activeSteps: composed.steps,
+            lastCriteria: nextCriteria,
+            draftCriteria: nextCriteria,
+            generationError: null,
+            saveFeedback: null,
+          });
+          setMobilePane('plan');
+          setNotice(composed.summaryKo);
+        }}
+        onError={(msg) => setNotice(msg)}
+      />
+
+      <details
+        className="pf-detail-progressive-drawer"
+        data-testid="workbench-strategy-intel-drawer"
+        open={strategyDrawerOpen || undefined}
+        onToggle={(event) => setStrategyDrawerOpen(event.currentTarget.open)}
+      >
+        <summary>
+          <span>
+            수업 균형 점검 · 큐시트 리믹스
+          </span>
+          <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
+        </summary>
+        {strategyDrawerOpen && (
+          <Suspense fallback={<p role="status">수업 흐름 분석을 준비하는 중…</p>}>
+            <LazyStrategyAnalyticsPanel />
+          </Suspense>
+        )}
+      </details>
+
+      <details
+        className="pf-detail-progressive-drawer"
+        data-testid="workbench-startup-suite-drawer"
+        open={startupSuiteDrawerOpen || undefined}
+        onToggle={(event) => setStartupSuiteDrawerOpen(event.currentTarget.open)}
+      >
+        <summary>
+          <span>
+            맞춤 수업 추천 · 스프링 최적화 · 호흡 페이서
+          </span>
+          <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
+        </summary>
+        {startupSuiteDrawerOpen && (
+          <Suspense fallback={<p role="status">스마트 스튜디오 도구함을 여는 중…</p>}>
+            <LazyStartupEcosystemMegaHub
+              compactInline
+              exercises={s.exercises}
+              currentSequenceSteps={s.activeSteps}
+              onSelectExercisePreview={(ex) => props.onOpenYouTubePreview(ex)}
+              onApplyComposedExercises={(picked, summaryTitle) => {
+                ensureWorldExercisesInStore(picked);
+                const current = usePilatesStore.getState();
+                const nextSteps: SequenceStep[] = picked.map((ex, idx) => ({
+                  stepId: `composed-${Date.now()}-${idx}`,
+                  order: idx + 1,
+                  exerciseId: ex.id,
+                  blockCategory: ex.blockCategory,
+                  durationMin: ex.defaultDurationMin || 5,
+                  selectedLayer: 'standard',
+                }));
+                usePilatesStore.setState({
+                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                  redoStack: [],
+                  activeTitle: summaryTitle,
+                  activeSteps: nextSteps,
+                });
+                setMobilePane('plan');
+                setNotice(`‘${summaryTitle}’ (${picked.length}개 동작)를 수업 순서에 담았습니다.`);
+              }}
+              onApplyMinimizedSpringSteps={(reordered) => {
+                const current = usePilatesStore.getState();
+                usePilatesStore.setState({
+                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                  redoStack: [],
+                  activeSteps: reordered,
+                });
+                setMobilePane('plan');
+                setNotice('첫 준비와 마지막 마무리를 보존하고 스프링 교체 횟수를 줄였습니다.');
+              }}
+            />
+          </Suspense>
+        )}
+      </details>
+
+      {activeRustGridReport && (
+        <section
+          className="pf-atelier-card"
+          data-testid="workbench-rust-grid-quality-bar"
+          data-grid-mode={activeRustGridReport.mode}
+          data-grid-cache-hit={activeRustGridReport.cacheHit ? 'true' : 'false'}
+          aria-label="Rust 16샤드 그리드 실시간 시퀀스 품질 및 전환 최소화"
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px 14px',
+            padding: '10px 14px',
+            marginBottom: '10px',
+            borderRadius: '12px',
+            background: '#FAF8F3',
+            border: '1px solid rgba(30, 70, 54, 0.2)',
+            fontVariantNumeric: 'tabular-nums',
+            wordBreak: 'keep-all',
+          }}
+        >
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            <span
+              data-testid="workbench-rust-grid-total-score"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '4px 10px',
+                borderRadius: '8px',
+                background: '#1E4636',
+                color: '#F8F6F0',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              <Sparkles size={13} strokeWidth={1.7} aria-hidden="true" />
+              <span>시퀀스 품질 {activeRustGridReport.ultraQualityScore.toFixed(1)}점</span>
+            </span>
+            <span
+              data-testid="workbench-rust-grid-plane-score"
+              style={{
+                padding: '4px 9px',
+                borderRadius: '8px',
+                background: '#EEF3ED',
+                color: '#1E4636',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              다평면 균형 {activeRustGridReport.spinalPlaneBalanceScore.toFixed(1)} ({spinalBalanceSummary.coveredPlanesCount}/4면)
+            </span>
+            <span
+              data-testid="workbench-rust-grid-harmonic-score"
+              style={{
+                padding: '4px 9px',
+                borderRadius: '8px',
+                background: '#F4EFE4',
+                color: '#5B4631',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              스프링 하모닉 매끄러움 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}
+            </span>
+            <span
+              data-testid="workbench-rust-grid-chain-pill"
+              data-chain-imbalance={spinalBalanceSummary.chainImbalanceKind}
+              style={{
+                padding: '4px 9px',
+                borderRadius: '8px',
+                background:
+                  spinalBalanceSummary.chainImbalanceKind === 'balanced' ? '#EEF3ED' : '#FDF7F4',
+                color:
+                  spinalBalanceSummary.chainImbalanceKind === 'balanced' ? '#1E4636' : '#9C4A32',
+                fontSize: '0.8125rem',
+                fontWeight: 600,
+              }}
+            >
+              전·후면 {spinalBalanceSummary.anteriorChainCount}:{spinalBalanceSummary.posteriorChainCount} · 편측{' '}
+              {spinalBalanceSummary.unilateralStepCount}
+            </span>
+            <span
+              data-testid="workbench-rust-grid-cache-pill"
+              style={{
+                padding: '3px 8px',
+                borderRadius: '7px',
+                background: '#FFFFFF',
+                border: '1px solid rgba(28, 27, 24, 0.1)',
+                color: '#585248',
+                fontSize: '0.75rem',
+                fontWeight: 500,
+              }}
+            >
+              {activeRustGridReport.mode === 'rust-native-server'
+                ? '고속 서버 분석'
+                : '실시간 흐름 분석'}
+              <span className="sr-only"> (16샤드)</span> ·{' '}
+              {activeRustGridReport.cacheHit ? '즉시 반영' : '새로 계산됨'}
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {chainBalanceRecommendation && (
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid="workbench-rust-grid-fill-chain-btn"
+                data-imbalance-kind={chainBalanceRecommendation.imbalanceKind}
+                data-recommended-exercise-id={chainBalanceRecommendation.exercise.id}
+                data-insert-index={String(chainBalanceRecommendation.insertIndex)}
+                data-spring-delta={String(
+                  chainBalanceRecommendation.afterSpringChanges -
+                    chainBalanceRecommendation.beforeSpringChanges,
+                )}
+                style={{
+                  minHeight: '36px',
+                  padding: '5px 11px',
+                  fontSize: '0.8125rem',
+                  borderColor: 'rgba(30, 70, 54, 0.34)',
+                  background: '#EEF3ED',
+                  color: '#1E4636',
+                  fontWeight: 600,
+                }}
+                onClick={() => {
+                  ensureWorldExercisesInStore([chainBalanceRecommendation.exercise]);
+                  const current = usePilatesStore.getState();
+                  usePilatesStore.setState({
+                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                    redoStack: [],
+                    activeSteps: chainBalanceRecommendation.afterSteps,
+                    generationError: null,
+                    saveFeedback: null,
+                  });
+                  setRecentAddition({
+                    sequenceId: current.activeSequenceId,
+                    stepId: chainBalanceRecommendation.insertedStepId,
+                  });
+                  setMobilePane('plan');
+                  const savedDelta =
+                    chainBalanceRecommendation.beforeSpringChanges -
+                    chainBalanceRecommendation.afterSpringChanges;
+                  setNotice(
+                    `${chainBalanceRecommendation.focusLabelKo} 균형을 보완하는 ‘${chainBalanceRecommendation.exercise.nameKo}’(${chainBalanceRecommendation.matchedSpringLabelKo}) 동작을 ${chainBalanceRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
+                  );
+                }}
+              >
+                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
+                <span>
+                  {chainBalanceRecommendation.focusLabelKo} 1탭 보완 ·{' '}
+                  {chainBalanceRecommendation.exercise.nameKo} (
+                  {chainBalanceRecommendation.matchedSpringLabelKo} · 전환 +0)
+                </span>
+              </button>
+            )}
+            {missingPlaneRecommendation && (
+              <button
+                type="button"
+                className="pf-atelier-btn-secondary"
+                data-testid="workbench-rust-grid-fill-plane-btn"
+                data-missing-planes={missingPlaneRecommendation.missingPlanes.join(',')}
+                data-covered-planes={missingPlaneRecommendation.coveredMissingPlanes.join(',')}
+                data-recommended-exercise-id={missingPlaneRecommendation.exercise.id}
+                data-insert-index={String(missingPlaneRecommendation.insertIndex)}
+                data-spring-delta={String(
+                  missingPlaneRecommendation.afterSpringChanges -
+                    missingPlaneRecommendation.beforeSpringChanges,
+                )}
+                style={{
+                  minHeight: '36px',
+                  padding: '5px 11px',
+                  fontSize: '0.8125rem',
+                  borderColor: 'rgba(156, 74, 50, 0.36)',
+                  background: '#FDF7F4',
+                  color: '#9C4A32',
+                  fontWeight: 600,
+                }}
+                onClick={() => {
+                  ensureWorldExercisesInStore([missingPlaneRecommendation.exercise]);
+                  const current = usePilatesStore.getState();
+                  usePilatesStore.setState({
+                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                    redoStack: [],
+                    activeSteps: missingPlaneRecommendation.afterSteps,
+                    generationError: null,
+                    saveFeedback: null,
+                  });
+                  setRecentAddition({
+                    sequenceId: current.activeSequenceId,
+                    stepId: missingPlaneRecommendation.insertedStepId,
+                  });
+                  setMobilePane('plan');
+                  const savedDelta =
+                    missingPlaneRecommendation.beforeSpringChanges -
+                    missingPlaneRecommendation.afterSpringChanges;
+                  setNotice(
+                    `누락된 척추 ${missingPlaneRecommendation.coveredMissingPlanesLabelKo} 평면을 보완하는 ‘${missingPlaneRecommendation.exercise.nameKo}’(${missingPlaneRecommendation.matchedSpringLabelKo}) 동작을 ${missingPlaneRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
+                  );
+                }}
+              >
+                <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
+                <span>
+                  {missingPlaneRecommendation.coveredMissingPlanesLabelKo} 1탭 보완 ·{' '}
+                  {missingPlaneRecommendation.exercise.nameKo} (
+                  {missingPlaneRecommendation.matchedSpringLabelKo} · 전환 +0)
+                </span>
+              </button>
+            )}
+            {transitionOptimization.savedTransitionCount > 0 ? (
+              <button
+                type="button"
+                className="pf-atelier-btn-primary"
+                data-testid="workbench-rust-grid-optimize-btn"
+                style={{ minHeight: '36px', padding: '5px 12px', fontSize: '0.8125rem' }}
+                onClick={() => {
+                  const current = usePilatesStore.getState();
+                  usePilatesStore.setState({
+                    undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
+                    redoStack: [],
+                    activeSteps: transitionOptimization.afterSteps,
+                    generationError: null,
+                    saveFeedback: null,
+                  });
+                  setMobilePane('plan');
+                  setNotice(
+                    `준비·마무리와 잠금·휴식을 보존하고 스프링 전환을 ${transitionOptimization.savedTransitionCount}회 줄였습니다. 되돌리기로 복원할 수 있어요.`,
+                  );
+                }}
+              >
+                <ArrowDownUp size={13} strokeWidth={1.7} aria-hidden="true" />
+                <span>스프링 전환 {transitionOptimization.savedTransitionCount}회 즉시 줄이기</span>
+              </button>
+            ) : (
+              <span
+                data-testid="workbench-rust-grid-optimal-pill"
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: '8px',
+                  background: '#EEF3ED',
+                  color: '#1E4636',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                }}
+              >
+                전환 동선 최적화됨
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+
+      <StudioQuickFlowBar
+        sequenceTitle={s.activeTitle}
+        activeStepCount={exerciseCount}
+        plannedMinutes={Math.round(total / 60)}
+        targetMinutes={s.activeTargetMinutes}
+        springSwitchCount={spinalBalanceSummary.springChangeCount}
+        canStartLiveStage={simulation.gate.canRehearse}
+        onStartLiveStage={start}
+        is3dRehearsalOpen={glbRehearsalOpen}
+        onToggle3dRehearsal={() => setGlbRehearsalOpen((v) => !v)}
+      />
+
+      {glbRehearsalOpen && (
+        <Suspense fallback={<p role="status">3D 시퀀스 리허설을 준비하는 중…</p>}>
+          <LazySequenceGlbRehearsalStudio
+            sequenceTitle={s.activeTitle}
+            steps={s.activeSteps}
+            exercisesById={byId}
+            reformerBrand={s.reformerBrand}
+            targetMinutes={s.activeTargetMinutes}
+            onEditStep={(stepId) => setEditingId(stepId)}
+            onRevealStep={(stepId) => revealStep(stepId)}
+            onOpenExerciseDetail={(ex) => props.onOpenYouTubePreview(ex)}
+            onClose={() => setGlbRehearsalOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {lastExerciseInPlan && (
+        <ApparatusLoadDiagramCard
+          exerciseTitleKo={lastExerciseInPlan.nameKo}
+          rawSprings={lastExerciseInPlan.springs}
+          carriageTravelMeters={0.38}
+        />
+      )}
+
+      <GroupStationWorkbenchSetupCard
+        activeSteps={s.activeSteps}
+        exercisesById={byId}
+        candidatePool={unifiedExercisePool}
+        preferredApparatus={s.activeApparatus === 'mixed' ? undefined : s.activeApparatus}
+        onApplyCarryoverChainFill={(rec) => {
+          ensureWorldExercisesInStore([rec.exercise]);
+          const cur = usePilatesStore.getState();
+          usePilatesStore.setState({
+            undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
+            redoStack: [],
+            activeSteps: rec.afterSteps,
+            generationError: null,
+            saveFeedback: null,
+          });
+          setMobilePane('plan');
+          setNotice(
+            `직전 수업 부족 ${rec.focusLabelKo} 보완 동작 ‘${rec.exercise.nameKo}’을(를) 스프링 전환 증가 없이(+0회) 추가했습니다 (되돌리기 가능).`,
+          );
+        }}
+        onApplyJointChainSpringReorder={(plan) => {
+          const cur = usePilatesStore.getState();
+          usePilatesStore.setState({
+            undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
+            redoStack: [],
+            activeSteps: plan.optimizedSteps,
+            generationError: null,
+            saveFeedback: null,
+          });
+          setMobilePane('plan');
+          setNotice(
+            `그룹 스테이션 체인·스프링 동시 재배치를 적용했습니다 (${plan.improvementHintKo} · 균형 ${plan.afterJointScore}점 · 되돌리기 가능).`,
+          );
+        }}
+        onApplyRecommendedLayerToActiveSteps={(dominantLayer, oneLineMemoKo) => {
+          const cur = usePilatesStore.getState();
+          const firstIdx = cur.activeSteps.findIndex((st) => !isRestStep(st));
+          if (firstIdx >= 0) {
+            const targetStep = cur.activeSteps[firstIdx]!;
+            const prevNote = targetStep.instructorNote?.trim() ?? '';
+            const mergedNote = prevNote.includes(oneLineMemoKo)
+              ? prevNote
+              : prevNote
+                ? `${prevNote}\n${oneLineMemoKo}`
+                : oneLineMemoKo;
+            cur.setStepLayer(firstIdx, dominantLayer);
+            cur.setStepBlockOptions(firstIdx, { instructorNote: mergedNote }, targetStep);
+            setNotice('1번~4번 기구별 맞춤 레이어·세팅 메모를 첫 동작에 반영했습니다.');
+          }
+        }}
+      />
+      </section>
 
       {editingStep && (
         <StepEditor

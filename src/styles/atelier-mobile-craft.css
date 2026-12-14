@@ -1,0 +1,708 @@
+/* ==========================================================================
+   Pilates Flow Atelier — Calm Editorial Mobile-Native Design System
+   Single canonical polish layer for intuitive mobile-first ergonomics,
+   zero-overlap layouts, 44x44px thumb targets, native touch physics,
+   and clean Calm Atelier visual hierarchy (DESIGN.md compliant).
+   ========================================================================== */
+
+/* --------------------------------------------------------------------------
+   1. Native Mobile Platform Baseline (mobile-native rules)
+   -------------------------------------------------------------------------- */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+body {
+  overscroll-behavior: none;
+  background-color: #faf8f4;
+  color: #172722;
+}
+
+.app-shell.vnext-shell.flow-app {
+  min-height: 100dvh;
+  background-color: #faf8f4;
+}
+
+/* Tactile controls: immediate tap response, no accidental text selection */
+button,
+[role='button'],
+summary,
+.bottom-nav button,
+.pf-mobile-mode-strip__btn,
+.flow-mobile-panes > button {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Contain scroll bounce inside sheets, modals, and drawers */
+dialog.light-dismiss-dialog,
+.sidebar,
+.pf-sheet-body,
+.light-dismiss-dialog__body {
+  overscroll-behavior: contain;
+}
+
+/* Gate hover effects strictly to fine hover-capable pointers so phones never stick */
+@media (hover: none), (pointer: coarse) {
+  html #root button:hover,
+  html #root a:hover {
+    transform: none;
+  }
+
+  html #root input:not([type='checkbox']):not([type='radio']),
+  html #root select,
+  html #root textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Crisp press feedback across all buttons (no transition: all) */
+html #root button:not(:disabled) {
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html #root button:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html #root button:not(:disabled) {
+    transition: none !important;
+  }
+  html #root button:not(:disabled):active {
+    transform: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   2. Global Button Spacing & Zero-Slop Icon/Text Alignment Fix
+   -------------------------------------------------------------------------- */
+html #root .pf-atelier-btn-primary,
+html #root .pf-atelier-btn-secondary,
+html #root .flow-button,
+html #root .cover-primary-action,
+html #root .pf-member-chip,
+html #root .flow-atlas__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  word-break: keep-all;
+  line-height: 1.25;
+}
+
+html #root .pf-atelier-btn-primary {
+  background: #1e4636;
+  border: 1px solid #1e4636;
+  color: #ffffff;
+}
+
+html #root .pf-atelier-btn-primary:disabled {
+  background: #e6e2d9;
+  border-color: #dcd7cc;
+  color: #6f6a60;
+  opacity: 1;
+}
+
+html #root .pf-atelier-btn-secondary {
+  background: #ffffff;
+  border: 1px solid rgba(31, 27, 22, 0.12);
+  color: #1c1b18;
+}
+
+html #root .pf-atelier-btn-secondary:disabled {
+  background: #f3f0e8;
+  border-color: rgba(31, 27, 22, 0.08);
+  color: #827c72;
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html #root .pf-atelier-btn-primary:not(:disabled):hover {
+    background: #17382b;
+    border-color: #17382b;
+  }
+  html #root .pf-atelier-btn-secondary:not(:disabled):hover {
+    background: #f5f2ea;
+    border-color: rgba(30, 70, 54, 0.28);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   3. Desktop & Mobile Unified Topbar + Clean Mode Switcher
+   -------------------------------------------------------------------------- */
+html #root .topbar {
+  background: rgba(250, 248, 244, 0.94) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(31, 27, 22, 0.07) !important;
+  box-shadow: none !important;
+}
+
+/* Unify topbar utility buttons so search never looks like a floating heavy card */
+@media (max-width: 1023px) {
+  html body #root .topbar {
+    min-height: 52px !important;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-inline: 12px !important;
+    gap: 8px !important;
+    justify-content: space-between !important;
+  }
+
+  /* Hide desktop role-switcher & quick-guide inside mobile topbar (uses unified strip below) */
+  html body #root .vnext-shell.flow-app .topbar .topbar-actions .pf-role-switcher,
+  html body #root .vnext-shell.flow-app .topbar .pf-role-switcher,
+  html body #root .vnext-shell.flow-app .topbar .app-quick-guide-btn,
+  html body #root .vnext-shell.flow-app .topbar .app-create-movement,
+  html body #root .vnext-shell.flow-app .topbar .breadcrumb {
+    display: none !important;
+  }
+
+  html body #root .vnext-shell.flow-app .topbar .mobile-brand {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    min-width: 0 !important;
+  }
+
+  html body #root .vnext-shell.flow-app .topbar .topbar-actions {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    margin-left: auto !important;
+  }
+
+  html body #root .vnext-shell.flow-app .topbar .icon-btn,
+  html body #root .vnext-shell.flow-app .topbar .pf-topbar-cmdk-btn {
+    width: 44px !important;
+    min-width: 44px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    padding: 0 !important;
+    border-radius: 12px !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #1c1b18 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+  }
+
+  html body #root .vnext-shell.flow-app .topbar .pf-topbar-cmdk-btn span,
+  html body #root .vnext-shell.flow-app .topbar .pf-topbar-cmdk-btn kbd {
+    display: none !important;
+  }
+
+  html #root .topbar .pf-mobile-topbar-stage-btn {
+    min-height: 36px !important;
+    padding: 0 12px !important;
+    border-radius: 10px !important;
+    background: #1e4636 !important;
+    color: #ffffff !important;
+    border: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 5px !important;
+    font-size: 0.8125rem !important;
+    font-weight: 600 !important;
+  }
+
+  /* Slim segmented mode bar: unified linen track, no heavy white tiles */
+  html #root .pf-mobile-mode-strip {
+    position: sticky !important;
+    top: calc(52px + env(safe-area-inset-top, 0px)) !important;
+    z-index: 25 !important;
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    margin: 0 !important;
+    padding: 6px 12px 8px !important;
+    background: rgba(250, 248, 244, 0.94) !important;
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid rgba(31, 27, 22, 0.06) !important;
+  }
+
+  html #root .pf-mobile-mode-strip__btn {
+    min-height: 44px !important;
+    height: 44px !important;
+    padding: 0 8px !important;
+    border-radius: 10px !important;
+    border: 1px solid transparent !important;
+    background: #efece4 !important;
+    color: #464239 !important;
+    font-size: 0.8125rem !important;
+    font-weight: 500 !important;
+    box-shadow: none !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    white-space: nowrap !important;
+  }
+
+  html #root .pf-mobile-mode-strip__btn[aria-pressed='true'] {
+    background: #1e4636 !important;
+    color: #ffffff !important;
+    font-weight: 600 !important;
+    border-color: #1e4636 !important;
+    box-shadow: 0 2px 8px rgba(30, 70, 54, 0.18) !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   4. Native-Feel Frosted Bottom Tab Bar (Zero Clunky Beige Boxes)
+   -------------------------------------------------------------------------- */
+@media (max-width: 1023px) {
+  html body #root .vnext-shell.flow-app nav.bottom-nav {
+    position: fixed !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    inset: auto 0 0 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    height: auto !important;
+    min-height: calc(60px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    background: rgba(250, 248, 244, 0.94) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(1.1);
+    backdrop-filter: blur(20px) saturate(1.1);
+    border: none !important;
+    border-top: 1px solid rgba(31, 27, 22, 0.08) !important;
+    box-shadow: 0 -4px 20px rgba(24, 34, 28, 0.04) !important;
+    gap: 2px !important;
+  }
+
+  html body #root .vnext-shell.flow-app nav.bottom-nav > button {
+    position: relative !important;
+    min-height: 48px !important;
+    padding: 4px 6px !important;
+    border: none !important;
+    border-radius: 12px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #646056 !important;
+    gap: 3px !important;
+    font-size: 0.75rem !important;
+    font-weight: 500 !important;
+  }
+
+  html body #root .vnext-shell.flow-app nav.bottom-nav > button.active {
+    color: #1e4636 !important;
+    font-weight: 600 !important;
+    background: rgba(30, 70, 54, 0.09) !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  html body #root .vnext-shell.flow-app nav.bottom-nav .pf-bottom-nav-pill {
+    display: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   5. Restore True Mobile Bottom Sheets (Fixes v17 Centered Modal Override)
+   -------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  html #root dialog.light-dismiss-dialog[open] {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    max-height: 90dvh !important;
+    margin: auto 0 0 0 !important;
+    border-radius: 22px 22px 0 0 !important;
+    border: none !important;
+    border-top: 1px solid rgba(31, 27, 22, 0.08) !important;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)) !important;
+    box-shadow: 0 -12px 36px rgba(18, 28, 22, 0.14) !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   6. Editorial Workspace Cover — Clean, Zero Clipping, High Craft
+   -------------------------------------------------------------------------- */
+html #root .movement-workspace-cover {
+  border-radius: 18px !important;
+  overflow: hidden !important;
+  border: 1px solid rgba(30, 70, 54, 0.12) !important;
+  box-shadow: 0 8px 24px rgba(24, 42, 32, 0.06) !important;
+}
+
+html #root .movement-workspace-cover__actions {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  max-width: 100% !important;
+}
+
+html #root .movement-workspace-cover__actions > button,
+html #root .movement-workspace-cover__actions > details > summary {
+  min-height: 44px !important;
+  max-width: 100% !important;
+  white-space: nowrap !important;
+  border-radius: 10px !important;
+}
+
+@media (max-width: 640px) {
+  html body #root .movement-workspace-cover {
+    padding: 16px !important;
+    gap: 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  html body #root .movement-workspace-cover__body {
+    gap: 10px !important;
+    min-width: 0 !important;
+  }
+
+  html body #root .movement-workspace-cover__photo {
+    width: 72px !important;
+    height: 54px !important;
+    border-radius: 12px !important;
+    overflow: hidden !important;
+    outline: 1px solid rgba(255, 255, 255, 0.22);
+    flex-shrink: 0 !important;
+  }
+
+  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    max-width: 100% !important;
+  }
+
+  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions > *,
+  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions > button {
+    font-size: 0.875rem !important;
+    white-space: normal !important;
+    text-align: center !important;
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
+  }
+
+  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions > button {
+    padding: 0 12px !important;
+  }
+
+  /* Hide duplicate hub button inside workbench cover on mobile (already in mode bar) */
+  html body #root .pf-workbench-hub-cover-btn {
+    display: none !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   7. Workbench First-Screen Simplicity & 44px Touch Guarantee
+   -------------------------------------------------------------------------- */
+html #root .pf-workbench-core-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+html #root .pf-workbench-secondary-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(31, 27, 22, 0.08);
+}
+
+html #root .pf-workbench-secondary-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 2px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #544f45;
+  letter-spacing: 0;
+}
+
+/* Compact one-line summary strip right above the sequence workspace */
+html #root .flow-mobile-brief-toggle {
+  min-height: 52px !important;
+  padding: 10px 14px !important;
+  border-radius: 14px !important;
+  background: #ffffff !important;
+  border: 1px solid rgba(31, 27, 22, 0.09) !important;
+  box-shadow: 0 2px 8px rgba(24, 34, 28, 0.03) !important;
+}
+
+/* Enforce 44px thumb target on mobile workbench switcher (overrides v17's 40px) */
+@media (max-width: 640px) {
+  html #root .flow-mobile-panes {
+    padding: 4px !important;
+    border-radius: 14px !important;
+    background: #eae6dc !important;
+    border: none !important;
+    gap: 4px !important;
+  }
+
+  html #root .flow-mobile-panes > button {
+    min-height: 44px !important;
+    height: 44px !important;
+    border-radius: 10px !important;
+    font-size: 0.9375rem !important;
+    font-weight: 600 !important;
+    gap: 6px !important;
+  }
+
+  html #root .flow-mobile-panes > button[aria-pressed='true'] {
+    background: #ffffff !important;
+    color: #1e4636 !important;
+    box-shadow: 0 2px 6px rgba(24, 34, 28, 0.08) !important;
+  }
+
+  html #root .pf-mobile-simple-seq-bar__actions > button {
+    min-height: 44px !important;
+  }
+}
+
+/* Extend narrow mobile protection up to 480px (fixes 375px iPhone gap) */
+@media (max-width: 480px) {
+  html #root .pf-mobile-simple-seq-bar {
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 8px 12px !important;
+  }
+
+  html #root .pf-mobile-simple-seq-bar__actions {
+    gap: 6px !important;
+  }
+}
+
+/* Clean progressive disclosure drawers (zero noisy borders) */
+html #root .pf-detail-progressive-drawer {
+  border-radius: 14px !important;
+  background: #ffffff !important;
+  border: 1px solid rgba(31, 27, 22, 0.09) !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+
+html #root .pf-detail-progressive-drawer > summary {
+  min-height: 48px !important;
+  padding: 10px 14px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  font-size: 0.875rem !important;
+  font-weight: 500 !important;
+  color: #24221d !important;
+  cursor: pointer;
+  list-style: none;
+}
+
+html #root .pf-detail-progressive-drawer > summary::-webkit-details-marker {
+  display: none;
+}
+
+/* Group Station compact collapsible wrapper */
+html #root .pf-station-setup-details {
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid rgba(31, 27, 22, 0.09);
+  overflow: hidden;
+}
+
+html #root .pf-station-setup-details > summary {
+  min-height: 48px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #1c1b18;
+  word-break: keep-all;
+}
+
+html #root .pf-station-setup-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+html #root .pf-station-setup-details__body {
+  padding: 0 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* --------------------------------------------------------------------------
+   8. Exercise Atlas Mobile Filter Bar — Zero Chip Clipping
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  html body #root .flow-atlas__browse-row {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  html body #root .flow-atlas__chips {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    overflow-x: auto !important;
+    overflow-y: visible !important;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 6px !important;
+    height: auto !important;
+    min-height: 44px !important;
+    max-height: none !important;
+    padding: 2px 0 4px !important;
+    width: 100% !important;
+  }
+
+  html body #root .flow-atlas__chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  html body #root .flow-atlas__chips > button {
+    flex: 0 0 auto !important;
+    scroll-snap-align: start;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 14px !important;
+    border-radius: 10px !important;
+    white-space: nowrap !important;
+  }
+
+  html body #root .flow-atlas__favorites {
+    align-self: flex-start !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 14px !important;
+    border-radius: 10px !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   9. Member Booking Mobile Polish — Zero Clipped Chips, Clean Pass Header
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  html #root .pf-member-chip {
+    min-height: 42px !important;
+    padding: 8px 12px !important;
+    font-size: 0.8125rem !important;
+    border-radius: 10px !important;
+    white-space: normal !important;
+    max-width: 100% !important;
+  }
+
+  html #root .pf-member-demo-notice {
+    font-size: 0.8125rem !important;
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+    margin-bottom: 8px !important;
+    background: #f3f0e8 !important;
+    border: 1px solid rgba(31, 27, 22, 0.07) !important;
+  }
+
+  html #root .pf-member-quick-status-strip {
+    border-radius: 12px !important;
+    padding: 10px 12px !important;
+    background: #ffffff !important;
+    border: 1px solid rgba(31, 27, 22, 0.09) !important;
+    gap: 8px 12px !important;
+  }
+
+  html #root .member-booking-view {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   10. 3D Viewport Mobile Scroll Safety & External HUD Caption
+   -------------------------------------------------------------------------- */
+html #root .pf-glb-hud-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border-top: 1px solid rgba(28, 27, 24, 0.08);
+  background: #f4f1e9;
+  font-size: 0.8125rem;
+  color: #2c2924;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+
+html #root .pf-glb-orbit-lock-btn {
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+/* --------------------------------------------------------------------------
+   11. Live Stage Mobile Single-Row Tool Strip (Keeps Timer Front & Center)
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  html #root .teaching-presentation-switch {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+    gap: 6px !important;
+    padding: 4px 2px 6px !important;
+  }
+
+  html #root .teaching-presentation-switch::-webkit-scrollbar {
+    display: none;
+  }
+
+  html #root .teaching-presentation-switch > span:first-child {
+    display: none !important;
+  }
+
+  html #root .teaching-presentation-switch > button,
+  html #root .teaching-presentation-switch > span {
+    flex: 0 0 auto !important;
+    scroll-snap-align: start;
+    white-space: nowrap !important;
+    min-height: 40px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+}
+

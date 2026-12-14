@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useSyncExternalStore } from 'react';
-import { ArrowUpDown, CalendarCheck2, Check, Copy, Plus, Sliders, X } from 'lucide-react';
+import { ArrowUpDown, CalendarCheck2, Check, ChevronDown, Copy, Plus, Sliders, X } from 'lucide-react';
 import {
   buildGroupStationWorkbenchRecommendations,
   optimizeGroupStationChainAndSpringOrder,
@@ -146,19 +146,41 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
     clearScheduleCarryoverWorkbenchRelay();
   };
 
+  const hasObservedHistory = Boolean(
+    scheduleRelay ||
+      bundle.overallAvgBalanceScore !== null ||
+      bundle.latestChainRatioLabelKo ||
+      jointReorderPlan?.canOptimize,
+  );
+  const [detailsOpen, setDetailsOpen] = useState(hasObservedHistory);
+  const isExpanded = hasObservedHistory || detailsOpen;
+
   return (
     <section
-      className="pf-atelier-card"
+      className="pf-station-setup-details"
       data-testid="group-station-workbench-setup-card"
       aria-label="1번부터 4번 기구별 맞춤 레이어 및 소도구 세팅 추천"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        padding: '14px 16px',
-        marginBottom: '12px',
-      }}
     >
+      <details
+        open={isExpanded}
+        onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+      >
+        <summary>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            <Sliders size={15} strokeWidth={1.6} aria-hidden="true" style={{ flexShrink: 0, color: '#1E4636' }} />
+            <span>
+              1~4번 기구 맞춤 세팅 ·{' '}
+              <strong style={{ fontWeight: 600, color: '#1E4636' }}>
+                {bundle.overallAvgBalanceScore !== null
+                  ? `평균 정렬 ${bundle.overallAvgBalanceScore}점`
+                  : '표준 적용'}
+              </strong>
+            </span>
+          </span>
+          <ChevronDown size={15} strokeWidth={1.6} aria-hidden="true" style={{ flexShrink: 0 }} />
+        </summary>
+
+        <div className="pf-station-setup-details__body">
       {scheduleRelay && (
         <div
           data-testid="workbench-schedule-carryover-relay-banner"
@@ -487,6 +509,8 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
           {feedbackKo}
         </p>
       )}
+        </div>
+      </details>
     </section>
   );
 };
