@@ -64,7 +64,9 @@ import { analyzeHistoryLogsForNextClass } from '../utils/historyAdaptiveBridge';
 import {
   buildWeeklyScheduledGroupChainReportEntries,
   publishScheduleCarryoverWorkbenchRelay,
+  recommendSavedSequencesForFourWeekGroupTrend,
   resolveScheduledGroupChainCarryoverBadge,
+  type WeeklyGroupRecommendedSequenceCandidate,
   type WeeklyScheduledGroupChainReportEntry,
 } from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
@@ -676,6 +678,24 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     }
     return map;
   }, [weeklyGroupReportEntries]);
+  const weeklyGroupRecommendationsByKey = useMemo(() => {
+    const map = new Map<
+      string,
+      readonly WeeklyGroupRecommendedSequenceCandidate[]
+    >();
+    for (const entry of weeklyGroupReportEntries) {
+      const recs = recommendSavedSequencesForFourWeekGroupTrend({
+        trend: entry.trend,
+        savedSequences,
+        exercisesById,
+        maxResults: 3,
+      });
+      if (recs.length > 0) {
+        map.set(entry.groupKey, recs);
+      }
+    }
+    return map;
+  }, [weeklyGroupReportEntries, savedSequences, exercisesById]);
   const prepByRowId = useMemo(() => {
     const map = new Map<string, OccurrencePrepInfo>();
     for (const row of rows) {
@@ -1573,12 +1593,80 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             entries={weeklyGroupReportEntries}
             weekRangeLabelKo={`${formatScheduleDate(stripStart)} – ${formatScheduleDate(stripEnd)}`}
             selectedGroupKey={selectedWeeklyGroupKey}
+            recommendationsByGroupKey={weeklyGroupRecommendationsByKey}
             onSelectGroupKey={setSelectedWeeklyGroupKey}
             onCopySummaryReport={(_reportText, groupLabelKo) =>
               setMessage(
                 `'${groupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 복사했습니다.`,
               )
             }
+            onPrefetchSequenceSteps={(sequenceId) => {
+              const found = savedSequences.find((seq) => seq.id === sequenceId);
+              if (found && found.steps.length > 0) {
+                prefetchSequenceLeadMeshesOffThread({
+                  steps: found.steps,
+                  exercisesById,
+                });
+              }
+            }}
+            onAssignRecommendedToSlot={({ candidate, slot }) => {
+              const result = assignSequenceToOccurrence({
+                sequenceId: candidate.sequenceId,
+                classId: slot.classId,
+                originalDate: slot.originalDate,
+                state: 'draft',
+              });
+              setMessage(result.message);
+              if (result.success) {
+                setHighlightedRowId(slot.id);
+              }
+            }}
+            onOpenRecommendedInWorkbench={({ candidate, entry }) => {
+              loadSequenceIntoWorkbench(candidate.sequenceId);
+              if (
+                entry.matchedGroupId &&
+                classGroups.some((g) => g.id === entry.matchedGroupId)
+              ) {
+                setActiveTargetGroupId(entry.matchedGroupId);
+              }
+              setActiveTab('workbench');
+              if (
+                entry.trend.overallAnteriorPct !== null &&
+                entry.trend.overallPosteriorPct !== null
+              ) {
+                const firstSlot = entry.occurrences[0];
+                publishScheduleCarryoverWorkbenchRelay({
+                  relayId: `4w-rec-${entry.groupKey}-${Date.now()}`,
+                  classId: firstSlot?.classId ?? entry.groupKey,
+                  classTitle: firstSlot?.title ?? entry.groupLabelKo,
+                  scheduledDate: firstSlot?.date ?? selectedDate,
+                  matchedGroupId: entry.matchedGroupId ?? entry.groupKey,
+                  matchedGroupName: entry.groupLabelKo,
+                  priorAnteriorPct: entry.trend.overallAnteriorPct,
+                  priorPosteriorPct: entry.trend.overallPosteriorPct,
+                  priorEfficiencyScore: entry.trend.overallEfficiencyScore ?? 85,
+                  todayFocusChain: candidate.compensationTarget,
+                  badgeLabelKo: `4주 평균 전·후면 ${entry.trend.overallAnteriorPct}:${entry.trend.overallPosteriorPct}`,
+                  loadedSequenceTitleKo: candidate.title,
+                });
+              }
+            }}
+            onRehearseRecommended3D={({ candidate, entry }) => {
+              const found = savedSequences.find((seq) => seq.id === candidate.sequenceId);
+              if (!found) return;
+              if (found.steps.length > 0) {
+                prefetchSequenceLeadMeshesOffThread({
+                  steps: found.steps,
+                  exercisesById,
+                });
+              }
+              setScheduleRehearsalTarget({
+                sequenceTitle: found.title,
+                sequenceSubtitle: `${entry.groupLabelKo} · ${candidate.fit.fitBadgeKo}`,
+                steps: found.steps,
+                targetMinutes: found.targetMinutes,
+              });
+            }}
             onJumpToOccurrence={({ id, date }) => {
               if (mode === 'day' && date !== selectedDate) {
                 selectDate(date);

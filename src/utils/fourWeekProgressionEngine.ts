@@ -12,6 +12,7 @@ import { isExerciseAuthoringEligible } from './exerciseAuthoring';
 import {
   classifyExerciseMuscleChains,
   computeSessionChainAndTransitionAnalytics,
+  formatFourWeekChainEfficiencySummaryReportKo,
   type FourWeekGroupChainEfficiencyTrend,
   type SessionChainTransitionAnalytics,
 } from './sessionChainTransitionAnalytics';
@@ -502,4 +503,78 @@ export function buildSavedSequenceFromWeekDraft(
     taughtCount: 0,
     steps: week.steps.map((st, idx) => ({ ...st, order: idx + 1 })),
   };
+}
+
+export function formatFourWeekCurriculumAndTrendReportKo(params: {
+  readonly curriculum: FourWeekCurriculumResult;
+  readonly priorFourWeekTrend?: FourWeekGroupChainEfficiencyTrend | null;
+}): string {
+  const { curriculum, priorFourWeekTrend } = params;
+  const groupName = curriculum.groupLabelKo.trim() || '선택 그룹';
+
+  const plannedAvgAnt = Math.round(
+    curriculum.weeks.reduce((acc, wk) => acc + wk.chainAnalytics.anteriorRatioPct, 0) /
+      curriculum.weeks.length,
+  );
+  const plannedAvgPost = 100 - plannedAvgAnt;
+  const plannedAvgEff =
+    Math.round(
+      (curriculum.weeks.reduce(
+        (acc, wk) => acc + wk.chainAnalytics.transitionEfficiencyScore,
+        0,
+      ) /
+        curriculum.weeks.length) *
+        10,
+    ) / 10;
+
+  const trendBlockLines: string[] = [];
+  if (priorFourWeekTrend && priorFourWeekTrend.totalSessionsInWindow > 0) {
+    const rawTrendReport = formatFourWeekChainEfficiencySummaryReportKo({
+      trend: priorFourWeekTrend,
+      groupLabelKo: groupName,
+    });
+    const strippedTrendLines = rawTrendReport
+      .split('\n')
+      .filter(
+        (line) =>
+          !line.startsWith('[필라테스 플로우') && !line.startsWith('• 대상 그룹:'),
+      );
+    trendBlockLines.push(...strippedTrendLines);
+  } else {
+    trendBlockLines.push(
+      '• 최근 4주 완료 수업 기록: 연동된 완료 수업 기록 없음 (기본 전·후면 균형 및 동일 스프링 묶음 기준으로 편성)',
+    );
+  }
+
+  const weekDesignLines = curriculum.weeks.flatMap((wk) => {
+    const layerLabelKo =
+      wk.defaultLayer === 'easy'
+        ? '완화 레이어'
+        : wk.defaultLayer === 'hard'
+          ? '챌린지 레이어'
+          : '표준 레이어';
+    const previewMoves = wk.movementNamesKo.slice(0, 6).join(' → ');
+    const extraCount = Math.max(0, wk.movementNamesKo.length - 6);
+    const moveSummary = extraCount > 0 ? `${previewMoves} 외 ${extraCount}동작` : previewMoves;
+    return [
+      `  - ${wk.weekBadgeKo} | ${wk.phaseFocusKo} (Lv ${wk.level} · ${layerLabelKo}) · 예상 전·후면 ${wk.chainAnalytics.anteriorRatioPct}:${wk.chainAnalytics.posteriorRatioPct} · 전환 효율 ${wk.chainAnalytics.transitionEfficiencyScore}점`,
+      `    목표: ${wk.coachingGoalKo}`,
+      `    주요 동작(${wk.movementNamesKo.length}개): ${moveSummary}`,
+    ];
+  });
+
+  return [
+    '[필라테스 플로우 · 그룹 최근 4주 체인·전환 요약 & 4주 점진 커리큘럼 설계안]',
+    `• 대상 그룹: ${groupName}`,
+    `• 커리큘럼 테마: ${curriculum.theme.labelKo} (${curriculum.apparatusLabelKo} · 회당 ${curriculum.targetMinutes}분)`,
+    `• 자동 보정 기준: ${curriculum.calibration.summaryBadgeKo} — ${curriculum.calibration.detailReasonKo}`,
+    '',
+    '[1] 최근 4주 수업 체인 균형 & 전환 효율 요약',
+    ...trendBlockLines,
+    '',
+    '[2] 1~4주차 점진 커리큘럼 설계안',
+    `• 4주 설계 평균: 예상 전·후면 ${plannedAvgAnt}:${plannedAvgPost} · 평균 전환 효율 ${plannedAvgEff}점`,
+    ...weekDesignLines,
+    `• 참고 안내: ${curriculum.honestNoteKo}`,
+  ].join('\n');
 }

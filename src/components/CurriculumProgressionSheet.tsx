@@ -1,11 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { Activity, ArrowRight, BookmarkPlus, CalendarRange, Check, Layers } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Activity, ArrowRight, BookmarkPlus, CalendarRange, Check, Copy, Layers } from 'lucide-react';
 import { APPARATUS_LABELS, INITIAL_HISTORY_LOGS } from '../data/pilatesCatalog';
 import { getLastStorageError, usePilatesStore } from '../store/usePilatesStore';
 import type { ApparatusType, DifficultyLevel } from '../types/pilates';
 import {
   buildSavedSequenceFromWeekDraft,
   CURRICULUM_THEME_OPTIONS,
+  formatFourWeekCurriculumAndTrendReportKo,
   generateFourWeekCurriculum,
   type CurriculumThemeId,
   type ProgressiveWeekDraft,
@@ -41,6 +42,11 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
     () => classGroups[0]?.name ?? '화·목 저녁 A반',
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [reportPreviewOpen, setReportPreviewOpen] = useState<boolean>(false);
+  const [copiedSnapshot, setCopiedSnapshot] = useState<{
+    readonly reportText: string;
+    readonly statusKo: string;
+  } | null>(null);
 
   const exercisesById = useMemo(
     () => new Map(exercises.map((ex) => [ex.id, ex])),
@@ -82,6 +88,48 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
       priorFourWeekTrend,
     ],
   );
+
+  const fullCurriculumReportText = useMemo(
+    () =>
+      curriculum
+        ? formatFourWeekCurriculumAndTrendReportKo({
+            curriculum,
+            priorFourWeekTrend,
+          })
+        : '',
+    [curriculum, priorFourWeekTrend],
+  );
+
+  const copiedReport =
+    Boolean(fullCurriculumReportText) &&
+    copiedSnapshot?.reportText === fullCurriculumReportText;
+  const copyStatusMessageKo = copiedReport ? copiedSnapshot?.statusKo ?? null : null;
+
+  const handleCopyCurriculumReport = useCallback(async () => {
+    if (!curriculum || !fullCurriculumReportText) return;
+    let wroteClipboard = false;
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(fullCurriculumReportText);
+        wroteClipboard = true;
+      } catch {
+        wroteClipboard = false;
+      }
+    }
+    if (!wroteClipboard) {
+      setReportPreviewOpen(true);
+    }
+    setCopiedSnapshot({
+      reportText: fullCurriculumReportText,
+      statusKo: wroteClipboard
+        ? `'${curriculum.groupLabelKo}' 최근 4주 체인·전환 요약 및 1~4주차 커리큘럼 설계안 리포트를 클립보드에 복사했습니다.`
+        : `'${curriculum.groupLabelKo}' 4주 요약·설계안 리포트를 아래 미리보기에 펼쳤습니다. 직접 선택해 복사할 수 있습니다.`,
+    });
+  }, [curriculum, fullCurriculumReportText]);
 
   const handleSelectGroup = (nextGroupId: string) => {
     setSelectedGroupId(nextGroupId);
@@ -149,14 +197,54 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
             그룹의 최근 4주 체인 편중과 전환 효율을 읽어 1~4주차 비중을 자동 보정합니다.
           </p>
         </div>
-        <PfButton
-          variant="primary"
-          data-testid="curriculum-save-all-4weeks-btn"
-          onClick={handleSaveAllFourWeeks}
+        <div
+          style={{
+            display: 'inline-flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: '8px',
+          }}
         >
-          <BookmarkPlus size={16} /> 1~4주차 시퀀스 일괄 보관
-        </PfButton>
+          <PfButton
+            variant="secondary"
+            data-testid="curriculum-copy-4week-report-btn"
+            aria-label={`${curriculum.groupLabelKo} 최근 4주 체인·전환 요약 및 4주 커리큘럼 설계안 리포트 복사`}
+            onClick={() => void handleCopyCurriculumReport()}
+          >
+            {copiedReport ? <Check size={15} /> : <Copy size={15} />}{' '}
+            {copiedReport ? '4주 요약·설계안 복사됨' : '4주 요약·설계안 리포트 복사'}
+          </PfButton>
+          <PfButton
+            variant="primary"
+            data-testid="curriculum-save-all-4weeks-btn"
+            onClick={handleSaveAllFourWeeks}
+          >
+            <BookmarkPlus size={16} /> 1~4주차 시퀀스 일괄 보관
+          </PfButton>
+        </div>
       </div>
+
+      {copyStatusMessageKo && (
+        <p
+          role="status"
+          aria-live="polite"
+          data-testid="curriculum-copy-report-status"
+          style={{
+            margin: '0 0 12px',
+            padding: '8px 12px',
+            borderRadius: '9px',
+            background: '#EEF3ED',
+            border: '1px solid rgba(30, 70, 54, 0.22)',
+            color: '#1E4636',
+            fontSize: '0.78rem',
+            fontWeight: 600,
+            lineHeight: 1.45,
+            wordBreak: 'keep-all',
+          }}
+        >
+          {copyStatusMessageKo}
+        </p>
+      )}
 
       <div className="pf-v70-curriculum-controls">
         {classGroups.length > 0 && (
@@ -350,6 +438,59 @@ export const CurriculumProgressionSheet: React.FC<CurriculumProgressionSheetProp
           </div>
         ))}
       </div>
+
+      <details
+        data-testid="curriculum-report-preview-disclosure"
+        open={reportPreviewOpen}
+        onToggle={(e) =>
+          setReportPreviewOpen((e.currentTarget as HTMLDetailsElement).open)
+        }
+        style={{
+          marginTop: '12px',
+          background: '#FAF8F3',
+          border: '1px solid rgba(30, 70, 54, 0.14)',
+          borderRadius: '10px',
+          padding: '8px 11px',
+        }}
+      >
+        <summary
+          style={{
+            cursor: 'pointer',
+            fontSize: '0.78rem',
+            fontWeight: 600,
+            color: '#1E4636',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            wordBreak: 'keep-all',
+          }}
+        >
+          <span>4주 체인·전환 요약 & 1~4주차 커리큘럼 설계안 리포트 미리보기</span>
+          <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#646B62' }}>
+            강사 기획서 · 팀 공유용
+          </span>
+        </summary>
+        <pre
+          data-testid="curriculum-report-preview-text"
+          style={{
+            margin: '8px 0 2px',
+            padding: '10px 12px',
+            borderRadius: '8px',
+            background: '#FFFFFF',
+            border: '1px solid rgba(30, 70, 54, 0.1)',
+            fontFamily: 'inherit',
+            fontSize: '0.76rem',
+            lineHeight: 1.54,
+            color: '#2B302C',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'keep-all',
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {fullCurriculumReportText}
+        </pre>
+      </details>
 
       <p className="pf-v70-honest-caption">
         <CalendarRange size={13} aria-hidden="true" /> {curriculum.honestNoteKo}

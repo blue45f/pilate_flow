@@ -5,7 +5,13 @@
  * Strictly non-medical movement coaching metrics (zero clinical diagnosis/treatment terms).
  */
 
-import type { ApparatusType, PilatesExercise, SequenceStep } from '../types/pilates';
+import type {
+  ApparatusType,
+  DifficultyLevel,
+  PilatesExercise,
+  SavedSequence,
+  SequenceStep,
+} from '../types/pilates';
 import { isRestStep } from './sequenceEngine';
 
 const POSTERIOR_MUSCLE_RE = /둔근|햄스트링|기립근|능형근|승모근|광배근|후면|등|삼두|비복근/i;
@@ -1299,4 +1305,127 @@ export function consumePendingBinderSavedFlowFilter(): BinderSavedFlowFilterRela
     }
   }
   return resolved;
+}
+
+export interface WeeklyGroupRecommendedSequenceCandidate {
+  readonly sequenceId: string;
+  readonly title: string;
+  readonly apparatus: ApparatusType | 'mixed';
+  readonly level: DifficultyLevel;
+  readonly targetMinutes: number;
+  readonly moveCount: number;
+  readonly compensationTarget: 'posterior' | 'anterior';
+  readonly fit: SequenceCarryoverCompensationFit;
+  readonly projectedFourWeekBlendedRatioKo: string;
+  readonly headlineReasonKo: string;
+}
+
+export function recommendSavedSequencesForFourWeekGroupTrend(params: {
+  readonly trend: FourWeekGroupChainEfficiencyTrend;
+  readonly savedSequences: readonly SavedSequence[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly maxResults?: number;
+}): WeeklyGroupRecommendedSequenceCandidate[] {
+  const { trend, savedSequences, exercisesById } = params;
+  if (
+    trend.totalSessionsInWindow === 0 ||
+    trend.overallAnteriorPct === null ||
+    trend.overallPosteriorPct === null
+  ) {
+    return [];
+  }
+
+  const priorAnt = trend.overallAnteriorPct;
+  const priorPost = trend.overallPosteriorPct;
+  if (priorAnt < 62 && priorPost < 62) {
+    return [];
+  }
+
+  const compensationTarget: 'posterior' | 'anterior' =
+    priorAnt >= 62 ? 'posterior' : 'anterior';
+  const maxResults = Math.max(1, params.maxResults ?? 3);
+
+  const syntheticCarryover: ScheduledGroupChainCarryoverBadge = {
+    matchedGroupId: trend.groupId,
+    matchedGroupName: trend.groupId,
+    latestHistoryLogId: '4w-trend',
+    priorAnteriorPct: priorAnt,
+    priorPosteriorPct: priorPost,
+    priorEfficiencyScore: trend.overallEfficiencyScore ?? 85,
+    todayFocusChain: compensationTarget,
+    badgeTextKo: `4주 평균 전·후면 ${priorAnt}:${priorPost}`,
+    todayFocusPointKo:
+      compensationTarget === 'posterior'
+        ? '보강 초점: 후면 체인(신전·둔근)'
+        : '보강 초점: 전면 코어(복부·굴곡)',
+    fullLabelKo: `4주 평균 전·후면 ${priorAnt}:${priorPost}`,
+  };
+
+  const scored: Array<{
+    readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
+    readonly updatedAtMs: number;
+  }> = [];
+
+  for (const seq of savedSequences) {
+    const analytics = computeSessionChainAndTransitionAnalytics({
+      steps: seq.steps,
+      exercisesById,
+    });
+    if (analytics.executedExerciseCount === 0) continue;
+
+    const fit = evaluateSequenceCarryoverCompensationFit({
+      carryover: syntheticCarryover,
+      sequenceAnalytics: analytics,
+    });
+
+    const totalWeight = trend.totalSessionsInWindow + 1;
+    const blendedAnt = Math.round(
+      (priorAnt * trend.totalSessionsInWindow + analytics.anteriorRatioPct) / totalWeight,
+    );
+    const blendedPost = 100 - blendedAnt;
+    const projectedFourWeekBlendedRatioKo = `적용 시 누적 평균 ${blendedAnt}:${blendedPost}`;
+
+    const skewLabelKo =
+      compensationTarget === 'posterior'
+        ? `4주 전면 우세(${priorAnt}:${priorPost}) 보완용 후면 ${analytics.posteriorRatioPct}%`
+        : `4주 후면 우세(${priorAnt}:${priorPost}) 보완용 전면 ${analytics.anteriorRatioPct}%`;
+
+    scored.push({
+      candidate: {
+        sequenceId: seq.id,
+        title: seq.title,
+        apparatus: seq.apparatus,
+        level: seq.level,
+        targetMinutes: seq.targetMinutes,
+        moveCount: analytics.executedExerciseCount,
+        compensationTarget,
+        fit,
+        projectedFourWeekBlendedRatioKo,
+        headlineReasonKo: `${skewLabelKo} · 전환 효율 ${analytics.transitionEfficiencyScore}점 (전환 ${analytics.totalTransitionCount}회)`,
+      },
+      updatedAtMs: Number.isFinite(Date.parse(seq.updatedAt)) ? Date.parse(seq.updatedAt) : 0,
+    });
+  }
+
+  if (scored.length === 0) return [];
+
+  scored.sort((a, b) => {
+    if (b.candidate.fit.fitScore !== a.candidate.fit.fitScore) {
+      return b.candidate.fit.fitScore - a.candidate.fit.fitScore;
+    }
+    if (
+      b.candidate.fit.candidateEfficiencyScore !==
+      a.candidate.fit.candidateEfficiencyScore
+    ) {
+      return (
+        b.candidate.fit.candidateEfficiencyScore -
+        a.candidate.fit.candidateEfficiencyScore
+      );
+    }
+    return b.updatedAtMs - a.updatedAtMs;
+  });
+
+  const nonCaution = scored.filter((item) => item.candidate.fit.fitGrade !== 'caution');
+  const chosen = nonCaution.length > 0 ? nonCaution : scored;
+  return chosen.slice(0, maxResults).map((item) => item.candidate);
 }

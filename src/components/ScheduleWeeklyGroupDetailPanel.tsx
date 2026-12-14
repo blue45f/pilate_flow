@@ -1,26 +1,54 @@
 import React, { useCallback, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react';
-import type { WeeklyScheduledGroupChainReportEntry } from '../utils/sessionChainTransitionAnalytics';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Copy, Orbit, Sparkles } from 'lucide-react';
+import { APPARATUS_LABELS } from '../data/pilatesCatalog';
+import type {
+  WeeklyGroupRecommendedSequenceCandidate,
+  WeeklyScheduledGroupChainReportEntry,
+  WeeklyScheduledGroupOccurrenceSlot,
+} from '../utils/sessionChainTransitionAnalytics';
 
 export interface ScheduleWeeklyGroupDetailPanelProps {
   readonly entries: readonly WeeklyScheduledGroupChainReportEntry[];
   readonly weekRangeLabelKo: string;
   readonly selectedGroupKey?: string | null;
+  readonly recommendationsByGroupKey?: ReadonlyMap<
+    string,
+    readonly WeeklyGroupRecommendedSequenceCandidate[]
+  >;
   readonly onSelectGroupKey?: (groupKey: string) => void;
   readonly onJumpToOccurrence?: (occurrence: {
     readonly id: string;
     readonly date: string;
   }) => void;
   readonly onCopySummaryReport?: (reportText: string, groupLabelKo: string) => void;
+  readonly onAssignRecommendedToSlot?: (params: {
+    readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
+    readonly slot: WeeklyScheduledGroupOccurrenceSlot;
+    readonly entry: WeeklyScheduledGroupChainReportEntry;
+  }) => void;
+  readonly onOpenRecommendedInWorkbench?: (params: {
+    readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
+    readonly entry: WeeklyScheduledGroupChainReportEntry;
+  }) => void;
+  readonly onRehearseRecommended3D?: (params: {
+    readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
+    readonly entry: WeeklyScheduledGroupChainReportEntry;
+  }) => void;
+  readonly onPrefetchSequenceSteps?: (sequenceId: string) => void;
 }
 
 export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailPanelProps> = ({
   entries,
   weekRangeLabelKo,
   selectedGroupKey,
+  recommendationsByGroupKey,
   onSelectGroupKey,
   onJumpToOccurrence,
   onCopySummaryReport,
+  onAssignRecommendedToSlot,
+  onOpenRecommendedInWorkbench,
+  onRehearseRecommended3D,
+  onPrefetchSequenceSteps,
 }) => {
   const [internalGroupKey, setInternalGroupKey] = useState<string | null>(null);
   const [isExpanded, setIsExpanded] = useState<boolean>(true);
@@ -111,6 +139,10 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
         : trend.efficiencyDeltaPt < 0
           ? `${trend.efficiencyDeltaPt}점 변화`
           : '0점 유지';
+
+  const activeRecommendations =
+    recommendationsByGroupKey?.get(activeEntry.groupKey) ?? [];
+  const primarySlot = activeEntry.occurrences[0] ?? null;
 
   return (
     <section
@@ -497,6 +529,287 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                 ))}
               </div>
             </>
+          )}
+
+          {chainFocusState !== 'balanced' && (
+            <div
+              data-testid="schedule-weekly-group-recommendations"
+              data-compensation-target={
+                chainFocusState === 'posterior-needed' ? 'posterior' : 'anterior'
+              }
+              style={{
+                background: '#FAF8F3',
+                border: '1px solid rgba(156, 74, 50, 0.22)',
+                borderRadius: '10px',
+                padding: '10px 11px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: '#9C4A32',
+                    wordBreak: 'keep-all',
+                  }}
+                >
+                  <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
+                  <span>
+                    {chainFocusState === 'posterior-needed'
+                      ? '4주 전면 우세 보완 추천 저장 시퀀스 (후면 신전·둔근 적합도 순)'
+                      : '4주 후면 우세 보완 추천 저장 시퀀스 (전면 심부 코어 적합도 순)'}
+                  </span>
+                </span>
+                <span style={{ fontSize: '0.75rem', color: '#5E665F', fontWeight: 500 }}>
+                  보완 적합도 + 전환 효율 합산 정렬
+                </span>
+              </div>
+
+              {activeRecommendations.length > 0 ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '7px',
+                  }}
+                >
+                  {activeRecommendations.map((rec) => {
+                    const apparatusKo =
+                      rec.apparatus === 'mixed'
+                        ? '복합 기구'
+                        : APPARATUS_LABELS[rec.apparatus]?.ko ?? rec.apparatus;
+                    const triggerPrefetch = () =>
+                      onPrefetchSequenceSteps?.(rec.sequenceId);
+                    return (
+                      <div
+                        key={rec.sequenceId}
+                        data-testid={`schedule-weekly-group-rec-card-${rec.sequenceId}`}
+                        data-fit-score={String(rec.fit.fitScore)}
+                        data-fit-grade={rec.fit.fitGrade}
+                        data-compensation-target={rec.compensationTarget}
+                        onPointerEnter={triggerPrefetch}
+                        style={{
+                          background: '#FFFFFF',
+                          border:
+                            rec.fit.fitGrade === 'optimal'
+                              ? '1px solid rgba(30, 70, 54, 0.28)'
+                              : '1px solid rgba(30, 70, 54, 0.14)',
+                          borderRadius: '9px',
+                          padding: '9px 11px',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px 12px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '3px',
+                            minWidth: 0,
+                            flex: '1 1 240px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'inline-flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              gap: '6px',
+                            }}
+                          >
+                            <strong
+                              style={{
+                                fontSize: '0.84rem',
+                                fontWeight: 600,
+                                color: '#1E2420',
+                                wordBreak: 'keep-all',
+                              }}
+                            >
+                              {rec.title}
+                            </strong>
+                            <span
+                              data-testid={`schedule-weekly-group-rec-fit-badge-${rec.sequenceId}`}
+                              style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                padding: '2px 7px',
+                                borderRadius: '6px',
+                                background:
+                                  rec.fit.fitGrade === 'optimal' ? '#EEF3ED' : '#F6EAE4',
+                                color:
+                                  rec.fit.fitGrade === 'optimal' ? '#1E4636' : '#9C4A32',
+                              }}
+                            >
+                              {rec.fit.fitBadgeKo}
+                            </span>
+                            <span
+                              style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 500,
+                                padding: '2px 7px',
+                                borderRadius: '6px',
+                                background: '#F4F1EA',
+                                color: '#4B554E',
+                              }}
+                            >
+                              {rec.projectedFourWeekBlendedRatioKo}
+                            </span>
+                          </div>
+                          <span
+                            style={{
+                              fontSize: '0.76rem',
+                              color: '#4B554E',
+                              lineHeight: 1.4,
+                              wordBreak: 'keep-all',
+                            }}
+                          >
+                            {apparatusKo} · Lv {rec.level} · {rec.targetMinutes}분 ({rec.moveCount}개 동작) · {rec.headlineReasonKo}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          {primarySlot && onAssignRecommendedToSlot && (
+                            <button
+                              type="button"
+                              data-testid={`schedule-weekly-group-rec-assign-${rec.sequenceId}`}
+                              aria-label={`${rec.title} 시퀀스를 ${activeGroupLabelKo} 이번 주 첫 회차에 연결`}
+                              onClick={() =>
+                                onAssignRecommendedToSlot({
+                                  candidate: rec,
+                                  slot: primarySlot,
+                                  entry: activeEntry,
+                                })
+                              }
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                padding: '5px 9px',
+                                borderRadius: '7px',
+                                border: '1px solid rgba(30, 70, 54, 0.34)',
+                                background: '#1E4636',
+                                color: '#FAF8F3',
+                                cursor: 'pointer',
+                                wordBreak: 'keep-all',
+                              }}
+                            >
+                              <span>
+                                {primarySlot.weekdayLabelKo
+                                  ? `${primarySlot.weekdayLabelKo} `
+                                  : ''}
+                                {primarySlot.startTime} 회차 연결
+                              </span>
+                            </button>
+                          )}
+
+                          {onOpenRecommendedInWorkbench && (
+                            <button
+                              type="button"
+                              data-testid={`schedule-weekly-group-rec-workbench-${rec.sequenceId}`}
+                              aria-label={`${rec.title} 워크벤치에서 열기`}
+                              onClick={() =>
+                                onOpenRecommendedInWorkbench({
+                                  candidate: rec,
+                                  entry: activeEntry,
+                                })
+                              }
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                padding: '5px 9px',
+                                borderRadius: '7px',
+                                border: '1px solid rgba(30, 70, 54, 0.22)',
+                                background: '#FAF8F3',
+                                color: '#1E4636',
+                                cursor: 'pointer',
+                                wordBreak: 'keep-all',
+                              }}
+                            >
+                              <span>워크벤치 열기</span>
+                              <ArrowRight size={13} aria-hidden="true" />
+                            </button>
+                          )}
+
+                          {onRehearseRecommended3D && (
+                            <button
+                              type="button"
+                              data-testid={`schedule-weekly-group-rec-rehearse-${rec.sequenceId}`}
+                              aria-label={`${rec.title} 3D 연속 리허설`}
+                              onPointerEnter={triggerPrefetch}
+                              onFocus={triggerPrefetch}
+                              onClick={() =>
+                                onRehearseRecommended3D({
+                                  candidate: rec,
+                                  entry: activeEntry,
+                                })
+                              }
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                fontSize: '0.75rem',
+                                fontWeight: 500,
+                                padding: '5px 9px',
+                                borderRadius: '7px',
+                                border: '1px solid rgba(30, 70, 54, 0.18)',
+                                background: '#FFFFFF',
+                                color: '#1E4636',
+                                cursor: 'pointer',
+                                wordBreak: 'keep-all',
+                              }}
+                            >
+                              <Orbit size={13} aria-hidden="true" />
+                              <span>3D 리허설</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p
+                  data-testid="schedule-weekly-group-rec-empty"
+                  style={{
+                    margin: 0,
+                    fontSize: '0.76rem',
+                    color: '#5E665F',
+                    wordBreak: 'keep-all',
+                  }}
+                >
+                  보관함에 저장된 보완 시퀀스가 아직 없습니다. 워크벤치나 4주 커리큘럼에서 보완 시퀀스를 저장하면 적합도 순으로 자동 추천됩니다.
+                </p>
+              )}
+            </div>
           )}
 
           <p
