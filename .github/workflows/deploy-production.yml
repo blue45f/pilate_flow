@@ -383,9 +383,21 @@ jobs:
       - name: Re-verify downloaded dist artifact integrity
         run: node scripts/check-pwa-build.mjs
 
+      - name: Check Firebase Hosting OIDC configuration
+        id: hosting-wif
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER || vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT || vars.GCP_SERVICE_ACCOUNT_EMAIL }}
+        run: |
+          if [[ -n "${WIF_PROVIDER}" && -n "${WIF_ACCOUNT}" ]]; then
+            echo 'configured=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'configured=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Authenticate via Keyless Google Cloud OIDC (Workload Identity Federation)
         id: gcp-wif-auth
-        if: ${{ (vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' || secrets.GCP_WORKLOAD_IDENTITY_PROVIDER != '') && (vars.GCP_SERVICE_ACCOUNT_EMAIL != '' || secrets.GCP_SERVICE_ACCOUNT != '') }}
+        if: ${{ steps.hosting-wif.outputs.configured == 'true' }}
         continue-on-error: true
         uses: google-github-actions/auth@v2
         with:
