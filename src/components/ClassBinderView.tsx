@@ -121,7 +121,10 @@ import {
 } from '../utils/historyAdaptiveBridge';
 import { loadGroupObservationLocalHistory } from '../utils/groupSessionSummaryNote';
 import {
+  BINDER_FLOW_FILTER_RELAY_EVENT,
   computeSessionChainAndTransitionAnalytics,
+  consumePendingBinderSavedFlowFilter,
+  type BinderSavedFlowFilterRelay,
   type SessionChainTransitionAnalytics,
 } from '../utils/sessionChainTransitionAnalytics';
 import { FourWeekChainEfficiencyTrendCard } from './FourWeekChainEfficiencyTrendCard';
@@ -616,8 +619,26 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const cloudBackup = useCloudSession((state) => state.backup);
   const [query, setQuery] = useState('');
   const [savedFilter, setSavedFilter] = useState<SavedQuickFilter>('all');
-  const [savedFlowFilter, setSavedFlowFilter] = useState<SavedFlowEfficiencyFilter>('all');
+  const [savedFlowFilter, setSavedFlowFilter] = useState<SavedFlowEfficiencyFilter>(
+    () => consumePendingBinderSavedFlowFilter() ?? 'all',
+  );
   const [p12SavedSection, setP12SavedSection] = useState<'sequences' | 'blocks'>('sequences');
+
+  React.useEffect(() => {
+    const handleFlowRelay = (event: Event) => {
+      const custom = event as CustomEvent<BinderSavedFlowFilterRelay>;
+      const nextFilter = custom.detail ?? consumePendingBinderSavedFlowFilter();
+      if (nextFilter) {
+        consumePendingBinderSavedFlowFilter();
+        setP12SavedSection('sequences');
+        setSavedFlowFilter(nextFilter);
+      }
+    };
+    window.addEventListener(BINDER_FLOW_FILTER_RELAY_EVENT, handleFlowRelay);
+    return () => {
+      window.removeEventListener(BINDER_FLOW_FILTER_RELAY_EVENT, handleFlowRelay);
+    };
+  }, []);
   const [historyBrowse, setHistoryBrowse] = useWorkspaceBrowseState(
     'history',
     INITIAL_HISTORY_BROWSE,
@@ -3376,6 +3397,11 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 setSelectedGroup(nextGroupId);
                 setSelectedDate('all');
                 setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+              }}
+              onCopySummaryReport={(_reportText, groupLabelKo) => {
+                setMessage(
+                  `'${groupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 복사했습니다.`,
+                );
               }}
             />
           )}

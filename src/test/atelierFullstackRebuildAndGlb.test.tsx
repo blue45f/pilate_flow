@@ -44,7 +44,9 @@ import {
   buildFourWeekGroupChainEfficiencyTrend,
   clearScheduleCarryoverWorkbenchRelay,
   computeSessionChainAndTransitionAnalytics,
+  consumePendingBinderSavedFlowFilter,
   evaluateSequenceCarryoverCompensationFit,
+  formatFourWeekChainEfficiencySummaryReportKo,
   getScheduleCarryoverWorkbenchRelay,
 } from '../utils/sessionChainTransitionAnalytics';
 import {
@@ -5741,6 +5743,388 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     } finally {
       usePilatesStore.setState({
         activeSteps: prevStore.activeSteps,
+      });
+    }
+  });
+
+  it('copies a 1-tap 4-week chain balance & transition efficiency summary report from ClassBinderView history tab across all groups and group-scoped filters', async () => {
+    const clinicalForbidden =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const dayMs = 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const prevState = usePilatesStore.getState();
+    const prevClipboard = navigator.clipboard;
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    const logs = [
+      {
+        id: 'log-4w-rep-1',
+        sequenceId: 'seq-rep-1',
+        sequenceTitle: '3주 전 전면 코어 리포머',
+        groupId: 'grp-rep-a',
+        groupName: '오전 리포머 A반',
+        taughtAt: new Date(nowMs - 22 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refAnt.id],
+        rating: 5 as const,
+        intensity: 'moderate' as const,
+        instructorReflection: '3주 전 기록',
+        stepsSnapshot: [
+          {
+            kind: 'exercise' as const,
+            stepId: 'r1-1',
+            order: 1,
+            exerciseId: refAnt.id,
+            blockCategory: 'core' as const,
+            durationMin: 14,
+            selectedLayer: 'standard' as const,
+            customSpringOverride: '2R',
+          },
+          {
+            kind: 'exercise' as const,
+            stepId: 'r1-2',
+            order: 2,
+            exerciseId: refPost.id,
+            blockCategory: 'extension' as const,
+            durationMin: 6,
+            selectedLayer: 'standard' as const,
+            customSpringOverride: '1B',
+          },
+        ],
+      },
+      {
+        id: 'log-4w-rep-2',
+        sequenceId: 'seq-rep-2',
+        sequenceTitle: '최근 1주 균형 무전환 리포머',
+        groupId: 'grp-rep-a',
+        groupName: '오전 리포머 A반',
+        taughtAt: new Date(nowMs - 1 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refAnt.id, refPost.id],
+        rating: 5 as const,
+        intensity: 'moderate' as const,
+        instructorReflection: '최근 1주 기록',
+        stepsSnapshot: [
+          {
+            kind: 'exercise' as const,
+            stepId: 'r2-1',
+            order: 1,
+            exerciseId: refAnt.id,
+            blockCategory: 'core' as const,
+            durationMin: 10,
+            selectedLayer: 'standard' as const,
+            customSpringOverride: '2R',
+          },
+          {
+            kind: 'exercise' as const,
+            stepId: 'r2-2',
+            order: 2,
+            exerciseId: refPost.id,
+            blockCategory: 'extension' as const,
+            durationMin: 10,
+            selectedLayer: 'standard' as const,
+            customSpringOverride: '2R',
+          },
+        ],
+      },
+      {
+        id: 'log-4w-rep-3',
+        sequenceId: 'seq-rep-3',
+        sequenceTitle: '최근 1주 저녁 후면 리포머',
+        groupId: 'grp-rep-b',
+        groupName: '저녁 리포머 B반',
+        taughtAt: new Date(nowMs - 2 * dayMs).toISOString(),
+        apparatus: 'reformer' as const,
+        level: '1.5' as const,
+        exerciseIds: [refPost.id],
+        rating: 5 as const,
+        intensity: 'intense' as const,
+        instructorReflection: '저녁 후면 집중',
+        stepsSnapshot: [
+          {
+            kind: 'exercise' as const,
+            stepId: 'r3-1',
+            order: 1,
+            exerciseId: refPost.id,
+            blockCategory: 'extension' as const,
+            durationMin: 16,
+            selectedLayer: 'standard' as const,
+            customSpringOverride: '2R',
+          },
+          {
+            kind: 'exercise' as const,
+            stepId: 'r3-2',
+            order: 2,
+            exerciseId: refAnt.id,
+            blockCategory: 'core' as const,
+            durationMin: 4,
+            selectedLayer: 'standard' as const,
+            customSpringOverride: '2R',
+          },
+        ],
+      },
+    ];
+
+    usePilatesStore.setState({
+      historyLogs: logs,
+      classGroups: [
+        {
+          id: 'grp-rep-a',
+          name: '오전 리포머 A반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '월·수 10:00',
+          notes: '',
+        },
+        {
+          id: 'grp-rep-b',
+          name: '저녁 리포머 B반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 19:00',
+          notes: '',
+        },
+      ],
+    });
+
+    try {
+      const exMap = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+      const directReport = formatFourWeekChainEfficiencySummaryReportKo({
+        trend: buildFourWeekGroupChainEfficiencyTrend({ logs, exercisesById: exMap }),
+      });
+      expect(directReport).toContain('[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]');
+      expect(clinicalForbidden.test(directReport)).toBe(false);
+
+      const { unmount } = render(<ClassBinderView view="history" onOpenLogModal={() => {}} />);
+      const copyBtn = await screen.findByTestId('binder-4week-copy-report-btn');
+      expect(copyBtn).not.toBeDisabled();
+      expect(copyBtn.getAttribute('data-copied')).toBe('false');
+
+      fireEvent.click(copyBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      const copiedAllReport = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(copiedAllReport).toContain('대상 그룹: 전체 그룹 통합');
+      expect(copiedAllReport).toContain('총 3회 완료 수업');
+      expect(copiedAllReport).toContain('4주 평균 전·후면 체인:');
+      expect(copiedAllReport).toContain('4주 평균 기구·스프링 전환 효율:');
+      expect(copiedAllReport).toContain('다음 주 수업 설계 포인트:');
+      expect(clinicalForbidden.test(copiedAllReport)).toBe(false);
+      expect(copyBtn.getAttribute('data-copied')).toBe('true');
+      expect(screen.getByTestId('binder-4week-copy-report-status')).toHaveTextContent(
+        "'전체 그룹 통합' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 클립보드에 복사했습니다.",
+      );
+      expect(screen.getByTestId('binder-4week-report-preview-text').textContent).toBe(
+        copiedAllReport,
+      );
+
+      // Switch to grp-rep-a -> copy state resets, then copies group-scoped 4-week report
+      fireEvent.change(screen.getByTestId('binder-4week-group-select'), {
+        target: { value: 'grp-rep-a' },
+      });
+      await waitFor(() => {
+        expect(copyBtn.getAttribute('data-copied')).toBe('false');
+      });
+      fireEvent.click(copyBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(2);
+      });
+      const copiedGroupReport = String(writeTextMock.mock.calls[1]?.[0] ?? '');
+      expect(copiedGroupReport).toContain('대상 그룹: 오전 리포머 A반');
+      expect(copiedGroupReport).toContain('총 2회 완료 수업');
+      expect(clinicalForbidden.test(copiedGroupReport)).toBe(false);
+
+      unmount();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: prevClipboard,
+      });
+      usePilatesStore.setState({
+        historyLogs: prevState.historyLogs,
+        classGroups: prevState.classGroups,
+      });
+    }
+  });
+
+  it('searches high-efficiency and chain-ratio sequences by keyword, ranks 85+ sequences first for Enter load, and relays high-efficiency filter into ClassBinderView from StudioCommandPalette (⌘K)', () => {
+    consumePendingBinderSavedFlowFilter();
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+    const cadEx =
+      INITIAL_EXERCISES.find((ex) => ex.apparatus === 'cadillac') ?? INITIAL_EXERCISES[2]!;
+
+    const prevState = usePilatesStore.getState();
+    usePilatesStore.setState({
+      savedSequences: [
+        {
+          id: 'seq-cmdk-search-low',
+          title: '다중 기구 전면 집중 수업',
+          subtitle: '',
+          apparatus: 'mixed',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['코어'],
+          createdAt: '2026-12-13T08:00:00.000Z',
+          updatedAt: '2026-12-13T08:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'low-1',
+              order: 1,
+              exerciseId: refAnt.id,
+              blockCategory: 'core',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'low-2',
+              order: 2,
+              exerciseId: cadEx.id,
+              blockCategory: 'core',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'low-3',
+              order: 3,
+              exerciseId: refAnt.id,
+              blockCategory: 'core',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '1Y',
+            },
+          ],
+        },
+        {
+          id: 'seq-cmdk-search-top100',
+          title: '시그니처 리포머 원플로우',
+          subtitle: '스프링 고정',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['전신 협응'],
+          createdAt: '2026-12-12T08:00:00.000Z',
+          updatedAt: '2026-12-12T08:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'top-1',
+              order: 1,
+              exerciseId: refAnt.id,
+              blockCategory: 'core',
+              durationMin: 10,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'top-2',
+              order: 2,
+              exerciseId: refPost.id,
+              blockCategory: 'extension',
+              durationMin: 10,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+          ],
+        },
+      ],
+    });
+
+    const onLoadSequence = vi.fn();
+    const onNavigateTab = vi.fn();
+    const onClose = vi.fn();
+
+    try {
+      const paletteView = render(
+        <StudioCommandPalette
+          open
+          onClose={onClose}
+          onNavigateTab={onNavigateTab}
+          onLoadSequence={onLoadSequence}
+          onSwitchPortalRole={vi.fn()}
+          onInspectExercise3D={vi.fn()}
+          onOpenNewIdea={vi.fn()}
+          canStartLiveStage
+        />,
+      );
+
+      expect(screen.getByTestId('cmdk-seq-filter-all')).toHaveTextContent('전체 (2)');
+      expect(screen.getByTestId('cmdk-seq-filter-high-efficiency')).toHaveTextContent(
+        '고효율 전환 85점+ (1)',
+      );
+      expect(screen.getByTestId('cmdk-seq-filter-balanced-chain')).toHaveTextContent(
+        '전·후면 균형 (1)',
+      );
+
+      // 1) Typing '고효율' filters strictly to 85+ sequence and ranks it #1 for Enter key
+      const searchInput = screen.getByTestId('studio-command-palette-input');
+      fireEvent.change(searchInput, { target: { value: '고효율' } });
+      expect(screen.getByTestId('cmdk-seq-card-seq-cmdk-search-top100')).toBeInTheDocument();
+      expect(screen.queryByTestId('cmdk-seq-card-seq-cmdk-search-low')).toBeNull();
+      fireEvent.keyDown(searchInput, { key: 'Enter' });
+      expect(onLoadSequence).toHaveBeenCalledWith('seq-cmdk-search-top100');
+
+      // 2) Typing chain ratio '50:50' also matches the balanced sequence directly
+      fireEvent.change(searchInput, { target: { value: '50:50' } });
+      expect(screen.getByTestId('cmdk-seq-card-seq-cmdk-search-top100')).toBeInTheDocument();
+      expect(
+        screen.getByTestId('cmdk-seq-efficiency-badge-seq-cmdk-search-top100'),
+      ).toHaveTextContent('전환 0회');
+
+      // 3) Clicking '바인더 고효율 목록' relays high-efficiency filter into ClassBinderView
+      fireEvent.click(screen.getByTestId('cmdk-open-binder-flow-filter-btn'));
+      expect(onNavigateTab).toHaveBeenCalledWith('binder');
+      paletteView.unmount();
+
+      const binderView = render(<ClassBinderView view="saved" onOpenLogModal={() => {}} />);
+      expect(
+        screen.getByTestId('binder-saved-flow-filter-high-efficiency'),
+      ).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        screen.getByRole('heading', { name: '시그니처 리포머 원플로우' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: '다중 기구 전면 집중 수업' }),
+      ).toBeNull();
+      binderView.unmount();
+    } finally {
+      consumePendingBinderSavedFlowFilter();
+      usePilatesStore.setState({
+        savedSequences: prevState.savedSequences,
       });
     }
   });

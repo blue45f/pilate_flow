@@ -33,6 +33,7 @@ import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters'
 import { isRestStep } from '../utils/sequenceEngine';
 import {
   computeSessionChainAndTransitionAnalytics,
+  setPendingBinderSavedFlowFilter,
   type SessionChainTransitionAnalytics,
 } from '../utils/sessionChainTransitionAnalytics';
 import { getRoutineTagsForId, useStudioRoutineTags } from '../utils/studioRoutineTags';
@@ -115,6 +116,22 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     return map;
   }, [savedSequences, exercisesById]);
 
+  const sequenceFilterCounts = useMemo(() => {
+    let highEfficiencyCount = 0;
+    let balancedChainCount = 0;
+    for (const seq of savedSequences) {
+      const an = sequenceAnalyticsById.get(seq.id);
+      if (!an) continue;
+      if (an.transitionEfficiencyScore >= 85) highEfficiencyCount += 1;
+      if (an.chainBalanceFocus === 'balanced') balancedChainCount += 1;
+    }
+    return {
+      allCount: savedSequences.length,
+      highEfficiencyCount,
+      balancedChainCount,
+    };
+  }, [savedSequences, sequenceAnalyticsById]);
+
   const activeExerciseIds = useMemo(
     () => new Set(activeSteps.filter((st) => !isRestStep(st)).map((st) => st.exerciseId)),
     [activeSteps],
@@ -151,6 +168,11 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
       .slice(0, 10);
   }, [exercises, unifiedPool, query]);
 
+  const isSequenceEfficiencySearchIntent = useMemo(
+    () => /고효율|전환\s*효율|무전환|85점|85\+|전·후면|체인\s*균형/.test(query.trim()),
+    [query],
+  );
+
   const matchedSequences = useMemo(() => {
     const trimmed = query.trim();
     const queryFiltered = !trimmed
@@ -158,19 +180,39 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
       : savedSequences.filter((seq) => {
           const tags = getRoutineTagsForId(routineTagState, seq.id);
           const analytics = sequenceAnalyticsById.get(seq.id);
+          const apparatusLabelKo =
+            seq.apparatus === 'mixed'
+              ? '복합 기구'
+              : APPARATUS_LABELS[seq.apparatus]?.ko ?? seq.apparatus;
           return matchesDiscoverySearch(
             [
               seq.title,
+              seq.subtitle ?? '',
               seq.apparatus,
+              apparatusLabelKo,
               `Lv ${seq.level}`,
               `${seq.targetMinutes}분`,
+              ...(seq.focusTags ?? []),
               ...tags.flatMap((tag) => [tag, `#${tag}`]),
               ...(analytics
                 ? [
                     analytics.chainBalanceLabelKo,
                     analytics.efficiencyGradeKo,
+                    `${analytics.anteriorRatioPct}:${analytics.posteriorRatioPct}`,
+                    `전·후면 ${analytics.anteriorRatioPct}:${analytics.posteriorRatioPct}`,
+                    `전면 ${analytics.anteriorRatioPct}%`,
+                    `후면 ${analytics.posteriorRatioPct}%`,
                     `전환 효율 ${analytics.transitionEfficiencyScore}점`,
-                    analytics.transitionEfficiencyScore >= 85 ? '고효율 시퀀스 무전환' : '',
+                    `전환 ${analytics.totalTransitionCount}회`,
+                    analytics.totalTransitionCount === 0 ? '무전환 전환 0회' : '',
+                    analytics.transitionEfficiencyScore >= 85
+                      ? '고효율 시퀀스 85점 이상 85+'
+                      : '',
+                    analytics.chainBalanceFocus === 'balanced'
+                      ? '체인 균형 전·후면 균형'
+                      : analytics.chainBalanceFocus === 'anterior-dominant'
+                        ? '전면 우세'
+                        : '후면 우세',
                   ]
                 : []),
             ],
@@ -188,13 +230,20 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
       return analytics.chainBalanceFocus === 'balanced';
     });
 
-    if (seqFilter === 'high-efficiency') {
+    const sortByHighEfficiency =
+      seqFilter === 'high-efficiency' || /고효율|전환\s*효율|무전환|85점|85\+/.test(trimmed);
+    const sortByBalancedChain =
+      seqFilter === 'balanced-chain' || (!sortByHighEfficiency && /전·후면\s*균형|체인\s*균형/.test(trimmed));
+
+    if (sortByHighEfficiency) {
       modeFiltered.sort((a, b) => {
-        const scoreA = sequenceAnalyticsById.get(a.id)?.transitionEfficiencyScore ?? 0;
-        const scoreB = sequenceAnalyticsById.get(b.id)?.transitionEfficiencyScore ?? 0;
-        return scoreB - scoreA;
+        const anA = sequenceAnalyticsById.get(a.id);
+        const anB = sequenceAnalyticsById.get(b.id);
+        const scoreDiff = (anB?.transitionEfficiencyScore ?? 0) - (anA?.transitionEfficiencyScore ?? 0);
+        if (scoreDiff !== 0) return scoreDiff;
+        return Math.abs(50 - (anA?.anteriorRatioPct ?? 50)) - Math.abs(50 - (anB?.anteriorRatioPct ?? 50));
       });
-    } else if (seqFilter === 'balanced-chain') {
+    } else if (sortByBalancedChain) {
       modeFiltered.sort((a, b) => {
         const anA = sequenceAnalyticsById.get(a.id);
         const anB = sequenceAnalyticsById.get(b.id);
@@ -336,27 +385,41 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     onClose();
   };
 
+  const prioritizeSequenceNavigation =
+    seqFilter !== 'all' || (isSequenceEfficiencySearchIntent && matchedSequences.length > 0);
+
   const navigableItems = useMemo(() => {
     const items: Array<{
       key: string;
       runPrimary: () => void;
       runSecondary?: () => void;
     }> = [];
-    for (const ex of matchedExercises) {
-      items.push({
-        key: `ex:${ex.id}`,
-        runPrimary: () => {
-          onClose();
-          onInspectExercise3D(ex);
-        },
-        runSecondary: () => handleQuickAddExercise(ex),
-      });
-    }
-    for (const seq of matchedSequences) {
-      items.push({
-        key: `seq:${seq.id}`,
-        runPrimary: () => handleLoadSequence(seq.id),
-      });
+    const pushSequences = () => {
+      for (const seq of matchedSequences) {
+        items.push({
+          key: `seq:${seq.id}`,
+          runPrimary: () => handleLoadSequence(seq.id),
+        });
+      }
+    };
+    const pushExercises = () => {
+      for (const ex of matchedExercises) {
+        items.push({
+          key: `ex:${ex.id}`,
+          runPrimary: () => {
+            onClose();
+            onInspectExercise3D(ex);
+          },
+          runSecondary: () => handleQuickAddExercise(ex),
+        });
+      }
+    };
+    if (prioritizeSequenceNavigation) {
+      pushSequences();
+      pushExercises();
+    } else {
+      pushExercises();
+      pushSequences();
     }
     for (const tab of filteredTabs) {
       items.push({
@@ -366,7 +429,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     }
     return items;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matchedExercises, matchedSequences, filteredTabs]);
+  }, [matchedExercises, matchedSequences, filteredTabs, prioritizeSequenceNavigation]);
 
   const safeActiveIndex =
     navigableItems.length > 0 ? Math.min(activeIndex, navigableItems.length - 1) : -1;
@@ -527,7 +590,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
           )}
         </section>
 
-        {(matchedSequences.length > 0 || (savedSequences.length > 0 && seqFilter !== 'all')) && (
+        {savedSequences.length > 0 && (
           <section className="pf-cmdk-section" aria-label="저장한 수업 불러오기">
             <div
               className="pf-cmdk-section__head"
@@ -548,9 +611,18 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
               >
                 {(
                   [
-                    { id: 'all' as const, label: '전체' },
-                    { id: 'high-efficiency' as const, label: '고효율 전환 85점+' },
-                    { id: 'balanced-chain' as const, label: '전·후면 균형' },
+                    {
+                      id: 'all' as const,
+                      label: `전체 (${sequenceFilterCounts.allCount})`,
+                    },
+                    {
+                      id: 'high-efficiency' as const,
+                      label: `고효율 전환 85점+ (${sequenceFilterCounts.highEfficiencyCount})`,
+                    },
+                    {
+                      id: 'balanced-chain' as const,
+                      label: `전·후면 균형 (${sequenceFilterCounts.balancedChainCount})`,
+                    },
                   ] as const
                 ).map((opt) => {
                   const active = seqFilter === opt.id;
@@ -581,6 +653,29 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  data-testid="cmdk-open-binder-flow-filter-btn"
+                  onClick={() => {
+                    const targetFilter =
+                      seqFilter === 'balanced-chain' ? 'balanced-chain' : 'high-efficiency';
+                    setPendingBinderSavedFlowFilter(targetFilter);
+                    onNavigateTab('binder');
+                    onClose();
+                  }}
+                  style={{
+                    padding: '3px 9px',
+                    borderRadius: '999px',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: '1px solid rgba(30, 70, 54, 0.24)',
+                    background: '#EEF3ED',
+                    color: '#1E4636',
+                  }}
+                >
+                  {seqFilter === 'balanced-chain' ? '바인더 균형 목록' : '바인더 고효율 목록'}
+                </button>
               </div>
               <small>{matchedSequences.length}개</small>
             </div>
@@ -592,6 +687,10 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                   const seqAnalytics = sequenceAnalyticsById.get(seq.id);
                   const isHighEfficiency =
                     (seqAnalytics?.transitionEfficiencyScore ?? 0) >= 85;
+                  const seqApparatusKo =
+                    seq.apparatus === 'mixed'
+                      ? '복합 기구'
+                      : APPARATUS_LABELS[seq.apparatus]?.ko ?? seq.apparatus;
                   return (
                     <button
                       key={seq.id}
@@ -605,7 +704,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                         <strong>{seq.title}</strong>
                         <small>
-                          {seq.targetMinutes}분 · Lv {seq.level} · 동작{' '}
+                          {seqApparatusKo} · {seq.targetMinutes}분 · Lv {seq.level} · 동작{' '}
                           {seq.steps.filter((st) => !isRestStep(st)).length}개
                           {seqTags.length > 0
                             ? ` · ${seqTags.map((t) => `#${t}`).join(' ')}`
@@ -650,6 +749,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                                 seqAnalytics.transitionEfficiencyScore,
                               )}
                               data-high-efficiency={String(isHighEfficiency)}
+                              data-transition-count={String(seqAnalytics.totalTransitionCount)}
                               style={{
                                 fontSize: '0.72rem',
                                 fontWeight: 600,
@@ -660,7 +760,8 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                               }}
                             >
                               전환 효율 {seqAnalytics.transitionEfficiencyScore}점 ·{' '}
-                              {seqAnalytics.efficiencyGradeKo}
+                              {seqAnalytics.efficiencyGradeKo} (전환{' '}
+                              {seqAnalytics.totalTransitionCount}회)
                             </span>
                           </span>
                         )}
@@ -671,9 +772,43 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                 })}
               </div>
             ) : (
-              <p className="pf-cmdk-empty" data-testid="cmdk-seq-filter-empty">
-                선택한 체인·전환 효율 조건에 맞는 저장 수업이 없습니다.
-              </p>
+              <div
+                className="pf-cmdk-empty"
+                data-testid="cmdk-seq-filter-empty"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                }}
+              >
+                <span>선택한 체인·전환 효율 조건에 맞는 저장 수업이 없습니다.</span>
+                {(seqFilter !== 'all' || Boolean(query.trim())) && (
+                  <button
+                    type="button"
+                    data-testid="cmdk-seq-reset-filter-btn"
+                    onClick={() => {
+                      setSeqFilter('all');
+                      setQuery('');
+                      setActiveIndex(0);
+                      inputRef.current?.focus();
+                    }}
+                    style={{
+                      padding: '3px 9px',
+                      borderRadius: '999px',
+                      border: '1px solid rgba(30, 70, 54, 0.24)',
+                      background: '#FAF8F3',
+                      color: '#1E4636',
+                      fontSize: '0.73rem',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    조건 초기화
+                  </button>
+                )}
+              </div>
             )}
           </section>
         )}

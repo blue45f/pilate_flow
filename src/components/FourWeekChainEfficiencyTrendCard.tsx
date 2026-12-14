@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
-import { Activity, TrendingUp } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Activity, Check, Copy, FileText, TrendingUp } from 'lucide-react';
 import type { ClassGroupProfile, ClassHistoryLog, PilatesExercise } from '../types/pilates';
 import {
   buildFourWeekGroupChainEfficiencyTrend,
+  formatFourWeekChainEfficiencySummaryReportKo,
   type FourWeekGroupChainEfficiencyTrend,
 } from '../utils/sessionChainTransitionAnalytics';
 
@@ -12,12 +13,21 @@ export interface FourWeekChainEfficiencyTrendCardProps {
   readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
   readonly selectedGroup: string;
   readonly onSelectGroup?: (groupId: string) => void;
+  readonly onCopySummaryReport?: (reportText: string, groupLabelKo: string) => void;
   readonly now?: Date;
 }
 
 export const FourWeekChainEfficiencyTrendCard: React.FC<
   FourWeekChainEfficiencyTrendCardProps
-> = ({ logs, classGroups, exercisesById, selectedGroup, onSelectGroup, now }) => {
+> = ({
+  logs,
+  classGroups,
+  exercisesById,
+  selectedGroup,
+  onSelectGroup,
+  onCopySummaryReport,
+  now,
+}) => {
   const groupOptions = useMemo(() => {
     const seen = new Map<string, string>();
     for (const g of classGroups) {
@@ -41,6 +51,55 @@ export const FourWeekChainEfficiencyTrendCard: React.FC<
       }),
     [exercisesById, logs, now, selectedGroup],
   );
+
+  const selectedGroupLabelKo = useMemo(() => {
+    if (!selectedGroup || selectedGroup === 'all') return '전체 그룹 통합';
+    return groupOptions.find((grp) => grp.id === selectedGroup)?.name ?? selectedGroup;
+  }, [groupOptions, selectedGroup]);
+
+  const summaryReportText = useMemo(
+    () =>
+      formatFourWeekChainEfficiencySummaryReportKo({
+        trend,
+        groupLabelKo: selectedGroupLabelKo,
+      }),
+    [selectedGroupLabelKo, trend],
+  );
+
+  const [copiedSnapshot, setCopiedSnapshot] = useState<{
+    readonly reportText: string;
+    readonly statusKo: string;
+  } | null>(null);
+  const [reportPreviewOpen, setReportPreviewOpen] = useState<boolean>(false);
+
+  const copiedReport = copiedSnapshot?.reportText === summaryReportText;
+  const copyStatusMessageKo = copiedReport ? copiedSnapshot.statusKo : null;
+
+  const handleCopyFourWeekReport = useCallback(async () => {
+    let wroteClipboard = false;
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(summaryReportText);
+        wroteClipboard = true;
+      } catch {
+        wroteClipboard = false;
+      }
+    }
+    if (!wroteClipboard) {
+      setReportPreviewOpen(true);
+    }
+    setCopiedSnapshot({
+      reportText: summaryReportText,
+      statusKo: wroteClipboard
+        ? `'${selectedGroupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 클립보드에 복사했습니다.`
+        : `'${selectedGroupLabelKo}' 최근 4주 요약 리포트를 아래 미리보기에 펼쳤습니다. 직접 선택해 복사할 수 있습니다.`,
+    });
+    onCopySummaryReport?.(summaryReportText, selectedGroupLabelKo);
+  }, [onCopySummaryReport, selectedGroupLabelKo, summaryReportText]);
 
   // SVG polyline geometry for 4 weekly transition efficiency points (20..100 score range)
   const chartW = 320;
@@ -137,30 +196,92 @@ export const FourWeekChainEfficiencyTrendCard: React.FC<
           </h3>
         </div>
 
-        <span
-          data-testid="binder-4week-efficiency-delta-badge"
+        <div
           style={{
-            display: 'inline-flex',
+            display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
-            gap: '5px',
-            padding: '4px 10px',
-            borderRadius: '999px',
-            fontSize: '0.8125rem',
-            fontWeight: 600,
-            background:
-              trend.efficiencyDeltaPt !== null && trend.efficiencyDeltaPt < 0
-                ? '#F6EAE4'
-                : '#EEF3ED',
-            color:
-              trend.efficiencyDeltaPt !== null && trend.efficiencyDeltaPt < 0
-                ? '#9C4A32'
-                : '#1E4636',
+            gap: '8px',
           }}
         >
-          <TrendingUp size={13} strokeWidth={1.7} aria-hidden="true" />
-          <span>전환 효율 {deltaBadgeText}</span>
-        </span>
+          <span
+            data-testid="binder-4week-efficiency-delta-badge"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              padding: '4px 10px',
+              borderRadius: '999px',
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              background:
+                trend.efficiencyDeltaPt !== null && trend.efficiencyDeltaPt < 0
+                  ? '#F6EAE4'
+                  : '#EEF3ED',
+              color:
+                trend.efficiencyDeltaPt !== null && trend.efficiencyDeltaPt < 0
+                  ? '#9C4A32'
+                  : '#1E4636',
+            }}
+          >
+            <TrendingUp size={13} strokeWidth={1.7} aria-hidden="true" />
+            <span>전환 효율 {deltaBadgeText}</span>
+          </span>
+
+          <button
+            type="button"
+            data-testid="binder-4week-copy-report-btn"
+            data-copied={copiedReport ? 'true' : 'false'}
+            disabled={trend.totalSessionsInWindow === 0}
+            onClick={() => {
+              void handleCopyFourWeekReport();
+            }}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              minHeight: '34px',
+              padding: '5px 12px',
+              borderRadius: '999px',
+              border: copiedReport
+                ? '1px solid #1E4636'
+                : '1px solid rgba(30, 70, 54, 0.28)',
+              background: copiedReport ? '#1E4636' : '#FFFFFF',
+              color: copiedReport ? '#FFFFFF' : '#1E4636',
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              cursor: trend.totalSessionsInWindow === 0 ? 'not-allowed' : 'pointer',
+              opacity: trend.totalSessionsInWindow === 0 ? 0.55 : 1,
+            }}
+          >
+            {copiedReport ? (
+              <Check size={14} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <Copy size={14} strokeWidth={1.7} aria-hidden="true" />
+            )}
+            <span>{copiedReport ? '4주 요약 리포트 복사됨' : '4주 요약 리포트 복사'}</span>
+          </button>
+        </div>
       </div>
+
+      {copyStatusMessageKo && (
+        <p
+          role="status"
+          aria-live="polite"
+          data-testid="binder-4week-copy-report-status"
+          style={{
+            margin: 0,
+            padding: '7px 11px',
+            borderRadius: '10px',
+            background: '#EEF3ED',
+            color: '#1E4636',
+            fontSize: '0.79rem',
+            fontWeight: 600,
+          }}
+        >
+          {copyStatusMessageKo}
+        </p>
+      )}
 
       {groupOptions.length > 0 && onSelectGroup && (
         <div
@@ -425,6 +546,55 @@ export const FourWeekChainEfficiencyTrendCard: React.FC<
           </svg>
         </div>
       </div>
+
+      {trend.totalSessionsInWindow > 0 && (
+        <details
+          data-testid="binder-4week-report-preview-disclosure"
+          open={reportPreviewOpen}
+          onToggle={(event) => {
+            setReportPreviewOpen((event.currentTarget as HTMLDetailsElement).open);
+          }}
+          style={{
+            background: '#FFFFFF',
+            border: '1px solid rgba(31, 27, 22, 0.09)',
+            borderRadius: '10px',
+            padding: '8px 12px',
+          }}
+        >
+          <summary
+            style={{
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.78125rem',
+              fontWeight: 600,
+              color: '#3F3A32',
+            }}
+          >
+            <FileText size={13} strokeWidth={1.7} aria-hidden="true" />
+            <span>4주 체인·전환 효율 요약 리포트 미리보기</span>
+          </summary>
+          <pre
+            data-testid="binder-4week-report-preview-text"
+            style={{
+              margin: '8px 0 2px',
+              padding: '10px 12px',
+              borderRadius: '8px',
+              background: '#FAF8F3',
+              border: '1px solid rgba(30, 70, 54, 0.14)',
+              fontSize: '0.77rem',
+              lineHeight: 1.55,
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'keep-all',
+              fontFamily: 'inherit',
+              color: '#1F1B16',
+            }}
+          >
+            {summaryReportText}
+          </pre>
+        </details>
+      )}
     </section>
   );
 };

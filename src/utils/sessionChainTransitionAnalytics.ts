@@ -951,3 +951,127 @@ export function evaluateSequenceCarryoverCompensationFit(params: {
     summaryKo,
   };
 }
+
+export function formatFourWeekChainEfficiencySummaryReportKo(params: {
+  readonly trend: FourWeekGroupChainEfficiencyTrend;
+  readonly groupLabelKo?: string;
+}): string {
+  const { trend } = params;
+  const groupName =
+    params.groupLabelKo && params.groupLabelKo.trim()
+      ? params.groupLabelKo.trim()
+      : trend.groupId === 'all'
+        ? '전체 그룹 통합'
+        : trend.groupId;
+  const rangeStart = trend.buckets[0].dateRangeLabelKo.split('~')[0] ?? '';
+  const rangeEnd = trend.buckets[3].dateRangeLabelKo.split('~')[1] ?? '';
+  const periodText = rangeStart && rangeEnd ? `${rangeStart}~${rangeEnd}` : '최근 4주';
+
+  if (
+    trend.totalSessionsInWindow === 0 ||
+    trend.overallAnteriorPct === null ||
+    trend.overallPosteriorPct === null ||
+    trend.overallEfficiencyScore === null
+  ) {
+    return [
+      '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
+      `• 대상 그룹: ${groupName}`,
+      `• 집계 기간: ${periodText} · 완료 수업 0회`,
+      '• 요약: 최근 4주 내 완료된 수업 기록이 없습니다. 수업을 마치면 주간 체인 비율과 기구·스프링 전환 효율 추이가 자동 집계됩니다.',
+    ].join('\n');
+  }
+
+  const chainBalanceStatusKo =
+    trend.overallAnteriorPct >= 62
+      ? '전면 체인 우세'
+      : trend.overallPosteriorPct >= 62
+        ? '후면 체인 우세'
+        : '전·후면 균형 안정';
+
+  const efficiencyDeltaTextKo =
+    trend.efficiencyDeltaPt === null
+      ? '기준 주간 집계'
+      : trend.efficiencyDeltaPt > 0
+        ? `+${trend.efficiencyDeltaPt}점 향상`
+        : trend.efficiencyDeltaPt < 0
+          ? `${trend.efficiencyDeltaPt}점 변화`
+          : '0점 유지';
+
+  const weeklyLines = trend.buckets.map((bucket) => {
+    if (
+      bucket.sessionCount === 0 ||
+      bucket.avgAnteriorPct === null ||
+      bucket.avgPosteriorPct === null ||
+      bucket.avgTransitionEfficiencyScore === null
+    ) {
+      return `  - ${bucket.weekLabelKo} (${bucket.dateRangeLabelKo}): 완료 수업 기록 없음`;
+    }
+    const switchPart =
+      bucket.avgSwitchCount !== null ? ` · 평균 전환 ${bucket.avgSwitchCount}회` : '';
+    return `  - ${bucket.weekLabelKo} (${bucket.dateRangeLabelKo}): ${bucket.sessionCount}회 · 전·후면 ${bucket.avgAnteriorPct}:${bucket.avgPosteriorPct} · 전환 효율 ${bucket.avgTransitionEfficiencyScore}점${switchPart}`;
+  });
+
+  const nextChainFocusGuideKo =
+    trend.overallAnteriorPct >= 62
+      ? '후면 신전(스완·브리지·풀링 스트랩) 및 등·둔근 지지 비중을 보강해 앞·뒤 코어 균형을 맞춰 보세요.'
+      : trend.overallPosteriorPct >= 62
+        ? '전면 심부 코어(헌드레드·데드버그·플랭크) 및 흉곽 호흡 제어 비중을 보강해 앞·뒤 코어 균형을 맞춰 보세요.'
+        : '현재의 고른 전·후면 코어 균형을 유지하면서 단측·양측 협응 변형을 자연스럽게 이어가 보세요.';
+
+  const nextTransitionGuideKo =
+    trend.overallEfficiencyScore < 85
+      ? ' 기구·스프링 전환 횟수를 줄이는 동일 스프링 연속 배치(85점 이상 고효율 흐름)를 함께 권장합니다.'
+      : ' 기구·스프링 전환 흐름도 85점 이상 고효율 구간으로 안정적입니다.';
+
+  return [
+    '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
+    `• 대상 그룹: ${groupName}`,
+    `• 집계 기간: ${periodText} · 총 ${trend.totalSessionsInWindow}회 완료 수업 (${trend.activeWeekCount}주 활성)`,
+    `• 4주 평균 전·후면 체인: 전면 ${trend.overallAnteriorPct}% : 후면 ${trend.overallPosteriorPct}% (${chainBalanceStatusKo})`,
+    `• 4주 평균 기구·스프링 전환 효율: ${trend.overallEfficiencyScore}점 (${efficiencyDeltaTextKo})`,
+    '• 주차별 추이:',
+    ...weeklyLines,
+    `• 다음 주 수업 설계 포인트: ${nextChainFocusGuideKo}${nextTransitionGuideKo}`,
+  ].join('\n');
+}
+
+export type BinderSavedFlowFilterRelay = 'all' | 'high-efficiency' | 'balanced-chain';
+
+const BINDER_FLOW_FILTER_RELAY_KEY = 'pf_binder_saved_flow_filter_relay_v1';
+export const BINDER_FLOW_FILTER_RELAY_EVENT = 'pf:binder-flow-filter-relay';
+let inMemoryBinderFlowFilterRelay: BinderSavedFlowFilterRelay | null = null;
+
+export function setPendingBinderSavedFlowFilter(filter: BinderSavedFlowFilterRelay): void {
+  inMemoryBinderFlowFilterRelay = filter;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage?.setItem(BINDER_FLOW_FILTER_RELAY_KEY, filter);
+    } catch {
+      // ignore storage restrictions
+    }
+    if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent<BinderSavedFlowFilterRelay>(BINDER_FLOW_FILTER_RELAY_EVENT, {
+          detail: filter,
+        }),
+      );
+    }
+  }
+}
+
+export function consumePendingBinderSavedFlowFilter(): BinderSavedFlowFilterRelay | null {
+  let resolved = inMemoryBinderFlowFilterRelay;
+  inMemoryBinderFlowFilterRelay = null;
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.sessionStorage?.getItem(BINDER_FLOW_FILTER_RELAY_KEY);
+      if (raw === 'all' || raw === 'high-efficiency' || raw === 'balanced-chain') {
+        resolved = resolved ?? raw;
+      }
+      window.sessionStorage?.removeItem(BINDER_FLOW_FILTER_RELAY_KEY);
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+  return resolved;
+}
