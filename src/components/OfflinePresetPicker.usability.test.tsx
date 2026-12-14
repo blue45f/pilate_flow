@@ -71,6 +71,7 @@ describe('OfflinePresetPicker usability & apply safety flows', () => {
 
     const emptyFilterRegion = screen.getByTestId('preset-empty-filter-zero');
     expect(emptyFilterRegion).toBeInTheDocument();
+    expect(emptyFilterRegion).toHaveTextContent('실내 기구·작업실 분위기 참고');
     expect(screen.queryByTestId('preset-empty-no-data')).toBeNull();
     expect(screen.getByRole('region', { name: '선택한 프리셋 확인' })).toHaveTextContent(
       firstPreset.title,
@@ -149,6 +150,9 @@ describe('OfflinePresetPicker usability & apply safety flows', () => {
     );
     expect(screen.getByTestId('preset-empty-no-data')).toHaveTextContent(
       '아직 저장한 내 재사용 블록이 없어요',
+    );
+    expect(screen.getByTestId('preset-empty-no-data')).toHaveTextContent(
+      '실내 기구·작업실 분위기 참고',
     );
     expect(screen.queryByTestId('preset-empty-filter-zero')).toBeNull();
     expect(screen.queryByRole('group', { name: '목록 빠른 작업' })).toBeNull();

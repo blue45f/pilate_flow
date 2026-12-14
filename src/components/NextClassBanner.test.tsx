@@ -375,4 +375,71 @@ describe('next class context from actual local schedule', () => {
       expect(after[key]).toBe(before[key]);
     expect(after.exercises.filter(isExerciseAutoEligible)).toHaveLength(0);
   });
+
+  it('keeps Reformer using atelier-reformer-still-life.png and maps Cadillac, Chair, Barrel, and Mat plans to empty-studio reference stills when Reformer is absent', () => {
+    const cases: Array<{ equipmentId: string; expectedSrc: string }> = [
+      { equipmentId: 'reformer', expectedSrc: '/images/atelier-reformer-still-life.png' },
+      { equipmentId: 'cadillac', expectedSrc: '/images/atelier-editorial/cadillac-atelier-hero.webp' },
+      { equipmentId: 'tower', expectedSrc: '/images/atelier-editorial/cadillac-atelier-hero.webp' },
+      { equipmentId: 'chair', expectedSrc: '/images/atelier-editorial/chair-atelier-hero.webp' },
+      { equipmentId: 'barrel', expectedSrc: '/images/atelier-editorial/barrel-atelier-hero.webp' },
+      { equipmentId: 'ladder-barrel', expectedSrc: '/images/atelier-editorial/barrel-atelier-hero.webp' },
+      { equipmentId: 'mat', expectedSrc: '/images/atelier-editorial/mat-props-atelier-hero.webp' },
+    ];
+
+    for (const testCase of cases) {
+      const exercise = {
+        ...original.exercises[0],
+        id: `qa-ref-${testCase.equipmentId}`,
+        requiredEquipment: [testCase.equipmentId],
+        props: [],
+        review: undefined,
+      };
+      const plan: SavedSequence = {
+        id: `qa-plan-${testCase.equipmentId}`,
+        title: `합성 ${testCase.equipmentId} 수업`,
+        subtitle: '',
+        apparatus: 'mat',
+        level: '1.0',
+        focusTags: [],
+        targetMinutes: 50,
+        createdAt: '',
+        updatedAt: '',
+        taughtCount: 0,
+        steps: [
+          {
+            stepId: `step-${testCase.equipmentId}`,
+            order: 1,
+            blockCategory: 'warmup',
+            exerciseId: exercise.id,
+            durationMin: 10,
+            selectedLayer: 'standard',
+          },
+        ],
+      };
+      usePilatesStore.setState({
+        exercises: [exercise],
+        savedSequences: [plan],
+        instructorSchedule: {
+          locations: [
+            {
+              id: 'qa-location',
+              alias: '합성 공간',
+              equipmentIds: [],
+              propIds: [],
+              notes: '',
+            },
+          ],
+          classes: [{ ...scheduledClass(`ref-${testCase.equipmentId}`, '11:00'), linkSavedSequenceId: plan.id }],
+          exceptions: [],
+        },
+      });
+      const { container, unmount } = render(<NextClassBanner />);
+      const figure = container.querySelector('.next-class-reference-image');
+      expect(figure).not.toBeNull();
+      expect(figure?.querySelector('img')).toHaveAttribute('src', testCase.expectedSrc);
+      expect(figure?.querySelector('figcaption')).toHaveTextContent('AI 참고 이미지 · 실제 장소 아님');
+      unmount();
+    }
+  });
 });

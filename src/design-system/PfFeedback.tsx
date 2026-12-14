@@ -56,6 +56,7 @@ export const PfStatusBanner: React.FC<PfStatusBannerProps> = ({
 
 export interface PfEmptyStateProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'title'> {
   icon?: React.ReactNode;
+  media?: React.ReactNode;
   title: React.ReactNode;
   description?: React.ReactNode;
   headingLevel?: 'h2' | 'h3';
@@ -64,6 +65,7 @@ export interface PfEmptyStateProps extends Omit<React.HTMLAttributes<HTMLDivElem
 
 export const PfEmptyState: React.FC<PfEmptyStateProps> = ({
   icon,
+  media,
   title,
   description,
   headingLevel: Heading = 'h2',
@@ -77,6 +79,7 @@ export const PfEmptyState: React.FC<PfEmptyStateProps> = ({
 
   return (
     <div className={classes} {...rest}>
+      {media && <div className="pf-empty-state__media-slot">{media}</div>}
       {icon && (
         <span className="pf-empty-state__icon" aria-hidden="true">
           {icon}

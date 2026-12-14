@@ -58,6 +58,7 @@ it('shows an apparatus-only notice for a modified catalog apparatus without borr
     `${exercise.nameKo} · 전용 도해 없음 · 운다 체어 기구 안내 이미지`,
   );
   expect(within(notice).getByText('기구 안내')).toBeVisible();
+  expect(within(notice).getByText('기구 참고 안내')).toBeVisible();
   expect(
     within(notice).getByText(/기구나 시작 자세가 변경되어 기존 도해를 표시하지 않습니다/),
   ).toBeVisible();

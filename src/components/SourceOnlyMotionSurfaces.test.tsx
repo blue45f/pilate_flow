@@ -56,6 +56,8 @@ describe('live 3D stage and legacy 2D reference surfaces', () => {
       'data-native-motion-available',
       'false',
     );
+    expect(screen.getByText('참고 동작 영상')).toBeVisible();
+    expect(screen.queryByText('MOVEMENT VIDEO')).toBeNull();
     expect(screen.getByRole('link')).toHaveAttribute(
       'href',
       'https://onlinepilatesclasses.com/pilates-exercises/mat-exercises/mat-leg-pull-front/',

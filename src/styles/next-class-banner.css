@@ -140,6 +140,7 @@
   color: #454a45;
   font-size: 13px;
   line-height: 1.4;
+  word-break: keep-all;
 }
 .next-class-banner-empty {
   align-items: center;

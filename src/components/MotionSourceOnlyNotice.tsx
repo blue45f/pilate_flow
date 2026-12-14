@@ -36,7 +36,7 @@ export function MotionSourceOnlyNotice({
         <span><Play size={16} /> 영상으로 동작 확인</span>
       </div>
       <div className="motion-source-reference__copy">
-        <p className="mpp-eyebrow">MOVEMENT VIDEO</p>
+        <p className="mpp-eyebrow">참고 동작 영상</p>
         <h3>{nameKo}</h3>
         <p>{reasonKo}</p>
         {sourceUrl && (

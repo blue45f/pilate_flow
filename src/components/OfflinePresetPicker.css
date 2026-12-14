@@ -315,11 +315,44 @@
 
 .offline-presets-empty {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 160px) minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
   padding: 16px;
   border: 1px solid var(--pf-unslop-hairline, rgba(31, 27, 22, 0.08));
   border-radius: 16px;
   background: var(--pf-unslop-subtle, #faf8f4);
+}
+
+.offline-presets-empty-still {
+  margin: 0;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--pf-unslop-hairline, rgba(31, 27, 22, 0.08));
+  background: var(--pf-unslop-card, #ffffff);
+}
+
+.offline-presets-empty-still img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: center;
+}
+
+.offline-presets-empty-still figcaption {
+  padding: 5px 8px;
+  background: #f3f5ee;
+  color: var(--pf-unslop-text-secondary, #5e554a);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.offline-presets-empty-copy {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
 }
 
 .offline-presets-empty-actions {
@@ -480,6 +513,10 @@
 }
 
 @media (max-width: 520px) {
+  .offline-presets-empty {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .offline-preset-impact {
     grid-template-columns: minmax(0, 1fr);
   }

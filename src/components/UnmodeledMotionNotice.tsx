@@ -29,6 +29,7 @@ export function UnmodeledMotionNotice({
         <span aria-hidden="true">기구 안내</span>
       </div>
       <div className="motion-source-reference__copy">
+        <p className="mpp-eyebrow">기구 참고 안내</p>
         <h3>{exercise.nameKo}</h3>
         <p>기구나 시작 자세가 변경되어 기존 도해를 표시하지 않습니다. 현재 동작에 연결된 자료를 확인해 주세요.</p>
       </div>
