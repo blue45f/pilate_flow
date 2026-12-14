@@ -1,15 +1,28 @@
-import React, { useCallback, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp, Copy, Orbit, Sparkles } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  CalendarCheck2,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Orbit,
+  Sparkles,
+  Wand2,
+} from 'lucide-react';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
-import type {
-  WeeklyGroupRecommendedSequenceCandidate,
-  WeeklyScheduledGroupChainReportEntry,
-  WeeklyScheduledGroupOccurrenceSlot,
+import {
+  filterRemainingWeeklyOccurrenceSlots,
+  type WeeklyGroupRecommendedSequenceCandidate,
+  type WeeklyScheduledGroupChainReportEntry,
+  type WeeklyScheduledGroupOccurrenceSlot,
 } from '../utils/sessionChainTransitionAnalytics';
 
 export interface ScheduleWeeklyGroupDetailPanelProps {
   readonly entries: readonly WeeklyScheduledGroupChainReportEntry[];
   readonly weekRangeLabelKo: string;
+  readonly referenceToday?: string;
+  readonly referenceTodayMinute?: number;
   readonly selectedGroupKey?: string | null;
   readonly recommendationsByGroupKey?: ReadonlyMap<
     string,
@@ -26,6 +39,11 @@ export interface ScheduleWeeklyGroupDetailPanelProps {
     readonly slot: WeeklyScheduledGroupOccurrenceSlot;
     readonly entry: WeeklyScheduledGroupChainReportEntry;
   }) => void;
+  readonly onAssignRecommendedToRemainingSlots?: (params: {
+    readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
+    readonly remainingSlots: readonly WeeklyScheduledGroupOccurrenceSlot[];
+    readonly entry: WeeklyScheduledGroupChainReportEntry;
+  }) => { readonly assignedCount: number; readonly statusKo: string } | void;
   readonly onOpenRecommendedInWorkbench?: (params: {
     readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
     readonly entry: WeeklyScheduledGroupChainReportEntry;
@@ -34,20 +52,28 @@ export interface ScheduleWeeklyGroupDetailPanelProps {
     readonly candidate: WeeklyGroupRecommendedSequenceCandidate;
     readonly entry: WeeklyScheduledGroupChainReportEntry;
   }) => void;
+  readonly onGenerateCompensatingFiftyMinDraft?: (params: {
+    readonly entry: WeeklyScheduledGroupChainReportEntry;
+    readonly compensationTarget: 'posterior' | 'anterior';
+  }) => void;
   readonly onPrefetchSequenceSteps?: (sequenceId: string) => void;
 }
 
 export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailPanelProps> = ({
   entries,
   weekRangeLabelKo,
+  referenceToday,
+  referenceTodayMinute = 0,
   selectedGroupKey,
   recommendationsByGroupKey,
   onSelectGroupKey,
   onJumpToOccurrence,
   onCopySummaryReport,
   onAssignRecommendedToSlot,
+  onAssignRecommendedToRemainingSlots,
   onOpenRecommendedInWorkbench,
   onRehearseRecommended3D,
+  onGenerateCompensatingFiftyMinDraft,
   onPrefetchSequenceSteps,
 }) => {
   const [internalGroupKey, setInternalGroupKey] = useState<string | null>(null);
@@ -55,6 +81,11 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
   const [reportPreviewOpen, setReportPreviewOpen] = useState<boolean>(false);
   const [copiedSnapshot, setCopiedSnapshot] = useState<{
     readonly reportText: string;
+    readonly statusKo: string;
+  } | null>(null);
+  const [batchAssignFeedback, setBatchAssignFeedback] = useState<{
+    readonly groupKey: string;
+    readonly sequenceId: string;
     readonly statusKo: string;
   } | null>(null);
 
@@ -67,6 +98,18 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
   const copiedReport =
     Boolean(summaryReportText) && copiedSnapshot?.reportText === summaryReportText;
   const copyStatusMessageKo = copiedReport ? copiedSnapshot?.statusKo ?? null : null;
+
+  const remainingSlots = useMemo(
+    () =>
+      activeEntry
+        ? filterRemainingWeeklyOccurrenceSlots(
+            activeEntry.occurrences,
+            referenceToday,
+            referenceTodayMinute,
+          )
+        : [],
+    [activeEntry, referenceToday, referenceTodayMinute],
+  );
 
   const handleSelectGroup = useCallback(
     (nextKey: string) => {
@@ -123,6 +166,9 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
           ? 'anterior-needed'
           : 'balanced';
 
+  const compensationTarget: 'posterior' | 'anterior' =
+    chainFocusState === 'anterior-needed' ? 'anterior' : 'posterior';
+
   const chainStatusLabelKo = !hasHistory
     ? '최근 4주 완료 기록 대기'
     : chainFocusState === 'posterior-needed'
@@ -142,7 +188,11 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
 
   const activeRecommendations =
     recommendationsByGroupKey?.get(activeEntry.groupKey) ?? [];
-  const primarySlot = activeEntry.occurrences[0] ?? null;
+  const primarySlot = remainingSlots[0] ?? activeEntry.occurrences[0] ?? null;
+  const activeBatchFeedbackKo =
+    batchAssignFeedback?.groupKey === activeEntry.groupKey
+      ? batchAssignFeedback.statusKo
+      : null;
 
   return (
     <section
@@ -534,9 +584,7 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
           {chainFocusState !== 'balanced' && (
             <div
               data-testid="schedule-weekly-group-recommendations"
-              data-compensation-target={
-                chainFocusState === 'posterior-needed' ? 'posterior' : 'anterior'
-              }
+              data-compensation-target={compensationTarget}
               style={{
                 background: '#FAF8F3',
                 border: '1px solid rgba(156, 74, 50, 0.22)',
@@ -575,9 +623,31 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                   </span>
                 </span>
                 <span style={{ fontSize: '0.75rem', color: '#5E665F', fontWeight: 500 }}>
-                  보완 적합도 + 전환 효율 합산 정렬
+                  이번 주 남은 예정 {remainingSlots.length}회 · 보완 적합도 정렬
                 </span>
               </div>
+
+              {activeBatchFeedbackKo && (
+                <p
+                  role="status"
+                  aria-live="polite"
+                  data-testid="schedule-weekly-group-batch-assign-status"
+                  style={{
+                    margin: 0,
+                    padding: '6px 10px',
+                    borderRadius: '7px',
+                    background: '#EEF3ED',
+                    border: '1px solid rgba(30, 70, 54, 0.22)',
+                    color: '#1E4636',
+                    fontSize: '0.76rem',
+                    fontWeight: 600,
+                    lineHeight: 1.42,
+                    wordBreak: 'keep-all',
+                  }}
+                >
+                  {activeBatchFeedbackKo}
+                </p>
+              )}
 
               {activeRecommendations.length > 0 ? (
                 <div
@@ -594,6 +664,9 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                         : APPARATUS_LABELS[rec.apparatus]?.ko ?? rec.apparatus;
                     const triggerPrefetch = () =>
                       onPrefetchSequenceSteps?.(rec.sequenceId);
+                    const isBatchAssigned =
+                      batchAssignFeedback?.groupKey === activeEntry.groupKey &&
+                      batchAssignFeedback.sequenceId === rec.sequenceId;
                     return (
                       <div
                         key={rec.sequenceId}
@@ -692,11 +765,61 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                             gap: '5px',
                           }}
                         >
+                          {remainingSlots.length > 0 &&
+                            onAssignRecommendedToRemainingSlots && (
+                              <button
+                                type="button"
+                                data-testid={`schedule-weekly-group-rec-assign-all-remaining-${rec.sequenceId}`}
+                                data-remaining-count={String(remainingSlots.length)}
+                                aria-label={`${rec.title} 시퀀스를 ${activeGroupLabelKo} 이번 주 남은 예정 ${remainingSlots.length}회 전체에 일괄 배정`}
+                                onClick={() => {
+                                  const res = onAssignRecommendedToRemainingSlots({
+                                    candidate: rec,
+                                    remainingSlots,
+                                    entry: activeEntry,
+                                  });
+                                  if (res && res.statusKo) {
+                                    setBatchAssignFeedback({
+                                      groupKey: activeEntry.groupKey,
+                                      sequenceId: rec.sequenceId,
+                                      statusKo: res.statusKo,
+                                    });
+                                  }
+                                }}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 600,
+                                  padding: '5px 9px',
+                                  borderRadius: '7px',
+                                  border: '1px solid rgba(30, 70, 54, 0.36)',
+                                  background: '#1E4636',
+                                  color: '#FAF8F3',
+                                  cursor: 'pointer',
+                                  wordBreak: 'keep-all',
+                                  fontVariantNumeric: 'tabular-nums',
+                                }}
+                              >
+                                {isBatchAssigned ? (
+                                  <Check size={13} aria-hidden="true" />
+                                ) : (
+                                  <CalendarCheck2 size={13} aria-hidden="true" />
+                                )}
+                                <span>
+                                  {isBatchAssigned
+                                    ? `남은 ${remainingSlots.length}회 일괄 배정됨`
+                                    : `이번 주 남은 ${remainingSlots.length}회 일괄 배정`}
+                                </span>
+                              </button>
+                            )}
+
                           {primarySlot && onAssignRecommendedToSlot && (
                             <button
                               type="button"
                               data-testid={`schedule-weekly-group-rec-assign-${rec.sequenceId}`}
-                              aria-label={`${rec.title} 시퀀스를 ${activeGroupLabelKo} 이번 주 첫 회차에 연결`}
+                              aria-label={`${rec.title} 시퀀스를 ${activeGroupLabelKo} 다음 예정 회차에 연결`}
                               onClick={() =>
                                 onAssignRecommendedToSlot({
                                   candidate: rec,
@@ -712,9 +835,9 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                                 fontWeight: 600,
                                 padding: '5px 9px',
                                 borderRadius: '7px',
-                                border: '1px solid rgba(30, 70, 54, 0.34)',
-                                background: '#1E4636',
-                                color: '#FAF8F3',
+                                border: '1px solid rgba(30, 70, 54, 0.24)',
+                                background: '#EEF3ED',
+                                color: '#1E4636',
                                 cursor: 'pointer',
                                 wordBreak: 'keep-all',
                               }}
@@ -795,19 +918,120 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
                       </div>
                     );
                   })}
+
+                  {onGenerateCompensatingFiftyMinDraft && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'flex-end',
+                        paddingTop: '2px',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        data-testid="schedule-weekly-group-generate-compensating-draft-btn"
+                        aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
+                        onClick={() =>
+                          onGenerateCompensatingFiftyMinDraft({
+                            entry: activeEntry,
+                            compensationTarget,
+                          })
+                        }
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          padding: '5px 10px',
+                          borderRadius: '7px',
+                          border: '1px solid rgba(30, 70, 54, 0.22)',
+                          background: '#FFFFFF',
+                          color: '#1E4636',
+                          cursor: 'pointer',
+                          wordBreak: 'keep-all',
+                        }}
+                      >
+                        <Wand2 size={13} aria-hidden="true" />
+                        <span>
+                          새 50분{' '}
+                          {compensationTarget === 'posterior'
+                            ? '후면 보완'
+                            : '전면 코어 보완'}{' '}
+                          초안 자동 생성 → 워크벤치
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               ) : (
-                <p
+                <div
                   data-testid="schedule-weekly-group-rec-empty"
                   style={{
-                    margin: 0,
-                    fontSize: '0.76rem',
-                    color: '#5E665F',
-                    wordBreak: 'keep-all',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px 12px',
+                    background: '#FFFFFF',
+                    border: '1px solid rgba(156, 74, 50, 0.18)',
+                    borderRadius: '9px',
+                    padding: '9px 11px',
                   }}
                 >
-                  보관함에 저장된 보완 시퀀스가 아직 없습니다. 워크벤치나 4주 커리큘럼에서 보완 시퀀스를 저장하면 적합도 순으로 자동 추천됩니다.
-                </p>
+                  <p
+                    style={{
+                      margin: 0,
+                      fontSize: '0.76rem',
+                      color: '#4B554E',
+                      lineHeight: 1.45,
+                      flex: '1 1 240px',
+                      wordBreak: 'keep-all',
+                    }}
+                  >
+                    보관함에 이 반의 부족 체인(
+                    {compensationTarget === 'posterior'
+                      ? '후면 신전·둔근'
+                      : '전면 심부 코어'}
+                    )을 보완할 적합한 저장 시퀀스가 없습니다. 부족 체인 비중과 동일 스프링 흐름을 맞춘 50분 초안을 바로 생성해 워크벤치에서 확인해 보세요.
+                  </p>
+                  {onGenerateCompensatingFiftyMinDraft && (
+                    <button
+                      type="button"
+                      data-testid="schedule-weekly-group-generate-compensating-draft-btn"
+                      aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
+                      onClick={() =>
+                        onGenerateCompensatingFiftyMinDraft({
+                          entry: activeEntry,
+                          compensationTarget,
+                        })
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        fontSize: '0.77rem',
+                        fontWeight: 600,
+                        padding: '7px 12px',
+                        borderRadius: '8px',
+                        border: '1px solid rgba(30, 70, 54, 0.36)',
+                        background: '#1E4636',
+                        color: '#FAF8F3',
+                        cursor: 'pointer',
+                        wordBreak: 'keep-all',
+                      }}
+                    >
+                      <Wand2 size={14} aria-hidden="true" />
+                      <span>
+                        50분{' '}
+                        {compensationTarget === 'posterior'
+                          ? '후면 신전·둔근 보완'
+                          : '전면 심부 코어 보완'}{' '}
+                        초안 자동 생성 → 워크벤치
+                      </span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

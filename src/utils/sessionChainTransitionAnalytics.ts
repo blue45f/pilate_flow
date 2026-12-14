@@ -1426,6 +1426,28 @@ export function recommendSavedSequencesForFourWeekGroupTrend(params: {
   });
 
   const nonCaution = scored.filter((item) => item.candidate.fit.fitGrade !== 'caution');
-  const chosen = nonCaution.length > 0 ? nonCaution : scored;
-  return chosen.slice(0, maxResults).map((item) => item.candidate);
+  return nonCaution.slice(0, maxResults).map((item) => item.candidate);
+}
+
+function parseClockMinutesSafe(hhmm: string): number {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
+  if (!m) return 0;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function filterRemainingWeeklyOccurrenceSlots(
+  occurrences: readonly WeeklyScheduledGroupOccurrenceSlot[],
+  referenceToday?: string,
+  referenceTodayMinute = 0,
+): WeeklyScheduledGroupOccurrenceSlot[] {
+  if (!referenceToday || !/^\d{4}-\d{2}-\d{2}$/.test(referenceToday.trim())) {
+    return [...occurrences];
+  }
+  const todayTrim = referenceToday.trim();
+  const minThreshold = Number.isFinite(referenceTodayMinute) ? referenceTodayMinute : 0;
+  return occurrences.filter((slot) => {
+    if (slot.date > todayTrim) return true;
+    if (slot.date < todayTrim) return false;
+    return parseClockMinutesSafe(slot.endTime) > minThreshold;
+  });
 }

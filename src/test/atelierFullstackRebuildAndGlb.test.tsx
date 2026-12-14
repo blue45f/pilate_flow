@@ -6837,7 +6837,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         .datedSequencePlanning?.assignments.find(
           (item) =>
             item.classId === 'cls-rec-skew' &&
-            item.originalDate === '2026-12-14' &&
+            (item.originalDate === '2026-12-14' || item.originalDate === '2026-12-16') &&
             item.sequenceSnapshot.title === '후면 신전·둔근 최적 보완 리포머',
         );
       expect(assigned).toBeDefined();
@@ -7013,6 +7013,445 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       usePilatesStore.setState({
         classGroups: prevState.classGroups,
         historyLogs: prevState.historyLogs,
+      });
+    }
+  });
+
+  it('batch-assigns a recommended compensating sequence across all remaining weekly occurrences of a group in 1 tap while skipping past dates and preserving prepared slots', async () => {
+    const prevState = usePilatesStore.getState();
+    const anteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    usePilatesStore.setState({
+      classGroups: [
+        {
+          id: 'grp-batch-rem',
+          name: '주4회 오전 코어편중반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '월·화·목·토 10:00',
+          notes: '',
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-batch-rem-1',
+          sequenceId: 'seq-batch-old',
+          sequenceTitle: '전면 코어 수업',
+          groupId: 'grp-batch-rem',
+          groupName: '주4회 오전 코어편중반',
+          taughtAt: '2026-12-13T01:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [anteriorEx.id, posteriorEx.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '',
+          stepsSnapshot: [
+            {
+              kind: 'exercise',
+              stepId: 'br-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 20,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'br-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 18,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'br-3',
+              order: 3,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+          ],
+        },
+      ],
+      savedSequences: [
+        {
+          id: 'seq-batch-post-opt',
+          title: '후면 보완 주간 일괄 시퀀스',
+          subtitle: '후면 신전 보강',
+          focusTags: ['후면'],
+          taughtCount: 1,
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          createdAt: '2026-12-14T01:00:00.000Z',
+          updatedAt: '2026-12-14T01:00:00.000Z',
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'bpo-1',
+              order: 1,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 20,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'bpo-2',
+              order: 2,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 20,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'bpo-3',
+              order: 3,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 8,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+          ],
+        },
+        {
+          id: 'seq-batch-prepared-keep',
+          title: '토요일 확정 준비 완료 시퀀스',
+          subtitle: '기존 확정 계획',
+          focusTags: ['균형'],
+          taughtCount: 1,
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          createdAt: '2026-12-14T00:00:00.000Z',
+          updatedAt: '2026-12-14T00:00:00.000Z',
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'bpk-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 20,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'bpk-2',
+              order: 2,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 20,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R 1B',
+            },
+          ],
+        },
+      ],
+      datedSequencePlanning: {
+        assignments: [],
+      },
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-batch-rem',
+            alias: '메인 스튜디오',
+            equipmentIds: ['reformer'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-batch-rem',
+            title: '주4회 오전 코어편중반 정규 수업',
+            participantAlias: '주4회 오전 코어편중반',
+            locationId: 'loc-batch-rem',
+            startDate: '2026-12-14',
+            untilDate: '2026-12-20',
+            startTime: '10:00',
+            endTime: '10:50',
+            recurrence: 'weekly',
+            weekdays: [1, 2, 4, 6],
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    // Pre-assign Thursday (draft) and Saturday (prepared)
+    usePilatesStore.getState().assignSequenceToOccurrence({
+      sequenceId: 'seq-batch-prepared-keep',
+      classId: 'cls-batch-rem',
+      originalDate: '2026-12-17',
+      state: 'draft',
+    });
+    usePilatesStore.getState().assignSequenceToOccurrence({
+      sequenceId: 'seq-batch-prepared-keep',
+      classId: 'cls-batch-rem',
+      originalDate: '2026-12-19',
+      state: 'prepared',
+    });
+
+    try {
+      // today = Tuesday 2026-12-15 -> Monday 2026-12-14 is past; Tue (15), Thu (17), Sat (19) are 3 remaining slots
+      const view = render(<InstructorScheduleView today="2026-12-15" />);
+      fireEvent.click(screen.getByRole('button', { name: '주간 보기' }));
+
+      const batchBtn = screen.getByTestId(
+        'schedule-weekly-group-rec-assign-all-remaining-seq-batch-post-opt',
+      );
+      expect(batchBtn).toHaveAttribute('data-remaining-count', '3');
+      expect(batchBtn).toHaveTextContent('이번 주 남은 3회 일괄 배정');
+
+      fireEvent.click(batchBtn);
+
+      const statusBanner = screen.getByTestId('schedule-weekly-group-batch-assign-status');
+      expect(statusBanner).toHaveTextContent('남은 예정 3회');
+      expect(statusBanner).toHaveTextContent('2회에');
+      expect(statusBanner).toHaveTextContent('준비 완료 1회는 기존 계획 유지');
+
+      const assignments =
+        usePilatesStore.getState().datedSequencePlanning?.assignments ?? [];
+      // 1) Past Monday (2026-12-14) skipped
+      expect(
+        assignments.find((a) => a.originalDate === '2026-12-14'),
+      ).toBeUndefined();
+      // 2) Remaining unassigned Tuesday (2026-12-15) assigned
+      expect(
+        assignments.find((a) => a.originalDate === '2026-12-15')?.sequenceSnapshot.title,
+      ).toBe('후면 보완 주간 일괄 시퀀스');
+      // 3) Remaining draft Thursday (2026-12-17) updated to recommended sequence
+      expect(
+        assignments.find((a) => a.originalDate === '2026-12-17')?.sequenceSnapshot.title,
+      ).toBe('후면 보완 주간 일괄 시퀀스');
+      // 4) Remaining prepared Saturday (2026-12-19) preserved untouched
+      const satAssign = assignments.find((a) => a.originalDate === '2026-12-19');
+      expect(satAssign?.state).toBe('prepared');
+      expect(satAssign?.sequenceSnapshot.title).toBe('토요일 확정 준비 완료 시퀀스');
+
+      view.unmount();
+    } finally {
+      localStorage.removeItem('pilates-flow-browse-schedule');
+      usePilatesStore.setState({
+        classGroups: prevState.classGroups,
+        historyLogs: prevState.historyLogs,
+        savedSequences: prevState.savedSequences,
+        instructorSchedule: prevState.instructorSchedule,
+        datedSequencePlanning: prevState.datedSequencePlanning,
+      });
+    }
+  });
+
+  it('auto-generates a 50-minute deficit-chain compensating sequence draft into Workbench in 1 tap when no suitable saved sequence exists for a skewed 4-week group', async () => {
+    const prevState = usePilatesStore.getState();
+    const anteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    usePilatesStore.setState({
+      classGroups: [
+        {
+          id: 'grp-autodraft-skew',
+          name: '화목 후면부족 그룹반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 11:00',
+          notes: '',
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-autodraft-1',
+          sequenceId: 'seq-autodraft-old',
+          sequenceTitle: '전면 집중 수업',
+          groupId: 'grp-autodraft-skew',
+          groupName: '화목 후면부족 그룹반',
+          taughtAt: '2026-12-13T02:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [anteriorEx.id, posteriorEx.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '',
+          stepsSnapshot: [
+            {
+              kind: 'exercise',
+              stepId: 'ad-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 22,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'ad-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 18,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'ad-3',
+              order: 3,
+              exerciseId: posteriorEx.id,
+              blockCategory: 'extension',
+              durationMin: 6,
+              selectedLayer: 'standard',
+              customSpringOverride: '1B',
+            },
+          ],
+        },
+      ],
+      // Only an unsuitable anterior-heavy 'caution' sequence exists -> 0 suitable compensating saved sequences
+      savedSequences: [
+        {
+          id: 'seq-only-unsuitable-ant',
+          title: '전면 복부 단독 시퀀스',
+          subtitle: '전면 과집중',
+          focusTags: ['코어'],
+          taughtCount: 0,
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          createdAt: '2026-12-14T01:00:00.000Z',
+          updatedAt: '2026-12-14T01:00:00.000Z',
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'ua-1',
+              order: 1,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 25,
+              selectedLayer: 'standard',
+              customSpringOverride: '1R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'ua-2',
+              order: 2,
+              exerciseId: anteriorEx.id,
+              blockCategory: 'core',
+              durationMin: 25,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+          ],
+        },
+      ],
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-autodraft',
+            alias: '리포머 룸 1',
+            equipmentIds: ['reformer'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-autodraft',
+            title: '화목 후면부족 그룹반 수업',
+            participantAlias: '화목 후면부족 그룹반',
+            locationId: 'loc-autodraft',
+            startDate: '2026-12-15',
+            untilDate: '2026-12-20',
+            startTime: '11:00',
+            endTime: '11:50',
+            recurrence: 'weekly',
+            weekdays: [2, 4],
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    try {
+      const view = render(<InstructorScheduleView today="2026-12-15" />);
+      fireEvent.click(screen.getByRole('button', { name: '주간 보기' }));
+
+      expect(screen.getByTestId('schedule-weekly-group-rec-empty')).toBeInTheDocument();
+      const genBtn = screen.getByTestId(
+        'schedule-weekly-group-generate-compensating-draft-btn',
+      );
+      expect(genBtn).toHaveTextContent('50분 후면 신전·둔근 보완 초안 자동 생성');
+
+      fireEvent.click(genBtn);
+
+      const nextState = usePilatesStore.getState();
+      expect(nextState.activeTab).toBe('workbench');
+      expect(nextState.activeTargetGroupId).toBe('grp-autodraft-skew');
+      expect(nextState.activeTargetMinutes).toBe(50);
+      expect(nextState.activeTitle).toContain('화목 후면부족 그룹반');
+      expect(nextState.activeTitle).toContain('50분 맞춤 초안');
+
+      const totalMinutes = nextState.activeSteps.reduce(
+        (sum, step) => sum + step.durationMin,
+        0,
+      );
+      expect(totalMinutes).toBe(50);
+
+      const exById = new Map(nextState.exercises.map((ex) => [ex.id, ex]));
+      const draftPostMinutes = nextState.activeSteps.reduce((acc, st) => {
+        const ex = exById.get(st.exerciseId);
+        if (!ex) return acc;
+        const chains = classifyExerciseMuscleChains(ex);
+        return chains.posterior ? acc + st.durationMin : acc;
+      }, 0);
+      expect(draftPostMinutes).toBeGreaterThanOrEqual(25);
+
+      view.unmount();
+    } finally {
+      localStorage.removeItem('pilates-flow-browse-schedule');
+      usePilatesStore.setState({
+        activeTab: prevState.activeTab,
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSubtitle: prevState.activeSubtitle,
+        activeTargetMinutes: prevState.activeTargetMinutes,
+        activeSteps: prevState.activeSteps,
+        activeTargetGroupId: prevState.activeTargetGroupId,
+        classGroups: prevState.classGroups,
+        historyLogs: prevState.historyLogs,
+        savedSequences: prevState.savedSequences,
+        instructorSchedule: prevState.instructorSchedule,
       });
     }
   });

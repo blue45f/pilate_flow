@@ -45,9 +45,18 @@ import {
 } from '../utils/instructorSchedule';
 import { LightDismissDialog } from './LightDismissDialog';
 import { DatedSequencePlanningDialog } from './DatedSequencePlanningDialog';
-import { getDatedPlanWarnings } from '../utils/datedSequencePlanning';
+import {
+  getDatedPlanSourceFingerprint,
+  getDatedPlanWarnings,
+} from '../utils/datedSequencePlanning';
 import type { DatedSequencePlanAssignment } from '../types/datedSequencePlanning';
-import type { PilatesExercise, SavedSequence, SequenceStep } from '../types/pilates';
+import type {
+  ApparatusType,
+  PilatesExercise,
+  SavedSequence,
+  SequenceStep,
+} from '../types/pilates';
+import { buildCompensatingFiftyMinuteDraftForGroupTrend } from '../utils/fourWeekProgressionEngine';
 import { isExerciseAuthoringEligible } from '../utils/exerciseAuthoring';
 import { isRestStep } from '../utils/sequenceEngine';
 import { buildSequenceSimulation } from '../utils/sequenceSimulation';
@@ -328,6 +337,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     loadSequenceIntoWorkbench,
     loadHistoryIntoWorkbench,
     startBlankSequence,
+    applyPresetDraft,
     setActiveTargetGroupId,
     setActiveTab,
     generationError,
@@ -1592,6 +1602,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           <ScheduleWeeklyGroupDetailPanel
             entries={weeklyGroupReportEntries}
             weekRangeLabelKo={`${formatScheduleDate(stripStart)} – ${formatScheduleDate(stripEnd)}`}
+            referenceToday={today}
+            referenceTodayMinute={todayMinute}
             selectedGroupKey={selectedWeeklyGroupKey}
             recommendationsByGroupKey={weeklyGroupRecommendationsByKey}
             onSelectGroupKey={setSelectedWeeklyGroupKey}
@@ -1620,6 +1632,148 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               if (result.success) {
                 setHighlightedRowId(slot.id);
               }
+            }}
+            onAssignRecommendedToRemainingSlots={({
+              candidate,
+              remainingSlots,
+              entry,
+            }) => {
+              const targetSequence = savedSequences.find(
+                (seq) => seq.id === candidate.sequenceId,
+              );
+              const targetFingerprint = targetSequence
+                ? getDatedPlanSourceFingerprint(targetSequence)
+                : '';
+              let assignedCount = 0;
+              let preservedPreparedCount = 0;
+              let keptSameCount = 0;
+              for (const slot of remainingSlots) {
+                const currentAssignments =
+                  usePilatesStore.getState().datedSequencePlanning?.assignments ?? [];
+                const existing = currentAssignments.find(
+                  (item) =>
+                    item.classId === slot.classId &&
+                    item.originalDate === slot.originalDate,
+                );
+                if (!existing) {
+                  const res = assignSequenceToOccurrence({
+                    sequenceId: candidate.sequenceId,
+                    classId: slot.classId,
+                    originalDate: slot.originalDate,
+                    state: 'draft',
+                  });
+                  if (res.success) assignedCount += 1;
+                } else if (existing.state === 'prepared') {
+                  preservedPreparedCount += 1;
+                } else if (existing.sequenceSnapshot.id === candidate.sequenceId) {
+                  keptSameCount += 1;
+                } else if (targetFingerprint) {
+                  const res = replaceDatedSequencePlanSnapshot({
+                    assignmentId: existing.id,
+                    sequenceId: candidate.sequenceId,
+                    expectedUpdatedAt: existing.updatedAt,
+                    expectedOccurrenceSnapshot: existing.occurrenceSnapshot,
+                    expectedSourceFingerprint: targetFingerprint,
+                  });
+                  if (res.success) assignedCount += 1;
+                }
+              }
+              const slotDesc = remainingSlots
+                .slice(0, 4)
+                .map((s) => `${s.weekdayLabelKo ? `${s.weekdayLabelKo} ` : ''}${s.startTime}`)
+                .join(' · ');
+              const preservedNote =
+                preservedPreparedCount > 0
+                  ? ` (준비 완료 ${preservedPreparedCount}회는 기존 계획 유지)`
+                  : keptSameCount > 0 && assignedCount === 0
+                    ? ` (이미 동일 시퀀스가 연결되어 있습니다)`
+                    : '';
+              const statusKo = `'${entry.groupLabelKo}' 이번 주 남은 예정 ${remainingSlots.length}회(${slotDesc}) 중 ${assignedCount}회에 '${candidate.title}' 시퀀스를 일괄 배정했습니다.${preservedNote}`;
+              setMessage(statusKo);
+              if (remainingSlots[0]) {
+                setHighlightedRowId(remainingSlots[0].id);
+              }
+              return { assignedCount, statusKo };
+            }}
+            onGenerateCompensatingFiftyMinDraft={({
+              entry,
+              compensationTarget,
+            }) => {
+              const firstSlot = entry.occurrences[0];
+              const matchedClass = firstSlot
+                ? data.classes.find((cls) => cls.id === firstSlot.classId)
+                : undefined;
+              const matchedLoc = matchedClass
+                ? data.locations.find((loc) => loc.id === matchedClass.locationId)
+                : undefined;
+              const locEquips = matchedLoc?.equipmentIds ?? [];
+              const apparatusCandidates: readonly ApparatusType[] = [
+                'reformer',
+                'cadillac',
+                'chair',
+                'barrel',
+                'mat',
+              ];
+              const preferredApparatus: ApparatusType =
+                apparatusCandidates.find((app) => locEquips.includes(app)) ??
+                'reformer';
+              const matchedGroup = entry.matchedGroupId
+                ? classGroups.find((g) => g.id === entry.matchedGroupId)
+                : undefined;
+              const generated = buildCompensatingFiftyMinuteDraftForGroupTrend({
+                exercises,
+                groupLabelKo: entry.groupLabelKo,
+                trend: {
+                  ...entry.trend,
+                  overallAnteriorPct:
+                    entry.trend.overallAnteriorPct ??
+                    (compensationTarget === 'posterior' ? 75 : 25),
+                  overallPosteriorPct:
+                    entry.trend.overallPosteriorPct ??
+                    (compensationTarget === 'posterior' ? 25 : 75),
+                },
+                preferredApparatus,
+                baseLevel: matchedGroup?.defaultLevel ?? '1.5',
+                targetMinutes: 50,
+              });
+              if (!generated) {
+                setMessage('보완 시퀀스 초안을 생성할 동작 데이터를 확인해 주세요.');
+                return;
+              }
+              const expected = usePilatesStore.getState();
+              const applied = applyPresetDraft(
+                {
+                  steps: generated.steps,
+                  title: generated.title,
+                  subtitle: generated.subtitle,
+                  targetMinutes: generated.targetMinutes,
+                },
+                'replace',
+                expected,
+              );
+              if (!applied.success) {
+                setMessage(applied.message);
+                return;
+              }
+              if (matchedGroup) {
+                setActiveTargetGroupId(matchedGroup.id);
+              }
+              setActiveTab('workbench');
+              setMessage(generated.summaryKo);
+              publishScheduleCarryoverWorkbenchRelay({
+                relayId: `4w-autodraft-${entry.groupKey}-${Date.now()}`,
+                classId: firstSlot?.classId ?? entry.groupKey,
+                classTitle: firstSlot?.title ?? entry.groupLabelKo,
+                scheduledDate: firstSlot?.date ?? selectedDate,
+                matchedGroupId: entry.matchedGroupId ?? entry.groupKey,
+                matchedGroupName: entry.groupLabelKo,
+                priorAnteriorPct: entry.trend.overallAnteriorPct ?? 75,
+                priorPosteriorPct: entry.trend.overallPosteriorPct ?? 25,
+                priorEfficiencyScore: entry.trend.overallEfficiencyScore ?? 85,
+                todayFocusChain: generated.compensationTarget,
+                badgeLabelKo: `4주 평균 전·후면 ${entry.trend.overallAnteriorPct ?? 75}:${entry.trend.overallPosteriorPct ?? 25}`,
+                loadedSequenceTitleKo: generated.title,
+              });
             }}
             onOpenRecommendedInWorkbench={({ candidate, entry }) => {
               loadSequenceIntoWorkbench(candidate.sequenceId);

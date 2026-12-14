@@ -578,3 +578,120 @@ export function formatFourWeekCurriculumAndTrendReportKo(params: {
     `• 참고 안내: ${curriculum.honestNoteKo}`,
   ].join('\n');
 }
+
+export interface CompensatingGroupDraftResult {
+  readonly title: string;
+  readonly subtitle: string;
+  readonly apparatus: ApparatusType;
+  readonly level: DifficultyLevel;
+  readonly targetMinutes: number;
+  readonly compensationTarget: 'posterior' | 'anterior';
+  readonly steps: SequenceStep[];
+  readonly chainAnalytics: SessionChainTransitionAnalytics;
+  readonly summaryKo: string;
+}
+
+export function buildCompensatingFiftyMinuteDraftForGroupTrend(params: {
+  readonly exercises: readonly PilatesExercise[];
+  readonly groupLabelKo: string;
+  readonly trend: FourWeekGroupChainEfficiencyTrend;
+  readonly preferredApparatus?: ApparatusType;
+  readonly baseLevel?: DifficultyLevel;
+  readonly targetMinutes?: number;
+}): CompensatingGroupDraftResult | null {
+  const targetMinutes = Math.max(20, Math.min(90, Math.round(params.targetMinutes ?? 50)));
+  const priorAnt = params.trend.overallAnteriorPct ?? 50;
+  const priorPost = params.trend.overallPosteriorPct ?? 50;
+  const compensationTarget: 'posterior' | 'anterior' =
+    priorAnt >= 62 ? 'posterior' : priorPost >= 62 ? 'anterior' : 'posterior';
+
+  const apparatus: ApparatusType = params.preferredApparatus ?? 'reformer';
+  const baseLevel: DifficultyLevel = params.baseLevel ?? '1.5';
+  const themeId: CurriculumThemeId =
+    compensationTarget === 'posterior' ? 'lower-glute-sculpt' : 'posture-core';
+
+  const syntheticSkewTrend: FourWeekGroupChainEfficiencyTrend =
+    params.trend.totalSessionsInWindow > 0 &&
+    params.trend.overallAnteriorPct !== null &&
+    params.trend.overallPosteriorPct !== null
+      ? {
+          ...params.trend,
+          overallEfficiencyScore: Math.min(params.trend.overallEfficiencyScore ?? 80, 80),
+        }
+      : {
+          ...params.trend,
+          totalSessionsInWindow: 1,
+          activeWeekCount: 1,
+          overallAnteriorPct: compensationTarget === 'posterior' ? 75 : 25,
+          overallPosteriorPct: compensationTarget === 'posterior' ? 25 : 75,
+          overallEfficiencyScore: 80,
+        };
+
+  const generated = generateFourWeekCurriculum({
+    exercises: params.exercises,
+    themeId,
+    apparatus,
+    baseLevel,
+    targetMinutes,
+    groupLabelKo: params.groupLabelKo,
+    priorFourWeekTrend: syntheticSkewTrend,
+  });
+  if (!generated) return null;
+
+  const rankedWeeks = [...generated.weeks].sort((a, b) => {
+    const aChain =
+      compensationTarget === 'posterior'
+        ? a.chainAnalytics.posteriorRatioPct
+        : a.chainAnalytics.anteriorRatioPct;
+    const bChain =
+      compensationTarget === 'posterior'
+        ? b.chainAnalytics.posteriorRatioPct
+        : b.chainAnalytics.anteriorRatioPct;
+    const aScore = aChain * 1.4 + a.chainAnalytics.transitionEfficiencyScore * 0.5;
+    const bScore = bChain * 1.4 + b.chainAnalytics.transitionEfficiencyScore * 0.5;
+    return bScore - aScore;
+  });
+
+  const pickedWeek = rankedWeeks[0] ?? generated.weeks[1];
+  const calibratedSteps = pickedWeek.steps.map((st, idx) => ({
+    ...st,
+    stepId: `comp-50m-${Date.now()}-${idx + 1}`,
+    order: idx + 1,
+  }));
+
+  const currentSum = calibratedSteps.reduce((acc, st) => acc + st.durationMin, 0);
+  const diff = targetMinutes - currentSum;
+  if (diff !== 0 && calibratedSteps.length > 0) {
+    const adjustIdx = Math.max(0, Math.min(calibratedSteps.length - 2, 1));
+    const targetStep = calibratedSteps[adjustIdx]!;
+    calibratedSteps[adjustIdx] = {
+      ...targetStep,
+      durationMin: Math.max(2, Math.round((targetStep.durationMin + diff) * 10) / 10),
+    };
+  }
+
+  const exercisesById = new Map(params.exercises.map((ex) => [ex.id, ex]));
+  const chainAnalytics = computeSessionChainAndTransitionAnalytics({
+    steps: calibratedSteps,
+    exercisesById,
+  });
+
+  const groupName = params.groupLabelKo.trim() || '선택 반';
+  const focusLabelKo =
+    compensationTarget === 'posterior' ? '후면 신전·둔근 보완' : '전면 심부 코어 보완';
+  const title = `${groupName} · ${focusLabelKo} ${targetMinutes}분 맞춤 초안`;
+  const subtitle = `최근 4주 전·후면 ${priorAnt}:${priorPost} 보완 · 예상 전·후면 ${chainAnalytics.anteriorRatioPct}:${chainAnalytics.posteriorRatioPct} · 전환 효율 ${chainAnalytics.transitionEfficiencyScore}점`;
+  const summaryKo = `'${groupName}'의 4주 체인 편중(${priorAnt}:${priorPost})을 보완하는 ${targetMinutes}분 ${focusLabelKo} 초안(전·후면 ${chainAnalytics.anteriorRatioPct}:${chainAnalytics.posteriorRatioPct} · 전환 효율 ${chainAnalytics.transitionEfficiencyScore}점)을 워크벤치에 생성했습니다.`;
+
+  return {
+    title,
+    subtitle,
+    apparatus,
+    level: pickedWeek.level,
+    targetMinutes,
+    compensationTarget,
+    steps: calibratedSteps,
+    chainAnalytics,
+    summaryKo,
+  };
+}
