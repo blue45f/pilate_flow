@@ -19,6 +19,7 @@ import {
 import { EQUIPMENT_OPTIONS, isEquipmentId, PROP_OPTIONS } from '../data/equipmentCatalog';
 import { INITIAL_HISTORY_LOGS } from '../data/pilatesCatalog';
 import { isImeComposing } from '../utils/imeGuard';
+import { useShallow } from 'zustand/react/shallow';
 import { getLastStorageError, usePilatesStore } from '../store/usePilatesStore';
 import { useWorkspaceBrowseState } from '../hooks/useWorkspaceBrowseState';
 import { isScheduleDate } from '../schemas/instructorScheduleSchema';
@@ -352,7 +353,34 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     copyDatedSequencePlanWeek,
     loadDatedSequencePlanAsDraft,
     replaceDatedSequencePlanSnapshot,
-  } = usePilatesStore();
+  } = usePilatesStore(
+    useShallow((s) => ({
+      instructorSchedule: s.instructorSchedule,
+      setInstructorSchedule: s.setInstructorSchedule,
+      savedSequences: s.savedSequences,
+      classGroups: s.classGroups,
+      historyLogs: s.historyLogs,
+      reformerBrand: s.reformerBrand,
+      exercises: s.exercises,
+      ownedEquipment: s.ownedEquipment,
+      ownedProps: s.ownedProps,
+      loadSequenceIntoWorkbench: s.loadSequenceIntoWorkbench,
+      loadHistoryIntoWorkbench: s.loadHistoryIntoWorkbench,
+      startBlankSequence: s.startBlankSequence,
+      applyPresetDraft: s.applyPresetDraft,
+      setActiveTargetGroupId: s.setActiveTargetGroupId,
+      setActiveTab: s.setActiveTab,
+      generationError: s.generationError,
+      persistenceError: s.persistenceError,
+      datedSequencePlanning: s.datedSequencePlanning,
+      assignSequenceToOccurrence: s.assignSequenceToOccurrence,
+      setDatedSequencePlanState: s.setDatedSequencePlanState,
+      previewDatedSequencePlanWeekCopy: s.previewDatedSequencePlanWeekCopy,
+      copyDatedSequencePlanWeek: s.copyDatedSequencePlanWeek,
+      loadDatedSequencePlanAsDraft: s.loadDatedSequencePlanAsDraft,
+      replaceDatedSequencePlanSnapshot: s.replaceDatedSequencePlanSnapshot,
+    })),
+  );
   const exercisesById = useMemo(
     () => new Map(exercises.map((exercise) => [exercise.id, exercise])),
     [exercises],

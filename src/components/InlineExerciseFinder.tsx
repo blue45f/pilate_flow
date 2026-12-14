@@ -14,7 +14,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { EQUIPMENT_OPTIONS, PROP_OPTIONS, getExerciseEquipment } from '../data/equipmentCatalog';
+import {
+  EQUIPMENT_OPTION_BY_ID,
+  EQUIPMENT_OPTIONS,
+  PROP_OPTION_BY_ID,
+  getExerciseEquipment,
+} from '../data/equipmentCatalog';
 import { matchesLibraryEquipment } from '../data/libraryEquipmentFilters';
 import { EquipmentDiscoveryScope } from './EquipmentDiscoveryScope';
 import type { EquipmentId } from '../data/equipmentCatalog';
@@ -181,6 +186,44 @@ function compactSearchText(value: string): string {
   return value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/gu, '');
 }
 
+interface CachedIefCompactFields {
+  readonly signature: string;
+  readonly fields: readonly string[];
+}
+
+const IEF_COMPACT_FIELDS_CACHE = new WeakMap<PilatesExercise, CachedIefCompactFields>();
+
+function getIefCompactSearchFields(
+  exercise: PilatesExercise,
+  equipment: ReturnType<typeof getExerciseEquipment>,
+  motionReferences: readonly MotionPatternReference[],
+): readonly string[] {
+  const signature = `${exercise.id}|${exercise.nameKo}|${exercise.nameEn}|${exercise.springs}|${exercise.targetMuscles.length}|${motionReferences.length}`;
+  const cached = IEF_COMPACT_FIELDS_CACHE.get(exercise);
+  if (cached && cached.signature === signature) {
+    return cached.fields;
+  }
+  const fields: readonly string[] = [
+    exercise.nameKo,
+    exercise.nameEn,
+    exercise.springs,
+    ...exercise.targetMuscles,
+    ...equipment.requiredEquipment.map(
+      (eqId) => EQUIPMENT_OPTION_BY_ID.get(eqId)?.labelKo ?? eqId,
+    ),
+    ...equipment.requiredProps.map(
+      (propId) => PROP_OPTION_BY_ID.get(propId)?.labelKo ?? propId,
+    ),
+    ...motionReferences.flatMap((reference) => [
+      reference.title,
+      reference.variant,
+      ...reference.equipment,
+    ]),
+  ].map(compactSearchText);
+  IEF_COMPACT_FIELDS_CACHE.set(exercise, { signature, fields });
+  return fields;
+}
+
 function handleChipBarKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
   const buttons = Array.from(
@@ -276,6 +319,13 @@ export function InlineExerciseFinder({
     () => new Map(exercises.map((item) => [item.id, item])),
     [exercises],
   );
+  const addedExerciseIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const step of activeSteps) {
+      if (!isRestStep(step)) ids.add(step.exerciseId);
+    }
+    return ids;
+  }, [activeSteps]);
 
   const insertionResolution = resolveSequenceInsertion(activeSteps, insertionPlacement);
   const insertionValue =
@@ -370,23 +420,8 @@ export function InlineExerciseFinder({
       )
         return false;
       if (filters.duration === 'long' && exercise.defaultDurationMin <= 5) return false;
-      const fields = [
-        exercise.nameKo,
-        exercise.nameEn,
-        exercise.springs,
-        ...exercise.targetMuscles,
-        ...equipment.requiredEquipment.map(
-          (eqId) => EQUIPMENT_OPTIONS.find((item) => item.id === eqId)?.labelKo ?? eqId,
-        ),
-        ...equipment.requiredProps.map(
-          (propId) => PROP_OPTIONS.find((item) => item.id === propId)?.labelKo ?? propId,
-        ),
-        ...motionReferences.flatMap((reference) => [
-          reference.title,
-          reference.variant,
-          ...reference.equipment,
-        ]),
-      ].map(compactSearchText);
+      if (terms.length === 0) return true;
+      const fields = getIefCompactSearchFields(exercise, equipment, motionReferences);
       return terms.every((term) => fields.some((field) => field.includes(term)));
     });
   }, [exercises, filters, exerciseBrowseScope, ownedEquipment, ownedProps]);
@@ -418,7 +453,7 @@ export function InlineExerciseFinder({
     remove: () => void;
   }[] = [
     ...filters.equipment.map((eqId) => {
-      const labelKo = EQUIPMENT_OPTIONS.find((item) => item.id === eqId)?.labelKo ?? eqId;
+      const labelKo = EQUIPMENT_OPTION_BY_ID.get(eqId)?.labelKo ?? eqId;
       return {
         key: `equipment-${eqId}`,
         label: labelKo,
@@ -524,9 +559,7 @@ export function InlineExerciseFinder({
   const previewStale = previewExercise
     ? getExerciseReviewState(previewExercise) === 'stale'
     : false;
-  const previewAlreadyAdded = previewExercise
-    ? activeSteps.some((step) => !isRestStep(step) && step.exerciseId === previewExercise.id)
-    : false;
+  const previewAlreadyAdded = previewExercise ? addedExerciseIds.has(previewExercise.id) : false;
 
   const lastVisitedIndex = lastVisitedId
     ? results.findIndex((item) => item.id === lastVisitedId)
@@ -651,9 +684,7 @@ export function InlineExerciseFinder({
           <p>
             이번 수업 기구:{' '}
             {classEquipment
-              .map(
-                (item) => EQUIPMENT_OPTIONS.find((option) => option.id === item)?.labelKo ?? item,
-              )
+              .map((item) => EQUIPMENT_OPTION_BY_ID.get(item)?.labelKo ?? item)
               .join(' · ')}
           </p>
           <div>
@@ -1071,13 +1102,11 @@ export function InlineExerciseFinder({
             const ideaMeta = isIdea ? readMovementIdeaDraft(exercise) : null;
             const references = resolvePatternReferencesForRenderer(exercise);
             const firstReference = references[0];
-            const alreadyAdded = activeSteps.some(
-              (step) => !isRestStep(step) && step.exerciseId === exercise.id,
-            );
+            const alreadyAdded = addedExerciseIds.has(exercise.id);
             const isLastVisited = lastVisitedId === exercise.id;
             const equipmentLabel = equipment.requirementsKnown
               ? equipment.requiredEquipment
-                  .map((key) => EQUIPMENT_OPTIONS.find((item) => item.id === key)?.labelKo)
+                  .map((key) => EQUIPMENT_OPTION_BY_ID.get(key)?.labelKo)
                   .filter(Boolean)
                   .join(' · ')
               : '기구 요구 조건 미확인';

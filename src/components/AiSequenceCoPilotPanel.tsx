@@ -1,6 +1,7 @@
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
 import { compareCodeUnits } from '../utils/compareCodeUnits';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { CheckCircle2, Clock3, Play, RefreshCw, ShieldCheck, Sparkles } from 'lucide-react';
 import { CANONICAL_BLOCKS, APPARATUS_LABELS } from '../data/pilatesCatalog';
 import {
@@ -22,6 +23,10 @@ import { SpringVisualPills } from './SpringVisualPills';
 import { VisualSequenceFilmstrip } from './VisualFlowComponents';
 import '../styles/ai-copilot.css';
 
+const CANONICAL_BLOCK_BY_CATEGORY = new Map(
+  CANONICAL_BLOCKS.map((block) => [block.category, block]),
+);
+
 interface AiSequenceCoPilotPanelProps {
   criteria: AutoGenerateCriteria;
   selectedEquipment: string[];
@@ -35,7 +40,13 @@ export const AiSequenceCoPilotPanel: React.FC<AiSequenceCoPilotPanelProps> = ({
   onAppliedSequence,
   onOpenExerciseDetail,
 }) => {
-  const store = usePilatesStore();
+  const store = usePilatesStore(
+    useShallow((s) => ({
+      exercises: s.exercises,
+      historyLogs: s.historyLogs,
+      savedSequences: s.savedSequences,
+    })),
+  );
   const [selectedTheme, setSelectedTheme] = useState<AiThemeId>('posture-upper');
   const [customPrompt, setCustomPrompt] = useState('');
   const [excludeWindow, setExcludeWindow] = useState<number>(
@@ -97,7 +108,7 @@ export const AiSequenceCoPilotPanel: React.FC<AiSequenceCoPilotPanelProps> = ({
     store.exercises,
   );
 
-  const exerciseMap = new Map(store.exercises.map((ex) => [ex.id, ex]));
+  const exerciseMap = useMemo(() => new Map(store.exercises.map((ex) => [ex.id, ex])), [store.exercises]);
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -343,7 +354,7 @@ export const AiSequenceCoPilotPanel: React.FC<AiSequenceCoPilotPanelProps> = ({
               if (!ex) return null;
               const timing = getStepTiming(step, ex);
               const rationale = result.rationales.find((r) => r.exerciseId === ex.id);
-              const blockMeta = CANONICAL_BLOCKS.find((b) => b.category === ex.blockCategory);
+              const blockMeta = CANONICAL_BLOCK_BY_CATEGORY.get(ex.blockCategory);
               return (
                 <li key={step.stepId} className="ai-result-step">
                   <span className="ai-step-Order">{String(idx + 1).padStart(2, '0')}</span>

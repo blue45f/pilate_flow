@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarPlus, CalendarRange, MapPin } from 'lucide-react';
 import {
-  EQUIPMENT_OPTIONS,
+  EQUIPMENT_OPTION_BY_ID,
   getEquipmentFamily,
   getExerciseEquipment,
-  PROP_OPTIONS,
+  PROP_OPTION_BY_ID,
 } from '../data/equipmentCatalog';
 import type { ApparatusType, PilatesExercise } from '../types/pilates';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -77,7 +77,11 @@ export function NextClassBanner({
       assignment.occurrenceSnapshot.locationId !== upcoming.locationId);
   const location = schedule.locations.find((item) => item.id === upcoming?.locationId);
   const activeGroup = groups.find((group) => group.id === activeGroupId);
-  const planDuration = plan ? getSequenceDurations([...plan.steps]).totalSec / 60 : null;
+  const exercisesById = useMemo(
+    () => new Map(exercises.map((item) => [item.id, item])),
+    [exercises],
+  );
+  const planDuration = plan ? getSequenceDurations(plan.steps).totalSec / 60 : null;
   const planRequirements = useMemo(() => {
     const equipment = new Set<string>();
     const props = new Set<string>();
@@ -86,7 +90,7 @@ export function NextClassBanner({
     const lookup = new Map<string, PilatesExercise>();
     let unknown = !movementSteps.length;
     for (const step of movementSteps) {
-      const exercise = exercises.find((item) => item.id === step.exerciseId);
+      const exercise = exercisesById.get(step.exerciseId);
       if (!exercise) {
         unknown = true;
         continue;
@@ -95,13 +99,13 @@ export function NextClassBanner({
       const requirements = getExerciseEquipment(exercise);
       if (!requirements.requirementsKnown) unknown = true;
       requirements.requiredEquipment.forEach((id) => {
-        const option = EQUIPMENT_OPTIONS.find((item) => item.id === id);
+        const option = EQUIPMENT_OPTION_BY_ID.get(id);
         if (option) equipment.add(option.labelKo);
         const family = option?.apparatusFamily ?? getEquipmentFamily(id);
         if (family) families.add(family);
       });
       requirements.requiredProps.forEach((id) => {
-        const option = PROP_OPTIONS.find((item) => item.id === id);
+        const option = PROP_OPTION_BY_ID.get(id);
         if (option) props.add(option.labelKo);
       });
     }
@@ -143,7 +147,7 @@ export function NextClassBanner({
       referenceImageSrc,
       homeCarePillKo,
     };
-  }, [plan, exercises]);
+  }, [plan, exercisesById]);
 
   if (!upcoming) {
     const emptyBanner = (

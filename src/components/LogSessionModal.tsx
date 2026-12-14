@@ -4,6 +4,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, Clock3, Copy, Info, Plus, ShieldCheck } from 'lucide-react';
 import { PfBadge, PfButton, PfField, PfFormError, PfInput, PfSelect, PfTextarea } from '../design-system';
 import { LogClassHistorySchema } from '../schemas/pilatesSchema';
+import { useShallow } from 'zustand/react/shallow';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { SequenceStep } from '../types/pilates';
 import type { ClassHistoryLogWithSnapshot } from '../types/teachingHistorySnapshot';
@@ -157,7 +158,24 @@ const SessionLogForm: React.FC<
     logClassSession,
     addClassGroup,
     setActiveTab,
-  } = usePilatesStore();
+  } = usePilatesStore(
+    useShallow((s) => ({
+      savedSequences: s.savedSequences,
+      classGroups: s.classGroups,
+      activeTitle: s.activeTitle,
+      activeSubtitle: s.activeSubtitle,
+      activeSequenceId: s.activeSequenceId,
+      activeSteps: s.activeSteps,
+      activeApparatus: s.activeApparatus,
+      activeLevel: s.activeLevel,
+      activeTargetGroupId: s.activeTargetGroupId,
+      exercises: s.exercises,
+      persistenceError: s.persistenceError,
+      logClassSession: s.logClassSession,
+      addClassGroup: s.addClassGroup,
+      setActiveTab: s.setActiveTab,
+    })),
+  );
   const reflectionHintId = useId();
   const reflectionInputId = useId();
   const saved = savedSequences.find((sequence) => sequence.id === sequenceId);
@@ -359,6 +377,10 @@ const SessionLogForm: React.FC<
   const exercisesAtOpenById = React.useMemo(
     () => new Map(exercisesAtOpen.map((ex) => [ex.id, ex])),
     [exercisesAtOpen],
+  );
+  const exercisesById = React.useMemo(
+    () => new Map(exercises.map((ex) => [ex.id, ex])),
+    [exercises],
   );
   const liveSessionAnalytics = React.useMemo(
     () =>
@@ -1149,14 +1171,12 @@ const SessionLogForm: React.FC<
                         ? `휴식 ${formatSecondsToMMSS(step.durationMin * 60)}`
                         : step.blockInstanceId
                           ? (step.exerciseSnapshot?.nameKo ??
-                            exercisesAtOpen.find((exercise) => exercise.id === step.exerciseId)
-                              ?.nameKo ??
-                            exercises.find((exercise) => exercise.id === step.exerciseId)?.nameKo ??
+                            exercisesAtOpenById.get(step.exerciseId)?.nameKo ??
+                            exercisesById.get(step.exerciseId)?.nameKo ??
                             '삭제된 동작')
-                          : (exercisesAtOpen.find((exercise) => exercise.id === step.exerciseId)
-                              ?.nameKo ??
+                          : (exercisesAtOpenById.get(step.exerciseId)?.nameKo ??
                             step.exerciseSnapshot?.nameKo ??
-                            exercises.find((exercise) => exercise.id === step.exerciseId)?.nameKo ??
+                            exercisesById.get(step.exerciseId)?.nameKo ??
                             '삭제된 동작')}
                     </span>
                   </label>

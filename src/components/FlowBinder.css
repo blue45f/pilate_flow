@@ -248,6 +248,7 @@
 }
 #root .flow-binder .flow-binder-secondary-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px;
   border-top: 1px solid #eceee7;

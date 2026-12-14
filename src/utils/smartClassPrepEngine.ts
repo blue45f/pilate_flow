@@ -296,13 +296,20 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     activeMovementKeys.add(getMovementKey(ex));
     activeArchetypeIds.add(ex.parentArchetypeId);
 
-    const uniquePlanes = new Set<FourSpinalPlane>();
+    let hasFlex = false;
+    let hasExt = false;
+    let hasLat = false;
+    let hasRot = false;
     for (const plane of ex.spinalPlanes) {
-      if (isSpinalFourPlane(plane)) uniquePlanes.add(plane);
+      if (plane === 'flexion') hasFlex = true;
+      else if (plane === 'extension') hasExt = true;
+      else if (plane === 'lateral') hasLat = true;
+      else if (plane === 'rotation') hasRot = true;
     }
-    for (const plane of uniquePlanes) {
-      planeCounts[plane] += 1;
-    }
+    if (hasFlex) planeCounts.flexion += 1;
+    if (hasExt) planeCounts.extension += 1;
+    if (hasLat) planeCounts.lateral += 1;
+    if (hasRot) planeCounts.rotation += 1;
   }
 
   const chainAnalytics = computeSessionChainAndTransitionAnalytics({
@@ -462,9 +469,12 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
 
     if (matchedMissingPlane) {
       score += 48;
-      const missingCovered = cand.spinalPlanes.filter(
-        (p): p is FourSpinalPlane => isSpinalFourPlane(p) && missingPlaneSet.has(p),
-      ).length;
+      let missingCovered = 0;
+      for (const p of cand.spinalPlanes) {
+        if (isSpinalFourPlane(p) && missingPlaneSet.has(p)) {
+          missingCovered += 1;
+        }
+      }
       if (missingCovered > 1) score += 14;
     }
 

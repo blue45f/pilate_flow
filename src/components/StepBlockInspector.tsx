@@ -13,7 +13,8 @@ import {
   Trash2,
   UnlockKeyhole,
 } from 'lucide-react';
-import { EQUIPMENT_OPTIONS, getExerciseEquipment } from '../data/equipmentCatalog';
+import { useShallow } from 'zustand/react/shallow';
+import { EQUIPMENT_OPTION_BY_ID, getExerciseEquipment } from '../data/equipmentCatalog';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { LayerMode, PilatesExercise, SequenceStep, StepSideMode } from '../types/pilates';
 import type { ClassSectionRole } from '../types/sequenceMotion';
@@ -52,7 +53,7 @@ const editableValues = (step: SequenceStep) => ({
   motionStudy: step.motionStudy ?? null,
   timeEstimate: step.timeEstimate ?? null,
 });
-const cloneStep = (step: SequenceStep): SequenceStep => JSON.parse(JSON.stringify(step));
+const cloneStep = (step: SequenceStep): SequenceStep => structuredClone(step);
 const draftFrom = (step: SequenceStep) => ({
   layer: step.selectedLayer,
   duration: String(step.durationMin),
@@ -271,7 +272,16 @@ function StepBlockInspectorBody({
   loadDraft,
   onDraftChange,
 }: Props) {
-  const store = usePilatesStore();
+  const store = usePilatesStore(
+    useShallow((s) => ({
+      activeSteps: s.activeSteps,
+      exercises: s.exercises,
+      moveStep: s.moveStep,
+      removeStep: s.removeStep,
+      setStepBlockOptions: s.setStepBlockOptions,
+      toggleStepLock: s.toggleStepLock,
+    })),
+  );
   const exercise = store.exercises.find((item) => item.id === step.exerciseId);
   const cached = () => {
     const fromProp = loadDraft?.();
@@ -317,9 +327,7 @@ function StepBlockInspectorBody({
   const next = store.activeSteps[index + 1];
   const equipment = exercise
     ? getExerciseEquipment(exercise)
-        .requiredEquipment.map(
-          (id) => EQUIPMENT_OPTIONS.find((item) => item.id === id)?.labelKo ?? id,
-        )
+        .requiredEquipment.map((id) => EQUIPMENT_OPTION_BY_ID.get(id)?.labelKo ?? id)
         .join(' · ')
     : '';
 

@@ -334,7 +334,7 @@ export function isRestStep(step: Pick<SequenceStep, 'kind'>): boolean {
 }
 
 /** Whole-second totals; rest remains part of the class total. */
-export function getSequenceDurations(steps: SequenceStep[]): {
+export function getSequenceDurations(steps: readonly SequenceStep[]): {
   totalSec: number;
   exerciseSec: number;
   restSec: number;

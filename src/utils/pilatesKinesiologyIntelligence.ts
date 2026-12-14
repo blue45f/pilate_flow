@@ -114,15 +114,47 @@ export type SequenceChainImbalanceKind =
  * (Prime Movers / Deep Stabilizers / Common Compensation Fault + Tactile Fix)
  * deterministically from verified catalog biomechanics.
  */
+interface CachedKinesiologyEntry {
+  readonly rawBlockCategory: PilatesExercise['blockCategory'];
+  readonly rawBodyPosition: PilatesExercise['bodyPosition'];
+  readonly rawSpinalPlanesRef: PilatesExercise['spinalPlanes'];
+  readonly rawTargetMusclesRef: PilatesExercise['targetMuscles'];
+  readonly rawCuesRef: PilatesExercise['cues'];
+  readonly rawBreathPattern: string;
+  readonly profile: ExerciseKinesiologyProfile;
+}
+
+const KINESIOLOGY_PROFILE_CACHE = new WeakMap<PilatesExercise, CachedKinesiologyEntry>();
+const FALLBACK_AGONISTS_KO: readonly string[] = ['복직근·복사근', '둔근·하지 협응근'];
+const FALLBACK_STABILIZERS_KO: readonly string[] = [
+  '복횡근·다열근(심부 코어)',
+  '하부승모근·전거근',
+  '골반저근',
+];
+
 export function analyzeExerciseKinesiology(exercise: PilatesExercise): ExerciseKinesiologyProfile {
-  const rawTargets = exercise.targetMuscles.filter(Boolean);
-  const agonistsKo =
-    rawTargets.length > 0 ? rawTargets.slice(0, 3) : ['복직근·복사근', '둔근·하지 협응근'];
+  const cached = KINESIOLOGY_PROFILE_CACHE.get(exercise);
+  if (
+    cached &&
+    cached.rawBlockCategory === exercise.blockCategory &&
+    cached.rawBodyPosition === exercise.bodyPosition &&
+    cached.rawSpinalPlanesRef === exercise.spinalPlanes &&
+    cached.rawTargetMusclesRef === exercise.targetMuscles &&
+    cached.rawCuesRef === exercise.cues &&
+    cached.rawBreathPattern === exercise.breathPattern
+  ) {
+    return cached.profile;
+  }
+
+  const pickedTargets: string[] = [];
+  for (let i = 0; i < exercise.targetMuscles.length && pickedTargets.length < 3; i += 1) {
+    const m = exercise.targetMuscles[i];
+    if (m) pickedTargets.push(m);
+  }
+  const agonistsKo = pickedTargets.length > 0 ? pickedTargets : FALLBACK_AGONISTS_KO;
 
   const matchedRule = STABILIZER_BY_POSITION_AND_CATEGORY.find((rule) => rule.match(exercise));
-  const stabilizersKo = matchedRule
-    ? matchedRule.stabilizers
-    : ['복횡근·다열근(심부 코어)', '하부승모근·전거근', '골반저근'];
+  const stabilizersKo = matchedRule ? matchedRule.stabilizers : FALLBACK_STABILIZERS_KO;
 
   const commonFaultKo =
     matchedRule?.fault ??
@@ -136,13 +168,25 @@ export function analyzeExerciseKinesiology(exercise: PilatesExercise): ExerciseK
     ? `${exercise.breathPattern} — 날숨에서 복횡근·골반저근의 선행 수축으로 척추·골반 중립 지지력을 확보합니다.`
     : '코로 마시며 흉곽을 입체적으로 넓히고, 입으로 내쉬며 복횡근을 연결해 움직임 축을 안정화합니다.';
 
-  return {
+  const profile: ExerciseKinesiologyProfile = {
     agonistsKo,
     stabilizersKo,
     commonFaultKo,
     correctionCueKo,
     breathMechanicsKo,
   };
+
+  KINESIOLOGY_PROFILE_CACHE.set(exercise, {
+    rawBlockCategory: exercise.blockCategory,
+    rawBodyPosition: exercise.bodyPosition,
+    rawSpinalPlanesRef: exercise.spinalPlanes,
+    rawTargetMusclesRef: exercise.targetMuscles,
+    rawCuesRef: exercise.cues,
+    rawBreathPattern: exercise.breathPattern,
+    profile,
+  });
+
+  return profile;
 }
 
 export interface SequenceSpinalBalanceSummary {

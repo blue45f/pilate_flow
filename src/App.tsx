@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { getActiveWorkspaceOwner } from './lib/accountStorage';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useManagedTimeouts } from './hooks/useManagedTimeouts';
@@ -265,7 +266,28 @@ function WorkspaceHeadingFocus({ tab, request }: { tab: ActiveWorkspaceTab; requ
 }
 
 function StudioFullWorkspaceApp() {
-  const state = usePilatesStore();
+  const state = usePilatesStore(
+    useShallow((s) => ({
+      activeSteps: s.activeSteps,
+      activeTab: s.activeTab,
+      activeTargetMinutes: s.activeTargetMinutes,
+      exercises: s.exercises,
+      exportBackup: s.exportBackup,
+      historyLogs: s.historyLogs,
+      instructorSchedule: s.instructorSchedule,
+      instructorStudyState: s.instructorStudyState,
+      ownedEquipment: s.ownedEquipment,
+      ownedProps: s.ownedProps,
+      persistenceError: s.persistenceError,
+      savedSequences: s.savedSequences,
+      setActiveTab: s.setActiveTab,
+      setRehearsalCueHidden: s.setRehearsalCueHidden,
+      setStudyTutorialTaskCompleted: s.setStudyTutorialTaskCompleted,
+      toggleOwnedEquipment: s.toggleOwnedEquipment,
+      toggleOwnedProp: s.toggleOwnedProp,
+      toggleStudyBookmark: s.toggleStudyBookmark,
+    })),
+  );
   const initialLaunch = useMemo(
     () =>
       typeof window !== 'undefined'

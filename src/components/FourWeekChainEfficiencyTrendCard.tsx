@@ -125,6 +125,7 @@ export const FourWeekChainEfficiencyTrendCard: React.FC<
     })
     .filter((pt): pt is NonNullable<typeof pt> => pt !== null);
 
+  const plottedByWeekKey = new Map(plottedPoints.map((pt) => [pt.bucket.weekKey, pt]));
   const polylinePointsAttr = plottedPoints.map((pt) => `${pt.x},${pt.y}`).join(' ');
 
   const deltaBadgeText =
@@ -504,9 +505,7 @@ export const FourWeekChainEfficiencyTrendCard: React.FC<
 
             {trend.buckets.map((bucket) => {
               const x = padLeft + (bucket.weekIndex / 3) * plotW;
-              const matched = plottedPoints.find(
-                (pt) => pt.bucket.weekKey === bucket.weekKey,
-              );
+              const matched = plottedByWeekKey.get(bucket.weekKey);
               return (
                 <g key={bucket.weekKey}>
                   {matched && (

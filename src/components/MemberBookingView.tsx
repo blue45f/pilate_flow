@@ -87,9 +87,11 @@ const LazyMember3DViewport = React.lazy(() =>
 import {
   buildMemberPostClassRecap,
   computePassDdaySummary,
+  evaluateSlotComplementFitForMember,
   formatMemberWeeklyHomeCareSummaryCopyTextKo,
   type MemberCompanionState,
   type MemberCoreBalance5MinMatPoint,
+  type MemberWeeklyHomeCareAndCoreBalanceSummary,
   pickCoreBalanceMatchedMatExercise,
   readMemberCompanionState,
   summarizeBookedHomeCareCompletion,
@@ -157,18 +159,45 @@ const APPARATUS_FILTERS: ReadonlyArray<{ value: 'all' | ApparatusType; label: st
   { value: 'mat', label: '매트' },
 ];
 
-type MemberFocusFilter = 'all' | 'core' | 'lower' | 'stretch' | 'props';
+type MemberFocusFilter = 'all' | 'core' | 'lower' | 'stretch' | 'props' | 'balance-complement';
 
 const FOCUS_PROP_FILTERS: ReadonlyArray<{ value: MemberFocusFilter; label: string }> = [
   { value: 'all', label: '모든 운동 목적' },
+  { value: 'balance-complement', label: '내 밸런스 보완 추천' },
   { value: 'core', label: '코어·바른 자세' },
   { value: 'lower', label: '엉덩이·다리 힘 기르기' },
   { value: 'stretch', label: '어깨·등 스트레칭' },
   { value: 'props', label: '소도구 활용' },
 ];
 
-function slotMatchesFocusFilter(slot: MemberBookableSlot, filter: MemberFocusFilter): boolean {
+const APPARATUS_FILTER_LABEL_BY_VALUE = new Map(
+  APPARATUS_FILTERS.map((item) => [item.value, item.label]),
+);
+const FOCUS_FILTER_LABEL_BY_VALUE = new Map(
+  FOCUS_PROP_FILTERS.map((item) => [item.value, item.label]),
+);
+
+type MemberComplementFilterContext = Pick<
+  MemberWeeklyHomeCareAndCoreBalanceSummary,
+  'cumulativeFocusKind' | 'cumulativeAnteriorPct' | 'cumulativePosteriorPct' | 'balanceSampleCount'
+>;
+
+function slotMatchesFocusFilter(
+  slot: MemberBookableSlot,
+  filter: MemberFocusFilter,
+  complementContext?: MemberComplementFilterContext,
+): boolean {
   if (filter === 'all') return true;
+  if (filter === 'balance-complement') {
+    if (slot.myState === 'BOOKED') return false;
+    return evaluateSlotComplementFitForMember({
+      slot,
+      cumulativeFocusKind: complementContext?.cumulativeFocusKind ?? 'balanced',
+      cumulativeAnteriorPct: complementContext?.cumulativeAnteriorPct ?? 50,
+      cumulativePosteriorPct: complementContext?.cumulativePosteriorPct ?? 50,
+      balanceSampleCount: complementContext?.balanceSampleCount ?? 0,
+    }).matches;
+  }
   const hay = [
     slot.title,
     ...(slot.focusTagsKo ?? []),
@@ -195,9 +224,10 @@ function slotMatchesFilters(
   focus: MemberFocusFilter,
   availableOnly: boolean,
   now: Date,
+  complementContext?: MemberComplementFilterContext,
 ): boolean {
   if (apparatus !== 'all' && slot.apparatus !== apparatus) return false;
-  if (!slotMatchesFocusFilter(slot, focus)) return false;
+  if (!slotMatchesFocusFilter(slot, focus, complementContext)) return false;
   if (!availableOnly) return true;
   if (memberSlotHasStarted(slot, now)) return false;
   const status = deriveMemberSlotStatus(slot);
@@ -499,76 +529,6 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     ],
   );
 
-  const apparatusSlotCounts = useMemo(() => {
-    const counts: Record<'all' | ApparatusType, number> = {
-      all: 0,
-      reformer: 0,
-      chair: 0,
-      cadillac: 0,
-      barrel: 0,
-      mat: 0,
-    };
-    for (const slot of daySlots) {
-      if (!slotMatchesFilters(slot, 'all', focusFilter, availableOnly, now)) continue;
-      counts.all += 1;
-      if (slot.apparatus !== 'mixed') {
-        counts[slot.apparatus] += 1;
-      }
-    }
-    return counts;
-  }, [daySlots, focusFilter, availableOnly, now]);
-
-  const filteredSlots = useMemo(
-    () =>
-      daySlots.filter((slot) =>
-        slotMatchesFilters(slot, apparatusFilter, focusFilter, availableOnly, now),
-      ),
-    [daySlots, apparatusFilter, focusFilter, availableOnly, now],
-  );
-
-  const nextMatchingClassDate = useMemo(() => {
-    if (filteredSlots.length > 0) return null;
-    const nextDate = addScheduleDays(selectedDate, 1);
-    const firstDate = nextDate < todayIso ? todayIso : nextDate;
-    // This is a bounded discovery shortcut, not a change to booking eligibility.
-    // Only search when the current result list is empty.
-    for (let offset = 0; offset < 28; offset += 1) {
-      const date = addScheduleDays(firstDate, offset);
-      if (date > LAST_SCHEDULE_DATE) break;
-      const { slots } = buildMemberSlotsForDate({
-        selectedDate: date,
-        schedule,
-        savedSequences,
-        decisions: portalState.slotDecisions,
-        exercises,
-        datedAssignments: datedSequencePlanning?.assignments ?? [],
-      });
-      if (
-        slots.some(
-          (slot) =>
-            slot.occurrenceStatus === 'scheduled' &&
-            slotMatchesFilters(slot, apparatusFilter, focusFilter, availableOnly, now),
-        )
-      ) {
-        return date;
-      }
-    }
-    return null;
-  }, [
-    filteredSlots.length,
-    now,
-    selectedDate,
-    todayIso,
-    schedule,
-    savedSequences,
-    portalState.slotDecisions,
-    exercises,
-    datedSequencePlanning,
-    apparatusFilter,
-    focusFilter,
-    availableOnly,
-  ]);
-
   const myActiveBookingEntries = useMemo(
     () =>
       Object.entries(portalState.slotDecisions).sort(([, a], [, b]) => {
@@ -595,64 +555,6 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       }),
     [bookedSlotIds, companionState.completedHomeCareSlotIds],
   );
-
-  const handleToggleHomeCareCompleted = (targetSlotId: string, targetTitleKo: string) => {
-    const currentCompleted = { ...(companionState.completedHomeCareSlotIds ?? {}) };
-    const alreadyCompleted = Boolean(currentCompleted[targetSlotId]);
-    if (alreadyCompleted) {
-      delete currentCompleted[targetSlotId];
-    } else {
-      currentCompleted[targetSlotId] = new Date().toISOString();
-    }
-    updateCompanionState({
-      ...companionState,
-      completedHomeCareSlotIds: currentCompleted,
-    });
-    setFeedbackBanner(
-      alreadyCompleted
-        ? `'${targetTitleKo}' 5분 매트 복습 완료 표시를 해제했습니다.`
-        : `'${targetTitleKo}' 5분 매트 복습을 완료로 기록했습니다.`,
-    );
-  };
-
-  const handleOpenHomeCareAiCoach = (point: MemberCoreBalance5MinMatPoint) => {
-    const matched =
-      exercises.find((ex) => ex.id === point.matchedMatExerciseId) ??
-      pickCoreBalanceMatchedMatExercise(exercises, point.focusKind);
-    setMemberAiCoachCoreBalancePoint(point);
-    setMemberAiCoachExercise(matched);
-    setMemberAiCoachOpen(true);
-  };
-
-  const passRatio = Math.min(
-    1,
-    Math.max(0, portalState.pass.remainingCount / Math.max(1, portalState.pass.totalCount)),
-  );
-  const passDdaySummary = useMemo(
-    () =>
-      computePassDdaySummary({
-        expiresAtIso: portalState.pass.expiresAtIso,
-        todayIso,
-        remainingCount: portalState.pass.remainingCount,
-        totalCount: portalState.pass.totalCount,
-      }),
-    [
-      portalState.pass.expiresAtIso,
-      todayIso,
-      portalState.pass.remainingCount,
-      portalState.pass.totalCount,
-    ],
-  );
-  const ringCircumference = 2 * Math.PI * 36;
-  const ringOffset = ringCircumference * (1 - passRatio);
-
-  const activeStepIndex: 1 | 2 | 3 = pendingAction ? 3 : hasInteractedSchedule ? 2 : 1;
-
-  const closePendingDialog = () => {
-    if (confirmLockRef.current) return;
-    setPendingAction(null);
-    setLateCancelAgreed(false);
-  };
 
   const resolveSlotFromDecision = useCallback(
     (
@@ -732,6 +634,216 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     companionState.completedHomeCareSlotIds,
     exercises,
   ]);
+
+  const apparatusSlotCounts = useMemo(() => {
+    const counts: Record<'all' | ApparatusType, number> = {
+      all: 0,
+      reformer: 0,
+      chair: 0,
+      cadillac: 0,
+      barrel: 0,
+      mat: 0,
+    };
+    for (const slot of daySlots) {
+      if (
+        !slotMatchesFilters(slot, 'all', focusFilter, availableOnly, now, walletWeeklyCoreSummary)
+      ) {
+        continue;
+      }
+      counts.all += 1;
+      if (slot.apparatus !== 'mixed') {
+        counts[slot.apparatus] += 1;
+      }
+    }
+    return counts;
+  }, [daySlots, focusFilter, availableOnly, now, walletWeeklyCoreSummary]);
+
+  const filteredSlots = useMemo(
+    () =>
+      daySlots.filter((slot) =>
+        slotMatchesFilters(
+          slot,
+          apparatusFilter,
+          focusFilter,
+          availableOnly,
+          now,
+          walletWeeklyCoreSummary,
+        ),
+      ),
+    [daySlots, apparatusFilter, focusFilter, availableOnly, now, walletWeeklyCoreSummary],
+  );
+
+  const nextMatchingClassDate = useMemo(() => {
+    if (filteredSlots.length > 0) return null;
+    const nextDate = addScheduleDays(selectedDate, 1);
+    const firstDate = nextDate < todayIso ? todayIso : nextDate;
+    // This is a bounded discovery shortcut, not a change to booking eligibility.
+    // Only search when the current result list is empty.
+    for (let offset = 0; offset < 28; offset += 1) {
+      const date = addScheduleDays(firstDate, offset);
+      if (date > LAST_SCHEDULE_DATE) break;
+      const { slots } = buildMemberSlotsForDate({
+        selectedDate: date,
+        schedule,
+        savedSequences,
+        decisions: portalState.slotDecisions,
+        exercises,
+        datedAssignments: datedSequencePlanning?.assignments ?? [],
+      });
+      if (
+        slots.some(
+          (slot) =>
+            slot.occurrenceStatus === 'scheduled' &&
+            slotMatchesFilters(
+              slot,
+              apparatusFilter,
+              focusFilter,
+              availableOnly,
+              now,
+              walletWeeklyCoreSummary,
+            ),
+        )
+      ) {
+        return date;
+      }
+    }
+    return null;
+  }, [
+    filteredSlots.length,
+    now,
+    selectedDate,
+    todayIso,
+    schedule,
+    savedSequences,
+    portalState.slotDecisions,
+    exercises,
+    datedSequencePlanning,
+    apparatusFilter,
+    focusFilter,
+    availableOnly,
+    walletWeeklyCoreSummary,
+  ]);
+
+  const handleToggleHomeCareCompleted = (targetSlotId: string, targetTitleKo: string) => {
+    const currentCompleted = { ...(companionState.completedHomeCareSlotIds ?? {}) };
+    const alreadyCompleted = Boolean(currentCompleted[targetSlotId]);
+    if (alreadyCompleted) {
+      delete currentCompleted[targetSlotId];
+    } else {
+      currentCompleted[targetSlotId] = new Date().toISOString();
+    }
+    updateCompanionState({
+      ...companionState,
+      completedHomeCareSlotIds: currentCompleted,
+    });
+    setFeedbackBanner(
+      alreadyCompleted
+        ? `'${targetTitleKo}' 5분 매트 복습 완료 표시를 해제했습니다.`
+        : `'${targetTitleKo}' 5분 매트 복습을 완료로 기록했습니다.`,
+    );
+  };
+
+  const exercisesById = useMemo(
+    () => new Map(exercises.map((ex) => [ex.id, ex])),
+    [exercises],
+  );
+
+  const handleOpenHomeCareAiCoach = (point: MemberCoreBalance5MinMatPoint) => {
+    const matched =
+      exercisesById.get(point.matchedMatExerciseId) ??
+      pickCoreBalanceMatchedMatExercise(exercises, point.focusKind);
+    setMemberAiCoachCoreBalancePoint(point);
+    setMemberAiCoachExercise(matched);
+    setMemberAiCoachOpen(true);
+  };
+
+  const handleOpenComplementRecommendedSchedule = () => {
+    setHasInteractedSchedule(true);
+    setApparatusFilter('all');
+    setFocusFilter('balance-complement');
+    const hasMatchOnSelectedDate = daySlots.some(
+      (slot) =>
+        slot.occurrenceStatus === 'scheduled' &&
+        !memberSlotHasStarted(slot, now) &&
+        slotMatchesFilters(
+          slot,
+          'all',
+          'balance-complement',
+          availableOnly,
+          now,
+          walletWeeklyCoreSummary,
+        ),
+    );
+    if (!hasMatchOnSelectedDate) {
+      for (let offset = 0; offset < 28; offset += 1) {
+        const candidateDate = addScheduleDays(todayIso, offset);
+        if (candidateDate > LAST_SCHEDULE_DATE) break;
+        const { slots } = buildMemberSlotsForDate({
+          selectedDate: candidateDate,
+          schedule,
+          savedSequences,
+          decisions: portalState.slotDecisions,
+          exercises,
+          datedAssignments: datedSequencePlanning?.assignments ?? [],
+        });
+        if (
+          slots.some(
+            (slot) =>
+              slot.occurrenceStatus === 'scheduled' &&
+              !memberSlotHasStarted(slot, now) &&
+              slotMatchesFilters(
+                slot,
+                'all',
+                'balance-complement',
+                availableOnly,
+                now,
+                walletWeeklyCoreSummary,
+              ),
+          )
+        ) {
+          setSelectedDate(candidateDate);
+          break;
+        }
+      }
+    }
+    if (onOpenSchedule) {
+      onOpenSchedule();
+      return;
+    }
+    document
+      .getElementById('member-schedule-section')
+      ?.scrollIntoView?.({ behavior: getAccessibleScrollBehavior(), block: 'start' });
+  };
+
+  const passRatio = Math.min(
+    1,
+    Math.max(0, portalState.pass.remainingCount / Math.max(1, portalState.pass.totalCount)),
+  );
+  const passDdaySummary = useMemo(
+    () =>
+      computePassDdaySummary({
+        expiresAtIso: portalState.pass.expiresAtIso,
+        todayIso,
+        remainingCount: portalState.pass.remainingCount,
+        totalCount: portalState.pass.totalCount,
+      }),
+    [
+      portalState.pass.expiresAtIso,
+      todayIso,
+      portalState.pass.remainingCount,
+      portalState.pass.totalCount,
+    ],
+  );
+  const ringCircumference = 2 * Math.PI * 36;
+  const ringOffset = ringCircumference * (1 - passRatio);
+
+  const activeStepIndex: 1 | 2 | 3 = pendingAction ? 3 : hasInteractedSchedule ? 2 : 1;
+
+  const closePendingDialog = () => {
+    if (confirmLockRef.current) return;
+    setPendingAction(null);
+    setLateCancelAgreed(false);
+  };
 
   const handleCopyWalletWeeklySummary = async () => {
     const copyText = formatMemberWeeklyHomeCareSummaryCopyTextKo(walletWeeklyCoreSummary);
@@ -1777,6 +1889,16 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             <button
               type="button"
               className="pf-member-chip"
+              data-testid="member-wallet-open-complement-schedule-btn"
+              onClick={handleOpenComplementRecommendedSchedule}
+            >
+              <CalendarDays size={14} strokeWidth={1.6} aria-hidden="true" /> 보완 추천 수업 시간표
+              보기
+            </button>
+
+            <button
+              type="button"
+              className="pf-member-chip"
               data-testid="member-wallet-copy-summary-btn"
               onClick={() => {
                 void handleCopyWalletWeeklySummary();
@@ -2130,8 +2252,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         <summary>
           수업 필터
           <span>{[
-            apparatusFilter !== 'all' && APPARATUS_FILTERS.find((item) => item.value === apparatusFilter)?.label,
-            focusFilter !== 'all' && FOCUS_PROP_FILTERS.find((item) => item.value === focusFilter)?.label,
+            apparatusFilter !== 'all' && APPARATUS_FILTER_LABEL_BY_VALUE.get(apparatusFilter),
+            focusFilter !== 'all' && FOCUS_FILTER_LABEL_BY_VALUE.get(focusFilter),
             availableOnly && '예약 가능',
           ].filter(Boolean).join(' · ') || '전체 수업'}</span>
         </summary>
@@ -2266,6 +2388,19 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
               !memberSlotHasStarted(slot, now) &&
               slot.occurrenceStatus === 'scheduled' &&
               openSpots.some((s) => s.spotId !== slot.mySpotId);
+            const slotComplementFit = evaluateSlotComplementFitForMember({
+              slot,
+              cumulativeFocusKind: walletWeeklyCoreSummary.cumulativeFocusKind,
+              cumulativeAnteriorPct: walletWeeklyCoreSummary.cumulativeAnteriorPct,
+              cumulativePosteriorPct: walletWeeklyCoreSummary.cumulativePosteriorPct,
+              balanceSampleCount: walletWeeklyCoreSummary.balanceSampleCount,
+            });
+            const showSlotComplementFitBadge =
+              slot.myState !== 'BOOKED' &&
+              slot.occurrenceStatus === 'scheduled' &&
+              slotComplementFit.matches &&
+              (walletWeeklyCoreSummary.balanceSampleCount > 0 ||
+                focusFilter === 'balance-complement');
 
             return (
               <article
@@ -2292,6 +2427,36 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                     </PfBadge>
                   </div>
                   <h3>{slot.title}</h3>
+                  {showSlotComplementFitBadge && (
+                    <p
+                      data-testid={`member-slot-complement-fit-badge-${slot.id}`}
+                      data-target-complement={slotComplementFit.targetComplementFocus}
+                      data-projected-anterior-pct={String(slotComplementFit.projectedAnteriorPct)}
+                      data-projected-posterior-pct={String(slotComplementFit.projectedPosteriorPct)}
+                      style={{
+                        margin: '2px 0 4px',
+                        padding: '4px 9px',
+                        borderRadius: '7px',
+                        display: 'inline-flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: '6px',
+                        background: '#EEF3ED',
+                        border: '1px solid rgba(30, 70, 54, 0.22)',
+                        color: '#1E4636',
+                        fontSize: '0.76rem',
+                        fontWeight: 600,
+                        fontVariantNumeric: 'tabular-nums',
+                        wordBreak: 'keep-all',
+                      }}
+                    >
+                      <span>★ {slotComplementFit.badgeKo}</span>
+                      <span aria-hidden="true">·</span>
+                      <span style={{ fontWeight: 500, color: '#3F3A32' }}>
+                        {slotComplementFit.projectedBalanceNoteKo}
+                      </span>
+                    </p>
+                  )}
                   <p
                     className="pf-member-primary-meta"
                     data-testid={`member-slot-badges-${slot.id}`}

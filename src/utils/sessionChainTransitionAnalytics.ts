@@ -17,11 +17,41 @@ import { isRestStep } from './sequenceEngine';
 const POSTERIOR_MUSCLE_RE = /둔근|햄스트링|기립근|능형근|승모근|광배근|후면|등|삼두|비복근/i;
 const ANTERIOR_MUSCLE_RE = /복직근|복횡근|복사근|장요근|대퇴사두|전면|복부|코어|대흉근|전거근/i;
 
+interface CachedMuscleChainClassification {
+  readonly rawBlockCategory: PilatesExercise['blockCategory'];
+  readonly rawBodyPosition: PilatesExercise['bodyPosition'];
+  readonly rawSpinalPlanesRef: PilatesExercise['spinalPlanes'];
+  readonly rawTargetMusclesRef: PilatesExercise['targetMuscles'];
+  readonly rawIsUnilateral: boolean | undefined;
+  readonly result: {
+    readonly anterior: boolean;
+    readonly posterior: boolean;
+    readonly unilateral: boolean;
+  };
+}
+
+const MUSCLE_CHAIN_CLASSIFICATION_CACHE = new WeakMap<
+  PilatesExercise,
+  CachedMuscleChainClassification
+>();
+
 export function classifyExerciseMuscleChains(exercise: PilatesExercise): {
   readonly anterior: boolean;
   readonly posterior: boolean;
   readonly unilateral: boolean;
 } {
+  const cached = MUSCLE_CHAIN_CLASSIFICATION_CACHE.get(exercise);
+  if (
+    cached &&
+    cached.rawBlockCategory === exercise.blockCategory &&
+    cached.rawBodyPosition === exercise.bodyPosition &&
+    cached.rawSpinalPlanesRef === exercise.spinalPlanes &&
+    cached.rawTargetMusclesRef === exercise.targetMuscles &&
+    cached.rawIsUnilateral === exercise.isUnilateral
+  ) {
+    return cached.result;
+  }
+
   const posteriorByRole =
     exercise.blockCategory === 'extension' ||
     exercise.blockCategory === 'bridging' ||
@@ -38,11 +68,22 @@ export function classifyExerciseMuscleChains(exercise: PilatesExercise): {
   const posterior = posteriorByRole || (!anteriorByRole && posteriorByMuscle);
   const anterior = anteriorByRole || (!posteriorByRole && anteriorByMuscle);
 
-  return {
+  const result = {
     anterior,
     posterior,
     unilateral: Boolean(exercise.isUnilateral),
   };
+
+  MUSCLE_CHAIN_CLASSIFICATION_CACHE.set(exercise, {
+    rawBlockCategory: exercise.blockCategory,
+    rawBodyPosition: exercise.bodyPosition,
+    rawSpinalPlanesRef: exercise.spinalPlanes,
+    rawTargetMusclesRef: exercise.targetMuscles,
+    rawIsUnilateral: exercise.isUnilateral,
+    result,
+  });
+
+  return result;
 }
 
 export type SessionChainBalanceFocus =

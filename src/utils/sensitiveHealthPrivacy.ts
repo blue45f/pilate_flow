@@ -49,16 +49,22 @@ export interface SensitiveHealthInspection {
   warningMessageKo: string | null;
 }
 
+const COMPILED_SENSITIVE_HEALTH_PATTERNS = SENSITIVE_HEALTH_PATTERNS.map(({ label, regex }) => ({
+  label,
+  regex,
+  globalRegex: new RegExp(regex.source, 'gi'),
+}));
+
 export function inspectSensitiveHealthText(rawText: string): SensitiveHealthInspection {
   const matchedCategories: string[] = [];
   let sanitizedText = rawText;
 
-  for (const { label, regex } of SENSITIVE_HEALTH_PATTERNS) {
+  for (const { label, regex, globalRegex } of COMPILED_SENSITIVE_HEALTH_PATTERNS) {
     if (regex.test(rawText)) {
       if (!matchedCategories.includes(label)) {
         matchedCategories.push(label);
       }
-      const globalRegex = new RegExp(regex.source, 'gi');
+      globalRegex.lastIndex = 0;
       sanitizedText = sanitizedText.replace(globalRegex, '[민감정보 제외]');
     }
   }

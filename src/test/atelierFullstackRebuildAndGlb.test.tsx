@@ -61,6 +61,7 @@ import {
   MEMBER_COMPANION_STORAGE_KEY,
   buildCoreBalance5MinMatPointFromRatios,
   buildMemberPostClassRecap,
+  evaluateSlotComplementFitForMember,
   formatInstructor5MinMatClosingBriefKo,
   formatMemberPostClassRecapCopyTextKo,
   formatMemberWeeklyHomeCareSummaryCopyTextKo,
@@ -87,6 +88,19 @@ import {
   resolveCanonicalSurfaceAction,
 } from '../utils/studioSurfaceConsolidation';
 import { clearQrSvgCache, encodeQrSvgCached } from '../utils/qrMatrixEncoder';
+import {
+  EQUIPMENT_ID_SET,
+  EQUIPMENT_OPTION_BY_ID,
+  PROP_ID_SET,
+  PROP_OPTION_BY_ID,
+  getExerciseEquipment,
+} from '../data/equipmentCatalog';
+import {
+  matchesDiscoverySearch,
+  normalizeDiscoveryText,
+} from '../utils/discoverySearch';
+import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
+import { inspectSensitiveHealthText } from '../utils/sensitiveHealthPrivacy';
 import { buildGroupSenderJoinUrl } from '../utils/groupWebRtcSender';
 import { StudioQuickFlowBar } from '../components/StudioQuickFlowBar';
 import { ApparatusLoadDiagramCard } from '../components/ApparatusLoadDiagramCard';
@@ -8519,5 +8533,386 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         activeApparatus: prevState.activeApparatus,
       });
     }
+  });
+
+  it('recommends and filters complementary next classes in MemberBookingView based on cumulative anterior/posterior core balance without mutating pass or companion ledgers', () => {
+    const clinicalGuard =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+
+    // 1. Unit math across anterior, posterior, and balanced cumulative profiles
+    const posteriorSlot = {
+      title: '캐딜락 전신 협응 & 스트레치',
+      apparatus: 'cadillac' as const,
+      focusTagsKo: ['흉추·견갑 가동성', '햄스트링 이완'],
+      memberChainBalance: buildMemberFriendlyChainBalanceGuide({
+        anteriorPct: 36,
+        posteriorPct: 64,
+      }),
+    };
+    const anteriorSlot = {
+      title: '리포머 속코어 집중 플로우',
+      apparatus: 'reformer' as const,
+      focusTagsKo: ['복횡근', '심부 코어'],
+      memberChainBalance: buildMemberFriendlyChainBalanceGuide({
+        anteriorPct: 74,
+        posteriorPct: 26,
+      }),
+    };
+    const balancedSlot = {
+      title: '리포머 호흡 & 골반 정렬',
+      apparatus: 'reformer' as const,
+      focusTagsKo: ['호흡·골반 정렬'],
+      memberChainBalance: buildMemberFriendlyChainBalanceGuide({
+        anteriorPct: 50,
+        posteriorPct: 50,
+      }),
+    };
+
+    const fitForAnteriorMember = evaluateSlotComplementFitForMember({
+      slot: posteriorSlot,
+      cumulativeFocusKind: 'anterior',
+      cumulativeAnteriorPct: 76,
+      cumulativePosteriorPct: 24,
+      balanceSampleCount: 1,
+    });
+    expect(fitForAnteriorMember.matches).toBe(true);
+    expect(fitForAnteriorMember.targetComplementFocus).toBe('posterior');
+    expect(fitForAnteriorMember.projectedAnteriorPct).toBe(56);
+    expect(fitForAnteriorMember.projectedPosteriorPct).toBe(44);
+    expect(fitForAnteriorMember.badgeKo).toBe('등·엉덩이 밸런스 보완 추천');
+    expect(fitForAnteriorMember.projectedBalanceNoteKo).toContain('56:44');
+    expect(fitForAnteriorMember.projectedBalanceNoteKo).not.toMatch(clinicalGuard);
+
+    expect(
+      evaluateSlotComplementFitForMember({
+        slot: anteriorSlot,
+        cumulativeFocusKind: 'anterior',
+        cumulativeAnteriorPct: 76,
+        cumulativePosteriorPct: 24,
+        balanceSampleCount: 1,
+      }).matches,
+    ).toBe(false);
+
+    const fitForPosteriorMember = evaluateSlotComplementFitForMember({
+      slot: anteriorSlot,
+      cumulativeFocusKind: 'posterior',
+      cumulativeAnteriorPct: 28,
+      cumulativePosteriorPct: 72,
+      balanceSampleCount: 1,
+    });
+    expect(fitForPosteriorMember.matches).toBe(true);
+    expect(fitForPosteriorMember.targetComplementFocus).toBe('anterior');
+    expect(fitForPosteriorMember.projectedAnteriorPct).toBe(51);
+    expect(fitForPosteriorMember.projectedPosteriorPct).toBe(49);
+
+    const fitForZeroBookings = evaluateSlotComplementFitForMember({
+      slot: balancedSlot,
+      cumulativeFocusKind: 'balanced',
+      cumulativeAnteriorPct: 50,
+      cumulativePosteriorPct: 50,
+      balanceSampleCount: 0,
+    });
+    expect(fitForZeroBookings.matches).toBe(true);
+    expect(fitForZeroBookings.badgeKo).toBe('첫 수업 앞·뒤 균형 추천');
+
+    // 2. Live MemberBookingView wallet -> schedule 1-tap complement filter loop
+    const prevStore = usePilatesStore.getState();
+    const todayIso = new Date().toLocaleDateString('sv-SE');
+    window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
+    window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
+
+    writePersistedMemberBookingState({
+      pass: {
+        ...createDefaultMemberPass(todayIso),
+        remainingCount: 6,
+        pendingReservedCount: 1,
+      },
+      slotDecisions: {
+        'prior-anterior-booked-slot': {
+          state: 'BOOKED',
+          spotId: 'R2',
+          slotTitle: '오전 속코어 플랭크 집중',
+          slotDate: todayIso,
+          slotTime: '08:00',
+          chainBalanceSnapshot: { anteriorPct: 76, posteriorPct: 24 },
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    });
+
+    usePilatesStore.setState({
+      instructorSchedule: {
+        ...prevStore.instructorSchedule,
+        classes: [],
+        exceptions: [],
+      },
+    });
+
+    try {
+      let openedScheduleFromWallet = false;
+      const view = render(
+        <MemberBookingView
+          activeSection="wallet"
+          onOpenSchedule={() => {
+            openedScheduleFromWallet = true;
+          }}
+        />,
+      );
+
+      expect(screen.getByTestId('member-wallet-cumulative-core-balance')).toHaveAttribute(
+        'data-chain-focus',
+        'anterior',
+      );
+      const beforeLedgerRaw = window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY);
+      const beforeCompanionRaw = window.localStorage.getItem(MEMBER_COMPANION_STORAGE_KEY);
+
+      fireEvent.click(screen.getByTestId('member-wallet-open-complement-schedule-btn'));
+      expect(openedScheduleFromWallet).toBe(true);
+
+      view.rerender(
+        <MemberBookingView
+          activeSection="schedule"
+          onOpenSchedule={() => {
+            openedScheduleFromWallet = true;
+          }}
+        />,
+      );
+
+      const complementChip = screen.getByTestId('member-focus-chip-balance-complement');
+      expect(complementChip).toHaveAttribute('aria-pressed', 'true');
+
+      // Only the posterior-leaning Cadillac stretch slot (36:64) matches the anterior member's complement filter
+      const cadillacSlotId = `sample-slot-${todayIso}-pm-cadillac`;
+      const fitBadge = screen.getByTestId(`member-slot-complement-fit-badge-${cadillacSlotId}`);
+      expect(fitBadge).toHaveAttribute('data-target-complement', 'posterior');
+      expect(fitBadge).toHaveAttribute('data-projected-anterior-pct', '56');
+      expect(fitBadge).toHaveAttribute('data-projected-posterior-pct', '44');
+      expect(fitBadge).toHaveTextContent('등·엉덩이 밸런스 보완 추천');
+      expect(fitBadge.textContent ?? '').not.toMatch(clinicalGuard);
+
+      expect(screen.queryByTestId(`member-slot-sample-slot-${todayIso}-am-reformer`)).toBeNull();
+      expect(window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY)).toBe(beforeLedgerRaw);
+      expect(window.localStorage.getItem(MEMBER_COMPANION_STORAGE_KEY)).toBe(beforeCompanionRaw);
+      view.unmount();
+    } finally {
+      window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
+      window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
+      usePilatesStore.setState({
+        instructorSchedule: prevStore.instructorSchedule,
+      });
+    }
+  });
+
+  it('copies 5-minute mat home-care closing briefs in 1 tap from StudioCommandPalette (⌘K) and ClassBinderView (saved & history) without mutating active drafts', async () => {
+    const clinicalGuard =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+    const prevState = usePilatesStore.getState();
+    const originalClipboard = navigator.clipboard;
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+
+    const testSavedSeq = {
+      id: 'seq-phase4-posterior',
+      title: '둔근·흉추 신전 시그니처',
+      subtitle: '후면 사슬 집중',
+      apparatus: posteriorEx.apparatus,
+      level: '1.5' as const,
+      targetMinutes: 50,
+      taughtCount: 1,
+      focusTags: ['후면 사슬'],
+      steps: [
+        {
+          stepId: 'p4-step-1',
+          order: 1,
+          exerciseId: posteriorEx.id,
+          blockCategory: posteriorEx.blockCategory,
+          durationMin: 10,
+          selectedLayer: 'standard' as const,
+        },
+      ],
+      createdAt: '2026-12-10T09:00:00.000Z',
+      updatedAt: '2026-12-14T09:00:00.000Z',
+    };
+
+    const testHistoryLog = {
+      id: 'hist-phase4-posterior',
+      sequenceId: testSavedSeq.id,
+      sequenceTitle: '저녁 후면 사슬 완료 수업',
+      groupId: prevState.classGroups[0]?.id ?? 'grp-default',
+      groupName: prevState.classGroups[0]?.name ?? '저녁 A반',
+      apparatus: posteriorEx.apparatus,
+      level: '1.5' as const,
+      taughtAt: '2026-12-13T19:00:00.000Z',
+      exerciseIds: [posteriorEx.id],
+      stepsSnapshot: testSavedSeq.steps,
+      rating: 5 as const,
+      intensity: 'moderate' as const,
+      instructorReflection: '호흡 연결 안정적',
+      sessionAnalytics: computeSessionChainAndTransitionAnalytics({
+        steps: testSavedSeq.steps,
+        exercisesById: new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex])),
+      }),
+    };
+
+    usePilatesStore.setState({
+      savedSequences: [testSavedSeq, ...prevState.savedSequences.slice(0, 1)],
+      historyLogs: [testHistoryLog, ...prevState.historyLogs.slice(0, 1)],
+      activeTitle: '편집 중 초안 보존 확인',
+    });
+    const draftBefore = usePilatesStore.getState().activeTitle;
+
+    try {
+      // 1. StudioCommandPalette (⌘K): search by "5분 매트" and copy 1-tap
+      const cmdkView = render(
+        <StudioCommandPalette
+          open
+          onClose={() => {}}
+          onNavigateTab={() => {}}
+          onLoadSequence={() => {}}
+          onSwitchPortalRole={() => {}}
+          onInspectExercise3D={() => {}}
+          onOpenNewIdea={() => {}}
+          canStartLiveStage
+        />,
+      );
+      fireEvent.change(screen.getByTestId('studio-command-palette-input'), {
+        target: { value: '5분 매트' },
+      });
+      const cmdkCopyBtn = screen.getByTestId(`cmdk-seq-copy-homecare-${testSavedSeq.id}`);
+      fireEvent.click(cmdkCopyBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      const cmdkCopiedText = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(cmdkCopiedText).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내] 둔근·흉추 신전 시그니처');
+      expect(cmdkCopiedText).toContain('앞쪽 속코어');
+      expect(cmdkCopiedText).not.toMatch(clinicalGuard);
+      expect(usePilatesStore.getState().activeTitle).toBe(draftBefore);
+      cmdkView.unmount();
+
+      // 2. ClassBinderView saved sequences view
+      writeTextMock.mockClear();
+      const savedBinderView = render(<ClassBinderView view="saved" onOpenLogModal={() => {}} />);
+      fireEvent.click(screen.getByTestId(`binder-saved-copy-homecare-btn-${testSavedSeq.id}`));
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      const savedCopiedText = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(savedCopiedText).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내] 둔근·흉추 신전 시그니처');
+      expect(savedCopiedText).not.toMatch(clinicalGuard);
+      savedBinderView.unmount();
+
+      // 3. ClassBinderView history view
+      writeTextMock.mockClear();
+      const historyBinderView = render(
+        <ClassBinderView view="history" onOpenLogModal={() => {}} />,
+      );
+      fireEvent.click(
+        screen.getByTestId(`binder-history-copy-homecare-btn-${testHistoryLog.id}`),
+      );
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      const historyCopiedText = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(historyCopiedText).toContain(
+        '[수업 후 5분 매트 코어 밸런스 복습 안내] 저녁 후면 사슬 완료 수업',
+      );
+      expect(historyCopiedText).not.toMatch(clinicalGuard);
+      expect(usePilatesStore.getState().activeTitle).toBe(draftBefore);
+      historyBinderView.unmount();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+      usePilatesStore.setState({
+        savedSequences: prevState.savedSequences,
+        historyLogs: prevState.historyLogs,
+        activeTitle: prevState.activeTitle,
+      });
+    }
+  });
+
+  it('preserves behavioral invariance and in-place mutation safety across WeakMap/LRU/RegExp caches', () => {
+    // 1. O(1) catalog Set/Map lookups + getExerciseEquipment mutation safety
+    expect(EQUIPMENT_ID_SET.has('reformer')).toBe(true);
+    expect(PROP_ID_SET.has('magic-circle')).toBe(true);
+    expect(EQUIPMENT_OPTION_BY_ID.get('reformer')?.labelKo).toBeTruthy();
+    expect(PROP_OPTION_BY_ID.get('magic-circle')?.labelKo).toBeTruthy();
+
+    const mutableEx: PilatesExercise = structuredClone(
+      usePilatesStore.getState().exercises[0]!,
+    );
+    mutableEx.requiredEquipment = undefined;
+    mutableEx.apparatus = 'reformer';
+    mutableEx.props = ['none'];
+    const eqFirst = getExerciseEquipment(mutableEx);
+    const eqSecond = getExerciseEquipment(mutableEx);
+    expect(eqSecond).toStrictEqual(eqFirst);
+    expect(eqFirst.requiredEquipment).toContain('reformer');
+    // Caller mutation of returned array must never corrupt the internal WeakMap cache
+    eqFirst.requiredEquipment.push('tower');
+    expect(getExerciseEquipment(mutableEx).requiredEquipment).toEqual(['reformer']);
+
+    // Mutating in place invalidates signature and recomputes cleanly
+    mutableEx.apparatus = 'chair';
+    mutableEx.props = ['magic-circle'];
+    const eqMutated = getExerciseEquipment(mutableEx);
+    expect(eqMutated).not.toBe(eqFirst);
+    expect(eqMutated.requiredEquipment).toContain('chair');
+    expect(eqMutated.requiredProps).toContain('magic-circle');
+
+    // 2. Muscle chain & kinesiology WeakMap cache hit + in-place mutation safety
+    mutableEx.blockCategory = 'core';
+    mutableEx.spinalPlanes = ['flexion'];
+    mutableEx.targetMuscles = ['복직근'];
+    const chainA = classifyExerciseMuscleChains(mutableEx);
+    expect(classifyExerciseMuscleChains(mutableEx)).toBe(chainA);
+    expect(chainA.anterior).toBe(true);
+
+    const kinA = analyzeExerciseKinesiology(mutableEx);
+    expect(analyzeExerciseKinesiology(mutableEx)).toBe(kinA);
+
+    mutableEx.blockCategory = 'extension';
+    mutableEx.spinalPlanes = ['extension'];
+    mutableEx.targetMuscles = ['척추기립근', '대둔근'];
+    const chainB = classifyExerciseMuscleChains(mutableEx);
+    const kinB = analyzeExerciseKinesiology(mutableEx);
+    expect(chainB).not.toBe(chainA);
+    expect(chainB.posterior).toBe(true);
+    expect(kinB).not.toBe(kinA);
+
+    // 3. Discovery search bounded cache + Hangul choseong matching
+    expect(normalizeDiscoveryText('  리포머   Footwork ')).toBe('리포머footwork');
+    expect(matchesDiscoverySearch(['리포머 기본 풋워크', 'Footwork'], '리포머 ㅍㅇㅋ')).toBe(true);
+    expect(matchesDiscoverySearch(['캐딜락 롤다운'], '리포머 ㅍㅇㅋ')).toBe(false);
+
+    // 4. Precompiled global regex inspection resets lastIndex deterministically across repeated calls
+    for (let i = 0; i < 4; i += 1) {
+      const first = inspectSensitiveHealthText('회원 허리 디스크 수술 이력 참고');
+      expect(first.hasSensitiveData).toBe(true);
+      expect(first.sanitizedText).not.toContain('디스크');
+      const clean = inspectSensitiveHealthText('호흡 템포와 견갑 안정 큐잉 유지');
+      expect(clean.hasSensitiveData).toBe(false);
+    }
+
+    // 5. Pool-cached 5-minute mat exercise selection stays deterministic across focus kinds
+    const pool = usePilatesStore.getState().exercises;
+    const postMat = pickCoreBalanceMatchedMatExercise(pool, 'posterior');
+    const antMat = pickCoreBalanceMatchedMatExercise(pool, 'anterior');
+    const balMat = pickCoreBalanceMatchedMatExercise(pool, 'balanced');
+    expect(postMat?.apparatus).toBe('mat');
+    expect(antMat?.apparatus).toBe('mat');
+    expect(balMat?.apparatus).toBe('mat');
+    expect(pickCoreBalanceMatchedMatExercise(pool, 'posterior')?.id).toBe(postMat?.id);
   });
 });

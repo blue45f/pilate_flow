@@ -15,7 +15,10 @@ import {
   scheduleDateRange,
   scheduleWeekStart,
 } from './instructorSchedule';
-import { EQUIPMENT_OPTIONS, getEquipmentFamilies } from '../data/equipmentCatalog';
+import {
+  EQUIPMENT_OPTION_BY_ID,
+  getEquipmentFamilies,
+} from '../data/equipmentCatalog';
 import { CANONICAL_BLOCKS, INITIAL_EXERCISES, PROP_LABELS } from '../data/pilatesCatalog';
 import { GLOBAL_CRAWLED_REPERTOIRE_EXERCISES } from '../data/globalCrawledRepertoirePack';
 import { isRestStep } from './sequenceEngine';
@@ -283,6 +286,43 @@ function defaultFocusTagsForApparatus(
   }
 }
 
+let defaultCatalogByIdCache: ReadonlyMap<string, PilatesExercise> | null = null;
+const EXERCISE_CATALOG_BY_ID_CACHE = new WeakMap<
+  readonly PilatesExercise[],
+  { readonly length: number; readonly map: ReadonlyMap<string, PilatesExercise> }
+>();
+
+function resolveCachedExerciseCatalogMap(
+  exercises?: readonly PilatesExercise[],
+): ReadonlyMap<string, PilatesExercise> {
+  if (!exercises || exercises.length === 0) {
+    if (!defaultCatalogByIdCache) {
+      const map = new Map<string, PilatesExercise>();
+      for (const ex of INITIAL_EXERCISES) map.set(ex.id, ex);
+      for (const crawled of GLOBAL_CRAWLED_REPERTOIRE_EXERCISES) {
+        if (!map.has(crawled.id)) map.set(crawled.id, crawled);
+      }
+      defaultCatalogByIdCache = map;
+    }
+    return defaultCatalogByIdCache;
+  }
+  const hit = EXERCISE_CATALOG_BY_ID_CACHE.get(exercises);
+  if (hit && hit.length === exercises.length) {
+    return hit.map;
+  }
+  const map = new Map<string, PilatesExercise>();
+  for (const ex of exercises) {
+    map.set(ex.id, ex);
+  }
+  for (const crawled of GLOBAL_CRAWLED_REPERTOIRE_EXERCISES) {
+    if (!map.has(crawled.id)) {
+      map.set(crawled.id, crawled);
+    }
+  }
+  EXERCISE_CATALOG_BY_ID_CACHE.set(exercises, { length: exercises.length, map });
+  return map;
+}
+
 export function resolveClassCardVisualMeta(params: {
   readonly sequence?: SequenceLikeForCardMeta;
   readonly exercises?: readonly PilatesExercise[];
@@ -302,19 +342,7 @@ export function resolveClassCardVisualMeta(params: {
     fallbackLevel = null,
   } = params;
 
-  const catalog =
-    exercises && exercises.length > 0
-      ? exercises
-      : [...INITIAL_EXERCISES, ...GLOBAL_CRAWLED_REPERTOIRE_EXERCISES];
-  const byId = new Map<string, PilatesExercise>();
-  for (const ex of catalog) {
-    byId.set(ex.id, ex);
-  }
-  for (const crawled of GLOBAL_CRAWLED_REPERTOIRE_EXERCISES) {
-    if (!byId.has(crawled.id)) {
-      byId.set(crawled.id, crawled);
-    }
-  }
+  const byId = resolveCachedExerciseCatalogMap(exercises);
 
   let firstExercise: PilatesExercise | undefined;
   let linkedSpring: string | undefined;
@@ -973,8 +1001,8 @@ export function buildMemberSlotsForDate(params: {
     const activeSequence = datedMatch?.sequenceSnapshot ?? linkedSeq;
 
     const eqLabels = (location?.equipmentIds ?? [])
-      .map((id) => EQUIPMENT_OPTIONS.find((item) => item.id === id)?.labelKo ?? id)
-      .slice(0, 3);
+      .slice(0, 3)
+      .map((id) => EQUIPMENT_OPTION_BY_ID.get(id)?.labelKo ?? id);
     const visualMeta = resolveClassCardVisualMeta({
       sequence: activeSequence,
       exercises,

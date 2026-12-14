@@ -20,6 +20,7 @@ import {
   ArrowRight,
   BookOpen,
   CalendarDays,
+  Check,
   Clock3,
   Copy,
   Eye,
@@ -119,7 +120,14 @@ import {
   buildAdaptiveNextClassDraft,
   type AdaptiveNextClassPrescription,
 } from '../utils/historyAdaptiveBridge';
-import { loadGroupObservationLocalHistory } from '../utils/groupSessionSummaryNote';
+import {
+  copyTextToClipboardSafe,
+  loadGroupObservationLocalHistory,
+} from '../utils/groupSessionSummaryNote';
+import {
+  buildCoreBalance5MinMatPointFromRatios,
+  formatInstructor5MinMatClosingBriefKo,
+} from '../utils/memberHomeCareRecap';
 import {
   BINDER_FLOW_FILTER_RELAY_EVENT,
   computeSessionChainAndTransitionAnalytics,
@@ -439,11 +447,37 @@ const findSavedOpenButton = (id: string) =>
     `[data-saved-sequence-id="${savedCardDomKey(id)}"] [data-open-saved="true"]`,
   );
 
+const EMPTY_REUSABLE_BLOCKS: ReturnType<typeof getSavedReusableBlocks> = [];
+const EMPTY_HUMAN_DRAFTS: ReturnType<typeof getSavedHumanMovementDrafts> = [];
+
 const areStepsEquivalentForDraftCheck = (
   savedSteps: SequenceStep[],
   currentSteps: SequenceStep[],
 ) => {
+  if (savedSteps === currentSteps) return true;
   if (savedSteps.length !== currentSteps.length) return false;
+  for (let i = 0; i < savedSteps.length; i += 1) {
+    const a = savedSteps[i]!;
+    const b = currentSteps[i]!;
+    if (
+      a.stepId !== b.stepId ||
+      a.kind !== b.kind ||
+      a.exerciseId !== b.exerciseId ||
+      a.blockCategory !== b.blockCategory ||
+      a.durationMin !== b.durationMin ||
+      a.explanationSec !== b.explanationSec ||
+      a.transitionSec !== b.transitionSec ||
+      a.selectedLayer !== b.selectedLayer ||
+      a.customSpringOverride !== b.customSpringOverride ||
+      a.repetitions !== b.repetitions ||
+      a.sets !== b.sets ||
+      a.sideMode !== b.sideMode ||
+      a.instructorNote !== b.instructorNote ||
+      a.locked !== b.locked
+    ) {
+      return false;
+    }
+  }
   return (
     JSON.stringify(savedSteps.map((step, index) => ({ ...step, order: index + 1 }))) ===
     JSON.stringify(currentSteps.map((step, index) => ({ ...step, order: index + 1 })))
@@ -669,6 +703,10 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const [groupLevel, setGroupLevel] = useState<DifficultyLevel>('1.5');
   const [groupFormError, setGroupFormError] = useState('');
   const [message, setMessage] = useState('');
+  const [copiedBinderHomeCareId, setCopiedBinderHomeCareId] = useState<string | null>(null);
+  const [binderHomeCareFallbackText, setBinderHomeCareFallbackText] = useState<string | null>(
+    null,
+  );
   const [historyCopyError, setHistoryCopyError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<SavedSequence | null>(null);
   const [purgeId, setPurgeId] = useState<string | null>(null);
@@ -853,13 +891,18 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     rawReusableBlocks.length === 0 ? '[]' : JSON.stringify(rawReusableBlocks);
   const reusableBlocks = useMemo(
     () =>
-      reusableBlocksKey === '[]' ? [] : (JSON.parse(reusableBlocksKey) as typeof rawReusableBlocks),
+      reusableBlocksKey === '[]'
+        ? EMPTY_REUSABLE_BLOCKS
+        : (JSON.parse(reusableBlocksKey) as typeof rawReusableBlocks),
     [reusableBlocksKey],
   );
   const rawHumanDrafts = getSavedHumanMovementDrafts();
   const humanDraftsKey = rawHumanDrafts.length === 0 ? '[]' : JSON.stringify(rawHumanDrafts);
   const humanDrafts = useMemo(
-    () => (humanDraftsKey === '[]' ? [] : (JSON.parse(humanDraftsKey) as typeof rawHumanDrafts)),
+    () =>
+      humanDraftsKey === '[]'
+        ? EMPTY_HUMAN_DRAFTS
+        : (JSON.parse(humanDraftsKey) as typeof rawHumanDrafts),
     [humanDraftsKey],
   );
   const resolvedHistoryMap = useMemo(() => {
@@ -875,46 +918,52 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     return map;
   }, [historyLogs, exercisesMap, savedSequences, reusableBlocks, humanDrafts]);
 
-  const sequences = useMemo(
-    () =>
-      [...savedSequences]
-        .filter((s) => {
-          if (effectiveSavedFilter === 'taught') {
-            return (actualLogsBySequenceId.get(s.id)?.length ?? 0) > 0 || Boolean(s.lastTaughtAt);
-          }
-          if (effectiveSavedFilter !== 'all') {
-            return s.apparatus === effectiveSavedFilter;
-          }
-          return true;
-        })
-        .filter((s) => matchesSavedFlowEfficiencyFilter(savedAnalyticsById.get(s.id), savedFlowFilter))
-        .filter((s) => {
-          if (!effectiveSelectedRoutineTag) return true;
-          const targetKey = routineTagCanonicalKey(effectiveSelectedRoutineTag);
-          const assigned = getRoutineTagsForId(routineTagState, s.id);
-          return assigned.some((item) => routineTagCanonicalKey(item) === targetKey);
-        })
-        .filter((s) => {
-          if (!trimmedSavedQuery) return true;
-          const stepTerms = s.steps
-            .map((step) => {
-              if (isRestStep(step)) return '휴식 rest';
-              const ex = exercisesMap.get(step.exerciseId);
-              return ex ? `${ex.nameKo} ${ex.nameEn}` : '';
-            })
-            .join(' ');
-          const latestGroup = actualLogsBySequenceId.get(s.id)?.[0]?.groupName ?? '';
-          const customTags = getRoutineTagsForId(routineTagState, s.id).join(' ');
-          const searchable = normalizeSearchToken(
-            `${s.title} ${s.subtitle} ${getApparatusSearchTerms(s.apparatus)} lv ${s.level} ${s.level} ${s.focusTags?.join(' ')} ${customTags} ${stepTerms} ${latestGroup}`,
-          );
-          return (
-            searchable.includes(trimmedSavedQuery) ||
-            (Boolean(compactSavedQuery) &&
-              normalizeCompactSearch(searchable).includes(compactSavedQuery))
-          );
-        })
-        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)),
+  const sequences = useMemo(() => {
+    const targetTagKey = effectiveSelectedRoutineTag
+      ? routineTagCanonicalKey(effectiveSelectedRoutineTag)
+      : null;
+    const matched: { readonly seq: SavedSequence; readonly updatedMs: number }[] = [];
+    for (const s of savedSequences) {
+      if (effectiveSavedFilter === 'taught') {
+        const isTaught =
+          (actualLogsBySequenceId.get(s.id)?.length ?? 0) > 0 || Boolean(s.lastTaughtAt);
+        if (!isTaught) continue;
+      } else if (effectiveSavedFilter !== 'all' && s.apparatus !== effectiveSavedFilter) {
+        continue;
+      }
+      if (!matchesSavedFlowEfficiencyFilter(savedAnalyticsById.get(s.id), savedFlowFilter)) {
+        continue;
+      }
+      if (targetTagKey !== null) {
+        const assigned = getRoutineTagsForId(routineTagState, s.id);
+        if (!assigned.some((item) => routineTagCanonicalKey(item) === targetTagKey)) {
+          continue;
+        }
+      }
+      if (trimmedSavedQuery) {
+        const stepTerms = s.steps
+          .map((step) => {
+            if (isRestStep(step)) return '휴식 rest';
+            const ex = exercisesMap.get(step.exerciseId);
+            return ex ? `${ex.nameKo} ${ex.nameEn}` : '';
+          })
+          .join(' ');
+        const latestGroup = actualLogsBySequenceId.get(s.id)?.[0]?.groupName ?? '';
+        const customTags = getRoutineTagsForId(routineTagState, s.id).join(' ');
+        const searchable = normalizeSearchToken(
+          `${s.title} ${s.subtitle} ${getApparatusSearchTerms(s.apparatus)} lv ${s.level} ${s.level} ${s.focusTags?.join(' ')} ${customTags} ${stepTerms} ${latestGroup}`,
+        );
+        const queryHit =
+          searchable.includes(trimmedSavedQuery) ||
+          (Boolean(compactSavedQuery) &&
+            normalizeCompactSearch(searchable).includes(compactSavedQuery));
+        if (!queryHit) continue;
+      }
+      matched.push({ seq: s, updatedMs: Date.parse(s.updatedAt) });
+    }
+    matched.sort((a, b) => b.updatedMs - a.updatedMs);
+    return matched.map((entry) => entry.seq);
+  },
     [
       savedSequences,
       effectiveSavedFilter,
@@ -933,34 +982,35 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     () => historyLogs.filter((log) => !sampleHistoryIds.has(log.id)).length,
     [historyLogs],
   );
-  const groupAndQueryLogs = useMemo(
-    () =>
-      historyLogs
-        .filter((log) => selectedGroup === 'all' || log.groupId === selectedGroup)
-        .filter((log) => {
-          const trimmed = normalizeSearchToken(historyQuery);
-          if (!trimmed) return true;
-          const compactQuery = normalizeCompactSearch(historyQuery);
-          const resolved = resolvedHistoryMap.get(log.id);
-          const snapshotMeta = getHistorySnapshotApparatusAndLevel(log, resolved);
-          const stepNames =
-            resolved?.steps
-              .map(
-                (s) =>
-                  `${s.nameKo} ${s.nameEn} ${s.blockNameKo} ${s.sourceBlockTitle ?? ''} ${s.ideaLineSnapshot ?? ''}`,
-              )
-              .join(' ') ?? '';
-          const searchable = normalizeSearchToken(
-            `${resolved?.sequenceTitle ?? log.sequenceTitle} ${resolved?.groupName ?? log.groupName} ${log.instructorReflection} ${getApparatusSearchTerms(snapshotMeta.apparatus)} lv ${snapshotMeta.level} ${snapshotMeta.level} ${INTENSITY_LABELS[log.intensity]} ${getHistoryDateKey(getTeachingHistoryDateSource(log))} ${getTeachingHistoryDateSource(log).trim().slice(0, 10)} ${formatDate(getTeachingHistoryDateSource(log))} ${stepNames}`,
-          );
-          return (
-            searchable.includes(trimmed) ||
-            (Boolean(compactQuery) && normalizeCompactSearch(searchable).includes(compactQuery))
-          );
-        })
-        .sort(compareTeachingHistoryDates),
-    [historyLogs, selectedGroup, historyQuery, resolvedHistoryMap],
-  );
+  const groupAndQueryLogs = useMemo(() => {
+    const trimmed = normalizeSearchToken(historyQuery);
+    const compactQuery = trimmed ? normalizeCompactSearch(historyQuery) : '';
+    const matched: ClassHistoryLog[] = [];
+    for (const log of historyLogs) {
+      if (selectedGroup !== 'all' && log.groupId !== selectedGroup) continue;
+      if (trimmed) {
+        const resolved = resolvedHistoryMap.get(log.id);
+        const snapshotMeta = getHistorySnapshotApparatusAndLevel(log, resolved);
+        const stepNames =
+          resolved?.steps
+            .map(
+              (s) =>
+                `${s.nameKo} ${s.nameEn} ${s.blockNameKo} ${s.sourceBlockTitle ?? ''} ${s.ideaLineSnapshot ?? ''}`,
+            )
+            .join(' ') ?? '';
+        const dateSource = getTeachingHistoryDateSource(log);
+        const searchable = normalizeSearchToken(
+          `${resolved?.sequenceTitle ?? log.sequenceTitle} ${resolved?.groupName ?? log.groupName} ${log.instructorReflection} ${getApparatusSearchTerms(snapshotMeta.apparatus)} lv ${snapshotMeta.level} ${snapshotMeta.level} ${INTENSITY_LABELS[log.intensity]} ${getHistoryDateKey(dateSource)} ${dateSource.trim().slice(0, 10)} ${formatDate(dateSource)} ${stepNames}`,
+        );
+        const queryHit =
+          searchable.includes(trimmed) ||
+          (Boolean(compactQuery) && normalizeCompactSearch(searchable).includes(compactQuery));
+        if (!queryHit) continue;
+      }
+      matched.push(log);
+    }
+    return matched.sort(compareTeachingHistoryDates);
+  }, [historyLogs, selectedGroup, historyQuery, resolvedHistoryMap]);
 
   const visibleGroupFilterOptions = useMemo(() => {
     if (showAllGroupChips || classGroups.length <= INITIAL_VISIBLE_GROUP_CHIPS) return classGroups;
@@ -1462,6 +1512,35 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     applyAdaptivePrescription(singlePrescription);
   };
 
+  const copyBinder5MinHomeCareBrief = async (params: {
+    readonly targetId: string;
+    readonly sequenceTitleKo: string;
+    readonly dateLabelKo?: string;
+    readonly anteriorPct: number;
+    readonly posteriorPct: number;
+  }) => {
+    const point = buildCoreBalance5MinMatPointFromRatios(
+      {
+        anteriorPct: params.anteriorPct,
+        posteriorPct: params.posteriorPct,
+      },
+      { exercises },
+    );
+    const text = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: params.sequenceTitleKo,
+      dateLabelKo: params.dateLabelKo,
+      point,
+    });
+    const ok = await copyTextToClipboardSafe(text);
+    setCopiedBinderHomeCareId(params.targetId);
+    setBinderHomeCareFallbackText(ok ? null : text);
+    setMessage(
+      ok
+        ? `'${params.sequenceTitleKo}' 수업 후 5분 매트 복습 안내문을 복사했습니다.`
+        : `'${params.sequenceTitleKo}' 5분 매트 복습 안내문을 아래 미리보기 상자에 열었습니다.`,
+    );
+  };
+
   const handleRovingKeyDown = (
     event: React.KeyboardEvent<HTMLDivElement>,
     selector: string,
@@ -1645,6 +1724,27 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       )}
       {message && (
         <PfStatusBanner tone={hasStorageIssue ? 'warning' : 'success'}>{message}</PfStatusBanner>
+      )}
+      {binderHomeCareFallbackText && (
+        <textarea
+          readOnly
+          rows={4}
+          data-testid="binder-homecare-copy-preview"
+          aria-label="수업 후 5분 매트 코어 밸런스 복습 안내문 미리보기"
+          value={binderHomeCareFallbackText}
+          style={{
+            width: '100%',
+            margin: '0 0 12px',
+            padding: '8px 10px',
+            borderRadius: '10px',
+            border: '1px solid rgba(30, 70, 54, 0.22)',
+            background: '#FAF8F3',
+            color: '#1C1B18',
+            fontSize: '0.76rem',
+            lineHeight: 1.45,
+            resize: 'vertical',
+          }}
+        />
       )}
       {view === 'history' && historyCopyError && <PfFormError>{historyCopyError}</PfFormError>}
       {view === 'history' && (
@@ -2430,6 +2530,28 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           onClick={(e) => openSaved3dRehearsal(sequence, e.currentTarget)}
                         >
                           <Orbit size={15} /> 3D 리허설
+                        </PfButton>
+                        <PfButton
+                          variant="ghost"
+                          data-testid={`binder-saved-copy-homecare-btn-${sequence.id}`}
+                          aria-label={`${sequence.title} 5분 매트 복습 안내 복사`}
+                          onClick={() => {
+                            void copyBinder5MinHomeCareBrief({
+                              targetId: `saved:${sequence.id}`,
+                              sequenceTitleKo: sequence.title,
+                              anteriorPct: savedSeqAnalytics?.anteriorRatioPct ?? 50,
+                              posteriorPct: savedSeqAnalytics?.posteriorRatioPct ?? 50,
+                            });
+                          }}
+                        >
+                          {copiedBinderHomeCareId === `saved:${sequence.id}` ? (
+                            <Check size={15} />
+                          ) : (
+                            <Copy size={15} />
+                          )}{' '}
+                          {copiedBinderHomeCareId === `saved:${sequence.id}`
+                            ? '5분 복습 복사됨'
+                            : '5분 복습'}
                         </PfButton>
                         <PfButton
                           variant="ghost"
@@ -3702,6 +3824,50 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                                 당시 3D 리허설
                               </PfButton>
                             )}
+                            <PfButton
+                              variant="ghost"
+                              data-testid={`binder-history-copy-homecare-btn-${log.id}`}
+                              aria-label={`${resolved.sequenceTitle} 5분 매트 복습 안내 복사`}
+                              onClick={() => {
+                                const fallbackAnalytics = log.sessionAnalytics
+                                  ? null
+                                  : (() => {
+                                      const payload = buildHistoryRehearsalPayload(
+                                        log,
+                                        resolved,
+                                        exercises,
+                                      );
+                                      return computeSessionChainAndTransitionAnalytics({
+                                        steps: payload.steps,
+                                        exercisesById: new Map(
+                                          payload.exercises.map((ex) => [ex.id, ex]),
+                                        ),
+                                      });
+                                    })();
+                                void copyBinder5MinHomeCareBrief({
+                                  targetId: `history:${log.id}`,
+                                  sequenceTitleKo: resolved.sequenceTitle,
+                                  dateLabelKo: formatDate(getTeachingHistoryDateSource(resolved)),
+                                  anteriorPct:
+                                    log.sessionAnalytics?.anteriorRatioPct ??
+                                    fallbackAnalytics?.anteriorRatioPct ??
+                                    50,
+                                  posteriorPct:
+                                    log.sessionAnalytics?.posteriorRatioPct ??
+                                    fallbackAnalytics?.posteriorRatioPct ??
+                                    50,
+                                });
+                              }}
+                            >
+                              {copiedBinderHomeCareId === `history:${log.id}` ? (
+                                <Check size={15} />
+                              ) : (
+                                <Copy size={15} />
+                              )}
+                              {copiedBinderHomeCareId === `history:${log.id}`
+                                ? '5분 복습 복사됨'
+                                : '5분 복습 복사'}
+                            </PfButton>
                             <PfButton
                               variant="secondary"
                               disabled={missingExercise}

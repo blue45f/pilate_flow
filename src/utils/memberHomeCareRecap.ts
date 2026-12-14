@@ -239,43 +239,58 @@ function sanitizeMemberNonMedicalCueKo(rawText: string | undefined, fallbackKo: 
   return cleaned.length > 0 ? cleaned : fallbackKo;
 }
 
+const MATCHED_MAT_BY_POOL_CACHE = new WeakMap<
+  readonly PilatesExercise[],
+  {
+    readonly length: number;
+    readonly byFocus: Readonly<
+      Record<MemberCoreBalance5MinMatPoint['focusKind'], PilatesExercise | null>
+    >;
+  }
+>();
+
 export function pickCoreBalanceMatchedMatExercise(
   exercises: readonly PilatesExercise[],
   focusKind: MemberCoreBalance5MinMatPoint['focusKind'],
 ): PilatesExercise | null {
   if (exercises.length === 0) return null;
+  const cached = MATCHED_MAT_BY_POOL_CACHE.get(exercises);
+  if (cached && cached.length === exercises.length) {
+    return cached.byFocus[focusKind];
+  }
+
   const matPool = exercises.filter((ex) => ex.apparatus === 'mat');
   const pool = matPool.length > 0 ? matPool : exercises;
-  if (focusKind === 'anterior') {
-    return (
-      pool.find((ex) => {
-        const chains = classifyExerciseMuscleChains(ex);
-        return chains.posterior && !chains.anterior;
-      }) ??
-      pool.find((ex) => classifyExerciseMuscleChains(ex).posterior) ??
-      pool[0] ??
-      null
-    );
+  const fallback = pool[0] ?? null;
+
+  let posteriorOnly: PilatesExercise | null = null;
+  let posteriorAny: PilatesExercise | null = null;
+  let anteriorOnly: PilatesExercise | null = null;
+  let anteriorAny: PilatesExercise | null = null;
+  let coActiveOrCore: PilatesExercise | null = null;
+
+  for (let i = 0; i < pool.length; i += 1) {
+    const ex = pool[i]!;
+    const chains = classifyExerciseMuscleChains(ex);
+    if (chains.posterior && !chains.anterior && !posteriorOnly) posteriorOnly = ex;
+    if (chains.posterior && !posteriorAny) posteriorAny = ex;
+    if (chains.anterior && !chains.posterior && !anteriorOnly) anteriorOnly = ex;
+    if (chains.anterior && !anteriorAny) anteriorAny = ex;
+    if (((chains.anterior && chains.posterior) || ex.blockCategory === 'core') && !coActiveOrCore) {
+      coActiveOrCore = ex;
+    }
   }
-  if (focusKind === 'posterior') {
-    return (
-      pool.find((ex) => {
-        const chains = classifyExerciseMuscleChains(ex);
-        return chains.anterior && !chains.posterior;
-      }) ??
-      pool.find((ex) => classifyExerciseMuscleChains(ex).anterior) ??
-      pool[0] ??
-      null
-    );
-  }
-  return (
-    pool.find((ex) => {
-      const chains = classifyExerciseMuscleChains(ex);
-      return (chains.anterior && chains.posterior) || ex.blockCategory === 'core';
-    }) ??
-    pool[0] ??
-    null
-  );
+
+  const byFocus: Readonly<
+    Record<MemberCoreBalance5MinMatPoint['focusKind'], PilatesExercise | null>
+  > = {
+    anterior: posteriorOnly ?? posteriorAny ?? fallback,
+    posterior: anteriorOnly ?? anteriorAny ?? fallback,
+    balanced: coActiveOrCore ?? fallback,
+  };
+
+  MATCHED_MAT_BY_POOL_CACHE.set(exercises, { length: exercises.length, byFocus });
+  return byFocus[focusKind];
 }
 
 export function buildCoreBalance5MinMatPoint(
@@ -523,6 +538,7 @@ export interface MemberWeeklyHomeCareAndCoreBalanceSummary {
   readonly cumulativeBookedCount: number;
   readonly cumulativeCompletedCount: number;
   readonly cumulativeCompletionRatePct: number;
+  readonly balanceSampleCount: number;
   readonly cumulativeSourceLabelKo: '이번 주 예약 수업 누적' | '전체 예약 수업 누적' | '기본 균형 가이드';
   readonly cumulativeAnteriorPct: number;
   readonly cumulativePosteriorPct: number;
@@ -531,6 +547,89 @@ export interface MemberWeeklyHomeCareAndCoreBalanceSummary {
   readonly cumulativeFriendlyGuideKo: string;
   readonly recommended5MinPoint: MemberCoreBalance5MinMatPoint;
   readonly firstPendingWeeklySlot: PendingWeeklyHomeCareSlotSummary | null;
+}
+
+export interface MemberSlotComplementFitEvaluation {
+  readonly matches: boolean;
+  readonly targetComplementFocus: MemberChainBalanceGuide['focusKind'];
+  readonly slotFocusKind: MemberChainBalanceGuide['focusKind'];
+  readonly slotAnteriorPct: number;
+  readonly slotPosteriorPct: number;
+  readonly projectedAnteriorPct: number;
+  readonly projectedPosteriorPct: number;
+  readonly badgeKo: string;
+  readonly projectedBalanceNoteKo: string;
+}
+
+export function evaluateSlotComplementFitForMember(params: {
+  readonly slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
+    Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>;
+  readonly cumulativeFocusKind: MemberChainBalanceGuide['focusKind'];
+  readonly cumulativeAnteriorPct: number;
+  readonly cumulativePosteriorPct: number;
+  readonly balanceSampleCount: number;
+}): MemberSlotComplementFitEvaluation {
+  const slotBalance = resolveRecapChainBalance(params.slot);
+  const sampleN = Math.max(0, Math.floor(params.balanceSampleCount));
+  const projectedAnteriorPct =
+    sampleN > 0
+      ? Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(
+              (params.cumulativeAnteriorPct * sampleN + slotBalance.anteriorPct) / (sampleN + 1),
+            ),
+          ),
+        )
+      : slotBalance.anteriorPct;
+  const projectedPosteriorPct = 100 - projectedAnteriorPct;
+
+  if (params.cumulativeFocusKind === 'anterior') {
+    const matches = slotBalance.focusKind === 'posterior' || slotBalance.posteriorPct >= 56;
+    return {
+      matches,
+      targetComplementFocus: 'posterior',
+      slotFocusKind: slotBalance.focusKind,
+      slotAnteriorPct: slotBalance.anteriorPct,
+      slotPosteriorPct: slotBalance.posteriorPct,
+      projectedAnteriorPct,
+      projectedPosteriorPct,
+      badgeKo: '등·엉덩이 밸런스 보완 추천',
+      projectedBalanceNoteKo: `예약 시 누적 앞·뒤 ${projectedAnteriorPct}:${projectedPosteriorPct} 균형 보완`,
+    };
+  }
+
+  if (params.cumulativeFocusKind === 'posterior') {
+    const matches = slotBalance.focusKind === 'anterior' || slotBalance.anteriorPct >= 56;
+    return {
+      matches,
+      targetComplementFocus: 'anterior',
+      slotFocusKind: slotBalance.focusKind,
+      slotAnteriorPct: slotBalance.anteriorPct,
+      slotPosteriorPct: slotBalance.posteriorPct,
+      projectedAnteriorPct,
+      projectedPosteriorPct,
+      badgeKo: '앞코어 밸런스 보완 추천',
+      projectedBalanceNoteKo: `예약 시 누적 앞·뒤 ${projectedAnteriorPct}:${projectedPosteriorPct} 균형 보완`,
+    };
+  }
+
+  const matches = slotBalance.focusKind === 'balanced';
+  return {
+    matches,
+    targetComplementFocus: 'balanced',
+    slotFocusKind: slotBalance.focusKind,
+    slotAnteriorPct: slotBalance.anteriorPct,
+    slotPosteriorPct: slotBalance.posteriorPct,
+    projectedAnteriorPct,
+    projectedPosteriorPct,
+    badgeKo: sampleN > 0 ? '앞·뒤 균형 유지 추천' : '첫 수업 앞·뒤 균형 추천',
+    projectedBalanceNoteKo:
+      sampleN > 0
+        ? `예약 시 누적 앞·뒤 ${projectedAnteriorPct}:${projectedPosteriorPct} 균형 유지`
+        : `앞·뒤 코어 ${slotBalance.anteriorPct}:${slotBalance.posteriorPct} 고른 균형`,
+  };
 }
 
 export function summarizeMemberWeeklyHomeCareAndCoreBalance(params: {
@@ -633,6 +732,7 @@ export function summarizeMemberWeeklyHomeCareAndCoreBalance(params: {
     cumulativeBookedCount,
     cumulativeCompletedCount,
     cumulativeCompletionRatePct,
+    balanceSampleCount: balanceSampleEntries.length,
     cumulativeSourceLabelKo,
     cumulativeAnteriorPct: cumulativeGuide.anteriorPct,
     cumulativePosteriorPct: cumulativeGuide.posteriorPct,

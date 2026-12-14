@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import { ArrowRight, CalendarDays, History, PencilLine, Users } from 'lucide-react';
-import { EQUIPMENT_OPTIONS } from '../data/equipmentCatalog';
+import { useShallow } from 'zustand/react/shallow';
+import { EQUIPMENT_OPTION_BY_ID } from '../data/equipmentCatalog';
 import { INITIAL_HISTORY_LOGS } from '../data/pilatesCatalog';
 import { criteriaSchema } from '../schemas/cloudBackupSchema';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -57,9 +58,8 @@ function formatConditionsBrief(
         ? (conditions.ownedApparatus ?? [])
         : [conditions.apparatus];
   const equipmentText =
-    equipmentIds
-      .map((id) => EQUIPMENT_OPTIONS.find((option) => option.id === id)?.labelKo ?? id)
-      .join('·') || '기구 미지정';
+    equipmentIds.map((id) => EQUIPMENT_OPTION_BY_ID.get(id)?.labelKo ?? id).join('·') ||
+    '기구 미지정';
   const restText =
     conditions.restMinutes && conditions.restMinutes > 0
       ? ` (휴식 ${conditions.restMinutes}분)`
@@ -84,7 +84,21 @@ function isProfileDraftDirty(draft: ClassGroupProfile, baseline: ClassGroupProfi
 
 export function GroupPrepPanel({ groupId }: { groupId?: string }) {
   const { scheduleRaf } = useManagedRaf();
-  const store = usePilatesStore();
+  const store = usePilatesStore(
+    useShallow((s) => ({
+      activeTargetGroupId: s.activeTargetGroupId,
+      applyGroupDefaultLevel: s.applyGroupDefaultLevel,
+      applyGroupPlanningConditions: s.applyGroupPlanningConditions,
+      classGroups: s.classGroups,
+      draftCriteria: s.draftCriteria,
+      historyLogs: s.historyLogs,
+      lastCriteria: s.lastCriteria,
+      reuseGroupRecentCriteria: s.reuseGroupRecentCriteria,
+      saveCurrentConditionsToGroup: s.saveCurrentConditionsToGroup,
+      setActiveTab: s.setActiveTab,
+      updateClassGroup: s.updateClassGroup,
+    })),
+  );
   const group = store.classGroups.find((item) => item.id === groupId);
 
   const [prevGroupId, setPrevGroupId] = useState(groupId);

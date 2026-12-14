@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { TeachingScheduleContext } from './TeachingScheduleContext';
 import { matchingTeachingScheduleContext } from '../utils/teachingScheduleContext';
 import { getActiveWorkspaceOwner } from '../lib/accountStorage';
@@ -289,6 +290,9 @@ const HEADREST_LABELS = {
   up: '올림',
   down: '내림',
 } as const;
+const CANONICAL_BLOCK_BY_CATEGORY = new Map(
+  CANONICAL_BLOCKS.map((value) => [value.category, value]),
+);
 
 export const LiveStageView: React.FC<LiveStageViewProps> = ({
   onOpenLogModal,
@@ -309,7 +313,22 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     setReformerBrand,
     exercises,
     setActiveTab,
-  } = usePilatesStore();
+  } = usePilatesStore(
+    useShallow((s) => ({
+      activeSequenceId: s.activeSequenceId,
+      activeScheduleContext: s.activeScheduleContext,
+      instructorSchedule: s.instructorSchedule,
+      activeTitle: s.activeTitle,
+      activeSteps: s.activeSteps,
+      activeTargetMinutes: s.activeTargetMinutes,
+      activeTargetGroupId: s.activeTargetGroupId,
+      classGroups: s.classGroups,
+      reformerBrand: s.reformerBrand,
+      setReformerBrand: s.setReformerBrand,
+      exercises: s.exercises,
+      setActiveTab: s.setActiveTab,
+    })),
+  );
   const [session] = useState(() => ({ id: activeSequenceId, title: activeTitle }));
   const [scheduleContext] = useState(() =>
     matchingTeachingScheduleContext(activeScheduleContext, activeSequenceId),
@@ -2059,7 +2078,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     100,
     Math.max(0, (1 - clock.remainingMs / durations[clock.index]) * 100),
   );
-  const block = CANONICAL_BLOCKS.find((value) => value.category === current.blockCategory);
+  const block = CANONICAL_BLOCK_BY_CATEGORY.get(current.blockCategory);
   const nextTaskLabel = next
     ? isRestStep(next)
       ? '중간 휴식 진행'

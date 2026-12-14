@@ -12,6 +12,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { WORLD_PILATES_BY_ID } from '../data/worldPilatesRepertoire1000';
+import { useShallow } from 'zustand/react/shallow';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { PilatesExercise } from '../types/pilates';
 import {
@@ -66,7 +67,17 @@ export const DailyCommuteBriefingPanel: React.FC<DailyCommuteBriefingPanelProps>
     activeTargetMinutes,
     activeSteps,
     exercises,
-  } = usePilatesStore();
+  } = usePilatesStore(
+    useShallow((s) => ({
+      instructorSchedule: s.instructorSchedule,
+      savedSequences: s.savedSequences,
+      activeTitle: s.activeTitle,
+      activeApparatus: s.activeApparatus,
+      activeTargetMinutes: s.activeTargetMinutes,
+      activeSteps: s.activeSteps,
+      exercises: s.exercises,
+    })),
+  );
 
   const [mode, setMode] = useState<DailyBriefingMode>('quick-1min');
   const [speed, setSpeed] = useState<NaturalVoiceSpeed>(1);

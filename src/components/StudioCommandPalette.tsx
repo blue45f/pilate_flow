@@ -9,6 +9,7 @@ import {
   Check,
   Clock3,
   Compass,
+  Copy,
   Library,
   Orbit,
   Play,
@@ -38,6 +39,12 @@ import {
   type SessionChainTransitionAnalytics,
 } from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
+import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
+import {
+  buildCoreBalance5MinMatPointFromRatios,
+  formatInstructor5MinMatClosingBriefKo,
+  type MemberCoreBalance5MinMatPoint,
+} from '../utils/memberHomeCareRecap';
 import { getRoutineTagsForId, useStudioRoutineTags } from '../utils/studioRoutineTags';
 import type { ActiveWorkspaceTab } from '../store/usePilatesStore';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -51,6 +58,45 @@ const LazySequenceGlbRehearsalDialog = lazy(() =>
     default: m.SequenceGlbRehearsalDialog,
   })),
 );
+
+const BRAND_SPRING_OPTION_BY_ID = new Map(BRAND_SPRING_OPTIONS.map((opt) => [opt.id, opt]));
+
+interface CachedCmdkExerciseSearchFields {
+  readonly signature: string;
+  readonly fields: readonly string[];
+}
+
+const CMDK_EXERCISE_SEARCH_FIELDS_CACHE = new WeakMap<
+  PilatesExercise,
+  CachedCmdkExerciseSearchFields
+>();
+
+function getCmdkExerciseSearchFields(ex: PilatesExercise): readonly string[] {
+  const signature = `${ex.id}|${ex.nameKo}|${ex.nameEn}|${ex.apparatus}|${ex.springs ?? ''}|${ex.isUnilateral ? '1' : '0'}|${ex.targetMuscles.length}|${ex.cues[0] ?? ''}|${ex.layers.easy}|${ex.layers.hard}`;
+  const cached = CMDK_EXERCISE_SEARCH_FIELDS_CACHE.get(ex);
+  if (cached && cached.signature === signature) {
+    return cached.fields;
+  }
+  const kin = analyzeExerciseKinesiology(ex);
+  const careLabels = inferMovementCareTags(ex).map((tag) => MOVEMENT_CARE_TAG_LABELS[tag]);
+  const fields: readonly string[] = [
+    ex.nameKo,
+    ex.nameEn,
+    APPARATUS_LABELS[ex.apparatus].ko,
+    ex.springs ?? '',
+    ex.isUnilateral ? '단측 편측 좌우대칭' : '양측 동시',
+    ...careLabels,
+    ...ex.targetMuscles,
+    ...kin.stabilizersKo,
+    ...ex.cues,
+    kin.commonFaultKo,
+    kin.correctionCueKo,
+    ex.layers.easy,
+    ex.layers.hard,
+  ];
+  CMDK_EXERCISE_SEARCH_FIELDS_CACHE.set(ex, { signature, fields });
+  return fields;
+}
 
 export type CmdkSequenceFilterMode = 'all' | 'high-efficiency' | 'balanced-chain';
 
@@ -87,6 +133,8 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
   const [seqFilter, setSeqFilter] = useState<CmdkSequenceFilterMode>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [copiedHomeCareSeqId, setCopiedHomeCareSeqId] = useState<string | null>(null);
+  const [homeCareFallbackText, setHomeCareFallbackText] = useState<string | null>(null);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
   const [rehearsalTarget, setRehearsalTarget] = useState<SavedSequence | null>(null);
@@ -125,6 +173,24 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     return map;
   }, [savedSequences, exercisesById]);
 
+  const sequenceHomeCarePointById = useMemo(() => {
+    const map = new Map<string, MemberCoreBalance5MinMatPoint>();
+    for (const seq of savedSequences) {
+      const an = sequenceAnalyticsById.get(seq.id);
+      map.set(
+        seq.id,
+        buildCoreBalance5MinMatPointFromRatios(
+          {
+            anteriorPct: an?.anteriorRatioPct ?? 50,
+            posteriorPct: an?.posteriorRatioPct ?? 50,
+          },
+          { exercises: unifiedPool },
+        ),
+      );
+    }
+    return map;
+  }, [savedSequences, sequenceAnalyticsById, unifiedPool]);
+
   const sequenceFilterCounts = useMemo(() => {
     let highEfficiencyCount = 0;
     let balancedChainCount = 0;
@@ -151,30 +217,14 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     if (!trimmed) {
       return exercises.slice(0, 6);
     }
-    return unifiedPool
-      .filter((ex) => {
-        const kin = analyzeExerciseKinesiology(ex);
-        const careLabels = inferMovementCareTags(ex).map((tag) => MOVEMENT_CARE_TAG_LABELS[tag]);
-        return matchesDiscoverySearch(
-          [
-            ex.nameKo,
-            ex.nameEn,
-            APPARATUS_LABELS[ex.apparatus].ko,
-            ex.springs ?? '',
-            ex.isUnilateral ? '단측 편측 좌우대칭' : '양측 동시',
-            ...careLabels,
-            ...ex.targetMuscles,
-            ...kin.stabilizersKo,
-            ...ex.cues,
-            kin.commonFaultKo,
-            kin.correctionCueKo,
-            ex.layers.easy,
-            ex.layers.hard,
-          ],
-          trimmed,
-        );
-      })
-      .slice(0, 10);
+    const matched: PilatesExercise[] = [];
+    for (const ex of unifiedPool) {
+      if (matchesDiscoverySearch(getCmdkExerciseSearchFields(ex), trimmed)) {
+        matched.push(ex);
+        if (matched.length >= 10) break;
+      }
+    }
+    return matched;
   }, [exercises, unifiedPool, query]);
 
   const isSequenceEfficiencySearchIntent = useMemo(
@@ -189,6 +239,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
       : savedSequences.filter((seq) => {
           const tags = getRoutineTagsForId(routineTagState, seq.id);
           const analytics = sequenceAnalyticsById.get(seq.id);
+          const homeCarePt = sequenceHomeCarePointById.get(seq.id);
           const apparatusLabelKo =
             seq.apparatus === 'mixed'
               ? '복합 기구'
@@ -203,6 +254,15 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
               `${seq.targetMinutes}분`,
               ...(seq.focusTags ?? []),
               ...tags.flatMap((tag) => [tag, `#${tag}`]),
+              ...(homeCarePt
+                ? [
+                    '5분 매트 복습',
+                    '5분 홈케어',
+                    homeCarePt.shortSummaryPillKo,
+                    homeCarePt.complementaryFocusKo,
+                    homeCarePt.matchedMatExerciseNameKo,
+                  ]
+                : []),
               ...(analytics
                 ? [
                     analytics.chainBalanceLabelKo,
@@ -264,7 +324,14 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     }
 
     return modeFiltered.slice(0, seqFilter === 'all' && !trimmed ? 4 : 6);
-  }, [savedSequences, query, routineTagState, seqFilter, sequenceAnalyticsById]);
+  }, [
+    savedSequences,
+    query,
+    routineTagState,
+    seqFilter,
+    sequenceAnalyticsById,
+    sequenceHomeCarePointById,
+  ]);
 
   const quickTabs: ReadonlyArray<{
     id: string;
@@ -404,6 +471,23 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     setRehearsalTarget(seq);
   };
 
+  const handleCopySequenceHomeCareBrief = async (seq: SavedSequence) => {
+    const point =
+      sequenceHomeCarePointById.get(seq.id) ??
+      buildCoreBalance5MinMatPointFromRatios(
+        { anteriorPct: 50, posteriorPct: 50 },
+        { exercises: unifiedPool },
+      );
+    const copyText = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: seq.title,
+      point,
+    });
+    const ok = await copyTextToClipboardSafe(copyText);
+    setCopiedHomeCareSeqId(seq.id);
+    setHomeCareFallbackText(ok ? null : copyText);
+    setFeedback(`'${seq.title}' 수업 후 5분 매트 복습 안내문을 복사했습니다.`);
+  };
+
   const prioritizeSequenceNavigation =
     seqFilter !== 'all' || (isSequenceEfficiencySearchIntent && matchedSequences.length > 0);
 
@@ -528,6 +612,27 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
             <Check size={15} strokeWidth={1.5} aria-hidden="true" />
             <span>{feedback}</span>
           </p>
+        )}
+        {homeCareFallbackText && (
+          <textarea
+            readOnly
+            rows={3}
+            data-testid="cmdk-homecare-copy-preview"
+            aria-label="5분 매트 복습 안내문 미리보기"
+            value={homeCareFallbackText}
+            style={{
+              width: '100%',
+              margin: '0 0 8px',
+              padding: '8px 10px',
+              borderRadius: '10px',
+              border: '1px solid rgba(30, 70, 54, 0.22)',
+              background: '#FAF8F3',
+              color: '#1C1B18',
+              fontSize: '0.75rem',
+              lineHeight: 1.45,
+              resize: 'vertical',
+            }}
+          />
         )}
 
         <section className="pf-cmdk-section" aria-label="동작 검색 및 즉시 추가">
@@ -834,6 +939,39 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                         <Orbit size={15} strokeWidth={1.65} aria-hidden="true" />
                         <span>3D 리허설</span>
                       </button>
+                      <button
+                        type="button"
+                        data-testid={`cmdk-seq-copy-homecare-${seq.id}`}
+                        aria-label={`${seq.title} 5분 매트 복습 안내 복사`}
+                        title="수업 후 5분 매트 코어 밸런스 복습 안내문 복사"
+                        onClick={() => {
+                          void handleCopySequenceHomeCareBrief(seq);
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '4px',
+                          padding: '8px 10px',
+                          borderRadius: '13px',
+                          border: '1px solid rgba(30, 70, 54, 0.22)',
+                          background: copiedHomeCareSeqId === seq.id ? '#EEF3ED' : '#FAF8F3',
+                          color: '#1E4636',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                          wordBreak: 'keep-all',
+                        }}
+                      >
+                        {copiedHomeCareSeqId === seq.id ? (
+                          <Check size={15} strokeWidth={1.7} aria-hidden="true" />
+                        ) : (
+                          <Copy size={15} strokeWidth={1.65} aria-hidden="true" />
+                        )}
+                        <span>{copiedHomeCareSeqId === seq.id ? '복사됨' : '5분 복습'}</span>
+                      </button>
                     </div>
                   );
                 })}
@@ -912,7 +1050,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
           <summary className="pf-cmdk-section__head" style={{ cursor: 'pointer' }}>
             <span>
               <SlidersHorizontal size={14} strokeWidth={1.5} aria-hidden="true" /> 리포머 스프링 기준 ·{' '}
-              {BRAND_SPRING_OPTIONS.find((opt) => opt.id === reformerBrand)?.shortLabelKo ?? '국내 표준'}
+              {BRAND_SPRING_OPTION_BY_ID.get(reformerBrand)?.shortLabelKo ?? '국내 표준'}
             </span>
             <small>변경하기</small>
           </summary>

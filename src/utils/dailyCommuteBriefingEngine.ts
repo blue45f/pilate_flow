@@ -75,10 +75,18 @@ function summarizeClassSteps(
   readonly posteriorRatioPct: number;
   readonly coreBalance5MinPoint: MemberCoreBalance5MinMatPoint;
 } {
-  const movementSteps = steps.filter((s) => !isRestStep(s) && Boolean(s.exerciseId));
-  const resolved = movementSteps
-    .map((s) => ({ step: s, ex: resolveExercise(s.exerciseId, exercisesById) }))
-    .filter((item): item is { step: SequenceStep; ex: PilatesExercise } => item.ex !== null);
+  const movementSteps: SequenceStep[] = [];
+  const resolved: { step: SequenceStep; ex: PilatesExercise }[] = [];
+  const stepLookup = new Map<string, PilatesExercise>();
+  for (const s of steps) {
+    if (isRestStep(s) || !s.exerciseId) continue;
+    movementSteps.push(s);
+    const ex = resolveExercise(s.exerciseId, exercisesById);
+    if (ex !== null) {
+      resolved.push({ step: s, ex });
+      stepLookup.set(ex.id, ex);
+    }
+  }
 
   const first = resolved[0];
   const rawSpring = first?.step.customSpringOverride?.trim() || first?.ex.springs?.trim() || 'Bodyweight';
@@ -95,11 +103,6 @@ function summarizeClassSteps(
 
   const anchorExerciseIds = pickedIndices.map((idx) => resolved[idx]!.ex.id);
   const anchorExerciseNamesKo = pickedIndices.map((idx) => resolved[idx]!.ex.nameKo);
-
-  const stepLookup = new Map<string, PilatesExercise>();
-  for (const item of resolved) {
-    stepLookup.set(item.ex.id, item.ex);
-  }
   const chainAnalytics = computeSessionChainAndTransitionAnalytics({
     steps: movementSteps,
     exercisesById: stepLookup.size > 0 ? stepLookup : exercisesById,
@@ -316,9 +319,13 @@ export function buildDailyCommuteBriefingPlaylist(params: {
 
     // Quick 1-min mode picks up to 2 key anchor exercises per class (~45~65s per class)
     // Full continuous mode walks through every step of each class sequentially
+    const anchor0 = cls.anchorExerciseIds[0];
+    const anchor1 = cls.anchorExerciseIds[1];
     const targetSteps =
       mode === 'quick-1min'
-        ? cls.steps.filter((s) => cls.anchorExerciseIds.slice(0, 2).includes(s.exerciseId)).slice(0, 2)
+        ? cls.steps
+            .filter((s) => s.exerciseId === anchor0 || s.exerciseId === anchor1)
+            .slice(0, 2)
         : cls.steps;
 
     const effectiveSteps = targetSteps.length > 0 ? targetSteps : cls.steps.slice(0, 2);

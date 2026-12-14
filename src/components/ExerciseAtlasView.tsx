@@ -1,3 +1,4 @@
+import { useShallow } from 'zustand/react/shallow';
 import { EquipmentChoice } from './EquipmentChoice';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import { isImeComposing } from '../utils/imeGuard';
@@ -50,7 +51,9 @@ import {
 } from '../data/verifiedReferences';
 import reviewQueueCsvUrl from '../data/sourceCatalog/review-queue.csv?url';
 import {
+  EQUIPMENT_OPTION_BY_ID,
   EQUIPMENT_OPTIONS,
+  PROP_OPTION_BY_ID,
   PROP_OPTIONS,
   getEquipmentFamilies,
   getExerciseEquipment,
@@ -184,9 +187,8 @@ const SOURCE_CHECK_LABELS = {
   'korean-candidate': '국내 후보',
 };
 
-const equipmentLabel = (id: string) =>
-  EQUIPMENT_OPTIONS.find((item) => item.id === id)?.labelKo || id;
-const propLabel = (id: PropType) => PROP_OPTIONS.find((item) => item.id === id)?.labelKo || id;
+const equipmentLabel = (id: string) => EQUIPMENT_OPTION_BY_ID.get(id)?.labelKo || id;
+const propLabel = (id: PropType) => PROP_OPTION_BY_ID.get(id)?.labelKo || id;
 const toggleSelection = <T extends string>(items: T[], value: T): T[] =>
   items.includes(value) ? items.filter((item) => item !== value) : [...items, value];
 
@@ -326,7 +328,14 @@ const RequirementFilters: React.FC<RequirementFilterProps> = ({
 );
 
 const OwnedEquipmentEditor: React.FC = () => {
-  const { ownedEquipment, ownedProps, toggleOwnedEquipment, toggleOwnedProp } = usePilatesStore();
+  const { ownedEquipment, ownedProps, toggleOwnedEquipment, toggleOwnedProp } = usePilatesStore(
+    useShallow((s) => ({
+      ownedEquipment: s.ownedEquipment,
+      ownedProps: s.ownedProps,
+      toggleOwnedEquipment: s.toggleOwnedEquipment,
+      toggleOwnedProp: s.toggleOwnedProp,
+    })),
+  );
   return (
     <details className="library-owned-editor">
       <summary>
@@ -557,7 +566,14 @@ const VerifiedReferencesSection: React.FC<{
   onCreateNote: (reference: VerifiedPublicReference) => void;
 }> = ({ onCreateNote }) => {
   const { ownedEquipment, ownedProps, exerciseBrowseScope, setExerciseBrowseScope } =
-    usePilatesStore();
+    usePilatesStore(
+      useShallow((s) => ({
+        ownedEquipment: s.ownedEquipment,
+        ownedProps: s.ownedProps,
+        exerciseBrowseScope: s.exerciseBrowseScope,
+        setExerciseBrowseScope: s.setExerciseBrowseScope,
+      })),
+    );
   const [search, setSearch] = useState('');
   const [region, setRegion] = useState<'all' | 'kr' | 'global'>('all');
   const [equipment, setEquipment] = useState<string[]>([]);
@@ -2562,7 +2578,31 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
     setActiveTab,
     reformerBrand,
     setReformerBrand,
-  } = usePilatesStore();
+  } = usePilatesStore(
+    useShallow((s) => ({
+      exercises: s.exercises,
+      ownedEquipment: s.ownedEquipment,
+      ownedProps: s.ownedProps,
+      exerciseBrowseScope: s.exerciseBrowseScope,
+      setExerciseBrowseScope: s.setExerciseBrowseScope,
+      classGroups: s.classGroups,
+      historyLogs: s.historyLogs,
+      activeTargetGroupId: s.activeTargetGroupId,
+      setActiveTargetGroupId: s.setActiveTargetGroupId,
+      activeApparatus: s.activeApparatus,
+      activeLevel: s.activeLevel,
+      activeTargetMinutes: s.activeTargetMinutes,
+      lastCriteria: s.lastCriteria,
+      draftCriteria: s.draftCriteria,
+      appendExerciseToSequence: s.appendExerciseToSequence,
+      setExerciseFavoriteTag: s.setExerciseFavoriteTag,
+      activeSequenceId: s.activeSequenceId,
+      activeSteps: s.activeSteps,
+      setActiveTab: s.setActiveTab,
+      reformerBrand: s.reformerBrand,
+      setReformerBrand: s.setReformerBrand,
+    })),
+  );
   const { scheduleRaf } = useManagedRaf();
   const [showAdvancedTools, setShowAdvancedTools] = useState(initialView === 'tools');
   const [unifiedScope, setUnifiedScope] = useState<UnifiedAtlasScope>('all');

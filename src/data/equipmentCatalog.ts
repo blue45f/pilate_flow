@@ -60,22 +60,39 @@ export const PROP_OPTIONS: readonly { id: PropType; labelKo: string; labelEn: st
 ];
 export const PROP_IDS: readonly PropType[] = PROP_OPTIONS.map((prop) => prop.id);
 
+export const EQUIPMENT_ID_SET: ReadonlySet<string> = new Set<string>(EQUIPMENT_IDS);
+export const PROP_ID_SET: ReadonlySet<PropType> = new Set<PropType>(PROP_IDS);
+export const EQUIPMENT_OPTION_BY_ID: ReadonlyMap<
+  string,
+  (typeof EQUIPMENT_OPTIONS)[number]
+> = new Map(EQUIPMENT_OPTIONS.map((option) => [option.id, option]));
+export const PROP_OPTION_BY_ID: ReadonlyMap<PropType, (typeof PROP_OPTIONS)[number]> = new Map(
+  PROP_OPTIONS.map((option) => [option.id, option]),
+);
+
 export function isEquipmentId(value: string): value is EquipmentId {
-  return EQUIPMENT_IDS.some((id) => id === value);
+  return EQUIPMENT_ID_SET.has(value);
 }
 export function getEquipmentFamily(id: string): ApparatusType | undefined {
-  return EQUIPMENT_OPTIONS.find((equipment) => equipment.id === id)?.apparatusFamily;
+  return EQUIPMENT_OPTION_BY_ID.get(id)?.apparatusFamily;
 }
 export function getEquipmentFamilies(ids: readonly string[]): ApparatusType[] {
-  return [
-    ...new Set(ids.map(getEquipmentFamily).filter((family): family is ApparatusType => !!family)),
-  ];
+  const seen = new Set<ApparatusType>();
+  for (const id of ids) {
+    const family = EQUIPMENT_OPTION_BY_ID.get(id)?.apparatusFamily;
+    if (family) seen.add(family);
+  }
+  return [...seen];
 }
 export function equipmentRequirementsSatisfied(
   required: readonly string[],
   available: readonly string[],
 ): boolean {
-  return required.length > 0 && required.every((id) => isEquipmentId(id) && available.includes(id));
+  if (required.length === 0) return false;
+  for (const id of required) {
+    if (!EQUIPMENT_ID_SET.has(id) || !available.includes(id)) return false;
+  }
+  return true;
 }
 
 export interface ExerciseEquipment {
@@ -85,23 +102,72 @@ export interface ExerciseEquipment {
   metadataStatus: 'original-planning' | 'unverified' | 'user-entered';
 }
 
+interface CachedExerciseEquipmentEntry {
+  readonly rawEqRef: PilatesExercise['requiredEquipment'];
+  readonly rawPropsRef: PilatesExercise['props'];
+  readonly rawApparatus: PilatesExercise['apparatus'];
+  readonly rawId: string;
+  readonly rawIsCustom: boolean | undefined;
+  readonly requiredEquipment: readonly string[];
+  readonly requiredProps: readonly PropType[];
+  readonly requirementsKnown: boolean;
+  readonly metadataStatus: ExerciseEquipment['metadataStatus'];
+}
+
+const EXERCISE_EQUIPMENT_CACHE = new WeakMap<PilatesExercise, CachedExerciseEquipmentEntry>();
+
 /** Reads structured metadata only. Titles and video names never establish setup or verification. */
 export function getExerciseEquipment(exercise: PilatesExercise): ExerciseEquipment {
+  const cached = EXERCISE_EQUIPMENT_CACHE.get(exercise);
+  if (
+    cached &&
+    cached.rawEqRef === exercise.requiredEquipment &&
+    cached.rawPropsRef === exercise.props &&
+    cached.rawApparatus === exercise.apparatus &&
+    cached.rawId === exercise.id &&
+    cached.rawIsCustom === exercise.isCustom
+  ) {
+    return {
+      requiredEquipment: [...cached.requiredEquipment],
+      requiredProps: [...cached.requiredProps],
+      requirementsKnown: cached.requirementsKnown,
+      metadataStatus: cached.metadataStatus,
+    };
+  }
+
   const requiredEquipment = [...new Set(exercise.requiredEquipment ?? [exercise.apparatus])];
-  const requiredProps = [...new Set(exercise.props.filter((prop) => prop !== 'none'))];
+  const uniqueProps = new Set<PropType>();
+  for (const prop of exercise.props) {
+    if (prop !== 'none') uniqueProps.add(prop);
+  }
+  const requiredProps = [...uniqueProps];
   const requirementsKnown =
     requiredEquipment.length > 0 &&
     requiredEquipment.every(isEquipmentId) &&
-    requiredProps.every((prop) => PROP_IDS.includes(prop));
-  return {
+    requiredProps.every((prop) => PROP_ID_SET.has(prop));
+  const metadataStatus: ExerciseEquipment['metadataStatus'] = exercise.id.startsWith('original-')
+    ? 'original-planning'
+    : exercise.isCustom
+      ? 'user-entered'
+      : 'unverified';
+
+  EXERCISE_EQUIPMENT_CACHE.set(exercise, {
+    rawEqRef: exercise.requiredEquipment,
+    rawPropsRef: exercise.props,
+    rawApparatus: exercise.apparatus,
+    rawId: exercise.id,
+    rawIsCustom: exercise.isCustom,
     requiredEquipment,
     requiredProps,
     requirementsKnown,
-    metadataStatus: exercise.id.startsWith('original-')
-      ? 'original-planning'
-      : exercise.isCustom
-        ? 'user-entered'
-        : 'unverified',
+    metadataStatus,
+  });
+
+  return {
+    requiredEquipment: [...requiredEquipment],
+    requiredProps: [...requiredProps],
+    requirementsKnown,
+    metadataStatus,
   };
 }
 
