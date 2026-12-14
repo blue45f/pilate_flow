@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowUpRight, CalendarPlus, CalendarRange, MapPin } from 'lucide-react';
-import { EQUIPMENT_OPTIONS, getExerciseEquipment, PROP_OPTIONS } from '../data/equipmentCatalog';
+import {
+  EQUIPMENT_OPTIONS,
+  getEquipmentFamily,
+  getExerciseEquipment,
+  PROP_OPTIONS,
+} from '../data/equipmentCatalog';
+import type { ApparatusType } from '../types/pilates';
 import { usePilatesStore } from '../store/usePilatesStore';
 import {
   addScheduleDays,
@@ -73,6 +79,7 @@ export function NextClassBanner({
   const planRequirements = useMemo(() => {
     const equipment = new Set<string>();
     const props = new Set<string>();
+    const families = new Set<ApparatusType>();
     const movementSteps = plan?.steps.filter((step) => !isRestStep(step)) ?? [];
     let unknown = !movementSteps.length;
     for (const step of movementSteps) {
@@ -86,19 +93,39 @@ export function NextClassBanner({
       requirements.requiredEquipment.forEach((id) => {
         const option = EQUIPMENT_OPTIONS.find((item) => item.id === id);
         if (option) equipment.add(option.labelKo);
+        const family = option?.apparatusFamily ?? getEquipmentFamily(id);
+        if (family) families.add(family);
       });
       requirements.requiredProps.forEach((id) => {
         const option = PROP_OPTIONS.find((item) => item.id === id);
         if (option) props.add(option.labelKo);
       });
     }
+    const reformer = families.has('reformer');
+    const cadillac = families.has('cadillac');
+    const chair = families.has('chair');
+    const barrel = families.has('barrel');
+    const mat = families.has('mat');
+    const referenceImageSrc = reformer
+      ? '/images/atelier-reformer-still-life.png'
+      : cadillac
+        ? '/images/atelier-editorial/cadillac-atelier-hero.webp'
+        : chair
+          ? '/images/atelier-editorial/chair-atelier-hero.webp'
+          : barrel
+            ? '/images/atelier-editorial/barrel-atelier-hero.webp'
+            : mat
+              ? '/images/atelier-editorial/mat-props-atelier-hero.webp'
+              : null;
     return {
       labels: [...equipment, ...props],
       unknown,
-      reformer: movementSteps.some((step) => {
-        const exercise = exercises.find((item) => item.id === step.exerciseId);
-        return exercise && getExerciseEquipment(exercise).requiredEquipment.includes('reformer');
-      }),
+      reformer,
+      cadillac,
+      chair,
+      barrel,
+      mat,
+      referenceImageSrc,
     };
   }, [plan, exercises]);
 
@@ -189,9 +216,9 @@ export function NextClassBanner({
           <span>일정 보기</span> <ArrowUpRight size={17} />
         </span>
       </button>
-      {planRequirements.reformer && (
+      {planRequirements.referenceImageSrc && (
         <figure className="next-class-reference-image">
-          <img src="/images/atelier-reformer-still-life.png" alt="" loading="lazy" />
+          <img src={planRequirements.referenceImageSrc} alt="" loading="lazy" />
           <figcaption>AI 참고 이미지 · 실제 장소 아님</figcaption>
         </figure>
       )}

@@ -1321,41 +1321,63 @@ export function OfflinePresetPicker({ onApplied }: { onApplied: (message: string
           {!activeCount &&
             (isNoSourceData ? (
               <div className="offline-presets-empty" data-testid="preset-empty-no-data">
-                <p>
-                  {kind === 'reusable'
-                    ? '아직 저장한 내 재사용 블록이 없어요. 수업 구성의 ‘블록 조합’에서 자주 쓰는 동작 묶음을 저장하면 이곳에서 바로 불러올 수 있습니다.'
-                    : '등록된 오프라인 프리셋 자료가 없습니다.'}
-                </p>
+                <figure className="offline-presets-empty-still">
+                  <img
+                    src="/images/atelier-editorial/atelier-mat-corner-calm.webp"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <figcaption>실내 기구·작업실 분위기 참고</figcaption>
+                </figure>
+                <div className="offline-presets-empty-copy">
+                  <p>
+                    {kind === 'reusable'
+                      ? '아직 저장한 내 재사용 블록이 없어요. 수업 구성의 ‘블록 조합’에서 자주 쓰는 동작 묶음을 저장하면 이곳에서 바로 불러올 수 있습니다.'
+                      : '등록된 오프라인 프리셋 자료가 없습니다.'}
+                  </p>
+                </div>
               </div>
             ) : (
               <div className="offline-presets-empty" data-testid="preset-empty-filter-zero">
-                <p>
-                  조건에 맞는 프리셋이 없어요. 기구·주제·시간을 넓혀 보세요. 직접 구성은 언제든
-                  가능합니다.
-                </p>
-                <div
-                  className="offline-presets-empty-actions"
-                  role="group"
-                  aria-label="빈 결과 조건 복구"
-                >
-                  {Boolean(query.trim()) && activeConditionChips.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={clearQueryOnly}
-                    >
-                      검색어만 지우기
-                    </button>
-                  )}
-                  {hasAnyActiveFilter && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={resetFiltersOnly}
-                    >
-                      프리셋 조건 초기화
-                    </button>
-                  )}
+                <figure className="offline-presets-empty-still">
+                  <img
+                    src="/images/atelier-editorial/atelier-mat-corner-calm.webp"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                  />
+                  <figcaption>실내 기구·작업실 분위기 참고</figcaption>
+                </figure>
+                <div className="offline-presets-empty-copy">
+                  <p>
+                    조건에 맞는 프리셋이 없어요. 기구·주제·시간을 넓혀 보세요. 직접 구성은 언제든
+                    가능합니다.
+                  </p>
+                  <div
+                    className="offline-presets-empty-actions"
+                    role="group"
+                    aria-label="빈 결과 조건 복구"
+                  >
+                    {Boolean(query.trim()) && activeConditionChips.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={clearQueryOnly}
+                      >
+                        검색어만 지우기
+                      </button>
+                    )}
+                    {hasAnyActiveFilter && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={resetFiltersOnly}
+                      >
+                        프리셋 조건 초기화
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}

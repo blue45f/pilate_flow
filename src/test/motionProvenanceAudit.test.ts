@@ -7,6 +7,7 @@ import {
   STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META,
   STUDIO_SKINNED_INSTRUCTOR_GLB_META,
 } from '../data/blenderStudioGlbManifest';
+import { PILATES_PROP_GLB_LIST } from '../data/pilatesPropGlbManifest';
 import coreAbdominalLedger from '../data/coreAbdominalSourceLedger.json';
 import { COURSE_REFERENCES } from '../data/courseReferences';
 import {
@@ -205,6 +206,9 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
       path.join(rootDir, 'public', STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META.url.replace(/^\//, '')),
       path.join(rootDir, 'public/models/studio3d/atelier-reformer-v9.glb'),
       path.join(rootDir, 'public/models/atelier/pilates_atelier_apparatus_suite.glb'),
+      ...PILATES_PROP_GLB_LIST.map((meta) =>
+        path.join(rootDir, 'public', meta.url.replace(/^\//, '')),
+      ),
     ]);
     expect(ALL_STUDIO_GLB_ASSETS).toHaveLength(6);
     for (const meta of ALL_STUDIO_GLB_ASSETS) {
@@ -259,6 +263,19 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
     expect(STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META.drawCalls).toBe(1);
     expect(STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META.glbForgeScore).toBe(100);
     expect(STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META.mobileHeroScore).toBe(100);
+    expect(PILATES_PROP_GLB_LIST).toHaveLength(4);
+    for (const propMeta of PILATES_PROP_GLB_LIST) {
+      const propPath = path.join(rootDir, 'public', propMeta.url.replace(/^\//, ''));
+      expect(existsSync(propPath), propMeta.fileName).toBe(true);
+      const propBuf = readFileSync(propPath);
+      expect(propBuf.readUInt32LE(0), propMeta.fileName).toBe(0x46546c67);
+      expect(propBuf.byteLength, propMeta.fileName).toBe(propMeta.fileBytes);
+      expect(createHash('sha256').update(propBuf).digest('hex'), propMeta.fileName).toBe(
+        propMeta.sha256,
+      );
+      expect(propMeta.glbForgeScore, propMeta.fileName).toBe(100);
+      expect(propMeta.mobileHeroScore, propMeta.fileName).toBe(100);
+    }
     const foundUnregisteredBinaryAssets = scannedFiles.filter(
       (filePath) =>
         forbidden3dOrMocapExts.has(path.extname(filePath).toLowerCase()) &&

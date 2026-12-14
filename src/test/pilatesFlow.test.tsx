@@ -4,7 +4,7 @@ import {
   openAppTools,
   openAtlasTools,
 } from './workbenchControls';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanup,
   configure,
@@ -136,6 +136,15 @@ describe('reference validation and honest provenance', () => {
 // These integrated DOM journeys serialize sizable synthetic planning fixtures and
 // evaluate accessible controls. Keep a bounded allowance for shared-runner pauses.
 describe('planning, reference, teaching and backup user journeys', { timeout: 60000 }, () => {
+  beforeAll(async () => {
+    await Promise.all([
+      import('../components/SequenceWorkbench'),
+      import('../components/ExerciseAtlasView'),
+      import('../components/ClassBinderView'),
+      import('../components/LiveStageView'),
+      import('../components/PilatesSettingsPage'),
+    ]);
+  }, 45000);
   beforeEach(() => {
     localStorage.clear();
     usePilatesStore.setState(

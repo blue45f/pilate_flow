@@ -87,6 +87,10 @@ describe('Apparatus Visual Guide Catalog & Interactive Blueprint UI', () => {
     const ribbon = screen.getByTestId('apparatus-visual-guide-ribbon');
     expect(ribbon).toHaveAttribute('data-active-apparatus', 'reformer');
     expect(within(ribbon).getAllByText(/풋바 \(Footbar\)/).length).toBeGreaterThanOrEqual(2);
+    expect(within(ribbon).getByText('실내 기구·작업실 분위기 참고')).toBeVisible();
+    expect(
+      ribbon.querySelector('.pf-apparatus-studio-still img'),
+    ).toHaveAttribute('src', '/images/atelier-editorial/atelier-reformer-sunlit.webp');
 
     // Tab 2: Springs
     fireEvent.click(within(ribbon).getByRole('tab', { name: /스프링 컬러 장력표/ }));
@@ -132,6 +136,18 @@ describe('Apparatus Visual Guide Catalog & Interactive Blueprint UI', () => {
     for (const propId of ['magic-circle', 'foam-roller', 'mini-ball', 'theraband', 'bosu']) {
       expect(within(propsGrid).getByTestId(`prop-guide-${propId}`)).toBeInTheDocument();
     }
+
+    const prop3dDisclosure = within(ribbon).getByTestId('pilates-prop-3d-disclosure');
+    expect(prop3dDisclosure).not.toHaveAttribute('open');
+    fireEvent.click(prop3dDisclosure.querySelector('summary')!);
+    fireEvent.click(within(prop3dDisclosure).getByTestId('prop-3d-select-oak-ankle-wedge'));
+    expect(within(prop3dDisclosure).getByTestId('prop-3d-download-oak-ankle-wedge')).toHaveAttribute(
+      'download',
+      'prop-oak-ankle-wedge.glb',
+    );
+    expect(
+      within(prop3dDisclosure).getByTestId('pilates-prop-studio-rooms').querySelectorAll('img'),
+    ).toHaveLength(4);
 
     usePilatesStore.setState(originalState, true);
   });

@@ -77,7 +77,11 @@ describe('instructor personal study, separate from review', () => {
     render(<InstructorStudyDialog {...input} />);
     fireEvent.click(screen.getByRole('button', { name: /북마크만/ }));
     expect(screen.getByText(/조건에 맞는 동작이 없습니다/)).toBeInTheDocument();
+    expect(screen.getByText('실내 기구·작업실 분위기 참고')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '사용법 다시 보기' }));
+    expect(screen.getByTestId('study-guide-studio-still')).toHaveTextContent(
+      '실내 기구·작업실 분위기 참고',
+    );
     expect(screen.getByRole('button', { name: '이전' })).toBeDisabled();
     for (let index = 0; index < 3; index++)
       fireEvent.click(screen.getByRole('button', { name: '다음' }));

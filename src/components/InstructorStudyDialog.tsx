@@ -301,6 +301,15 @@ export function InstructorStudyDialog({
             className="study-guide"
             aria-label="수업 준비 사용법"
           >
+            <figure className="study-studio-still" data-testid="study-guide-studio-still">
+              <img
+                src="/images/atelier-editorial/atelier-desk-calm.webp"
+                alt=""
+                loading="lazy"
+                decoding="async"
+              />
+              <figcaption>실내 기구·작업실 분위기 참고</figcaption>
+            </figure>
             <div className="study-guide-top">
               <p className="study-step-counter" role="status">
                 {tutorialIndex + 1} / {INSTRUCTOR_TUTORIAL_TASKS.length} · 짧은 사용법
@@ -487,6 +496,17 @@ export function InstructorStudyDialog({
                 <PfEmptyState
                   headingLevel="h3"
                   className="study-empty-state"
+                  media={
+                    <figure className="pf-empty-state__media">
+                      <img
+                        src="/images/atelier-editorial/atelier-desk-calm.webp"
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <figcaption>실내 기구·작업실 분위기 참고</figcaption>
+                    </figure>
+                  }
                   title="조건에 맞는 동작이 없습니다."
                   description={
                     listScope === 'practiced'

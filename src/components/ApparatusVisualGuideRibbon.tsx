@@ -21,9 +21,18 @@ import {
   type TargetedPainCareBlock,
 } from '../data/apparatusVisualGuideCatalog';
 import { usePilatesStore } from '../store/usePilatesStore';
-import type { SequenceStep } from '../types/pilates';
+import type { ApparatusType, SequenceStep } from '../types/pilates';
 import { ApparatusIconBadge } from './ApparatusStudioArtwork';
+import { PilatesProp3dShowcasePanel } from './PilatesProp3dShowcasePanel';
 import '../styles/apparatus-visual-guide.css';
+
+const APPARATUS_STUDIO_STILL_PATHS: Readonly<Record<ApparatusType, string>> = {
+  reformer: '/images/atelier-editorial/atelier-reformer-sunlit.webp',
+  mat: '/images/atelier-editorial/atelier-mat-corner-calm.webp',
+  cadillac: '/images/atelier-editorial/cadillac-atelier-hero.webp',
+  chair: '/images/atelier-editorial/chair-atelier-hero.webp',
+  barrel: '/images/atelier-editorial/barrel-atelier-hero.webp',
+};
 
 export interface ApparatusVisualGuideRibbonProps {
   /** Currently active apparatus or equipment ID (e.g. 'reformer', 'mat', 'chair', 'cadillac', 'barrel') */
@@ -829,6 +838,17 @@ export const ApparatusVisualGuideRibbon: React.FC<ApparatusVisualGuideRibbonProp
                     </strong>{' '}
                     {activePart.setupTipKo}
                   </p>
+                  {mode !== 'stage' && (
+                    <figure className="pf-apparatus-studio-still">
+                      <img
+                        src={APPARATUS_STUDIO_STILL_PATHS[effectiveGuide.family]}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                      />
+                      <figcaption>실내 기구·작업실 분위기 참고</figcaption>
+                    </figure>
+                  )}
                 </div>
 
                 <div className="pf-apparatus-parts-grid">
@@ -1199,42 +1219,45 @@ export const ApparatusVisualGuideRibbon: React.FC<ApparatusVisualGuideRibbonProp
           )}
 
           {activeTab === 'props' && (
-            <div
-              className="pf-apparatus-ideas-grid"
-              data-testid="prop-visual-guides-grid"
-              aria-label="5대 스튜디오 소도구 비주얼 도감 및 큐잉 가이드"
-            >
-              {PROP_QUICK_GUIDES.map((prop) => (
-                <article
-                  key={prop.id}
-                  className="pf-apparatus-idea-card"
-                  data-testid={`prop-guide-${prop.id}`}
-                >
-                  <div className="pf-apparatus-idea-card__top">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <PropStudioIllustrationSvg prop={prop} />
-                      <div>
-                        <span className="pf-apparatus-idea-badge">{prop.nameEn}</span>
-                        <h3 className="pf-apparatus-idea-headline" style={{ marginTop: '4px' }}>
-                          {prop.nameKo}
-                        </h3>
+            <>
+              <div
+                className="pf-apparatus-ideas-grid"
+                data-testid="prop-visual-guides-grid"
+                aria-label="5대 스튜디오 소도구 비주얼 도감 및 큐잉 가이드"
+              >
+                {PROP_QUICK_GUIDES.map((prop) => (
+                  <article
+                    key={prop.id}
+                    className="pf-apparatus-idea-card"
+                    data-testid={`prop-guide-${prop.id}`}
+                  >
+                    <div className="pf-apparatus-idea-card__top">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <PropStudioIllustrationSvg prop={prop} />
+                        <div>
+                          <span className="pf-apparatus-idea-badge">{prop.nameEn}</span>
+                          <h3 className="pf-apparatus-idea-headline" style={{ marginTop: '4px' }}>
+                            {prop.nameKo}
+                          </h3>
+                        </div>
+                      </div>
+                      <p className="pf-apparatus-idea-pitch">{prop.summaryKo}</p>
+                      <div className="pf-apparatus-idea-script-box">
+                        <div className="pf-apparatus-idea-script-item">
+                          <strong>🤝 최고 궁합 기구 &amp; 구간</strong>
+                          <p>{prop.bestApparatusKo}</p>
+                        </div>
+                        <div className="pf-apparatus-idea-script-item">
+                          <strong>🎙️ 핵심 티칭 큐잉 포인트</strong>
+                          <p>{prop.cueTipKo}</p>
+                        </div>
                       </div>
                     </div>
-                    <p className="pf-apparatus-idea-pitch">{prop.summaryKo}</p>
-                    <div className="pf-apparatus-idea-script-box">
-                      <div className="pf-apparatus-idea-script-item">
-                        <strong>🤝 최고 궁합 기구 & 구간</strong>
-                        <p>{prop.bestApparatusKo}</p>
-                      </div>
-                      <div className="pf-apparatus-idea-script-item">
-                        <strong>🎙️ 핵심 티칭 큐잉 포인트</strong>
-                        <p>{prop.cueTipKo}</p>
-                      </div>
-                    </div>
-                  </div>
-                </article>
-              ))}
-            </div>
+                  </article>
+                ))}
+              </div>
+              <PilatesProp3dShowcasePanel />
+            </>
           )}
         </div>
       )}

@@ -24,9 +24,19 @@ function setViewportWidth(width: number) {
 }
 
 describe('Round 2 Integrated User Journey (Home -> Search -> Block/Drag -> Save -> Live/Voice -> History Reuse)', () => {
-  // The retained editor is now lazy. Prepare its real module while keeping the
-  // actual studio → tools → editor clicks and every journey assertion below.
-  beforeAll(async () => { await import('../components/SequenceWorkbench'); }, 30000);
+  // The retained editor and secondary workspaces are now lazy. Prepare their real
+  // modules before running the journey so cold compilation never distorts per-step timers.
+  beforeAll(async () => {
+    await Promise.all([
+      import('../components/SequenceWorkbench'),
+      import('../components/OfflinePresetPicker'),
+      import('../components/ExerciseAtlasView'),
+      import('../components/ClassBinderView'),
+      import('../components/LiveStageView'),
+      import('../components/PilatesSettingsPage'),
+      import('../components/LogSessionModal'),
+    ]);
+  }, 60000);
   beforeEach(() => {
     window.localStorage.clear();
     window.sessionStorage.clear();
