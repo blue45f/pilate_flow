@@ -23,6 +23,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Contrast,
+  Copy,
   Expand,
   Flag,
   Minus,
@@ -110,7 +111,11 @@ import {
   buildLiveStageTvGroupStationHudModel,
   speakLiveStageNextSpringBriefing,
 } from '../utils/groupStationSetupRecommender';
-import { buildCoreBalance5MinMatPointFromRatios } from '../utils/memberHomeCareRecap';
+import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
+import {
+  buildCoreBalance5MinMatPointFromRatios,
+  formatInstructor5MinMatClosingBriefKo,
+} from '../utils/memberHomeCareRecap';
 import {
   computeSessionChainAndTransitionAnalytics,
   describeStepMuscleChainTag,
@@ -645,10 +650,21 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     setExitTarget(null);
     setExitOpen(false);
   };
+  const [finishHomeCareCopied, setFinishHomeCareCopied] = useState(false);
+  const [finishHomeCareFallbackText, setFinishHomeCareFallbackText] = useState<string | null>(
+    null,
+  );
+  const [finishHomeCareStatusKo, setFinishHomeCareStatusKo] = useState<string | null>(null);
+  const resetFinishHomeCareCopyState = () => {
+    setFinishHomeCareCopied(false);
+    setFinishHomeCareFallbackText(null);
+    setFinishHomeCareStatusKo(null);
+  };
   const closeReview = () => {
     closeNative(reviewContentRef.current);
     setReviewTarget(null);
     setReviewOpen(false);
+    resetFinishHomeCareCopyState();
   };
   const exerciseMap = useMemo(
     () => new Map(exercises.map((exercise) => [exercise.id, exercise])),
@@ -1257,6 +1273,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     if (requiresRecoveryChoice()) return;
     classVoice.pause();
     setReviewTarget(null);
+    resetFinishHomeCareCopyState();
     applyClock((value) => ({
       ...sampleClock(value, Date.now(), durationsRef.current, autoAdvanceRef.current),
       running: false,
@@ -1784,9 +1801,23 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     (sum, step, index) => sum + (isRestStep(step) ? (clock.elapsedByStep[index] ?? 0) / 1000 : 0),
     0,
   );
-  const taughtStepIds = steps
+  const taughtStepIdsKey = steps
     .filter((step, index) => (clock.elapsedByStep[index] ?? 0) > 0 || checkedStepIds.has(step.stepId))
-    .map((step) => step.stepId);
+    .map((step) => step.stepId)
+    .join('\u0000');
+  const taughtStepIds = useMemo(
+    () => (taughtStepIdsKey ? taughtStepIdsKey.split('\u0000') : []),
+    [taughtStepIdsKey],
+  );
+  const plannedMovementStepCount = useMemo(
+    () => steps.filter((step) => !isRestStep(step)).length,
+    [steps],
+  );
+  const taughtMovementStepCount = useMemo(() => {
+    if (!taughtStepIds.length) return 0;
+    const taughtSet = new Set(taughtStepIds);
+    return steps.filter((step) => !isRestStep(step) && taughtSet.has(step.stepId)).length;
+  }, [steps, taughtStepIds]);
   const finishSessionAnalytics = useMemo(
     () =>
       computeSessionChainAndTransitionAnalytics({
@@ -1796,6 +1827,44 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
       }),
     [exerciseMap, steps, taughtStepIds],
   );
+  const finishMatPoint = useMemo(
+    () =>
+      buildCoreBalance5MinMatPointFromRatios(
+        {
+          anteriorPct: finishSessionAnalytics.anteriorRatioPct,
+          posteriorPct: finishSessionAnalytics.posteriorRatioPct,
+        },
+        { exercises },
+      ),
+    [
+      exercises,
+      finishSessionAnalytics.anteriorRatioPct,
+      finishSessionAnalytics.posteriorRatioPct,
+    ],
+  );
+  const copyFinish5MinHomeCareBrief = async () => {
+    const todayLabelKo = new Date().toLocaleDateString('ko-KR', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+    const titleKo = (session.title || activeTitle || '오늘 필라테스 수업').trim();
+    const text = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: titleKo,
+      dateLabelKo: todayLabelKo,
+      point: finishMatPoint,
+    });
+    const ok = await copyTextToClipboardSafe(text);
+    setFinishHomeCareCopied(true);
+    setFinishHomeCareFallbackText(ok ? null : text);
+    setFinishHomeCareStatusKo(
+      ok
+        ? taughtMovementStepCount > 0
+          ? `실제 진행 ${taughtMovementStepCount}개 동작 기준 5분 매트 복습 안내문을 복사했습니다.`
+          : `계획 ${plannedMovementStepCount}개 동작 기준 5분 매트 복습 안내문을 복사했습니다.`
+        : '클립보드 권한이 제한되어 아래 미리보기 상자에 5분 매트 복습 안내문을 열었습니다.',
+    );
+  };
   const plannedStageAnalytics = useMemo(
     () => computeSessionChainAndTransitionAnalytics({ steps, exercisesById: exerciseMap }),
     [exerciseMap, steps],
@@ -1838,10 +1907,13 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           if (reviewContentRef.current?.closest('dialog')?.open) return;
           setReviewTarget(null);
           setReviewOpen(false);
+          resetFinishHomeCareCopyState();
         }}
         title="수업 진행을 마칠까요?"
         subtitle="기록하기 전에 실제 진행 내용을 확인해 주세요."
       >
+        {reviewOpen ? (
+          <>
         <div
           ref={reviewContentRef}
           className="teaching-finish-summary"
@@ -1875,40 +1947,142 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           >
             자동 집계 · {finishSessionAnalytics.summaryLineKo}
           </div>
-          {(() => {
-            const finishMatPoint = buildCoreBalance5MinMatPointFromRatios(
-              {
-                anteriorPct: finishSessionAnalytics.anteriorRatioPct,
-                posteriorPct: finishSessionAnalytics.posteriorRatioPct,
-              },
-              { exercises },
-            );
-            return (
-              <div
-                data-testid="live-stage-finish-homecare-5min-mat"
-                data-chain-focus={finishMatPoint.focusKind}
+          <div
+            data-testid="live-stage-finish-homecare-5min-mat"
+            data-chain-focus={finishMatPoint.focusKind}
+            data-basis={taughtMovementStepCount > 0 ? 'executed-steps' : 'planned-fallback'}
+            data-executed-movement-count={String(taughtMovementStepCount)}
+            data-planned-movement-count={String(plannedMovementStepCount)}
+            data-anterior-pct={String(finishMatPoint.anteriorPct)}
+            data-posterior-pct={String(finishMatPoint.posteriorPct)}
+            style={{
+              marginTop: '6px',
+              padding: '10px 12px',
+              borderRadius: '8px',
+              background: finishMatPoint.focusKind === 'balanced' ? '#FAF8F3' : '#FAF4EF',
+              border: '1px solid rgba(30, 70, 54, 0.18)',
+              color: '#1C1B18',
+              fontSize: '0.78125rem',
+              fontWeight: 500,
+              fontVariantNumeric: 'tabular-nums',
+              wordBreak: 'keep-all',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+              }}
+            >
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+                  <strong
+                    style={{
+                      color: finishMatPoint.focusKind === 'balanced' ? '#1E4636' : '#9C4A32',
+                    }}
+                  >
+                    귀가 전 5분 매트 복습 안내 · {finishMatPoint.shortSummaryPillKo}
+                  </strong>
+                  <span
+                    data-testid="live-stage-finish-homecare-basis-pill"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '2px 7px',
+                      borderRadius: '6px',
+                      fontSize: '0.72rem',
+                      fontWeight: 600,
+                      background: '#EEF3ED',
+                      color: '#1E4636',
+                    }}
+                  >
+                    {taughtMovementStepCount > 0
+                      ? `실제 진행 ${taughtMovementStepCount}/${plannedMovementStepCount}동작 기준`
+                      : `계획 ${plannedMovementStepCount}동작 기준`}
+                  </span>
+                </div>
+                <span
+                  style={{
+                    display: 'block',
+                    marginTop: '3px',
+                    fontSize: '0.75rem',
+                    color: '#3F3A32',
+                  }}
+                >
+                  {finishMatPoint.routineTitleKo} (연결 매트 동작:{' '}
+                  {finishMatPoint.matchedMatExerciseNameKo})
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                data-testid="live-stage-finish-copy-homecare-btn"
+                data-copied={String(finishHomeCareCopied)}
+                data-basis={taughtMovementStepCount > 0 ? 'executed-steps' : 'planned-fallback'}
+                aria-label="방금 진행한 수업 기준 5분 매트 복습 안내 복사"
                 style={{
-                  marginTop: '6px',
-                  padding: '8px 10px',
-                  borderRadius: '8px',
-                  background: finishMatPoint.focusKind === 'balanced' ? '#FAF8F3' : '#FAF4EF',
-                  border: '1px solid rgba(30, 70, 54, 0.18)',
-                  color: '#1C1B18',
-                  fontSize: '0.78125rem',
-                  fontWeight: 500,
+                  minHeight: '44px',
+                  minWidth: '44px',
+                  padding: '8px 12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
                   fontVariantNumeric: 'tabular-nums',
                   wordBreak: 'keep-all',
                 }}
+                onClick={() => {
+                  void copyFinish5MinHomeCareBrief();
+                }}
               >
-                <strong style={{ color: finishMatPoint.focusKind === 'balanced' ? '#1E4636' : '#9C4A32' }}>
-                  귀가 전 5분 매트 복습 안내 · {finishMatPoint.shortSummaryPillKo}
-                </strong>
-                <span style={{ display: 'block', marginTop: '2px', fontSize: '0.75rem', color: '#3F3A32' }}>
-                  {finishMatPoint.routineTitleKo} (연결 매트 동작: {finishMatPoint.matchedMatExerciseNameKo})
-                </span>
-              </div>
-            );
-          })()}
+                {finishHomeCareCopied ? (
+                  <Check size={15} aria-hidden="true" />
+                ) : (
+                  <Copy size={15} aria-hidden="true" />
+                )}
+                <span>{finishHomeCareCopied ? '5분 복습 복사됨' : '5분 복습 복사'}</span>
+              </button>
+            </div>
+            {finishHomeCareStatusKo && (
+              <p
+                role="status"
+                data-testid="live-stage-finish-homecare-copy-status"
+                style={{
+                  margin: '6px 0 0',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  color: '#1E4636',
+                }}
+              >
+                {finishHomeCareStatusKo}
+              </p>
+            )}
+            {finishHomeCareFallbackText && (
+              <textarea
+                readOnly
+                rows={4}
+                data-testid="live-stage-finish-homecare-copy-preview"
+                aria-label="수업 종료 요약 5분 매트 복습 안내문 미리보기"
+                value={finishHomeCareFallbackText}
+                style={{
+                  width: '100%',
+                  marginTop: '6px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(30, 70, 54, 0.22)',
+                  background: '#FFFFFF',
+                  color: '#1C1B18',
+                  fontSize: '0.75rem',
+                  lineHeight: 1.45,
+                  resize: 'vertical',
+                }}
+              />
+            )}
+          </div>
           {reviewTarget && <p>기록을 마친 뒤 이동할 화면: {targetLabel(reviewTarget)}</p>}
         </div>
         <div className="teaching-form-actions">
@@ -1953,6 +2127,10 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
         >
           {reviewTarget ? '기록 없이 선택한 화면으로 이동' : '기록 없이 계획으로 돌아가기'}
         </button>
+          </>
+        ) : (
+          <div ref={reviewContentRef} />
+        )}
       </LightDismissDialog>
       <LightDismissDialog
         open={exitOpen}
@@ -1986,6 +2164,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             className="btn-primary"
             onClick={() => {
               setReviewTarget(exitTarget);
+              resetFinishHomeCareCopyState();
               closeExit();
               setReviewOpen(true);
             }}

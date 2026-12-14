@@ -9185,4 +9185,169 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       usePilatesStore.setState(prevState, true);
     }
   });
+
+  it('copies actual-executed-step 5-minute mat home-care closing briefs in 1 tap from LiveStageView finish summary panel and dynamically flips from planned fallback to executed steps', async () => {
+    const clinicalGuard =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+    const prevState = usePilatesStore.getState();
+    const prevClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    const anteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== anteriorEx.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    // Full plan: 10m anterior + 40m posterior = 20:80 posterior-dominant
+    const plannedSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'ls-exec-step-1-ant',
+        order: 1,
+        exerciseId: anteriorEx.id,
+        blockCategory: anteriorEx.blockCategory,
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'ls-exec-step-2-post',
+        order: 2,
+        exerciseId: posteriorEx.id,
+        blockCategory: posteriorEx.blockCategory,
+        durationMin: 15,
+        selectedLayer: 'standard',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'ls-exec-step-3-post',
+        order: 3,
+        exerciseId: posteriorEx.id,
+        blockCategory: posteriorEx.blockCategory,
+        durationMin: 15,
+        selectedLayer: 'standard',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'ls-exec-step-4-post',
+        order: 4,
+        exerciseId: posteriorEx.id,
+        blockCategory: posteriorEx.blockCategory,
+        durationMin: 10,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    localStorage.removeItem('pf_live_stage_checkpoint_v1');
+    sessionStorage.clear();
+    usePilatesStore.setState({
+      activeSequenceId: 'seq-live-finish-exec',
+      activeTitle: '실제 진행 스텝 기준 라이브 수업',
+      activeApparatus: 'reformer',
+      activeTargetMinutes: 50,
+      activeSteps: plannedSteps,
+    });
+    const activeStepsRefBefore = usePilatesStore.getState().activeSteps;
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const stageView = render(<LiveStageView onOpenLogModal={vi.fn()} />);
+
+      // 1) At 0:00 (no executed or checked steps yet), finish summary shows planned 4-movement fallback (20:80 posterior)
+      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      const finishCard0 = await screen.findByTestId('live-stage-finish-homecare-5min-mat');
+      expect(finishCard0).toHaveAttribute('data-basis', 'planned-fallback');
+      expect(finishCard0).toHaveAttribute('data-executed-movement-count', '0');
+      expect(finishCard0).toHaveAttribute('data-planned-movement-count', '4');
+      expect(finishCard0).toHaveAttribute('data-chain-focus', 'posterior');
+      expect(screen.getByTestId('live-stage-finish-homecare-basis-pill')).toHaveTextContent(
+        '계획 4동작 기준',
+      );
+
+      // Dismiss review and actually run Step 1 (anterior movement) for 2 seconds
+      fireEvent.click(screen.getByRole('button', { name: '계속 확인하기' }));
+      fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
+      act(() => {
+        vi.advanceTimersByTime(2100);
+      });
+      fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
+
+      // 2) Reopen Finish Summary -> dynamically flips to actual executed Step 1 (100:0 anterior -> posterior complement routine!)
+      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      const finishCardExec = await screen.findByTestId('live-stage-finish-homecare-5min-mat');
+      expect(finishCardExec).toHaveAttribute('data-basis', 'executed-steps');
+      expect(finishCardExec).toHaveAttribute('data-executed-movement-count', '1');
+      expect(finishCardExec).toHaveAttribute('data-planned-movement-count', '4');
+      expect(finishCardExec).toHaveAttribute('data-chain-focus', 'anterior');
+      expect(finishCardExec).toHaveAttribute('data-anterior-pct', '100');
+      expect(finishCardExec).toHaveAttribute('data-posterior-pct', '0');
+      expect(screen.getByTestId('live-stage-finish-homecare-basis-pill')).toHaveTextContent(
+        '실제 진행 1/4동작 기준',
+      );
+
+      // 3) 1-tap copy executed-step 5-minute mat closing brief
+      const copyBtn = screen.getByTestId('live-stage-finish-copy-homecare-btn');
+      expect(copyBtn).toHaveAttribute('data-copied', 'false');
+      expect(copyBtn).toHaveAttribute('data-basis', 'executed-steps');
+      fireEvent.click(copyBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+        expect(copyBtn).toHaveAttribute('data-copied', 'true');
+      });
+      const copiedBrief = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(copiedBrief).toContain(
+        '[수업 후 5분 매트 코어 밸런스 복습 안내] 실제 진행 스텝 기준 라이브 수업',
+      );
+      expect(copiedBrief).toContain('앞·뒤 코어 밸런스 (100:0)');
+      expect(copiedBrief).toContain('등·엉덩이 펴기 5분 매트 복습');
+      expect(copiedBrief).not.toMatch(clinicalGuard);
+      expect(screen.getByTestId('live-stage-finish-homecare-copy-status')).toHaveTextContent(
+        '실제 진행 1개 동작 기준 5분 매트 복습 안내문을 복사했습니다.',
+      );
+      expect(usePilatesStore.getState().activeSteps).toBe(activeStepsRefBefore);
+
+      // 4) Clipboard rejection fallback preview + clean reset on close/reopen
+      const prevExecCommand = document.execCommand;
+      document.execCommand = vi.fn(() => false);
+      try {
+        writeTextMock.mockRejectedValueOnce(new Error('Clipboard denied'));
+        fireEvent.click(copyBtn);
+        await waitFor(() => {
+          expect(writeTextMock).toHaveBeenCalledTimes(2);
+        });
+        const previewTa = await screen.findByTestId('live-stage-finish-homecare-copy-preview');
+        expect((previewTa as HTMLTextAreaElement).value).toBe(copiedBrief);
+      } finally {
+        document.execCommand = prevExecCommand;
+      }
+
+      fireEvent.click(screen.getByRole('button', { name: '계속 확인하기' }));
+      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      expect(screen.getByTestId('live-stage-finish-copy-homecare-btn')).toHaveAttribute(
+        'data-copied',
+        'false',
+      );
+      expect(screen.queryByTestId('live-stage-finish-homecare-copy-preview')).toBeNull();
+
+      stageView.unmount();
+    } finally {
+      vi.useRealTimers();
+      if (prevClipboardDescriptor) {
+        Object.defineProperty(navigator, 'clipboard', prevClipboardDescriptor);
+      }
+      localStorage.removeItem('pf_live_stage_checkpoint_v1');
+      sessionStorage.clear();
+      usePilatesStore.setState(prevState, true);
+    }
+  });
 });
