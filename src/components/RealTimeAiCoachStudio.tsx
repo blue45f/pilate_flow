@@ -1342,6 +1342,14 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           <span style={{ fontSize: '0.79rem', color: '#3F3A32', lineHeight: 1.45 }}>
             {homeCareCoreBalancePoint.routineTitleKo} — {homeCareCoreBalancePoint.pointSummaryKo}
           </span>
+          <small
+            data-testid="ai-coach-member-core-balance-mat-cue"
+            style={{ fontSize: '0.76rem', color: '#1E4636', lineHeight: 1.42, fontWeight: 500 }}
+          >
+            {homeCareCoreBalancePoint.complementaryFocusKo} · 연결 동작:{' '}
+            {homeCareCoreBalancePoint.matchedMatExerciseNameKo} (
+            {homeCareCoreBalancePoint.matchedMatBreathCueKo})
+          </small>
         </div>
       )}
 

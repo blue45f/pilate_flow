@@ -54,6 +54,7 @@ import {
   type MemberSlotBookingStatus,
   type PersistedMemberBookingState,
   type PersistedMemberSlotDecision,
+  buildMemberFriendlyChainBalanceGuide,
   buildMemberMutationIdempotencyKey,
   buildMemberSlotsForDate,
   computeStudioSpotStates,
@@ -72,6 +73,7 @@ import {
   writePersistedMemberBookingState,
 } from '../utils/memberBookingBridge';
 import { LightDismissDialog } from './LightDismissDialog';
+import { MemberConfirmedHomeCareCard } from './MemberConfirmedHomeCareCard';
 import { SpringVisualPills } from './SpringVisualPills';
 import { VisualApparatusSpotGlyph } from './VisualFlowComponents';
 
@@ -87,6 +89,7 @@ import {
   type MemberCoreBalance5MinMatPoint,
   pickCoreBalanceMatchedMatExercise,
   readMemberCompanionState,
+  summarizeBookedHomeCareCompletion,
   writeMemberCompanionState,
 } from '../utils/memberHomeCareRecap';
 import {
@@ -570,6 +573,51 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     [portalState.slotDecisions],
   );
 
+  const bookedSlotIds = useMemo(
+    () =>
+      myActiveBookingEntries
+        .filter(([, decision]) => decision.state === 'BOOKED')
+        .map(([id]) => id),
+    [myActiveBookingEntries],
+  );
+
+  const homeCareCompletionSummary = useMemo(
+    () =>
+      summarizeBookedHomeCareCompletion({
+        bookedSlotIds,
+        completedHomeCareSlotIds: companionState.completedHomeCareSlotIds,
+      }),
+    [bookedSlotIds, companionState.completedHomeCareSlotIds],
+  );
+
+  const handleToggleHomeCareCompleted = (targetSlotId: string, targetTitleKo: string) => {
+    const currentCompleted = { ...(companionState.completedHomeCareSlotIds ?? {}) };
+    const alreadyCompleted = Boolean(currentCompleted[targetSlotId]);
+    if (alreadyCompleted) {
+      delete currentCompleted[targetSlotId];
+    } else {
+      currentCompleted[targetSlotId] = new Date().toISOString();
+    }
+    updateCompanionState({
+      ...companionState,
+      completedHomeCareSlotIds: currentCompleted,
+    });
+    setFeedbackBanner(
+      alreadyCompleted
+        ? `'${targetTitleKo}' 5분 매트 복습 완료 표시를 해제했습니다.`
+        : `'${targetTitleKo}' 5분 매트 복습을 완료로 기록했습니다.`,
+    );
+  };
+
+  const handleOpenHomeCareAiCoach = (point: MemberCoreBalance5MinMatPoint) => {
+    const matched =
+      exercises.find((ex) => ex.id === point.matchedMatExerciseId) ??
+      pickCoreBalanceMatchedMatExercise(exercises, point.focusKind);
+    setMemberAiCoachCoreBalancePoint(point);
+    setMemberAiCoachExercise(matched);
+    setMemberAiCoachOpen(true);
+  };
+
   const passRatio = Math.min(
     1,
     Math.max(0, portalState.pass.remainingCount / Math.max(1, portalState.pass.totalCount)),
@@ -635,6 +683,13 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       myState: decision.state,
       mySpotId: decision.spotId,
       myWaitlistOrder: decision.waitlistOrder,
+      ...(decision.chainBalanceSnapshot
+        ? {
+            memberChainBalance: buildMemberFriendlyChainBalanceGuide(
+              decision.chainBalanceSnapshot,
+            ),
+          }
+        : {}),
     };
   };
 
@@ -901,6 +956,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         const spotDesc = spotMeta
           ? `${apparatusNameKo} ${spotMeta.spotId}(${spotMeta.zoneKo})`
           : `${apparatusNameKo} ${activeSpotId}`;
+        const balanceSource = liveSlot.memberChainBalance ?? slot.memberChainBalance;
         nextRemaining -= 1;
         nextDecisions[slot.id] = {
           state: 'BOOKED',
@@ -908,6 +964,14 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           slotTitle: slot.title,
           slotDate: slot.date,
           slotTime: slot.startTime,
+          ...(balanceSource
+            ? {
+                chainBalanceSnapshot: {
+                  anteriorPct: balanceSource.anteriorPct,
+                  posteriorPct: balanceSource.posteriorPct,
+                },
+              }
+            : {}),
           updatedAt: nowIso,
         };
         message = `'${slot.title}' (${formatScheduleTime(slot.startTime)} · ${spotDesc}) 예약이 확정되었습니다. 남은 수강권 ${nextRemaining}회`;
@@ -1416,10 +1480,40 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           aria-label="내 예약 및 대기 현황"
           data-testid="member-my-bookings-strip"
         >
-          <strong className="pf-member-my-bookings__heading">
-            <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />
-            내가 신청한 수업 ({myActiveBookingEntries.length}건)
-          </strong>
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <strong className="pf-member-my-bookings__heading">
+              <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />
+              내가 신청한 수업 ({myActiveBookingEntries.length}건)
+            </strong>
+            {bookedSlotIds.length > 0 && (
+              <span
+                data-testid="member-homecare-completion-progress"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '3px 9px',
+                  borderRadius: '6px',
+                  fontSize: '0.76rem',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                  wordBreak: 'keep-all',
+                  background: homeCareCompletionSummary.allCompleted ? '#EEF3ED' : '#FAF8F3',
+                  color: '#1E4636',
+                  border: '1px solid rgba(30, 70, 54, 0.22)',
+                }}
+              >
+                {homeCareCompletionSummary.badgeTextKo}
+              </span>
+            )}
+          </div>
           {myActiveBookingEntries.map(([slotId, info]) => {
             const resolvedSlot = resolveSlotFromDecision(slotId, info, portalState.slotDecisions);
             const titleText = info.slotTitle ?? resolvedSlot.title;
@@ -1559,139 +1653,20 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                     </button>
                   )}
                 </div>
-                {info.state === 'BOOKED' &&
-                  (() => {
-                    const recap = buildMemberPostClassRecap(resolvedSlot);
-                    return (
-                      <details
-                        className="pf-member-homecare-card"
-                        data-testid={`member-homecare-recap-${slotId}`}
-                      >
-                        <summary
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            minHeight: '44px',
-                            cursor: 'pointer',
-                            fontWeight: 600,
-                            fontSize: '0.84rem',
-                          }}
-                        >
-                          {recap.headlineKo} ({recap.workedFocusKo})
-                        </summary>
-                        <p style={{ margin: '4px 0', fontSize: '0.78rem', color: '#4c5f55' }}>
-                          {recap.hydrationAndRecoveryNoteKo}
-                        </p>
-                        <div
-                          data-testid={`member-homecare-core-balance-5min-${slotId}`}
-                          data-chain-focus={recap.coreBalance5MinPoint.focusKind}
-                          data-anterior-pct={String(recap.coreBalance5MinPoint.anteriorPct)}
-                          data-posterior-pct={String(recap.coreBalance5MinPoint.posteriorPct)}
-                          style={{
-                            margin: '6px 0 8px',
-                            padding: '9px 12px',
-                            borderRadius: '10px',
-                            background:
-                              recap.coreBalance5MinPoint.focusKind === 'balanced'
-                                ? '#EEF3ED'
-                                : '#FAF4EF',
-                            border:
-                              recap.coreBalance5MinPoint.focusKind === 'balanced'
-                                ? '1px solid rgba(30, 70, 54, 0.2)'
-                                : '1px solid rgba(156, 74, 50, 0.24)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '4px',
-                            fontVariantNumeric: 'tabular-nums',
-                            wordBreak: 'keep-all',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: '6px',
-                            }}
-                          >
-                            <span
-                              style={{
-                                fontSize: '0.75rem',
-                                fontWeight: 600,
-                                color:
-                                  recap.coreBalance5MinPoint.focusKind === 'balanced'
-                                    ? '#1E4636'
-                                    : '#9C4A32',
-                              }}
-                            >
-                              {recap.coreBalance5MinPoint.badgeKo}
-                            </span>
-                            <small
-                              style={{
-                                fontSize: '0.73rem',
-                                fontWeight: 600,
-                                color: '#1E4636',
-                              }}
-                            >
-                              {recap.coreBalance5MinPoint.durationKo}
-                            </small>
-                          </div>
-                          <strong style={{ fontSize: '0.82rem', color: '#1C1B18' }}>
-                            {recap.coreBalance5MinPoint.routineTitleKo}
-                          </strong>
-                          <small
-                            style={{ fontSize: '0.76rem', color: '#4F4940', lineHeight: 1.45 }}
-                          >
-                            {recap.coreBalance5MinPoint.pointSummaryKo}
-                          </small>
-                          <ul
-                            style={{
-                              margin: '2px 0 0',
-                              paddingLeft: '16px',
-                              fontSize: '0.75rem',
-                              color: '#3F3A32',
-                              lineHeight: 1.45,
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '2px',
-                            }}
-                          >
-                            {recap.coreBalance5MinPoint.stepsKo.map((stepLine) => (
-                              <li key={stepLine}>{stepLine}</li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div className="pf-member-homecare-list">
-                          {recap.homeExercises.map((exItem) => (
-                            <div key={exItem.titleKo} className="pf-member-homecare-item">
-                              <strong>{exItem.titleKo}</strong>
-                              <small style={{ color: '#1f4435', fontWeight: 600 }}>
-                                {exItem.durationKo}
-                              </small>
-                              <span style={{ color: '#516359' }}>{exItem.cueKo}</span>
-                            </div>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          className="pf-member-chip"
-                          data-testid={`member-homecare-ai-coach-${slotId}`}
-                          onClick={() => {
-                            const matched = pickCoreBalanceMatchedMatExercise(
-                              exercises,
-                              recap.coreBalance5MinPoint.focusKind,
-                            );
-                            setMemberAiCoachCoreBalancePoint(recap.coreBalance5MinPoint);
-                            setMemberAiCoachExercise(matched);
-                            setMemberAiCoachOpen(true);
-                          }}
-                        >
-                          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치와 홈케어 복습하기
-                        </button>
-                      </details>
-                    );
-                  })()}
+                {info.state === 'BOOKED' && (
+                  <MemberConfirmedHomeCareCard
+                    slotId={slotId}
+                    slot={resolvedSlot}
+                    slotTitleOverrideKo={titleText}
+                    slotDateOverrideKo={info.slotDate}
+                    exercises={exercises}
+                    isCompleted={Boolean(companionState.completedHomeCareSlotIds?.[slotId])}
+                    testIdPrefix="member-homecare"
+                    onToggleComplete={handleToggleHomeCareCompleted}
+                    onOpenAiCoach={handleOpenHomeCareAiCoach}
+                    onNotify={(msg) => setFeedbackBanner(msg)}
+                  />
+                )}
               </div>
             );
           })}
@@ -2109,6 +2084,18 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                       )}
                     </div>
                   )}
+                  {slot.myState === 'BOOKED' && (
+                    <MemberConfirmedHomeCareCard
+                      slotId={slot.id}
+                      slot={slot}
+                      exercises={exercises}
+                      isCompleted={Boolean(companionState.completedHomeCareSlotIds?.[slot.id])}
+                      testIdPrefix="member-slot-homecare"
+                      onToggleComplete={handleToggleHomeCareCompleted}
+                      onOpenAiCoach={handleOpenHomeCareAiCoach}
+                      onNotify={(msg) => setFeedbackBanner(msg)}
+                    />
+                  )}
                 </div>
                 <div className="pf-member-slot-actions">
                   <button
@@ -2513,7 +2500,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                             >
                               {pendingAction.slot.memberChainBalance.badgeTagKo}
                             </strong>
-                            <span style={{ fontSize: '0.74rem', color: '#585248', fontWeight: 500 }}>
+                            <span style={{ fontSize: '0.75rem', color: '#585248', fontWeight: 500 }}>
                               앞쪽 속코어 {pendingAction.slot.memberChainBalance.anteriorPct}% · 뒤쪽
                               등·엉덩이 {pendingAction.slot.memberChainBalance.posteriorPct}%
                             </span>
@@ -2524,7 +2511,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                               display: 'flex',
                               width: '100%',
                               height: '6px',
-                              borderRadius: '999px',
+                              borderRadius: '4px',
                               overflow: 'hidden',
                               background: '#E8E3D9',
                             }}
@@ -2658,24 +2645,65 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                 </div>
 
                 {pendingAction.intent === 'BOOK' ? (
-                  <div className="pf-member-dialog-summary" data-testid="member-booking-summary">
-                    선택 자리:{' '}
-                    <strong>
-                      {pendingApparatusLabelKo} {selectedSpotId}번
-                      {selectedSpotMeta ? ` (${selectedSpotMeta.zoneKo})` : ''}
-                    </strong>{' '}
-                    · 예약 확정 시 수강권 <strong>1회</strong>가 차감됩니다 (예약 전{' '}
-                    <strong>{portalState.pass.remainingCount}회</strong> → 확정 후{' '}
-                    <strong>{portalState.pass.remainingCount - 1}회</strong>).
-                    <br />
-                    무료 취소 마감:{' '}
-                    <strong>
-                      {pendingFreeCancelDeadlineKo
-                        ? `${pendingFreeCancelDeadlineKo} (수업 ${pendingAction.slot.freeCancelHoursBefore}시간 전)`
-                        : `수업 시작 ${pendingAction.slot.freeCancelHoursBefore}시간 전`}
-                    </strong>
-                    까지 취소하면 차감된 횟수가 그대로 복원됩니다.
-                  </div>
+                  <>
+                    <div className="pf-member-dialog-summary" data-testid="member-booking-summary">
+                      선택 자리:{' '}
+                      <strong>
+                        {pendingApparatusLabelKo} {selectedSpotId}번
+                        {selectedSpotMeta ? ` (${selectedSpotMeta.zoneKo})` : ''}
+                      </strong>{' '}
+                      · 예약 확정 시 수강권 <strong>1회</strong>가 차감됩니다 (예약 전{' '}
+                      <strong>{portalState.pass.remainingCount}회</strong> → 확정 후{' '}
+                      <strong>{portalState.pass.remainingCount - 1}회</strong>).
+                      <br />
+                      무료 취소 마감:{' '}
+                      <strong>
+                        {pendingFreeCancelDeadlineKo
+                          ? `${pendingFreeCancelDeadlineKo} (수업 ${pendingAction.slot.freeCancelHoursBefore}시간 전)`
+                          : `수업 시작 ${pendingAction.slot.freeCancelHoursBefore}시간 전`}
+                      </strong>
+                      까지 취소하면 차감된 횟수가 그대로 복원됩니다.
+                    </div>
+                    {(() => {
+                      const previewRecap = buildMemberPostClassRecap(pendingAction.slot, {
+                        exercises,
+                      });
+                      const previewPt = previewRecap.coreBalance5MinPoint;
+                      const isPreviewBalanced = previewPt.focusKind === 'balanced';
+                      return (
+                        <div
+                          data-testid="member-dialog-homecare-5min-preview"
+                          data-chain-focus={previewPt.focusKind}
+                          style={{
+                            padding: '9px 12px',
+                            borderRadius: '10px',
+                            background: isPreviewBalanced ? '#EEF3ED' : '#FAF4EF',
+                            border: isPreviewBalanced
+                              ? '1px solid rgba(30, 70, 54, 0.2)'
+                              : '1px solid rgba(156, 74, 50, 0.24)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '3px',
+                            fontVariantNumeric: 'tabular-nums',
+                            wordBreak: 'keep-all',
+                          }}
+                        >
+                          <span
+                            style={{
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              color: isPreviewBalanced ? '#1E4636' : '#9C4A32',
+                            }}
+                          >
+                            예약 확정 시 자동 연결 · {previewPt.shortSummaryPillKo}
+                          </span>
+                          <small style={{ fontSize: '0.76rem', color: '#3F3A32', lineHeight: 1.45 }}>
+                            {previewPt.routineTitleKo} (연결 매트 동작: {previewPt.matchedMatExerciseNameKo})
+                          </small>
+                        </div>
+                      );
+                    })()}
+                  </>
                 ) : (
                   <div
                     className="pf-member-dialog-summary"

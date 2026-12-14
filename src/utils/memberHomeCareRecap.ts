@@ -1,3 +1,4 @@
+import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 import type { PilatesExercise } from '../types/pilates';
 import {
   buildMemberFriendlyChainBalanceGuide,
@@ -18,12 +19,14 @@ export interface OfflineBookmarkedSlotMeta {
 export interface MemberCompanionState {
   readonly preferredSpotByApparatus: Readonly<Record<string, string>>;
   readonly checkedInSlotIds: Readonly<Record<string, string>>;
+  readonly completedHomeCareSlotIds?: Readonly<Record<string, string>>;
   readonly offlineBookmarkedSlots?: Readonly<Record<string, OfflineBookmarkedSlotMeta>>;
 }
 
 const INITIAL_COMPANION_STATE: MemberCompanionState = {
   preferredSpotByApparatus: {},
   checkedInSlotIds: {},
+  completedHomeCareSlotIds: {},
   offlineBookmarkedSlots: {},
 };
 
@@ -48,6 +51,15 @@ export function readMemberCompanionState(): MemberCompanionState {
     if (parsed.checkedInSlotIds && typeof parsed.checkedInSlotIds === 'object') {
       for (const [k, v] of Object.entries(parsed.checkedInSlotIds)) {
         if (typeof v === 'string' && v.length <= 64) checkedIn[k] = v;
+      }
+    }
+    const completedHomeCare: Record<string, string> = {};
+    if (
+      parsed.completedHomeCareSlotIds &&
+      typeof parsed.completedHomeCareSlotIds === 'object'
+    ) {
+      for (const [k, v] of Object.entries(parsed.completedHomeCareSlotIds)) {
+        if (typeof v === 'string' && v.length <= 64) completedHomeCare[k] = v;
       }
     }
     const offlineBookmarked: Record<string, OfflineBookmarkedSlotMeta> = {};
@@ -77,6 +89,7 @@ export function readMemberCompanionState(): MemberCompanionState {
     return {
       preferredSpotByApparatus: preferred,
       checkedInSlotIds: checkedIn,
+      completedHomeCareSlotIds: completedHomeCare,
       offlineBookmarkedSlots: offlineBookmarked,
     };
   } catch {
@@ -93,6 +106,37 @@ export function writeMemberCompanionState(next: MemberCompanionState): MemberCom
     }
   }
   return next;
+}
+
+export interface BookedHomeCareCompletionSummary {
+  readonly totalBookedCount: number;
+  readonly completedBookedCount: number;
+  readonly allCompleted: boolean;
+  readonly badgeTextKo: string;
+}
+
+export function summarizeBookedHomeCareCompletion(params: {
+  readonly bookedSlotIds: readonly string[];
+  readonly completedHomeCareSlotIds?: Readonly<Record<string, string>>;
+}): BookedHomeCareCompletionSummary {
+  const { bookedSlotIds, completedHomeCareSlotIds = {} } = params;
+  const totalBookedCount = bookedSlotIds.length;
+  const completedBookedCount = bookedSlotIds.filter((slotId) =>
+    Boolean(completedHomeCareSlotIds[slotId]),
+  ).length;
+  const allCompleted = totalBookedCount > 0 && completedBookedCount === totalBookedCount;
+  const badgeTextKo =
+    totalBookedCount === 0
+      ? '예약 확정 수업 없음'
+      : allCompleted
+        ? `5분 매트 복습 ${completedBookedCount}/${totalBookedCount}건 모두 완료`
+        : `5분 매트 복습 ${completedBookedCount}/${totalBookedCount}건 완료`;
+  return {
+    totalBookedCount,
+    completedBookedCount,
+    allCompleted,
+    badgeTextKo,
+  };
 }
 
 export interface PassDdaySummary {
@@ -143,10 +187,15 @@ export interface MemberCoreBalance5MinMatPoint {
   readonly anteriorPct: number;
   readonly posteriorPct: number;
   readonly badgeKo: string;
+  readonly shortSummaryPillKo: string;
+  readonly complementaryFocusKo: string;
   readonly routineTitleKo: string;
   readonly durationKo: '5분 매트 복습';
   readonly pointSummaryKo: string;
   readonly stepsKo: readonly [string, string];
+  readonly matchedMatExerciseId: string;
+  readonly matchedMatExerciseNameKo: string;
+  readonly matchedMatBreathCueKo: string;
 }
 
 export interface MemberHomeCarePrescription {
@@ -159,6 +208,10 @@ export interface MemberHomeCarePrescription {
     readonly durationKo: string;
     readonly cueKo: string;
   }>;
+}
+
+export interface BuildMemberPostClassRecapOptions {
+  readonly exercises?: readonly PilatesExercise[];
 }
 
 function resolveRecapChainBalance(
@@ -178,56 +231,12 @@ function resolveRecapChainBalance(
   return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 50, posteriorPct: 50 });
 }
 
-export function buildCoreBalance5MinMatPoint(
-  balance: MemberChainBalanceGuide,
-): MemberCoreBalance5MinMatPoint {
-  const { focusKind, anteriorPct, posteriorPct } = balance;
-  if (focusKind === 'anterior') {
-    return {
-      focusKind,
-      anteriorPct,
-      posteriorPct,
-      badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 앞쪽 속코어 집중 연결`,
-      routineTitleKo: '앞쪽 속코어 감각 유지 + 등·엉덩이 펴기 5분 매트 복습',
-      durationKo: '5분 매트 복습',
-      pointSummaryKo:
-        '수업에서 깨운 배 앞쪽 속코어 지지를 편안한 호흡으로 잇고, 웅크러들기 쉬운 가슴과 엉덩이 뒤쪽을 가볍게 펴 앞·뒤 균형을 맞춰요.',
-      stepsKo: [
-        '2분 30초 · 누워서 갈비뼈 모으기 호흡 & 테이블탑 버티기 (날숨마다 아랫배를 부드럽게 감싸기)',
-        '2분 30초 · 매트 반 브리지 & 엎드려 미니 스완 호흡 (엉덩이와 윗등을 길게 깨워 앞·뒤 균형 맞추기)',
-      ],
-    };
-  }
-  if (focusKind === 'posterior') {
-    return {
-      focusKind,
-      anteriorPct,
-      posteriorPct,
-      badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 뒤쪽 등·엉덩이 집중 연결`,
-      routineTitleKo: '뒤쪽 등·엉덩이 지지 연결 + 앞쪽 속코어 감싸기 5분 매트 복습',
-      durationKo: '5분 매트 복습',
-      pointSummaryKo:
-        '수업에서 단단히 쓴 등·엉덩이 뒤쪽 지지 감각을 길게 이완하고, 배 앞쪽 속코어를 가볍게 감싸 허리가 과하게 젖혀지지 않도록 받쳐 줘요.',
-      stepsKo: [
-        '2분 30초 · 매트 숄더 브리지 분절 & 무릎 가슴 당기기 호흡 (엉덩이 지지 후 등 뒤쪽 부드럽게 늘이기)',
-        '2분 30초 · 누워서 골반 중립 흉곽 호흡 & 데드버그 팔·다리 교차 (앞쪽 속코어로 몸통 흔들림 잡기)',
-      ],
-    };
-  }
-  return {
-    focusKind: 'balanced',
-    anteriorPct,
-    posteriorPct,
-    badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 앞·뒤 고른 균형 연결`,
-    routineTitleKo: '앞쪽 속코어 & 뒤쪽 등·엉덩이 고른 협응 5분 매트 복습',
-    durationKo: '5분 매트 복습',
-    pointSummaryKo:
-      '오늘 수업의 고른 앞·뒤 코어 균형을 집에서도 그대로 이어가도록 배 앞쪽 호흡 안정과 등·엉덩이 분절 움직임을 5분 동안 번갈아 연결해요.',
-    stepsKo: [
-      '2분 30초 · 수파인 3차원 흉곽 호흡 & 아랫배 속코어 감싸기 (앞쪽 몸통 중심 깨우기)',
-      '2분 30초 · 네발기기 팔·다리 길게 뻗기(버드독) & 레스트 포지션 (등·엉덩이 뒤쪽 지지와 앞코어 함께 연결)',
-    ],
-  };
+const CLINICAL_TERM_GUARD_REGEX =
+  /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/g;
+
+function sanitizeMemberNonMedicalCueKo(rawText: string | undefined, fallbackKo: string): string {
+  const cleaned = (rawText ?? '').replace(CLINICAL_TERM_GUARD_REGEX, '정렬').trim();
+  return cleaned.length > 0 ? cleaned : fallbackKo;
 }
 
 export function pickCoreBalanceMatchedMatExercise(
@@ -239,6 +248,10 @@ export function pickCoreBalanceMatchedMatExercise(
   const pool = matPool.length > 0 ? matPool : exercises;
   if (focusKind === 'anterior') {
     return (
+      pool.find((ex) => {
+        const chains = classifyExerciseMuscleChains(ex);
+        return chains.posterior && !chains.anterior;
+      }) ??
       pool.find((ex) => classifyExerciseMuscleChains(ex).posterior) ??
       pool[0] ??
       null
@@ -265,6 +278,124 @@ export function pickCoreBalanceMatchedMatExercise(
   );
 }
 
+export function buildCoreBalance5MinMatPoint(
+  balance: MemberChainBalanceGuide,
+  options?: BuildMemberPostClassRecapOptions,
+): MemberCoreBalance5MinMatPoint {
+  const { focusKind, anteriorPct, posteriorPct } = balance;
+  const exercisePool =
+    options?.exercises && options.exercises.length > 0 ? options.exercises : INITIAL_EXERCISES;
+  const matchedMat = pickCoreBalanceMatchedMatExercise(exercisePool, focusKind);
+
+  if (focusKind === 'anterior') {
+    const matchedMatExerciseNameKo = sanitizeMemberNonMedicalCueKo(
+      matchedMat?.nameKo,
+      '매트 숄더 브리지 분절',
+    );
+    const matchedMatBreathCueKo = sanitizeMemberNonMedicalCueKo(
+      matchedMat?.breathPattern,
+      '내쉬는 숨에 엉덩이와 등 뒤쪽을 길게 연결해 앞·뒤 균형을 맞춰요.',
+    );
+    return {
+      focusKind,
+      anteriorPct,
+      posteriorPct,
+      badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 앞쪽 속코어 집중 연결`,
+      shortSummaryPillKo: `5분 매트 · 앞·뒤 ${anteriorPct}:${posteriorPct} 등·엉덩이 보완`,
+      complementaryFocusKo: '앞쪽 속코어 감각 유지 + 뒤쪽 등·엉덩이 펴기 보완',
+      routineTitleKo: '앞쪽 속코어 감각 유지 + 등·엉덩이 펴기 5분 매트 복습',
+      durationKo: '5분 매트 복습',
+      pointSummaryKo:
+        '수업에서 깨운 배 앞쪽 속코어 지지를 편안한 호흡으로 잇고, 웅크러들기 쉬운 가슴과 엉덩이 뒤쪽을 가볍게 펴 앞·뒤 균형을 맞춰요.',
+      stepsKo: [
+        '2분 30초 · 누워서 갈비뼈 모으기 호흡 & 테이블탑 버티기 (날숨마다 아랫배를 부드럽게 감싸기)',
+        `2분 30초 · ${matchedMatExerciseNameKo} & 미니 스완 호흡 (엉덩이와 윗등을 길게 깨워 앞·뒤 균형 맞추기)`,
+      ],
+      matchedMatExerciseId: matchedMat?.id ?? 'mat-shoulder-bridge',
+      matchedMatExerciseNameKo,
+      matchedMatBreathCueKo,
+    };
+  }
+  if (focusKind === 'posterior') {
+    const matchedMatExerciseNameKo = sanitizeMemberNonMedicalCueKo(
+      matchedMat?.nameKo,
+      '매트 속코어 흉곽 호흡',
+    );
+    const matchedMatBreathCueKo = sanitizeMemberNonMedicalCueKo(
+      matchedMat?.breathPattern,
+      '내쉬는 숨마다 갈비뼈와 아랫배 앞쪽을 부드럽게 감싸 허리를 받쳐 줘요.',
+    );
+    return {
+      focusKind,
+      anteriorPct,
+      posteriorPct,
+      badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 뒤쪽 등·엉덩이 집중 연결`,
+      shortSummaryPillKo: `5분 매트 · 앞·뒤 ${anteriorPct}:${posteriorPct} 앞코어 보완`,
+      complementaryFocusKo: '뒤쪽 등·엉덩이 지지 이완 + 앞쪽 속코어 감싸기 보완',
+      routineTitleKo: '뒤쪽 등·엉덩이 지지 연결 + 앞쪽 속코어 감싸기 5분 매트 복습',
+      durationKo: '5분 매트 복습',
+      pointSummaryKo:
+        '수업에서 단단히 쓴 등·엉덩이 뒤쪽 지지 감각을 길게 이완하고, 배 앞쪽 속코어를 가볍게 감싸 허리가 과하게 젖혀지지 않도록 받쳐 줘요.',
+      stepsKo: [
+        '2분 30초 · 매트 숄더 브리지 분절 & 무릎 가슴 당기기 호흡 (엉덩이 지지 후 등 뒤쪽 부드럽게 늘이기)',
+        `2분 30초 · ${matchedMatExerciseNameKo} & 골반 중립 호흡 (앞쪽 속코어로 몸통 흔들림 잡기)`,
+      ],
+      matchedMatExerciseId: matchedMat?.id ?? 'mat-hundred',
+      matchedMatExerciseNameKo,
+      matchedMatBreathCueKo,
+    };
+  }
+
+  const matchedMatExerciseNameKo = sanitizeMemberNonMedicalCueKo(
+    matchedMat?.nameKo,
+    '매트 코어 협응 호흡',
+  );
+  const matchedMatBreathCueKo = sanitizeMemberNonMedicalCueKo(
+    matchedMat?.breathPattern,
+    '마시며 갈비뼈를 넓히고 내쉬며 앞·뒤 몸통 중심을 고르게 연결해요.',
+  );
+  return {
+    focusKind: 'balanced',
+    anteriorPct,
+    posteriorPct,
+    badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 앞·뒤 고른 균형 연결`,
+    shortSummaryPillKo: `5분 매트 · 앞·뒤 ${anteriorPct}:${posteriorPct} 균형 유지`,
+    complementaryFocusKo: '앞쪽 호흡 안정 + 뒤쪽 등·엉덩이 분절 고른 유지',
+    routineTitleKo: '앞쪽 속코어 & 뒤쪽 등·엉덩이 고른 협응 5분 매트 복습',
+    durationKo: '5분 매트 복습',
+    pointSummaryKo:
+      '오늘 수업의 고른 앞·뒤 코어 균형을 집에서도 그대로 이어가도록 배 앞쪽 호흡 안정과 등·엉덩이 분절 움직임을 5분 동안 번갈아 연결해요.',
+    stepsKo: [
+      '2분 30초 · 수파인 3차원 흉곽 호흡 & 아랫배 속코어 감싸기 (앞쪽 몸통 중심 깨우기)',
+      `2분 30초 · ${matchedMatExerciseNameKo} & 레스트 포지션 (등·엉덩이 뒤쪽 지지와 앞코어 함께 연결)`,
+    ],
+    matchedMatExerciseId: matchedMat?.id ?? 'mat-swimming-prep',
+    matchedMatExerciseNameKo,
+    matchedMatBreathCueKo,
+  };
+}
+
+export function formatMemberPostClassRecapCopyTextKo(params: {
+  readonly slotTitleKo: string;
+  readonly slotDateKo?: string;
+  readonly recap: MemberHomeCarePrescription;
+}): string {
+  const { slotTitleKo, slotDateKo, recap } = params;
+  const pt = recap.coreBalance5MinPoint;
+  const headerDate = slotDateKo ? ` (${slotDateKo})` : '';
+  return [
+    '[오늘 수업 홈케어 · 5분 매트 복습 노트]',
+    `• 수업: ${slotTitleKo}${headerDate} · ${recap.workedFocusKo}`,
+    `• ${pt.badgeKo}`,
+    `• 복습 초점: ${pt.complementaryFocusKo}`,
+    `• 5분 매트 루틴: ${pt.routineTitleKo}`,
+    `  1) ${pt.stepsKo[0]}`,
+    `  2) ${pt.stepsKo[1]}`,
+    `• 연결 매트 동작: ${pt.matchedMatExerciseNameKo} (${pt.matchedMatBreathCueKo})`,
+    `• 마무리 회복 팁: ${recap.hydrationAndRecoveryNoteKo}`,
+  ].join('\n');
+}
+
 /**
  * Generates a calm, privacy-safe post-class home-care recap card with an
  * automatically linked 5-minute mat core-balance review point tailored to
@@ -273,6 +404,7 @@ export function pickCoreBalanceMatchedMatExercise(
 export function buildMemberPostClassRecap(
   slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
     Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>,
+  options?: BuildMemberPostClassRecapOptions,
 ): MemberHomeCarePrescription {
   const hay = `${slot.title} ${(slot.focusTagsKo ?? []).join(' ')}`.toLowerCase();
   const workedFocusKo =
@@ -283,7 +415,8 @@ export function buildMemberPostClassRecap(
         : slot.apparatus === 'barrel'
           ? '측면 사슬 · 흉추 가동성'
           : '골반 중립 · 전신 협응';
-  const coreBalance5MinPoint = buildCoreBalance5MinMatPoint(resolveRecapChainBalance(slot));
+  const resolvedBalance = resolveRecapChainBalance(slot);
+  const coreBalance5MinPoint = buildCoreBalance5MinMatPoint(resolvedBalance, options);
 
   if (/하체|둔근|런지|풋워크|체어/.test(hay)) {
     return {

@@ -499,6 +499,11 @@ export interface MemberBookableSlot {
   readonly memberChainBalance?: MemberChainBalanceGuide;
 }
 
+export type PersistedMemberSlotChainBalanceSnapshot = {
+  readonly anteriorPct: number;
+  readonly posteriorPct: number;
+};
+
 export type PersistedMemberSlotDecision = {
   readonly state: 'BOOKED' | 'WAITLISTED';
   readonly spotId?: string;
@@ -506,6 +511,7 @@ export type PersistedMemberSlotDecision = {
   readonly slotDate?: string;
   readonly slotTime?: string;
   readonly waitlistOrder?: number;
+  readonly chainBalanceSnapshot?: PersistedMemberSlotChainBalanceSnapshot;
   readonly updatedAt: string;
 };
 
@@ -554,6 +560,21 @@ function sanitizeNonNegativeInt(
   return Math.max(minValue, floored);
 }
 
+function sanitizeChainBalanceSnapshot(
+  raw: unknown,
+): PersistedMemberSlotChainBalanceSnapshot | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.anteriorPct !== 'number' || !Number.isFinite(obj.anteriorPct)) {
+    return undefined;
+  }
+  const anteriorPct = Math.max(0, Math.min(100, Math.round(obj.anteriorPct)));
+  return {
+    anteriorPct,
+    posteriorPct: 100 - anteriorPct,
+  };
+}
+
 function sanitizeSlotDecisions(
   raw: unknown,
 ): Record<string, PersistedMemberSlotDecision> {
@@ -563,6 +584,7 @@ function sanitizeSlotDecisions(
     if (!slotId || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const record = entry as Record<string, unknown>;
     if (record.state !== 'BOOKED' && record.state !== 'WAITLISTED') continue;
+    const chainBalanceSnapshot = sanitizeChainBalanceSnapshot(record.chainBalanceSnapshot);
     clean[slotId] = {
       state: record.state,
       spotId: typeof record.spotId === 'string' ? record.spotId : undefined,
@@ -576,6 +598,7 @@ function sanitizeSlotDecisions(
         typeof record.waitlistOrder === 'number' && Number.isFinite(record.waitlistOrder)
           ? Math.max(1, Math.floor(record.waitlistOrder))
           : undefined,
+      ...(chainBalanceSnapshot ? { chainBalanceSnapshot } : {}),
       updatedAt:
         typeof record.updatedAt === 'string' && record.updatedAt
           ? record.updatedAt
