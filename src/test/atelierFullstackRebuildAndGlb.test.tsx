@@ -49,9 +49,12 @@ import {
   formatMemberFeedbackKakaoText,
   renderMemberFeedbackCardToCanvas,
 } from '../utils/memberFeedbackCardGenerator';
+import { CurriculumProgressionSheet } from '../components/CurriculumProgressionSheet';
 import { GroupObservationHistoryPanel } from '../components/GroupObservationHistoryPanel';
 import { LogSessionModal } from '../components/LogSessionModal';
 import { MemberFeedbackCardModal } from '../components/MemberFeedbackCardModal';
+import { OnePageVisual3DCueSheet } from '../components/OnePageVisual3DCueSheet';
+import { ClassCueSheetPreview } from '../features/classCueSheet/ClassCueSheetPreview';
 import {
   CONSOLIDATED_SETTINGS_SECTIONS,
   PRIMARY_INSTRUCTOR_SURFACES,
@@ -3749,5 +3752,393 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         redoStack: prevState.redoStack,
       });
     }
+  });
+
+  it('auto-calibrates 4-week progressive curriculum chain ratios and spring clustering in CurriculumProgressionSheet when selecting a group with recent 4-week imbalance', async () => {
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const prevState = usePilatesStore.getState();
+    const nowIso = new Date().toISOString();
+
+    usePilatesStore.setState({
+      classGroups: [
+        {
+          id: 'grp-ant-skew',
+          name: '전면 누적 오전반',
+          type: 'group',
+          defaultLevel: '1.0',
+          scheduleLabel: '월·수 10:00',
+          notes: '',
+        },
+        {
+          id: 'grp-post-skew',
+          name: '후면 누적 저녁반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 19:00',
+          notes: '',
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-cal-ant',
+          sequenceId: 'seq-cal-1',
+          sequenceTitle: '전면 집중 기록',
+          groupId: 'grp-ant-skew',
+          groupName: '전면 누적 오전반',
+          taughtAt: nowIso,
+          apparatus: 'reformer',
+          level: '1.0',
+          exerciseIds: [refAnt.id],
+          rating: 4,
+          intensity: 'moderate',
+          instructorReflection: '전면 위주 진행',
+          sessionAnalytics: {
+            executedExerciseCount: 5,
+            executedDurationSec: 1500,
+            anteriorStepCount: 4,
+            posteriorStepCount: 1,
+            coActivationStepCount: 0,
+            unilateralStepCount: 1,
+            anteriorRatioPct: 82,
+            posteriorRatioPct: 18,
+            chainBalanceFocus: 'anterior-dominant',
+            chainBalanceLabelKo: '전면 우세 (82:18)',
+            apparatusSwitchCount: 0,
+            springSwitchCount: 3,
+            totalTransitionCount: 3,
+            chainStreakCount: 2,
+            transitionEfficiencyScore: 68,
+            efficiencyGradeKo: '전환 개선 권장',
+            nextClassChainRecommendationKo: '후면 체인 보강 권장',
+            summaryLineKo: '전·후면 체인 82:18 · 전환 효율 68점',
+          },
+        },
+        {
+          id: 'hist-cal-post',
+          sequenceId: 'seq-cal-2',
+          sequenceTitle: '후면 집중 기록',
+          groupId: 'grp-post-skew',
+          groupName: '후면 누적 저녁반',
+          taughtAt: nowIso,
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [refPost.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '후면 위주 진행',
+          sessionAnalytics: {
+            executedExerciseCount: 5,
+            executedDurationSec: 1500,
+            anteriorStepCount: 1,
+            posteriorStepCount: 4,
+            coActivationStepCount: 0,
+            unilateralStepCount: 1,
+            anteriorRatioPct: 22,
+            posteriorRatioPct: 78,
+            chainBalanceFocus: 'posterior-dominant',
+            chainBalanceLabelKo: '후면 우세 (22:78)',
+            apparatusSwitchCount: 0,
+            springSwitchCount: 0,
+            totalTransitionCount: 0,
+            chainStreakCount: 1,
+            transitionEfficiencyScore: 94,
+            efficiencyGradeKo: '최적 흐름',
+            nextClassChainRecommendationKo: '전면 코어 보강 권장',
+            summaryLineKo: '전·후면 체인 22:78 · 전환 효율 94점',
+          },
+        },
+      ],
+    });
+
+    try {
+      const { unmount } = render(<CurriculumProgressionSheet />);
+      const banner = screen.getByTestId('curriculum-4week-calibration-banner');
+      expect(banner.getAttribute('data-calibration-applied')).toBe('true');
+      expect(banner.getAttribute('data-compensation-target')).toBe('posterior');
+      expect(banner.getAttribute('data-spring-cluster-boost')).toBe('true');
+
+      const w1PostWhenPosteriorBoost = Number(
+        screen.getByTestId('curriculum-week-chain-badge-1').getAttribute('data-posterior-pct'),
+      );
+      expect(w1PostWhenPosteriorBoost).toBeGreaterThanOrEqual(50);
+
+      // Switch group to grp-post-skew -> flips calibration target to anterior!
+      fireEvent.change(screen.getByTestId('curriculum-group-select'), {
+        target: { value: 'grp-post-skew' },
+      });
+      expect(banner.getAttribute('data-compensation-target')).toBe('anterior');
+      expect(banner.getAttribute('data-spring-cluster-boost')).toBe('false');
+
+      const w1AntWhenAnteriorBoost = Number(
+        screen.getByTestId('curriculum-week-chain-badge-1').getAttribute('data-anterior-pct'),
+      );
+      expect(w1AntWhenAnteriorBoost).toBeGreaterThanOrEqual(50);
+      expect(100 - w1AntWhenAnteriorBoost).toBeLessThan(w1PostWhenPosteriorBoost);
+      unmount();
+    } finally {
+      usePilatesStore.setState({
+        classGroups: prevState.classGroups,
+        historyLogs: prevState.historyLogs,
+      });
+    }
+  });
+
+  it('displays prior-session anterior/posterior chain ratio and today compensation focus badge on scheduled group class cards in InstructorScheduleView while omitting 1:1 private lessons', async () => {
+    const prevState = usePilatesStore.getState();
+    const refAnt = INITIAL_EXERCISES[0]!;
+
+    usePilatesStore.setState({
+      classGroups: [
+        {
+          id: 'grp-sched-evening',
+          name: '화·목 저녁 그룹반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '화·목 19:00',
+          notes: '',
+        },
+        {
+          id: 'grp-sched-private',
+          name: '개인 프라이빗 01',
+          type: 'private',
+          defaultLevel: '1.0',
+          scheduleLabel: '월 14:00',
+          notes: '',
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-sched-grp',
+          sequenceId: 'seq-sched-1',
+          sequenceTitle: '직전 저녁 그룹 수업',
+          groupId: 'grp-sched-evening',
+          groupName: '화·목 저녁 그룹반',
+          taughtAt: '2026-12-12T10:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [refAnt.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '전면 집중',
+          sessionAnalytics: {
+            executedExerciseCount: 4,
+            executedDurationSec: 1200,
+            anteriorStepCount: 3,
+            posteriorStepCount: 1,
+            coActivationStepCount: 0,
+            unilateralStepCount: 1,
+            anteriorRatioPct: 78,
+            posteriorRatioPct: 22,
+            chainBalanceFocus: 'anterior-dominant',
+            chainBalanceLabelKo: '전면 우세 (78:22)',
+            apparatusSwitchCount: 0,
+            springSwitchCount: 1,
+            totalTransitionCount: 1,
+            chainStreakCount: 1,
+            transitionEfficiencyScore: 86,
+            efficiencyGradeKo: '안정 흐름',
+            nextClassChainRecommendationKo: '후면 체인 보강 권장',
+            summaryLineKo: '전·후면 체인 78:22 · 전환 효율 86점',
+          },
+        },
+        {
+          id: 'hist-sched-priv',
+          sequenceId: 'seq-sched-2',
+          sequenceTitle: '직전 개인 수업',
+          groupId: 'grp-sched-private',
+          groupName: '개인 프라이빗 01',
+          taughtAt: '2026-12-12T05:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.0',
+          exerciseIds: [refAnt.id],
+          rating: 5,
+          intensity: 'relaxed',
+          instructorReflection: '개인 레슨',
+          sessionAnalytics: {
+            executedExerciseCount: 3,
+            executedDurationSec: 900,
+            anteriorStepCount: 3,
+            posteriorStepCount: 0,
+            coActivationStepCount: 0,
+            unilateralStepCount: 0,
+            anteriorRatioPct: 90,
+            posteriorRatioPct: 10,
+            chainBalanceFocus: 'anterior-dominant',
+            chainBalanceLabelKo: '전면 우세 (90:10)',
+            apparatusSwitchCount: 0,
+            springSwitchCount: 0,
+            totalTransitionCount: 0,
+            chainStreakCount: 2,
+            transitionEfficiencyScore: 88,
+            efficiencyGradeKo: '최적 흐름',
+            nextClassChainRecommendationKo: '후면 체인 보강 권장',
+            summaryLineKo: '전·후면 체인 90:10 · 전환 효율 88점',
+          },
+        },
+      ],
+      instructorSchedule: {
+        ...prevState.instructorSchedule,
+        locations: [
+          {
+            id: 'loc-sched-carry',
+            alias: '송파 아틀리에 본관',
+            equipmentIds: ['reformer', 'cadillac', 'chair', 'mat'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-sched-grp',
+            title: '저녁 4:1 리포머 클래스',
+            participantAlias: '화·목 저녁 그룹반',
+            locationId: 'loc-sched-carry',
+            startDate: '2026-12-14',
+            startTime: '19:00',
+            endTime: '19:50',
+            recurrence: 'once',
+            weekdays: [],
+            notes: '',
+          },
+          {
+            id: 'cls-sched-priv',
+            title: '오후 1:1 개인 레슨',
+            participantAlias: '개인 프라이빗 01',
+            locationId: 'loc-sched-carry',
+            startDate: '2026-12-14',
+            startTime: '14:00',
+            endTime: '14:50',
+            recurrence: 'once',
+            weekdays: [],
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    try {
+      const { unmount } = render(<InstructorScheduleView today="2026-12-14" />);
+      const carryoverBadges = await screen.findAllByTestId('schedule-group-chain-carryover-badge');
+      expect(carryoverBadges).toHaveLength(1);
+      expect(carryoverBadges[0]?.getAttribute('data-prior-anterior-pct')).toBe('78');
+      expect(carryoverBadges[0]?.getAttribute('data-prior-posterior-pct')).toBe('22');
+      expect(carryoverBadges[0]?.getAttribute('data-today-focus-chain')).toBe('posterior');
+      expect(carryoverBadges[0]).toHaveTextContent('직전 전·후면 78:22');
+      expect(carryoverBadges[0]).toHaveTextContent('오늘 보강: 후면 체인');
+      unmount();
+    } finally {
+      usePilatesStore.setState({
+        classGroups: prevState.classGroups,
+        historyLogs: prevState.historyLogs,
+        instructorSchedule: prevState.instructorSchedule,
+      });
+    }
+  });
+
+  it('renders projected anterior/posterior chain ratios, transition efficiency scores, and per-step chain tags in both OnePageVisual3DCueSheet and ClassCueSheetPreview', () => {
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const cueSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'cue-1',
+        order: 1,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        kind: 'rest',
+        stepId: 'cue-rest',
+        order: 2,
+        exerciseId: '__rest__',
+        blockCategory: 'warmup',
+        durationMin: 1,
+        selectedLayer: 'standard',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'cue-2',
+        order: 3,
+        exerciseId: refPost.id,
+        blockCategory: 'extension',
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+    ];
+
+    // 1) Verify OnePageVisual3DCueSheet
+    const { unmount: unmount1p } = render(
+      <OnePageVisual3DCueSheet
+        title="1페이지 체인·전환 큐시트"
+        apparatus="reformer"
+        level="1.5"
+        steps={cueSteps}
+        exercises={INITIAL_EXERCISES}
+      />,
+    );
+    const summary1p = screen.getByTestId('visual-1p-chain-efficiency-summary');
+    expect(summary1p.getAttribute('data-anterior-pct')).toBe('60');
+    expect(summary1p.getAttribute('data-posterior-pct')).toBe('40');
+    expect(Number(summary1p.getAttribute('data-efficiency-score'))).toBe(56);
+    expect(summary1p).toHaveTextContent('예상 전·후면 60:40');
+
+    const stepTags1p = screen.getAllByTestId('visual-1p-step-chain-tag');
+    expect(stepTags1p).toHaveLength(2);
+    expect(stepTags1p[0]?.getAttribute('data-chain-kind')).toBe('anterior');
+    expect(stepTags1p[1]?.getAttribute('data-chain-kind')).toBe('posterior');
+    unmount1p();
+
+    // 2) Verify ClassCueSheetPreview
+    const { unmount: unmountCue } = render(
+      <ClassCueSheetPreview
+        initialFullListOpen
+        sourceInput={{
+          kind: 'active-draft',
+          title: '프로젝션 체인·전환 큐시트',
+          apparatus: 'reformer',
+          level: '1.5',
+          steps: cueSteps,
+          exercises: INITIAL_EXERCISES,
+        }}
+      />,
+    );
+    const cueSummary = screen.getByTestId('cue-sheet-chain-efficiency-summary');
+    expect(cueSummary.getAttribute('data-anterior-pct')).toBe('60');
+    expect(cueSummary.getAttribute('data-posterior-pct')).toBe('40');
+    expect(Number(cueSummary.getAttribute('data-efficiency-score'))).toBe(56);
+    expect(cueSummary).toHaveTextContent('예상 전·후면 60:40');
+
+    expect(
+      screen.getByTestId('cue-sheet-current-chain-tag').getAttribute('data-chain-kind'),
+    ).toBe('anterior');
+    const listChainTags = screen.getAllByTestId('cue-sheet-step-chain-tag');
+    expect(listChainTags).toHaveLength(2);
+    expect(listChainTags[0]?.getAttribute('data-chain-kind')).toBe('anterior');
+    expect(listChainTags[1]?.getAttribute('data-chain-kind')).toBe('posterior');
+    unmountCue();
   });
 });

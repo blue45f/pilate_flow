@@ -24,6 +24,10 @@ import {
   getStepTiming,
   isRestStep,
 } from '../utils/sequenceEngine';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  describeStepMuscleChainTag,
+} from '../utils/sessionChainTransitionAnalytics';
 import { getSequenceStepClassSection } from '../utils/sequenceMotionBinding';
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
 import { SpringVisualPills } from './SpringVisualPills';
@@ -83,6 +87,14 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
 
   const exerciseMap = useMemo(() => new Map(exercises.map((item) => [item.id, item])), [exercises]);
   const durations = useMemo(() => getSequenceDurations([...steps]), [steps]);
+  const projectedChainAnalytics = useMemo(
+    () =>
+      computeSessionChainAndTransitionAnalytics({
+        steps,
+        exercisesById: exerciseMap,
+      }),
+    [exerciseMap, steps],
+  );
 
   const cornerQrResult = useMemo(() => {
     if (!showCornerQr || steps.length === 0) return null;
@@ -144,6 +156,17 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
           : step.instructorNote?.trim() || ex?.cues[0] || '정렬과 호흡 리듬을 확인하세요.';
       const sideText =
         !rest && (ex?.isUnilateral || step.sideMode) ? getStepSideLabels(step, ex).join('→') : null;
+      const chainTag = rest
+        ? null
+        : describeStepMuscleChainTag({
+            exercise: ex,
+            blockCategory: step.blockCategory,
+            nameKo: ex?.nameKo ?? step.exerciseSnapshot?.nameKo,
+            nameEn: ex?.nameEn ?? step.exerciseSnapshot?.nameEn,
+            isUnilateralHint: Boolean(
+              ex?.isUnilateral || (step.sideMode && step.sideMode !== 'together'),
+            ),
+          });
 
       rows.push({
         step,
@@ -157,6 +180,7 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
         springs,
         brandConverted,
         hasSpringDelta,
+        chainTag,
         exercise: ex,
         primaryCue,
         breathText: !rest && canShowTeachingNotes ? ex?.breathPattern : undefined,
@@ -200,6 +224,30 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
             <PfBadge tone={enrichedRows.springChangeTotal > 0 ? 'warning' : 'sage'}>
               스프링 전환 {enrichedRows.springChangeTotal}회
             </PfBadge>
+            {movementCount > 0 && (
+              <span
+                data-testid="visual-1p-chain-efficiency-summary"
+                data-anterior-pct={String(projectedChainAnalytics.anteriorRatioPct)}
+                data-posterior-pct={String(projectedChainAnalytics.posteriorRatioPct)}
+                data-efficiency-score={String(projectedChainAnalytics.transitionEfficiencyScore)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '3px 9px',
+                  borderRadius: '6px',
+                  background: '#EEF3ED',
+                  color: '#1E4636',
+                  fontSize: '0.78125rem',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                예상 전·후면 {projectedChainAnalytics.anteriorRatioPct}:
+                {projectedChainAnalytics.posteriorRatioPct} · 전환 효율{' '}
+                {projectedChainAnalytics.transitionEfficiencyScore}점 (
+                {projectedChainAnalytics.efficiencyGradeKo})
+              </span>
+            )}
             <PfBadge tone="neutral">장력 기준: {activeBrandMeta.shortLabelKo}</PfBadge>
           </div>
           <div
@@ -328,6 +376,26 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
                 </div>
                 {!row.rest && (
                   <div className="pf-visual-1p-row__meta">
+                    {row.chainTag && (
+                      <span
+                        data-testid="visual-1p-step-chain-tag"
+                        data-chain-kind={row.chainTag.chainKind}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          fontSize: '0.72rem',
+                          fontWeight: 600,
+                          background:
+                            row.chainTag.chainKind === 'anterior' ? '#F6EAE4' : '#EEF3ED',
+                          color:
+                            row.chainTag.chainKind === 'anterior' ? '#9C4A32' : '#1E4636',
+                        }}
+                      >
+                        {row.chainTag.shortTagKo}
+                      </span>
+                    )}
                     {row.springs && <SpringVisualPills springs={row.springs} />}
                     {row.brandConverted && !row.brandConverted.isNonSpringApparatus && (
                       <span className="pf-brand-spring-pill" data-testid="visual-1p-brand-spring">

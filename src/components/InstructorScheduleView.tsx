@@ -61,6 +61,7 @@ import { ScheduleChangeScopePanel, type ScheduleChangeScope } from './ScheduleCh
 import { resolveClassCardVisualMeta } from '../utils/memberBookingBridge';
 import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { analyzeHistoryLogsForNextClass } from '../utils/historyAdaptiveBridge';
+import { resolveScheduledGroupChainCarryoverBadge } from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
 import { StudioCarePlaybookPanel } from './StudioCarePlaybookPanel';
@@ -1836,12 +1837,24 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                               (h) =>
                                 !sampleHistoryIds.has(h.id) &&
                                 ((row.title && h.groupName && row.title.includes(h.groupName)) ||
+                                  (row.participantAlias &&
+                                    h.groupName &&
+                                    row.participantAlias.includes(h.groupName)) ||
                                   (activeSeqForRow && h.sequenceId === activeSeqForRow.id)),
                             );
                             const recentSignal =
                               matchedHistoryLogs.length > 0
                                 ? analyzeHistoryLogsForNextClass(matchedHistoryLogs)
                                 : null;
+                            const chainCarryoverBadge = resolveScheduledGroupChainCarryoverBadge({
+                              classTitle: row.title,
+                              participantAlias: row.participantAlias,
+                              linkedSequenceId: activeSeqForRow?.id,
+                              classGroups,
+                              historyLogs,
+                              exercisesById,
+                              sampleHistoryIds,
+                            });
                             return (
                               <div
                                 className="pf-v70-preclass-briefing"
@@ -1857,6 +1870,33 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                   <span className="pf-v70-briefing-chip is-spring">
                                     첫 세팅 {convertedSpring.brandShortLabelKo}:{' '}
                                     {convertedSpring.equivalentLabelKo}
+                                  </span>
+                                )}
+                                {chainCarryoverBadge && (
+                                  <span
+                                    className="pf-v70-briefing-chip"
+                                    data-testid="schedule-group-chain-carryover-badge"
+                                    data-prior-anterior-pct={String(
+                                      chainCarryoverBadge.priorAnteriorPct,
+                                    )}
+                                    data-prior-posterior-pct={String(
+                                      chainCarryoverBadge.priorPosteriorPct,
+                                    )}
+                                    data-today-focus-chain={chainCarryoverBadge.todayFocusChain}
+                                    style={{
+                                      background:
+                                        chainCarryoverBadge.todayFocusChain !== 'balanced'
+                                          ? '#F6EAE4'
+                                          : '#EEF3ED',
+                                      color:
+                                        chainCarryoverBadge.todayFocusChain !== 'balanced'
+                                          ? '#9C4A32'
+                                          : '#1E4636',
+                                      fontWeight: 600,
+                                      fontVariantNumeric: 'tabular-nums',
+                                    }}
+                                  >
+                                    {chainCarryoverBadge.fullLabelKo}
                                   </span>
                                 )}
                                 {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (

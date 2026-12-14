@@ -291,6 +291,7 @@ export function computeSessionChainAndTransitionAnalytics(
 
 export interface FourWeekChainEfficiencyLogLike {
   readonly id: string;
+  readonly sequenceId?: string;
   readonly groupId: string;
   readonly groupName?: string;
   readonly taughtAt: string;
@@ -544,5 +545,285 @@ export function buildFourWeekGroupChainEfficiencyTrend(params: {
     efficiencyDeltaPt,
     trendHeadlineKo: `최근 4주 ${totalSessionsInWindow}회 수업 · ${chainFocusText} · ${deltaText}`,
     buckets,
+  };
+}
+
+export interface StepMuscleChainTag {
+  readonly chainKind: 'anterior' | 'posterior' | 'co-activation';
+  readonly isUnilateral: boolean;
+  readonly shortTagKo: string;
+}
+
+const CUE_ITEM_POSTERIOR_TEXT_RE =
+  /스완|브릿지|신전|둔근|햄스트링|익스텐션|풀링\s*스트랩|스위밍|백\s*익스텐션|swan|bridge|extension|glute|hamstring|pulling\s*strap|swimming/i;
+const CUE_ITEM_ANTERIOR_TEXT_RE =
+  /헌드레드|롤\s*업|크런치|티저|플랭크|복부|코어|컬\s*업|레그\s*풀\s*프론트|크리스\s*크로스|hundred|roll\s*up|teaser|plank|core|abdominal|crisscross/i;
+
+export function describeStepMuscleChainTag(params: {
+  readonly exercise?: PilatesExercise | null;
+  readonly blockCategory?: string | null;
+  readonly nameKo?: string;
+  readonly nameEn?: string;
+  readonly cuesText?: string;
+  readonly isUnilateralHint?: boolean;
+}): StepMuscleChainTag {
+  if (params.exercise) {
+    const chains = classifyExerciseMuscleChains(params.exercise);
+    const unilateral = Boolean(params.isUnilateralHint || chains.unilateral);
+    const chainKind: StepMuscleChainTag['chainKind'] =
+      chains.anterior && !chains.posterior
+        ? 'anterior'
+        : chains.posterior && !chains.anterior
+          ? 'posterior'
+          : 'co-activation';
+    const base =
+      chainKind === 'anterior'
+        ? '전면 체인'
+        : chainKind === 'posterior'
+          ? '후면 체인'
+          : '전·후면 협응';
+    return {
+      chainKind,
+      isUnilateral: unilateral,
+      shortTagKo: unilateral ? `${base} · 편측` : base,
+    };
+  }
+
+  const cat = (params.blockCategory ?? '').trim();
+  const text = `${params.nameKo ?? ''} ${params.nameEn ?? ''} ${params.cuesText ?? ''}`;
+  const posterior =
+    cat === 'extension' || cat === 'bridging' || CUE_ITEM_POSTERIOR_TEXT_RE.test(text);
+  const anterior =
+    cat === 'core' || cat === 'plank' || CUE_ITEM_ANTERIOR_TEXT_RE.test(text);
+  const unilateral = Boolean(params.isUnilateralHint);
+  const chainKind: StepMuscleChainTag['chainKind'] =
+    anterior && !posterior
+      ? 'anterior'
+      : posterior && !anterior
+        ? 'posterior'
+        : 'co-activation';
+  const base =
+    chainKind === 'anterior'
+      ? '전면 체인'
+      : chainKind === 'posterior'
+        ? '후면 체인'
+        : '전·후면 협응';
+  return {
+    chainKind,
+    isUnilateral: unilateral,
+    shortTagKo: unilateral ? `${base} · 편측` : base,
+  };
+}
+
+export interface CueSheetAnalyticsItemLike {
+  readonly cueItemId: string;
+  readonly kind: 'exercise' | 'rest';
+  readonly exerciseId: string | null;
+  readonly nameKo: string;
+  readonly nameEn: string;
+  readonly durationSec: number | null;
+  readonly isUnilateral: boolean;
+  readonly apparatus: ApparatusType | 'unspecified';
+  readonly springs: string;
+  readonly blockCategory: string | null;
+  readonly cuesText?: string;
+}
+
+export function computeCueSheetItemsChainAnalytics(params: {
+  readonly items: readonly CueSheetAnalyticsItemLike[];
+  readonly exercisesById?: ReadonlyMap<string, PilatesExercise>;
+}): {
+  readonly analytics: SessionChainTransitionAnalytics;
+  readonly tagByCueItemId: ReadonlyMap<string, StepMuscleChainTag>;
+} {
+  const tagByCueItemId = new Map<string, StepMuscleChainTag>();
+  const syntheticLookup = new Map<string, PilatesExercise>(params.exercisesById ?? []);
+  const syntheticSteps: SequenceStep[] = [];
+
+  params.items.forEach((item, idx) => {
+    if (item.kind === 'rest') return;
+    const directEx =
+      item.exerciseId && params.exercisesById
+        ? params.exercisesById.get(item.exerciseId)
+        : undefined;
+    const tag = describeStepMuscleChainTag({
+      exercise: directEx,
+      blockCategory: item.blockCategory,
+      nameKo: item.nameKo,
+      nameEn: item.nameEn,
+      cuesText: item.cuesText,
+      isUnilateralHint: item.isUnilateral,
+    });
+    tagByCueItemId.set(item.cueItemId, tag);
+
+    const resolvedExId = directEx?.id ?? `cue-synth-${item.cueItemId}`;
+    if (!directEx && !syntheticLookup.has(resolvedExId)) {
+      const resolvedApparatus: ApparatusType =
+        item.apparatus !== 'unspecified' ? item.apparatus : 'reformer';
+      const resolvedCategory =
+        tag.chainKind === 'anterior'
+          ? 'core'
+          : tag.chainKind === 'posterior'
+            ? 'extension'
+            : 'footwork';
+      syntheticLookup.set(resolvedExId, {
+        id: resolvedExId,
+        nameKo: item.nameKo,
+        nameEn: item.nameEn || item.nameKo,
+        apparatus: resolvedApparatus,
+        props: [],
+        blockCategory: resolvedCategory,
+        spinalPlanes:
+          tag.chainKind === 'anterior'
+            ? ['flexion']
+            : tag.chainKind === 'posterior'
+              ? ['extension']
+              : ['neutral'],
+        bodyPosition: 'supine',
+        level: '1.5',
+        defaultDurationMin: Math.max(0.5, (item.durationSec ?? 180) / 60),
+        isUnilateral: item.isUnilateral,
+        springs: item.springs,
+        box: 'none',
+        footbar: 'high',
+        headrest: 'flat',
+        targetMuscles:
+          tag.chainKind === 'anterior'
+            ? ['복부 코어']
+            : tag.chainKind === 'posterior'
+              ? ['둔근', '척추기립근']
+              : ['코어', '둔근'],
+        breathPattern: '',
+        cues: [],
+        precautions: '',
+        layers: { easy: '', standard: '', hard: '' },
+        youtube: { videoId: '', channelName: '', videoTitle: '', startSec: 0, url: '' },
+        favoriteTag: 'none',
+      });
+    }
+
+    syntheticSteps.push({
+      kind: 'exercise',
+      stepId: item.cueItemId,
+      order: idx + 1,
+      exerciseId: resolvedExId,
+      blockCategory: directEx?.blockCategory ?? 'core',
+      durationMin: Math.max(0.5, (item.durationSec ?? 180) / 60),
+      selectedLayer: 'standard',
+      ...(item.springs ? { customSpringOverride: item.springs } : {}),
+      ...(item.isUnilateral ? { sideMode: 'left-then-right' as const } : {}),
+    });
+  });
+
+  const analytics = computeSessionChainAndTransitionAnalytics({
+    steps: syntheticSteps,
+    exercisesById: syntheticLookup,
+  });
+
+  return { analytics, tagByCueItemId };
+}
+
+export interface ScheduledGroupChainCarryoverBadge {
+  readonly matchedGroupId: string;
+  readonly matchedGroupName: string;
+  readonly priorAnteriorPct: number;
+  readonly priorPosteriorPct: number;
+  readonly priorEfficiencyScore: number;
+  readonly todayFocusChain: 'posterior' | 'anterior' | 'balanced';
+  readonly badgeTextKo: string;
+  readonly todayFocusPointKo: string;
+  readonly fullLabelKo: string;
+}
+
+const PRIVATE_LESSON_HINT_RE = /1\s*:\s*1|개인\s*레슨|개인\s*수업|프라이빗|private/i;
+
+export function resolveScheduledGroupChainCarryoverBadge(params: {
+  readonly classTitle: string;
+  readonly participantAlias?: string;
+  readonly linkedSequenceId?: string;
+  readonly classGroups: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly type: 'group' | 'private';
+  }>;
+  readonly historyLogs: readonly FourWeekChainEfficiencyLogLike[];
+  readonly exercisesById: ReadonlyMap<string, PilatesExercise>;
+  readonly sampleHistoryIds?: ReadonlySet<string>;
+}): ScheduledGroupChainCarryoverBadge | null {
+  const titleNorm = params.classTitle.trim().toLowerCase();
+  const aliasNorm = (params.participantAlias ?? '').trim().toLowerCase();
+
+  // Match explicit ClassGroupProfile first
+  const matchedGroup =
+    params.classGroups.find((g) => {
+      const gNorm = g.name.trim().toLowerCase();
+      if (!gNorm) return false;
+      return (
+        (aliasNorm.length > 0 && (aliasNorm === gNorm || aliasNorm.includes(gNorm) || gNorm.includes(aliasNorm))) ||
+        (titleNorm.length > 0 && titleNorm.includes(gNorm))
+      );
+    }) ?? null;
+
+  // Exclude 1:1 private classes
+  if (matchedGroup?.type === 'private') {
+    return null;
+  }
+  if (!matchedGroup && PRIVATE_LESSON_HINT_RE.test(`${params.classTitle} ${params.participantAlias ?? ''}`)) {
+    return null;
+  }
+
+  const candidateLogs = params.historyLogs
+    .filter((log) => {
+      if (params.sampleHistoryIds?.has(log.id)) return false;
+      if (matchedGroup && log.groupId === matchedGroup.id) return true;
+      const logGroupNorm = (log.groupName ?? '').trim().toLowerCase();
+      if (logGroupNorm) {
+        if (aliasNorm && (aliasNorm.includes(logGroupNorm) || logGroupNorm.includes(aliasNorm))) {
+          return true;
+        }
+        if (titleNorm && titleNorm.includes(logGroupNorm)) {
+          return true;
+        }
+      }
+      if (!matchedGroup && params.linkedSequenceId && log.sequenceId === params.linkedSequenceId) {
+        return true;
+      }
+      return false;
+    })
+    .sort((a, b) => Date.parse(b.taughtAt) - Date.parse(a.taughtAt));
+
+  const latestLog = candidateLogs[0];
+  if (!latestLog) return null;
+
+  // Also ensure latestLog's group isn't explicitly registered as 'private'
+  const logGroupProfile = params.classGroups.find((g) => g.id === latestLog.groupId);
+  if (logGroupProfile?.type === 'private') return null;
+
+  const analytics = resolveHistoryLogChainAnalytics(latestLog, params.exercisesById);
+  if (!analytics || analytics.executedExerciseCount === 0) return null;
+
+  const ant = analytics.anteriorRatioPct;
+  const post = analytics.posteriorRatioPct;
+  const todayFocusChain: ScheduledGroupChainCarryoverBadge['todayFocusChain'] =
+    ant >= 62 ? 'posterior' : post >= 62 ? 'anterior' : 'balanced';
+
+  const badgeTextKo = `직전 전·후면 ${ant}:${post}`;
+  const todayFocusPointKo =
+    todayFocusChain === 'posterior'
+      ? '오늘 보강: 후면 체인(신전·둔근)'
+      : todayFocusChain === 'anterior'
+        ? '오늘 보강: 전면 코어(복부·굴곡)'
+        : '오늘 포인트: 전·후면 균형 유지';
+
+  return {
+    matchedGroupId: matchedGroup?.id ?? latestLog.groupId,
+    matchedGroupName: matchedGroup?.name ?? latestLog.groupName ?? '그룹반',
+    priorAnteriorPct: ant,
+    priorPosteriorPct: post,
+    priorEfficiencyScore: analytics.transitionEfficiencyScore,
+    todayFocusChain,
+    badgeTextKo,
+    todayFocusPointKo,
+    fullLabelKo: `${badgeTextKo} · ${todayFocusPointKo}`,
   };
 }

@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { INITIAL_EXERCISES } from '../../data/pilatesCatalog';
+import { computeCueSheetItemsChainAnalytics } from '../../utils/sessionChainTransitionAnalytics';
 import {
   CLASS_CUE_SHEET_FIXTURES,
   getCueSheetFixtureById,
@@ -425,6 +427,31 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
       ? activeProjection.items[currentIndex + 1]
       : undefined;
 
+  const catalogLookup = useMemo(
+    () => new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex])),
+    [],
+  );
+  const cueSheetChainModel = useMemo(
+    () =>
+      computeCueSheetItemsChainAnalytics({
+        items: activeProjection.items.map((it) => ({
+          cueItemId: it.cueItemId,
+          kind: it.kind,
+          exerciseId: it.exerciseId,
+          nameKo: it.nameKo,
+          nameEn: it.nameEn,
+          durationSec: it.timing.totalSec,
+          isUnilateral: it.practice.isUnilateral,
+          apparatus: it.setup.apparatus,
+          springs: it.setup.springs,
+          blockCategory: it.blockMeta.blockCategory,
+          cuesText: `${it.cueContent.cues.join(' ')} ${it.cueContent.instructorNote}`,
+        })),
+        exercisesById: catalogLookup,
+      }),
+    [activeProjection.items, catalogLookup],
+  );
+
   useLayoutEffect(() => {
     if (!hadFocusInsideRootRef.current) {
       return;
@@ -688,6 +715,23 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
             >
               필수 검토 게이트 없음 · 즉시 진행 가능
             </span>
+            {cueSheetChainModel.analytics.executedExerciseCount > 0 && (
+              <span
+                className="cue-sheet-badge"
+                data-testid="cue-sheet-chain-efficiency-summary"
+                data-anterior-pct={String(cueSheetChainModel.analytics.anteriorRatioPct)}
+                data-posterior-pct={String(cueSheetChainModel.analytics.posteriorRatioPct)}
+                data-efficiency-score={String(
+                  cueSheetChainModel.analytics.transitionEfficiencyScore,
+                )}
+                style={{ fontVariantNumeric: 'tabular-nums' }}
+              >
+                예상 전·후면 {cueSheetChainModel.analytics.anteriorRatioPct}:
+                {cueSheetChainModel.analytics.posteriorRatioPct} · 전환 효율{' '}
+                {cueSheetChainModel.analytics.transitionEfficiencyScore}점 (
+                {cueSheetChainModel.analytics.efficiencyGradeKo})
+              </span>
+            )}
             {activeProjection.truncation.isTruncated && (
               <span
                 className="cue-sheet-badge is-warning"
@@ -892,6 +936,17 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
                       {currentItem.blockMeta.blockRepetitionCount}
                     </span>
                   )}
+                  {cueSheetChainModel.tagByCueItemId.get(currentItem.cueItemId) && (
+                    <span
+                      className="cue-sheet-badge"
+                      data-testid="cue-sheet-current-chain-tag"
+                      data-chain-kind={
+                        cueSheetChainModel.tagByCueItemId.get(currentItem.cueItemId)!.chainKind
+                      }
+                    >
+                      {cueSheetChainModel.tagByCueItemId.get(currentItem.cueItemId)!.shortTagKo}
+                    </span>
+                  )}
                   <span className="cue-sheet-badge">
                     {currentItem.practice.sideBadgeKo}
                   </span>
@@ -945,6 +1000,17 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
               <>
                 <h3 className="cue-sheet-title">{displayCueText(nextItem.nameKo)}</h3>
                 <div className="cue-sheet-badge-row">
+                  {cueSheetChainModel.tagByCueItemId.get(nextItem.cueItemId) && (
+                    <span
+                      className="cue-sheet-badge"
+                      data-testid="cue-sheet-next-chain-tag"
+                      data-chain-kind={
+                        cueSheetChainModel.tagByCueItemId.get(nextItem.cueItemId)!.chainKind
+                      }
+                    >
+                      {cueSheetChainModel.tagByCueItemId.get(nextItem.cueItemId)!.shortTagKo}
+                    </span>
+                  )}
                   <span className="cue-sheet-badge">
                     {nextItem.practice.sideBadgeKo}
                   </span>
@@ -1144,6 +1210,17 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
                             {item.blockMeta.blockRepetitionCount}
                           </span>
                         )}
+                        {cueSheetChainModel.tagByCueItemId.get(item.cueItemId) && (
+                          <span
+                            className="cue-sheet-badge"
+                            data-testid="cue-sheet-step-chain-tag"
+                            data-chain-kind={
+                              cueSheetChainModel.tagByCueItemId.get(item.cueItemId)!.chainKind
+                            }
+                          >
+                            {cueSheetChainModel.tagByCueItemId.get(item.cueItemId)!.shortTagKo}
+                          </span>
+                        )}
                         <span className="cue-sheet-badge">
                           {item.practice.sideBadgeKo}
                         </span>
@@ -1222,6 +1299,17 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
                       {row.blockHeaderKo && (
                         <span className="cue-sheet-badge">
                           {displayCueText(row.blockHeaderKo)}
+                        </span>
+                      )}
+                      {cueSheetChainModel.tagByCueItemId.get(row.parentCueItemId) && (
+                        <span
+                          className="cue-sheet-badge"
+                          data-testid="cue-sheet-expanded-step-chain-tag"
+                          data-chain-kind={
+                            cueSheetChainModel.tagByCueItemId.get(row.parentCueItemId)!.chainKind
+                          }
+                        >
+                          {cueSheetChainModel.tagByCueItemId.get(row.parentCueItemId)!.shortTagKo}
                         </span>
                       )}
                       {row.sideLabelKo && (

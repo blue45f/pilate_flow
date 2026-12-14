@@ -9,6 +9,12 @@ import type {
 } from '../types/pilates';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
 import { isExerciseAuthoringEligible } from './exerciseAuthoring';
+import {
+  classifyExerciseMuscleChains,
+  computeSessionChainAndTransitionAnalytics,
+  type FourWeekGroupChainEfficiencyTrend,
+  type SessionChainTransitionAnalytics,
+} from './sessionChainTransitionAnalytics';
 import { resolveStudio3DMotionForExercise } from './studio3dMotionCatalog';
 
 export type CurriculumThemeId =
@@ -51,6 +57,18 @@ export const CURRICULUM_THEME_OPTIONS: readonly CurriculumThemeOption[] = [
   },
 ];
 
+export interface CurriculumCalibrationProfile {
+  readonly applied: boolean;
+  readonly sourceSessionCount: number;
+  readonly priorAnteriorPct: number | null;
+  readonly priorPosteriorPct: number | null;
+  readonly priorEfficiencyScore: number | null;
+  readonly compensationTarget: 'posterior' | 'anterior' | 'balanced';
+  readonly springClusteringBoost: boolean;
+  readonly summaryBadgeKo: string;
+  readonly detailReasonKo: string;
+}
+
 export interface ProgressiveWeekDraft {
   weekNumber: 1 | 2 | 3 | 4;
   weekBadgeKo: string;
@@ -65,6 +83,7 @@ export interface ProgressiveWeekDraft {
   steps: SequenceStep[];
   leadThumb3dUrl: string;
   movementNamesKo: string[];
+  chainAnalytics: SessionChainTransitionAnalytics;
 }
 
 export interface FourWeekCurriculumResult {
@@ -74,6 +93,7 @@ export interface FourWeekCurriculumResult {
   apparatus: ApparatusType;
   apparatusLabelKo: string;
   targetMinutes: number;
+  calibration: CurriculumCalibrationProfile;
   weeks: [
     ProgressiveWeekDraft,
     ProgressiveWeekDraft,
@@ -87,6 +107,10 @@ function levelRank(level: DifficultyLevel): number {
   if (level === '1.0') return 1;
   if (level === '1.5') return 2;
   return 3;
+}
+
+function normalizeSpringToken(raw: string | undefined): string {
+  return (raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
 }
 
 const WEEK_BLUEPRINTS: readonly {
@@ -142,10 +166,86 @@ function resolveWeekLevel(baseLevel: DifficultyLevel, offset: 0 | 1 | 2): Diffic
   return levels[Math.min(levels.length - 1, baseIdx + offset)];
 }
 
+function buildCalibrationProfile(
+  trend?: FourWeekGroupChainEfficiencyTrend | null,
+): CurriculumCalibrationProfile {
+  if (
+    !trend ||
+    trend.totalSessionsInWindow <= 0 ||
+    trend.overallAnteriorPct === null ||
+    trend.overallPosteriorPct === null
+  ) {
+    return {
+      applied: false,
+      sourceSessionCount: 0,
+      priorAnteriorPct: null,
+      priorPosteriorPct: null,
+      priorEfficiencyScore: null,
+      compensationTarget: 'balanced',
+      springClusteringBoost: false,
+      summaryBadgeKo: '기본 표준 균형 편성 (최근 4주 기록 미적용)',
+      detailReasonKo:
+        '선택한 그룹의 최근 4주 완료 기록이 없어 테마 기본 전·후면 균형 비율로 1~4주차를 편성했습니다.',
+    };
+  }
+
+  const ant = trend.overallAnteriorPct;
+  const post = trend.overallPosteriorPct;
+  const eff = trend.overallEfficiencyScore;
+  const compensationTarget: CurriculumCalibrationProfile['compensationTarget'] =
+    ant >= 58 ? 'posterior' : post >= 58 ? 'anterior' : 'balanced';
+  const springClusteringBoost = eff !== null && eff < 86;
+
+  if (compensationTarget === 'posterior') {
+    return {
+      applied: true,
+      sourceSessionCount: trend.totalSessionsInWindow,
+      priorAnteriorPct: ant,
+      priorPosteriorPct: post,
+      priorEfficiencyScore: eff,
+      compensationTarget,
+      springClusteringBoost,
+      summaryBadgeKo: `최근 4주 전면 편중(${ant}:${post}) → 1~4주차 후면 체인 자동 보강${springClusteringBoost ? ' · 스프링 군집 최적화' : ''}`,
+      detailReasonKo: `최근 4주(${trend.totalSessionsInWindow}회) 전면 체인 비중이 ${ant}%로 누적되어, 다음 4주 본운동에 신전·브릿징·둔근 후면 체인 비중을 높이고${springClusteringBoost ? ` 전환 효율(직전 ${eff}점) 개선을 위해 동일 스프링 동작을 인접 배치했습니다.` : ' 전·후면 균형을 맞췄습니다.'}`,
+    };
+  }
+
+  if (compensationTarget === 'anterior') {
+    return {
+      applied: true,
+      sourceSessionCount: trend.totalSessionsInWindow,
+      priorAnteriorPct: ant,
+      priorPosteriorPct: post,
+      priorEfficiencyScore: eff,
+      compensationTarget,
+      springClusteringBoost,
+      summaryBadgeKo: `최근 4주 후면 편중(${ant}:${post}) → 1~4주차 전면 코어 자동 보강${springClusteringBoost ? ' · 스프링 군집 최적화' : ''}`,
+      detailReasonKo: `최근 4주(${trend.totalSessionsInWindow}회) 후면 체인 비중이 ${post}%로 누적되어, 다음 4주 본운동에 복부 심부 코어·굴곡 제어 비중을 높이고${springClusteringBoost ? ` 전환 효율(직전 ${eff}점) 개선을 위해 동일 스프링 동작을 인접 배치했습니다.` : ' 전·후면 균형을 맞췄습니다.'}`,
+    };
+  }
+
+  return {
+    applied: springClusteringBoost,
+    sourceSessionCount: trend.totalSessionsInWindow,
+    priorAnteriorPct: ant,
+    priorPosteriorPct: post,
+    priorEfficiencyScore: eff,
+    compensationTarget: 'balanced',
+    springClusteringBoost,
+    summaryBadgeKo: springClusteringBoost
+      ? `최근 4주 전·후면 균형(${ant}:${post}) 유지 · 스프링 전환 효율(${eff}점) 군집 보정`
+      : `최근 4주 전·후면 균형(${ant}:${post}) 양호 · 교차 밸런스 유지`,
+    detailReasonKo: springClusteringBoost
+      ? `최근 4주(${trend.totalSessionsInWindow}회) 체인 비율은 균형적이나 전환 효율이 ${eff}점이어서, 1~4주차 본운동의 인접 스프링 호환성을 높여 세팅 전환 횟수를 줄였습니다.`
+      : `최근 4주(${trend.totalSessionsInWindow}회) 전·후면 활성 비율(${ant}:${post})과 전환 효율(${eff ?? 90}점)이 모두 안정적이어서 균형 교차 흐름을 유지했습니다.`,
+  };
+}
+
 /**
  * Generates a cohesive 4-Week Progressive Studio Curriculum (Weeks 1..4)
  * that shares foundational warmup/cooldown anchors while progressively advancing
- * main blocks across difficulty, layer, and unilateral/flow demand.
+ * main blocks across difficulty, layer, unilateral/flow demand, AND auto-calibrates
+ * anterior/posterior chain ratios & spring transitions when `priorFourWeekTrend` is supplied.
  */
 export function generateFourWeekCurriculum(input: {
   exercises: readonly PilatesExercise[];
@@ -154,6 +254,7 @@ export function generateFourWeekCurriculum(input: {
   baseLevel?: DifficultyLevel;
   targetMinutes?: number;
   groupLabelKo?: string;
+  priorFourWeekTrend?: FourWeekGroupChainEfficiencyTrend | null;
 }): FourWeekCurriculumResult | null {
   const theme =
     CURRICULUM_THEME_OPTIONS.find((t) => t.id === input.themeId) ??
@@ -162,6 +263,11 @@ export function generateFourWeekCurriculum(input: {
   const baseLevel: DifficultyLevel = input.baseLevel ?? '1.0';
   const targetMinutes = Math.max(30, Math.min(90, input.targetMinutes ?? 50));
   const groupLabelKo = (input.groupLabelKo || '').trim() || '정규 클래스';
+  const calibration = buildCalibrationProfile(input.priorFourWeekTrend);
+
+  const exercisesById = new Map<string, PilatesExercise>(
+    input.exercises.map((ex) => [ex.id, ex]),
+  );
 
   const eligible = input.exercises.filter(
     (ex) => isExerciseAuthoringEligible(ex) && ex.apparatus === apparatus,
@@ -178,13 +284,28 @@ export function generateFourWeekCurriculum(input: {
   const stepCount = targetMinutes >= 50 ? 7 : 6;
   const perStepMin = Math.max(4, Math.round((targetMinutes / stepCount) * 2) / 2);
 
-  // Keep consistent warmup & cooldown anchor across weeks so members feel measurable mastery,
-  // while rotating/progressing middle core/main movements week over week!
+  // Pick warmup & cooldown anchors (favoring target chain slightly when calibrated so whole-class ratio shifts smoothly)
+  const warmupPool = fallbackPool.filter((ex) => ex.blockCategory === 'warmup');
   const sharedWarmup =
-    fallbackPool.find((ex) => ex.blockCategory === 'warmup') ?? fallbackPool[0];
+    (calibration.compensationTarget === 'posterior'
+      ? warmupPool.find((ex) => classifyExerciseMuscleChains(ex).posterior)
+      : calibration.compensationTarget === 'anterior'
+        ? warmupPool.find((ex) => classifyExerciseMuscleChains(ex).anterior)
+        : undefined) ??
+    warmupPool[0] ??
+    fallbackPool[0]!;
+
+  const cooldownPool = fallbackPool.filter(
+    (ex) => ex.blockCategory === 'cooldown' && ex.id !== sharedWarmup.id,
+  );
   const sharedCooldown =
-    fallbackPool.find((ex) => ex.blockCategory === 'cooldown' && ex.id !== sharedWarmup.id) ??
-    fallbackPool[fallbackPool.length - 1];
+    (calibration.compensationTarget === 'posterior'
+      ? cooldownPool.find((ex) => classifyExerciseMuscleChains(ex).posterior)
+      : calibration.compensationTarget === 'anterior'
+        ? cooldownPool.find((ex) => classifyExerciseMuscleChains(ex).anterior)
+        : undefined) ??
+    cooldownPool[0] ??
+    fallbackPool[fallbackPool.length - 1]!;
 
   const mainUseCounts = new Map<string, number>();
 
@@ -200,32 +321,87 @@ export function generateFourWeekCurriculum(input: {
     const chosenMainExercises: PilatesExercise[] = [];
     for (let slot = 0; slot < mainSlotCount; slot += 1) {
       const desiredBlock = middleBlocks[(slot + bp.weekNumber - 1) % middleBlocks.length];
+      const prevChosen =
+        slot === 0 ? sharedWarmup : (chosenMainExercises[slot - 1] ?? sharedWarmup);
+      const prevSpring = normalizeSpringToken(prevChosen.springs);
+      const prevChains = classifyExerciseMuscleChains(prevChosen);
+
+      // When compensating an imbalance, dedicate most main slots (all except 1 alternating slot) to the deficit chain
+      const wantPosteriorSlot =
+        calibration.compensationTarget === 'posterior' && slot !== mainSlotCount - 1;
+      const wantAnteriorSlot =
+        calibration.compensationTarget === 'anterior' && slot !== mainSlotCount - 1;
+
       const candidates = fallbackPool
         .filter((ex) => !weekUsedIds.has(ex.id) && levelRank(ex.level) <= maxRank)
-        .sort((a, b) => {
-          const useDiff = (mainUseCounts.get(a.id) ?? 0) - (mainUseCounts.get(b.id) ?? 0);
-          if (useDiff !== 0) return useDiff;
-          // Prefer unilateral / higher level in weeks 3-4
-          if (bp.weekNumber >= 3) {
-            const uniDiff = Number(b.isUnilateral) - Number(a.isUnilateral);
-            if (uniDiff !== 0) return uniDiff;
-            return levelRank(b.level) - levelRank(a.level);
+        .map((cand) => {
+          const chains = classifyExerciseMuscleChains(cand);
+          const candSpring = normalizeSpringToken(cand.springs);
+          let score = 0;
+
+          // 1) Least-used across prior weeks keeps weekly progression fresh
+          score -= (mainUseCounts.get(cand.id) ?? 0) * 140;
+
+          // 2) Calibration chain compensation bonus
+          if (wantPosteriorSlot) {
+            if (chains.posterior && !chains.anterior) score += 260;
+            else if (chains.posterior) score += 150;
+            else if (chains.anterior && !chains.posterior) score -= 90;
+          } else if (wantAnteriorSlot) {
+            if (chains.anterior && !chains.posterior) score += 260;
+            else if (chains.anterior) score += 150;
+            else if (chains.posterior && !chains.anterior) score -= 90;
+          } else {
+            // Natural alternation when balanced or on the relief slot
+            if (prevChains.anterior && !prevChains.posterior && chains.posterior) score += 45;
+            if (prevChains.posterior && !prevChains.anterior && chains.anterior) score += 45;
+            if (cand.blockCategory === desiredBlock) score += 85;
           }
-          return levelRank(a.level) - levelRank(b.level);
-        });
+
+          if (cand.blockCategory === desiredBlock) {
+            score += wantPosteriorSlot || wantAnteriorSlot ? 40 : 85;
+          }
+
+          // 3) Spring transition efficiency clustering bonus
+          if (prevSpring && candSpring && prevSpring === candSpring) {
+            score += calibration.springClusteringBoost ? 190 : 35;
+          }
+
+          // 4) Week 3-4 unilateral & higher-level progression
+          if (bp.weekNumber >= 3) {
+            if (cand.isUnilateral) score += 28;
+            score += levelRank(cand.level) * 12;
+          } else {
+            score -= levelRank(cand.level) * 10;
+          }
+
+          return { cand, score };
+        })
+        .sort((a, b) => b.score - a.score);
 
       const picked =
-        candidates.find((c) => c.blockCategory === desiredBlock) ??
-        candidates[0] ??
+        candidates[0]?.cand ??
         fallbackPool.find((c) => !weekUsedIds.has(c.id)) ??
-        fallbackPool[slot % fallbackPool.length];
+        fallbackPool[slot % fallbackPool.length]!;
 
       weekUsedIds.add(picked.id);
       mainUseCounts.set(picked.id, (mainUseCounts.get(picked.id) ?? 0) + 1);
       chosenMainExercises.push(picked);
     }
 
-    const orderedExercises = [sharedWarmup, ...chosenMainExercises, sharedCooldown];
+    // If springClusteringBoost is active, group chosen main exercises by spring setting so consecutive swaps drop cleanly
+    const orderedMain = calibration.springClusteringBoost
+      ? [...chosenMainExercises].sort((a, b) => {
+          const sa = normalizeSpringToken(a.springs);
+          const sb = normalizeSpringToken(b.springs);
+          const warmSp = normalizeSpringToken(sharedWarmup.springs);
+          if (sa === warmSp && sb !== warmSp) return -1;
+          if (sb === warmSp && sa !== warmSp) return 1;
+          return sa.localeCompare(sb);
+        })
+      : chosenMainExercises;
+
+    const orderedExercises = [sharedWarmup, ...orderedMain, sharedCooldown];
     const steps: SequenceStep[] = orderedExercises.map((ex, idx) => {
       const isWarmOrCool = idx === 0 || idx === orderedExercises.length - 1;
       const stepLayer: LayerMode = isWarmOrCool
@@ -249,18 +425,25 @@ export function generateFourWeekCurriculum(input: {
       };
     });
 
-    // Adjust final step slightly so total matches targetMinutes cleanly
+    // Adjust final main step slightly so total matches targetMinutes cleanly
     const currentTotal = steps.reduce((acc, st) => acc + st.durationMin, 0);
     const diff = Number((targetMinutes - currentTotal).toFixed(1));
     if (Math.abs(diff) >= 0.5 && steps.length >= 2) {
       const adjustIdx = steps.length - 2;
       steps[adjustIdx] = {
-        ...steps[adjustIdx],
-        durationMin: Math.max(2, Math.min(18, Number((steps[adjustIdx].durationMin + diff).toFixed(1)))),
+        ...steps[adjustIdx]!,
+        durationMin: Math.max(
+          2,
+          Math.min(18, Number((steps[adjustIdx]!.durationMin + diff).toFixed(1))),
+        ),
       };
     }
 
-    const leadMotion = resolveStudio3DMotionForExercise(chosenMainExercises[0] ?? sharedWarmup);
+    const leadMotion = resolveStudio3DMotionForExercise(orderedMain[0] ?? sharedWarmup);
+    const chainAnalytics = computeSessionChainAndTransitionAnalytics({
+      steps,
+      exercisesById,
+    });
 
     return {
       weekNumber: bp.weekNumber,
@@ -276,6 +459,7 @@ export function generateFourWeekCurriculum(input: {
       steps,
       leadThumb3dUrl: leadMotion.peakImg,
       movementNamesKo: orderedExercises.map((e) => e.nameKo),
+      chainAnalytics,
     };
   }) as [
     ProgressiveWeekDraft,
@@ -291,9 +475,10 @@ export function generateFourWeekCurriculum(input: {
     apparatus,
     apparatusLabelKo: APPARATUS_LABELS[apparatus].ko,
     targetMinutes,
+    calibration,
     weeks,
     honestNoteKo:
-      '4주 프로그램은 동일 웜업·쿨다운 앵커로 회원의 주간 성장 체감을 높이고 본운동 난이도·레이어를 점진 확장하는 강사용 참고 커리큘럼입니다.',
+      '4주 프로그램은 동일 웜업·쿨다운 앵커로 회원의 주간 성장 체감을 높이고 본운동 난이도·레이어·체인 비중을 점진 확장하는 강사용 참고 커리큘럼입니다.',
   };
 }
 
