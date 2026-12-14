@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowUpDown, Check, Copy, Plus, Sliders } from 'lucide-react';
+import React, { useMemo, useState, useSyncExternalStore } from 'react';
+import { ArrowUpDown, CalendarCheck2, Check, Copy, Plus, Sliders, X } from 'lucide-react';
 import {
   buildGroupStationWorkbenchRecommendations,
   optimizeGroupStationChainAndSpringOrder,
@@ -12,13 +12,19 @@ import {
   recommendZeroSwitchChainOrUnilateralInsertion,
   type ZeroSwitchChainBalanceRecommendation,
 } from '../utils/pilatesKinesiologyIntelligence';
-import type { LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
+import {
+  clearScheduleCarryoverWorkbenchRelay,
+  getScheduleCarryoverWorkbenchRelay,
+  subscribeScheduleCarryoverWorkbenchRelay,
+} from '../utils/sessionChainTransitionAnalytics';
+import type { ApparatusType, LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
 
 export interface GroupStationWorkbenchSetupCardProps {
   readonly customReports?: readonly GroupSessionObservationReport[];
   readonly activeSteps?: readonly SequenceStep[];
   readonly exercisesById?: ReadonlyMap<string, PilatesExercise>;
   readonly candidatePool?: readonly PilatesExercise[];
+  readonly preferredApparatus?: ApparatusType;
   readonly onApplyRecommendedLayerToActiveSteps?: (
     dominantLayer: LayerMode,
     oneLineMemoKo: string,
@@ -32,11 +38,17 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
   activeSteps,
   exercisesById,
   candidatePool,
+  preferredApparatus,
   onApplyRecommendedLayerToActiveSteps,
   onApplyJointChainSpringReorder,
   onApplyCarryoverChainFill,
 }) => {
   const [feedbackKo, setFeedbackKo] = useState<string | null>(null);
+  const scheduleRelay = useSyncExternalStore(
+    subscribeScheduleCarryoverWorkbenchRelay,
+    getScheduleCarryoverWorkbenchRelay,
+    getScheduleCarryoverWorkbenchRelay,
+  );
 
   const bundle: GroupWorkbenchSetupBundle = useMemo(
     () => buildGroupStationWorkbenchRecommendations(customReports),
@@ -51,21 +63,43 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
     });
   }, [activeSteps, exercisesById]);
 
-  const carryoverFillRec: ZeroSwitchChainBalanceRecommendation | null = useMemo(() => {
-    if (!bundle.carryoverDeficitChain || !activeSteps || !exercisesById) return null;
-    const pool =
-      candidatePool && candidatePool.length > 0
-        ? candidatePool
-        : [...exercisesById.values()];
-    if (pool.length === 0) return null;
+  const resolvedPool = useMemo(() => {
+    if (candidatePool && candidatePool.length > 0) return candidatePool;
+    return exercisesById ? [...exercisesById.values()] : [];
+  }, [candidatePool, exercisesById]);
+
+  const scheduleRelayFillRec: ZeroSwitchChainBalanceRecommendation | null = useMemo(() => {
+    if (!scheduleRelay || !activeSteps || !exercisesById || resolvedPool.length === 0) {
+      return null;
+    }
+    const override =
+      scheduleRelay.todayFocusChain === 'posterior'
+        ? ('needs-posterior' as const)
+        : scheduleRelay.todayFocusChain === 'anterior'
+          ? ('needs-anterior' as const)
+          : undefined;
     return recommendZeroSwitchChainOrUnilateralInsertion({
       steps: activeSteps,
       exercisesById,
-      candidatePool: pool,
+      candidatePool: resolvedPool,
+      targetImbalanceOverride: override,
+      preferredApparatus,
+    });
+  }, [activeSteps, exercisesById, preferredApparatus, resolvedPool, scheduleRelay]);
+
+  const carryoverFillRec: ZeroSwitchChainBalanceRecommendation | null = useMemo(() => {
+    if (!bundle.carryoverDeficitChain || !activeSteps || !exercisesById || resolvedPool.length === 0) {
+      return null;
+    }
+    return recommendZeroSwitchChainOrUnilateralInsertion({
+      steps: activeSteps,
+      exercisesById,
+      candidatePool: resolvedPool,
       targetImbalanceOverride:
         bundle.carryoverDeficitChain === 'posterior' ? 'needs-posterior' : 'needs-anterior',
+      preferredApparatus,
     });
-  }, [activeSteps, bundle.carryoverDeficitChain, candidatePool, exercisesById]);
+  }, [activeSteps, bundle.carryoverDeficitChain, exercisesById, preferredApparatus, resolvedPool]);
 
   const dominantLayer: LayerMode = useMemo(() => {
     const counts: Record<LayerMode, number> = { easy: 0, standard: 0, hard: 0 };
@@ -103,6 +137,15 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
     );
   };
 
+  const handleApplyScheduleRelayFill = () => {
+    if (!scheduleRelayFillRec || !onApplyCarryoverChainFill || !scheduleRelay) return;
+    onApplyCarryoverChainFill(scheduleRelayFillRec);
+    setFeedbackKo(
+      `일정 이월 보완 완료 · ‘${scheduleRelay.classTitle}’ 수업안에 ${scheduleRelayFillRec.focusLabelKo} 동작 ‘${scheduleRelayFillRec.exercise.nameKo}’을(를) 스프링 전환 증가 없이(+0회) 채워 넣었습니다.`,
+    );
+    clearScheduleCarryoverWorkbenchRelay();
+  };
+
   return (
     <section
       className="pf-atelier-card"
@@ -116,6 +159,119 @@ export const GroupStationWorkbenchSetupCard: React.FC<GroupStationWorkbenchSetup
         marginBottom: '12px',
       }}
     >
+      {scheduleRelay && (
+        <div
+          data-testid="workbench-schedule-carryover-relay-banner"
+          data-relay-class-id={scheduleRelay.classId}
+          data-focus-chain={scheduleRelay.todayFocusChain}
+          data-loaded-sequence-title={scheduleRelay.loadedSequenceTitleKo}
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            padding: '10px 12px',
+            borderRadius: '10px',
+            background: scheduleRelay.todayFocusChain !== 'balanced' ? '#FDF7F4' : '#EEF3ED',
+            border:
+              scheduleRelay.todayFocusChain !== 'balanced'
+                ? '1px solid rgba(156, 74, 50, 0.32)'
+                : '1px solid rgba(30, 70, 54, 0.25)',
+            fontVariantNumeric: 'tabular-nums',
+            wordBreak: 'keep-all',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+            <strong
+              style={{
+                fontSize: '0.84375rem',
+                color: scheduleRelay.todayFocusChain !== 'balanced' ? '#9C4A32' : '#1E4636',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <CalendarCheck2 size={15} strokeWidth={1.7} aria-hidden="true" />
+              <span>
+                일정 이월 연결 · {scheduleRelay.classTitle} ({scheduleRelay.matchedGroupName})
+              </span>
+            </strong>
+            <span style={{ fontSize: '0.78125rem', color: '#3F3A32', fontWeight: 500 }}>
+              {scheduleRelay.badgeLabelKo} · 직전 전환 효율 {scheduleRelay.priorEfficiencyScore}점 ·
+              불러온 시퀀스 ‘{scheduleRelay.loadedSequenceTitleKo}’
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
+            {scheduleRelayFillRec && onApplyCarryoverChainFill ? (
+              <button
+                type="button"
+                className="pf-atelier-btn-primary"
+                data-testid="workbench-schedule-carryover-apply-btn"
+                data-target-chain={scheduleRelay.todayFocusChain}
+                data-recommended-exercise-id={scheduleRelayFillRec.exercise.id}
+                data-spring-switch-delta={String(
+                  scheduleRelayFillRec.afterSpringChanges -
+                    scheduleRelayFillRec.beforeSpringChanges,
+                )}
+                onClick={handleApplyScheduleRelayFill}
+                style={{
+                  minHeight: '34px',
+                  padding: '5px 12px',
+                  borderRadius: '999px',
+                  background: '#9C4A32',
+                  borderColor: '#9C4A32',
+                  color: '#FFFFFF',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <Plus
+                  size={13}
+                  strokeWidth={1.9}
+                  aria-hidden="true"
+                  style={{ verticalAlign: 'middle', marginRight: '4px' }}
+                />
+                <span>
+                  {scheduleRelayFillRec.focusLabelKo} 1탭 즉시 추가 (+
+                  {scheduleRelayFillRec.exercise.nameKo} ·{' '}
+                  {scheduleRelayFillRec.matchedSpringLabelKo} · 전환 +0회)
+                </span>
+              </button>
+            ) : (
+              <span
+                style={{
+                  fontSize: '0.78125rem',
+                  fontWeight: 600,
+                  color: '#1E4636',
+                  padding: '4px 9px',
+                  borderRadius: '999px',
+                  background: '#FFFFFF',
+                }}
+              >
+                현재 수업안 체인 균형 양호
+              </span>
+            )}
+            <button
+              type="button"
+              className="pf-atelier-btn-secondary"
+              data-testid="workbench-schedule-carryover-dismiss-btn"
+              aria-label="일정 체인 이월 제안 닫기"
+              onClick={() => clearScheduleCarryoverWorkbenchRelay()}
+              style={{
+                minHeight: '32px',
+                padding: '4px 8px',
+                borderRadius: '999px',
+                fontSize: '0.75rem',
+              }}
+            >
+              <X size={13} strokeWidth={1.7} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       <div
         style={{
           display: 'flex',

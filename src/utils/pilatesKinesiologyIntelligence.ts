@@ -547,6 +547,7 @@ export function recommendZeroSwitchChainOrUnilateralInsertion(params: {
   readonly isEligible?: (exercise: PilatesExercise) => boolean;
   readonly excludeExerciseIds?: ReadonlySet<string>;
   readonly targetImbalanceOverride?: Exclude<SequenceChainImbalanceKind, 'balanced'>;
+  readonly preferredApparatus?: PilatesExercise['apparatus'];
 }): ZeroSwitchChainBalanceRecommendation | null {
   const {
     steps,
@@ -555,10 +556,11 @@ export function recommendZeroSwitchChainOrUnilateralInsertion(params: {
     isEligible,
     excludeExerciseIds,
     targetImbalanceOverride,
+    preferredApparatus,
   } = params;
   const summary = summarizeSequenceSpinalAndFlowBalance(steps, exercisesById);
   const resolvedImbalance = targetImbalanceOverride ?? summary.chainImbalanceKind;
-  const minRequiredExercises = targetImbalanceOverride ? 1 : 3;
+  const minRequiredExercises = targetImbalanceOverride ? 0 : 3;
   if (summary.totalExerciseCount < minRequiredExercises || resolvedImbalance === 'balanced') {
     return null;
   }
@@ -577,7 +579,11 @@ export function recommendZeroSwitchChainOrUnilateralInsertion(params: {
     if (ex) activeApparatusSet.add(ex.apparatus);
   }
   const singleApparatus =
-    activeApparatusSet.size === 1 ? [...activeApparatusSet][0]! : null;
+    activeApparatusSet.size === 1
+      ? [...activeApparatusSet][0]!
+      : activeApparatusSet.size === 0 && preferredApparatus
+        ? preferredApparatus
+        : null;
 
   const matchesBalanceTarget = (ex: PilatesExercise): boolean => {
     const chains = classifyExerciseMuscleChains(ex);
@@ -635,6 +641,7 @@ export function recommendZeroSwitchChainOrUnilateralInsertion(params: {
     for (const slot of slotAnchors) {
       const matchesNeighborNaturally =
         !candSpring ||
+        (slot.prevSpring === '' && slot.nextSpring === '') ||
         (slot.prevSpring !== '' && candSpring === slot.prevSpring) ||
         (slot.nextSpring !== '' && candSpring === slot.nextSpring);
 

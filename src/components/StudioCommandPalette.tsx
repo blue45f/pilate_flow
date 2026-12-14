@@ -31,6 +31,10 @@ import { matchesDiscoverySearch } from '../utils/discoverySearch';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { isRestStep } from '../utils/sequenceEngine';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  type SessionChainTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
 import { getRoutineTagsForId, useStudioRoutineTags } from '../utils/studioRoutineTags';
 import type { ActiveWorkspaceTab } from '../store/usePilatesStore';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -39,6 +43,8 @@ import type { PilatesExercise } from '../types/pilates';
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
 );
+
+export type CmdkSequenceFilterMode = 'all' | 'high-efficiency' | 'balanced-chain';
 
 export interface StudioCommandPaletteProps {
   readonly open: boolean;
@@ -70,6 +76,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
   const routineTagState = useStudioRoutineTags();
 
   const [query, setQuery] = useState('');
+  const [seqFilter, setSeqFilter] = useState<CmdkSequenceFilterMode>('all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
@@ -88,6 +95,25 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
     () => (exercises.length >= 100 ? resolveFullUnifiedExercisePool(exercises) : exercises),
     [exercises],
   );
+
+  const exercisesById = useMemo(
+    () => new Map(unifiedPool.map((ex) => [ex.id, ex])),
+    [unifiedPool],
+  );
+
+  const sequenceAnalyticsById = useMemo(() => {
+    const map = new Map<string, SessionChainTransitionAnalytics>();
+    for (const seq of savedSequences) {
+      map.set(
+        seq.id,
+        computeSessionChainAndTransitionAnalytics({
+          steps: seq.steps,
+          exercisesById,
+        }),
+      );
+    }
+    return map;
+  }, [savedSequences, exercisesById]);
 
   const activeExerciseIds = useMemo(
     () => new Set(activeSteps.filter((st) => !isRestStep(st)).map((st) => st.exerciseId)),
@@ -127,23 +153,60 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
 
   const matchedSequences = useMemo(() => {
     const trimmed = query.trim();
-    if (!trimmed) return savedSequences.slice(0, 4);
-    return savedSequences
-      .filter((seq) => {
-        const tags = getRoutineTagsForId(routineTagState, seq.id);
-        return matchesDiscoverySearch(
-          [
-            seq.title,
-            seq.apparatus,
-            `Lv ${seq.level}`,
-            `${seq.targetMinutes}분`,
-            ...tags.flatMap((tag) => [tag, `#${tag}`]),
-          ],
-          trimmed,
-        );
-      })
-      .slice(0, 5);
-  }, [savedSequences, query, routineTagState]);
+    const queryFiltered = !trimmed
+      ? [...savedSequences]
+      : savedSequences.filter((seq) => {
+          const tags = getRoutineTagsForId(routineTagState, seq.id);
+          const analytics = sequenceAnalyticsById.get(seq.id);
+          return matchesDiscoverySearch(
+            [
+              seq.title,
+              seq.apparatus,
+              `Lv ${seq.level}`,
+              `${seq.targetMinutes}분`,
+              ...tags.flatMap((tag) => [tag, `#${tag}`]),
+              ...(analytics
+                ? [
+                    analytics.chainBalanceLabelKo,
+                    analytics.efficiencyGradeKo,
+                    `전환 효율 ${analytics.transitionEfficiencyScore}점`,
+                    analytics.transitionEfficiencyScore >= 85 ? '고효율 시퀀스 무전환' : '',
+                  ]
+                : []),
+            ],
+            trimmed,
+          );
+        });
+
+    const modeFiltered = queryFiltered.filter((seq) => {
+      if (seqFilter === 'all') return true;
+      const analytics = sequenceAnalyticsById.get(seq.id);
+      if (!analytics) return false;
+      if (seqFilter === 'high-efficiency') {
+        return analytics.transitionEfficiencyScore >= 85;
+      }
+      return analytics.chainBalanceFocus === 'balanced';
+    });
+
+    if (seqFilter === 'high-efficiency') {
+      modeFiltered.sort((a, b) => {
+        const scoreA = sequenceAnalyticsById.get(a.id)?.transitionEfficiencyScore ?? 0;
+        const scoreB = sequenceAnalyticsById.get(b.id)?.transitionEfficiencyScore ?? 0;
+        return scoreB - scoreA;
+      });
+    } else if (seqFilter === 'balanced-chain') {
+      modeFiltered.sort((a, b) => {
+        const anA = sequenceAnalyticsById.get(a.id);
+        const anB = sequenceAnalyticsById.get(b.id);
+        const diffA = Math.abs(50 - (anA?.anteriorRatioPct ?? 50));
+        const diffB = Math.abs(50 - (anB?.anteriorRatioPct ?? 50));
+        if (diffA !== diffB) return diffA - diffB;
+        return (anB?.transitionEfficiencyScore ?? 0) - (anA?.transitionEfficiencyScore ?? 0);
+      });
+    }
+
+    return modeFiltered.slice(0, seqFilter === 'all' && !trimmed ? 4 : 6);
+  }, [savedSequences, query, routineTagState, seqFilter, sequenceAnalyticsById]);
 
   const quickTabs: ReadonlyArray<{
     id: string;
@@ -464,38 +527,154 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
           )}
         </section>
 
-        {matchedSequences.length > 0 && (
+        {(matchedSequences.length > 0 || (savedSequences.length > 0 && seqFilter !== 'all')) && (
           <section className="pf-cmdk-section" aria-label="저장한 수업 불러오기">
-            <div className="pf-cmdk-section__head">
+            <div
+              className="pf-cmdk-section__head"
+              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}
+            >
               <span>저장한 수업 불러오기</span>
+              <div
+                data-testid="cmdk-seq-efficiency-filter-bar"
+                role="group"
+                aria-label="저장한 수업 체인·전환 효율 빠른 필터"
+                style={{
+                  display: 'inline-flex',
+                  flexWrap: 'wrap',
+                  gap: '4px',
+                  marginLeft: 'auto',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {(
+                  [
+                    { id: 'all' as const, label: '전체' },
+                    { id: 'high-efficiency' as const, label: '고효율 전환 85점+' },
+                    { id: 'balanced-chain' as const, label: '전·후면 균형' },
+                  ] as const
+                ).map((opt) => {
+                  const active = seqFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`cmdk-seq-filter-${opt.id}`}
+                      aria-pressed={active}
+                      onClick={() => {
+                        setSeqFilter(opt.id);
+                        setActiveIndex(0);
+                      }}
+                      style={{
+                        padding: '3px 9px',
+                        borderRadius: '999px',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        border: active
+                          ? '1px solid #1E4636'
+                          : '1px solid rgba(28, 27, 24, 0.14)',
+                        background: active ? '#1E4636' : '#FAF8F3',
+                        color: active ? '#FFFFFF' : '#585248',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
               <small>{matchedSequences.length}개</small>
             </div>
-            <div className="pf-cmdk-seq-grid">
-              {matchedSequences.map((seq) => {
-                const isKbActive = activeItemKey === `seq:${seq.id}`;
-                const seqTags = getRoutineTagsForId(routineTagState, seq.id);
-                return (
-                  <button
-                    key={seq.id}
-                    type="button"
-                    className={`pf-cmdk-seq-card ${isKbActive ? 'is-kb-active' : ''}`.trim()}
-                    data-kb-active={isKbActive || undefined}
-                    aria-label={`${seq.title} 불러오기`}
-                    onClick={() => handleLoadSequence(seq.id)}
-                  >
-                    <div>
-                      <strong>{seq.title}</strong>
-                      <small>
-                        {seq.targetMinutes}분 · Lv {seq.level} · 동작{' '}
-                        {seq.steps.filter((st) => !isRestStep(st)).length}개
-                        {seqTags.length > 0 ? ` · ${seqTags.map((t) => `#${t}`).join(' ')}` : ''}
-                      </small>
-                    </div>
-                    <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                );
-              })}
-            </div>
+            {matchedSequences.length > 0 ? (
+              <div className="pf-cmdk-seq-grid">
+                {matchedSequences.map((seq) => {
+                  const isKbActive = activeItemKey === `seq:${seq.id}`;
+                  const seqTags = getRoutineTagsForId(routineTagState, seq.id);
+                  const seqAnalytics = sequenceAnalyticsById.get(seq.id);
+                  const isHighEfficiency =
+                    (seqAnalytics?.transitionEfficiencyScore ?? 0) >= 85;
+                  return (
+                    <button
+                      key={seq.id}
+                      type="button"
+                      data-testid={`cmdk-seq-card-${seq.id}`}
+                      className={`pf-cmdk-seq-card ${isKbActive ? 'is-kb-active' : ''}`.trim()}
+                      data-kb-active={isKbActive || undefined}
+                      aria-label={`${seq.title} 불러오기`}
+                      onClick={() => handleLoadSequence(seq.id)}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <strong>{seq.title}</strong>
+                        <small>
+                          {seq.targetMinutes}분 · Lv {seq.level} · 동작{' '}
+                          {seq.steps.filter((st) => !isRestStep(st)).length}개
+                          {seqTags.length > 0
+                            ? ` · ${seqTags.map((t) => `#${t}`).join(' ')}`
+                            : ''}
+                        </small>
+                        {seqAnalytics && seqAnalytics.executedExerciseCount > 0 && (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              flexWrap: 'wrap',
+                              gap: '5px',
+                              marginTop: '2px',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            <span
+                              data-testid={`cmdk-seq-chain-badge-${seq.id}`}
+                              data-anterior-pct={String(seqAnalytics.anteriorRatioPct)}
+                              data-posterior-pct={String(seqAnalytics.posteriorRatioPct)}
+                              data-chain-focus={seqAnalytics.chainBalanceFocus}
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 600,
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                background:
+                                  seqAnalytics.chainBalanceFocus === 'balanced'
+                                    ? '#EEF3ED'
+                                    : '#F6EAE4',
+                                color:
+                                  seqAnalytics.chainBalanceFocus === 'balanced'
+                                    ? '#1E4636'
+                                    : '#9C4A32',
+                              }}
+                            >
+                              전·후면 {seqAnalytics.anteriorRatioPct}:
+                              {seqAnalytics.posteriorRatioPct}
+                            </span>
+                            <span
+                              data-testid={`cmdk-seq-efficiency-badge-${seq.id}`}
+                              data-efficiency-score={String(
+                                seqAnalytics.transitionEfficiencyScore,
+                              )}
+                              data-high-efficiency={String(isHighEfficiency)}
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 600,
+                                padding: '2px 7px',
+                                borderRadius: '999px',
+                                background: isHighEfficiency ? '#EEF3ED' : '#F4EFE6',
+                                color: isHighEfficiency ? '#1E4636' : '#585248',
+                              }}
+                            >
+                              전환 효율 {seqAnalytics.transitionEfficiencyScore}점 ·{' '}
+                              {seqAnalytics.efficiencyGradeKo}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                      <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="pf-cmdk-empty" data-testid="cmdk-seq-filter-empty">
+                선택한 체인·전환 효율 조건에 맞는 저장 수업이 없습니다.
+              </p>
+            )}
           </section>
         )}
 

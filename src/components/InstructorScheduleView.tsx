@@ -61,7 +61,10 @@ import { ScheduleChangeScopePanel, type ScheduleChangeScope } from './ScheduleCh
 import { resolveClassCardVisualMeta } from '../utils/memberBookingBridge';
 import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { analyzeHistoryLogsForNextClass } from '../utils/historyAdaptiveBridge';
-import { resolveScheduledGroupChainCarryoverBadge } from '../utils/sessionChainTransitionAnalytics';
+import {
+  publishScheduleCarryoverWorkbenchRelay,
+  resolveScheduledGroupChainCarryoverBadge,
+} from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
 import { StudioCarePlaybookPanel } from './StudioCarePlaybookPanel';
@@ -318,6 +321,9 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     ownedEquipment,
     ownedProps,
     loadSequenceIntoWorkbench,
+    loadHistoryIntoWorkbench,
+    startBlankSequence,
+    setActiveTargetGroupId,
     setActiveTab,
     generationError,
     persistenceError,
@@ -1873,7 +1879,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                   </span>
                                 )}
                                 {chainCarryoverBadge && (
-                                  <span
+                                  <button
+                                    type="button"
                                     className="pf-v70-briefing-chip"
                                     data-testid="schedule-group-chain-carryover-badge"
                                     data-prior-anterior-pct={String(
@@ -1883,6 +1890,102 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                       chainCarryoverBadge.priorPosteriorPct,
                                     )}
                                     data-today-focus-chain={chainCarryoverBadge.todayFocusChain}
+                                    aria-label={`${row.title} ${chainCarryoverBadge.fullLabelKo} · 탭하여 워크벤치에서 시퀀스 불러오기 및 보완 동작 제안`}
+                                    onClick={() => {
+                                      const hasMatchedGroup = classGroups.some(
+                                        (g) => g.id === chainCarryoverBadge.matchedGroupId,
+                                      );
+                                      let loadedTitle: string;
+                                      if (datedAssignment && datedContextMatches) {
+                                        const loaded = loadDatedSequencePlanAsDraft(
+                                          datedAssignment.id,
+                                          datedAssignment.updatedAt,
+                                        );
+                                        if (!loaded.success) {
+                                          setMessage(loaded.message);
+                                          return;
+                                        }
+                                        if (hasMatchedGroup) {
+                                          setActiveTargetGroupId(chainCarryoverBadge.matchedGroupId);
+                                        }
+                                        setActiveTab('workbench');
+                                        loadedTitle = datedAssignment.sequenceSnapshot.title;
+                                      } else if (linkedSequence) {
+                                        loadSequenceIntoWorkbench(linkedSequence.id);
+                                        if (hasMatchedGroup) {
+                                          setActiveTargetGroupId(chainCarryoverBadge.matchedGroupId);
+                                        }
+                                        setActiveTab('workbench');
+                                        loadedTitle = linkedSequence.title;
+                                      } else if (
+                                        chainCarryoverBadge.latestHistorySequenceId &&
+                                        savedSequences.some(
+                                          (seq) =>
+                                            seq.id === chainCarryoverBadge.latestHistorySequenceId,
+                                        )
+                                      ) {
+                                        const fallbackSaved = savedSequences.find(
+                                          (seq) =>
+                                            seq.id === chainCarryoverBadge.latestHistorySequenceId,
+                                        )!;
+                                        loadSequenceIntoWorkbench(fallbackSaved.id);
+                                        if (hasMatchedGroup) {
+                                          setActiveTargetGroupId(chainCarryoverBadge.matchedGroupId);
+                                        }
+                                        setActiveTab('workbench');
+                                        loadedTitle = fallbackSaved.title;
+                                      } else {
+                                        loadHistoryIntoWorkbench(
+                                          chainCarryoverBadge.latestHistoryLogId,
+                                        );
+                                        if (usePilatesStore.getState().activeSteps.length === 0) {
+                                          const slotMin = Math.max(
+                                            10,
+                                            Math.min(
+                                              120,
+                                              scheduleMinutes(row.endTime) -
+                                                scheduleMinutes(row.startTime),
+                                            ),
+                                          );
+                                          startBlankSequence({
+                                            targetMinutes: slotMin,
+                                            ...(hasMatchedGroup
+                                              ? {
+                                                  targetGroupId:
+                                                    chainCarryoverBadge.matchedGroupId,
+                                                }
+                                              : {}),
+                                          });
+                                          usePilatesStore.setState({
+                                            activeTitle: row.title,
+                                            activeTab: 'workbench',
+                                          });
+                                        } else {
+                                          if (hasMatchedGroup) {
+                                            setActiveTargetGroupId(
+                                              chainCarryoverBadge.matchedGroupId,
+                                            );
+                                          }
+                                          setActiveTab('workbench');
+                                        }
+                                        loadedTitle = usePilatesStore.getState().activeTitle;
+                                      }
+                                      publishScheduleCarryoverWorkbenchRelay({
+                                        relayId: `${row.id}-${Date.now()}`,
+                                        classId: row.classId,
+                                        classTitle: row.title,
+                                        scheduledDate: row.date,
+                                        matchedGroupId: chainCarryoverBadge.matchedGroupId,
+                                        matchedGroupName: chainCarryoverBadge.matchedGroupName,
+                                        priorAnteriorPct: chainCarryoverBadge.priorAnteriorPct,
+                                        priorPosteriorPct: chainCarryoverBadge.priorPosteriorPct,
+                                        priorEfficiencyScore:
+                                          chainCarryoverBadge.priorEfficiencyScore,
+                                        todayFocusChain: chainCarryoverBadge.todayFocusChain,
+                                        badgeLabelKo: chainCarryoverBadge.fullLabelKo,
+                                        loadedSequenceTitleKo: loadedTitle,
+                                      });
+                                    }}
                                     style={{
                                       background:
                                         chainCarryoverBadge.todayFocusChain !== 'balanced'
@@ -1892,12 +1995,17 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                         chainCarryoverBadge.todayFocusChain !== 'balanced'
                                           ? '#9C4A32'
                                           : '#1E4636',
+                                      border:
+                                        chainCarryoverBadge.todayFocusChain !== 'balanced'
+                                          ? '1px solid rgba(156, 74, 50, 0.32)'
+                                          : '1px solid rgba(30, 70, 54, 0.25)',
+                                      cursor: 'pointer',
                                       fontWeight: 600,
                                       fontVariantNumeric: 'tabular-nums',
                                     }}
                                   >
-                                    {chainCarryoverBadge.fullLabelKo}
-                                  </span>
+                                    {chainCarryoverBadge.fullLabelKo} · 워크벤치 보완 →
+                                  </button>
                                 )}
                                 {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (
                                   <span className="pf-v70-briefing-chip is-caution">

@@ -726,6 +726,8 @@ export function computeCueSheetItemsChainAnalytics(params: {
 export interface ScheduledGroupChainCarryoverBadge {
   readonly matchedGroupId: string;
   readonly matchedGroupName: string;
+  readonly latestHistoryLogId: string;
+  readonly latestHistorySequenceId?: string;
   readonly priorAnteriorPct: number;
   readonly priorPosteriorPct: number;
   readonly priorEfficiencyScore: number;
@@ -733,6 +735,48 @@ export interface ScheduledGroupChainCarryoverBadge {
   readonly badgeTextKo: string;
   readonly todayFocusPointKo: string;
   readonly fullLabelKo: string;
+}
+
+export interface ScheduleCarryoverWorkbenchRelay {
+  readonly relayId: string;
+  readonly classId: string;
+  readonly classTitle: string;
+  readonly scheduledDate: string;
+  readonly matchedGroupId: string;
+  readonly matchedGroupName: string;
+  readonly priorAnteriorPct: number;
+  readonly priorPosteriorPct: number;
+  readonly priorEfficiencyScore: number;
+  readonly todayFocusChain: 'posterior' | 'anterior' | 'balanced';
+  readonly badgeLabelKo: string;
+  readonly loadedSequenceTitleKo: string;
+}
+
+let activeScheduleCarryoverRelay: ScheduleCarryoverWorkbenchRelay | null = null;
+const scheduleCarryoverRelayListeners = new Set<() => void>();
+
+export function publishScheduleCarryoverWorkbenchRelay(
+  relay: ScheduleCarryoverWorkbenchRelay,
+): void {
+  activeScheduleCarryoverRelay = relay;
+  scheduleCarryoverRelayListeners.forEach((listener) => listener());
+}
+
+export function clearScheduleCarryoverWorkbenchRelay(): void {
+  if (activeScheduleCarryoverRelay === null) return;
+  activeScheduleCarryoverRelay = null;
+  scheduleCarryoverRelayListeners.forEach((listener) => listener());
+}
+
+export function getScheduleCarryoverWorkbenchRelay(): ScheduleCarryoverWorkbenchRelay | null {
+  return activeScheduleCarryoverRelay;
+}
+
+export function subscribeScheduleCarryoverWorkbenchRelay(listener: () => void): () => void {
+  scheduleCarryoverRelayListeners.add(listener);
+  return () => {
+    scheduleCarryoverRelayListeners.delete(listener);
+  };
 }
 
 const PRIVATE_LESSON_HINT_RE = /1\s*:\s*1|개인\s*레슨|개인\s*수업|프라이빗|private/i;
@@ -818,6 +862,8 @@ export function resolveScheduledGroupChainCarryoverBadge(params: {
   return {
     matchedGroupId: matchedGroup?.id ?? latestLog.groupId,
     matchedGroupName: matchedGroup?.name ?? latestLog.groupName ?? '그룹반',
+    latestHistoryLogId: latestLog.id,
+    ...(latestLog.sequenceId ? { latestHistorySequenceId: latestLog.sequenceId } : {}),
     priorAnteriorPct: ant,
     priorPosteriorPct: post,
     priorEfficiencyScore: analytics.transitionEfficiencyScore,

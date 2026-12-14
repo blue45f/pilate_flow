@@ -24,12 +24,122 @@ import { type DecodedSharedSequence, prepareSequenceShare } from '../utils/local
 import { formatDifficultyBadgeKo } from '../utils/memberBookingBridge';
 import { formatSecondsToMMSS, getSequenceDurations, isRestStep } from '../utils/sequenceEngine';
 import { reconstructExerciseFromSnapshot } from '../utils/hierarchyModel';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  describeStepMuscleChainTag,
+  type SessionChainTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
 import { LightDismissDialog } from './LightDismissDialog';
 
 const LazySequenceGlbRehearsalStudio = lazy(() =>
   import('./SequenceGlbRehearsalStudio').then((m) => ({
     default: m.SequenceGlbRehearsalStudio,
   })),
+);
+
+interface QrChainEfficiencyPreviewStripProps {
+  readonly dataTestId: string;
+  readonly analytics: SessionChainTransitionAnalytics;
+}
+
+const QrChainEfficiencyPreviewStrip: React.FC<QrChainEfficiencyPreviewStripProps> = ({
+  dataTestId,
+  analytics,
+}) => (
+  <div
+    data-testid={dataTestId}
+    data-anterior-pct={String(analytics.anteriorRatioPct)}
+    data-posterior-pct={String(analytics.posteriorRatioPct)}
+    data-efficiency-score={String(analytics.transitionEfficiencyScore)}
+    data-total-transitions={String(analytics.totalTransitionCount)}
+    data-chain-focus={analytics.chainBalanceFocus}
+    style={{
+      margin: '8px 0 10px',
+      padding: '10px 12px',
+      borderRadius: '10px',
+      background: '#FAF8F3',
+      border: '1px solid rgba(30, 70, 54, 0.18)',
+      display: 'flex',
+      flexDirection: 'column',
+      gap: '6px',
+      fontVariantNumeric: 'tabular-nums',
+      wordBreak: 'keep-all',
+    }}
+  >
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '6px',
+        fontSize: '0.78125rem',
+      }}
+    >
+      <strong
+        style={{
+          color: analytics.chainBalanceFocus === 'balanced' ? '#1E4636' : '#9C4A32',
+          fontWeight: 600,
+        }}
+      >
+        예상 전·후면 {analytics.anteriorRatioPct}:{analytics.posteriorRatioPct} ·{' '}
+        {analytics.chainBalanceLabelKo}
+      </strong>
+      <span
+        style={{
+          padding: '2px 8px',
+          borderRadius: '999px',
+          background: analytics.transitionEfficiencyScore >= 85 ? '#EEF3ED' : '#F6EAE4',
+          color: analytics.transitionEfficiencyScore >= 85 ? '#1E4636' : '#9C4A32',
+          fontWeight: 600,
+        }}
+      >
+        전환 효율 {analytics.transitionEfficiencyScore}점 ({analytics.efficiencyGradeKo})
+      </span>
+    </div>
+    <div
+      aria-hidden="true"
+      style={{
+        display: 'flex',
+        width: '100%',
+        height: '6px',
+        borderRadius: '999px',
+        overflow: 'hidden',
+        background: '#E8E3D9',
+      }}
+    >
+      <span
+        style={{
+          width: `${analytics.anteriorRatioPct}%`,
+          background: '#9C4A32',
+        }}
+      />
+      <span
+        style={{
+          width: `${analytics.posteriorRatioPct}%`,
+          background: '#1E4636',
+        }}
+      />
+    </div>
+    <div
+      style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        gap: '6px',
+        fontSize: '0.75rem',
+        color: '#585248',
+      }}
+    >
+      <span>
+        전면 {analytics.anteriorStepCount} · 후면 {analytics.posteriorStepCount} · 협응{' '}
+        {analytics.coActivationStepCount}
+      </span>
+      <span>
+        기구 전환 {analytics.apparatusSwitchCount}회 · 스프링 변경 {analytics.springSwitchCount}회
+      </span>
+    </div>
+  </div>
 );
 
 export interface SequenceQrShareDialogProps {
@@ -63,6 +173,19 @@ const OpenSequenceQrShareDialog: React.FC<SequenceQrShareDialogProps> = ({
   const { scheduleTimeout } = useManagedTimeouts();
   const [includeInstructorNotes, setIncludeInstructorNotes] = useState(false);
   const [copied, setCopied] = useState<{ url: string; succeeded: boolean } | null>(null);
+
+  const exercisesById = useMemo(
+    () => new Map(exercises.map((exercise) => [exercise.id, exercise])),
+    [exercises],
+  );
+  const shareChainAnalytics = useMemo(
+    () =>
+      computeSessionChainAndTransitionAnalytics({
+        steps,
+        exercisesById,
+      }),
+    [steps, exercisesById],
+  );
 
   const shareBundle = useMemo(
     () =>
@@ -132,12 +255,22 @@ const OpenSequenceQrShareDialog: React.FC<SequenceQrShareDialogProps> = ({
 
         <strong className="pf-qr-share-modal__title">{title || '현재 수업 시퀀스'}</strong>
 
+        {moveCount > 0 && (
+          <QrChainEfficiencyPreviewStrip
+            dataTestId="qr-share-chain-efficiency-summary"
+            analytics={shareChainAnalytics}
+          />
+        )}
+
         {shareBundle.qr &&
           createPortal(
             <section className="pf-qr-print-sheet">
               <h1>{title || '현재 수업 시퀀스'}</h1>
               <p>
                 {apparatusKo} · 동작 {moveCount}개 · {formatSecondsToMMSS(durations.totalSec)}
+                {moveCount > 0
+                  ? ` · 예상 전·후면 ${shareChainAnalytics.anteriorRatioPct}:${shareChainAnalytics.posteriorRatioPct} · 전환 효율 ${shareChainAnalytics.transitionEfficiencyScore}점`
+                  : ''}
               </p>
               <div dangerouslySetInnerHTML={{ __html: shareBundle.qr.svgMarkup }} />
             </section>,
@@ -273,6 +406,17 @@ export const SequenceQrImportDialog: React.FC<SequenceQrImportDialogProps> = ({
     return next;
   }, [exerciseMap, sharedSequence?.restorableMovements]);
 
+  const importChainAnalytics = useMemo(
+    () =>
+      sharedSequence
+        ? computeSessionChainAndTransitionAnalytics({
+            steps: sharedSequence.steps,
+            exercisesById: rehearsalExercisesMap,
+          })
+        : null,
+    [sharedSequence, rehearsalExercisesMap],
+  );
+
   if (!sharedSequence || awaitingStageExit) return null;
 
   const durations = getSequenceDurations(sharedSequence.steps);
@@ -340,19 +484,61 @@ export const SequenceQrImportDialog: React.FC<SequenceQrImportDialogProps> = ({
     else onImported?.();
   };
 
-  const renderStep = (step: SequenceStep, index: number) => (
-    <li key={step.stepId}>
-      <span>{String(index + 1).padStart(2, '0')}</span>
-      <strong>
-        {isRestStep(step)
-          ? '중간 휴식'
-          : (exerciseMap.get(step.exerciseId)?.nameKo ??
-            step.exerciseSnapshot?.nameKo ??
-            step.exerciseId)}
-      </strong>
-      <small>{formatSecondsToMMSS(Math.round(step.durationMin * 60))}</small>
-    </li>
-  );
+  const renderStep = (step: SequenceStep, index: number) => {
+    const rest = isRestStep(step);
+    const resolvedEx = !rest ? rehearsalExercisesMap.get(step.exerciseId) : undefined;
+    const stepChainTag = !rest
+      ? describeStepMuscleChainTag({
+          exercise: resolvedEx,
+          blockCategory: step.blockCategory,
+          nameKo: step.exerciseSnapshot?.nameKo,
+          nameEn: step.exerciseSnapshot?.nameEn,
+          isUnilateralHint: Boolean(step.sideMode && step.sideMode !== 'together'),
+        })
+      : null;
+
+    return (
+      <li key={step.stepId}>
+        <span>{String(index + 1).padStart(2, '0')}</span>
+        <strong>
+          {rest
+            ? '중간 휴식'
+            : (exerciseMap.get(step.exerciseId)?.nameKo ??
+              step.exerciseSnapshot?.nameKo ??
+              step.exerciseId)}
+        </strong>
+        {stepChainTag && (
+          <em
+            data-testid="qr-import-step-chain-tag"
+            data-chain-kind={stepChainTag.chainKind}
+            style={{
+              fontStyle: 'normal',
+              fontSize: '0.72rem',
+              fontWeight: 600,
+              padding: '1px 7px',
+              borderRadius: '999px',
+              background:
+                stepChainTag.chainKind === 'anterior'
+                  ? '#F6EAE4'
+                  : stepChainTag.chainKind === 'posterior'
+                    ? '#EEF3ED'
+                    : '#F2EFE8',
+              color:
+                stepChainTag.chainKind === 'anterior'
+                  ? '#9C4A32'
+                  : stepChainTag.chainKind === 'posterior'
+                    ? '#1E4636'
+                    : '#585248',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {stepChainTag.shortTagKo}
+          </em>
+        )}
+        <small>{formatSecondsToMMSS(Math.round(step.durationMin * 60))}</small>
+      </li>
+    );
+  };
 
   return (
     <LightDismissDialog
@@ -380,6 +566,13 @@ export const SequenceQrImportDialog: React.FC<SequenceQrImportDialogProps> = ({
           <strong>{formatSecondsToMMSS(durations.totalSec)}</strong> (목표{' '}
           {sharedSequence.targetMinutes}분)
         </p>
+
+        {importChainAnalytics && moveSteps.length > 0 && (
+          <QrChainEfficiencyPreviewStrip
+            dataTestId="qr-import-chain-efficiency-summary"
+            analytics={importChainAnalytics}
+          />
+        )}
 
         <ol className="pf-qr-share-modal__preview-list">
           {sharedSequence.steps.slice(0, 6).map(renderStep)}

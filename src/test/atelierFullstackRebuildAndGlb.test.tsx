@@ -42,7 +42,9 @@ import {
 } from '../utils/groupSessionSummaryNote';
 import {
   buildFourWeekGroupChainEfficiencyTrend,
+  clearScheduleCarryoverWorkbenchRelay,
   computeSessionChainAndTransitionAnalytics,
+  getScheduleCarryoverWorkbenchRelay,
 } from '../utils/sessionChainTransitionAnalytics';
 import {
   buildMemberFeedbackDraft,
@@ -92,8 +94,12 @@ import { ClassBinderView } from '../components/ClassBinderView';
 import { InstructorScheduleView } from '../components/InstructorScheduleView';
 import { LiveStageView } from '../components/LiveStageView';
 import { SequenceGlbRehearsalStudio } from '../components/SequenceGlbRehearsalStudio';
-import { SequenceQrImportDialog } from '../components/SequenceQrShareDialog';
+import {
+  SequenceQrImportDialog,
+  SequenceQrShareDialog,
+} from '../components/SequenceQrShareDialog';
 import { SequenceStudioWorkbench } from '../components/SequenceStudioWorkbench';
+import { StudioCommandPalette } from '../components/StudioCommandPalette';
 import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { RealTimeAiCoachStudio } from '../components/RealTimeAiCoachStudio';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
@@ -4140,5 +4146,460 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(listChainTags[0]?.getAttribute('data-chain-kind')).toBe('anterior');
     expect(listChainTags[1]?.getAttribute('data-chain-kind')).toBe('posterior');
     unmountCue();
+  });
+
+  it('loads the scheduled class sequence into Workbench and proposes a 1-tap zero-switch deficit-chain movement when tapping the prior-session chain carryover badge in InstructorScheduleView', async () => {
+    clearScheduleCarryoverWorkbenchRelay();
+    const prevState = usePilatesStore.getState();
+    const exercisesById = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const linkedSeqSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'relay-seq-1',
+        order: 1,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'relay-seq-2',
+        order: 2,
+        exerciseId: refPost.id,
+        blockCategory: 'extension',
+        classSection: 'main',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+    ];
+
+    usePilatesStore.setState({
+      activeTab: 'schedule',
+      activeSequenceId: 'other-draft',
+      activeTitle: '다른 작성 중 초안',
+      activeSteps: [],
+      undoStack: [],
+      redoStack: [],
+      classGroups: [
+        {
+          id: 'grp-relay-evening',
+          name: '수·금 저녁 그룹반',
+          type: 'group',
+          defaultLevel: '1.5',
+          scheduleLabel: '수·금 20:00',
+          notes: '',
+        },
+      ],
+      savedSequences: [
+        {
+          id: 'seq-relay-linked',
+          title: '저녁 그룹 리포머 정규 시퀀스',
+          subtitle: '일정 배지 릴레이 검증',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['전신'],
+          createdAt: '2026-12-12T08:00:00.000Z',
+          updatedAt: '2026-12-12T08:00:00.000Z',
+          taughtCount: 1,
+          steps: linkedSeqSteps,
+        },
+      ],
+      historyLogs: [
+        {
+          id: 'hist-relay-prior',
+          sequenceId: 'seq-relay-linked',
+          sequenceTitle: '직전 저녁 그룹 리포머',
+          groupId: 'grp-relay-evening',
+          groupName: '수·금 저녁 그룹반',
+          taughtAt: '2026-12-12T11:00:00.000Z',
+          apparatus: 'reformer',
+          level: '1.5',
+          exerciseIds: [refAnt.id],
+          rating: 5,
+          intensity: 'moderate',
+          instructorReflection: '전면 비중 높음',
+          sessionAnalytics: {
+            executedExerciseCount: 4,
+            executedDurationSec: 1200,
+            anteriorStepCount: 3,
+            posteriorStepCount: 1,
+            coActivationStepCount: 0,
+            unilateralStepCount: 1,
+            anteriorRatioPct: 80,
+            posteriorRatioPct: 20,
+            chainBalanceFocus: 'anterior-dominant',
+            chainBalanceLabelKo: '전면 우세 (80:20)',
+            apparatusSwitchCount: 0,
+            springSwitchCount: 0,
+            totalTransitionCount: 0,
+            chainStreakCount: 2,
+            transitionEfficiencyScore: 88,
+            efficiencyGradeKo: '최적 흐름',
+            nextClassChainRecommendationKo: '후면 체인 보강 권장',
+            summaryLineKo: '전·후면 체인 80:20 · 전환 효율 88점',
+          },
+        },
+      ],
+      instructorSchedule: {
+        ...prevState.instructorSchedule,
+        locations: [
+          {
+            id: 'loc-relay-1',
+            alias: '송파 아틀리에 메인룸',
+            equipmentIds: ['reformer', 'cadillac', 'chair', 'mat'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-relay-grp',
+            title: '저녁 4:1 리포머 정규',
+            participantAlias: '수·금 저녁 그룹반',
+            locationId: 'loc-relay-1',
+            startDate: '2026-12-14',
+            startTime: '20:00',
+            endTime: '20:50',
+            recurrence: 'once',
+            weekdays: [],
+            linkSavedSequenceId: 'seq-relay-linked',
+            notes: '',
+          },
+        ],
+        exceptions: [],
+      },
+    });
+
+    try {
+      const { unmount: unmountSched } = render(<InstructorScheduleView today="2026-12-14" />);
+      const carryoverBadge = await screen.findByTestId('schedule-group-chain-carryover-badge');
+      expect(carryoverBadge.tagName).toBe('BUTTON');
+      expect(carryoverBadge.getAttribute('data-today-focus-chain')).toBe('posterior');
+
+      fireEvent.click(carryoverBadge);
+      unmountSched();
+
+      // 1) Sequence loaded into Workbench & activeTab switched to 'workbench'
+      const afterTapState = usePilatesStore.getState();
+      expect(afterTapState.activeTab).toBe('workbench');
+      expect(afterTapState.activeSequenceId).toBe('seq-relay-linked');
+      expect(afterTapState.activeTitle).toBe('저녁 그룹 리포머 정규 시퀀스');
+      expect(afterTapState.activeTargetGroupId).toBe('grp-relay-evening');
+      expect(afterTapState.activeSteps).toHaveLength(2);
+      expect(getScheduleCarryoverWorkbenchRelay()?.todayFocusChain).toBe('posterior');
+
+      // 2) Workbench immediately surfaces 1-tap zero-switch deficit posterior chain proposal
+      const beforeChanges = countSequenceSpringChanges(afterTapState.activeSteps, exercisesById);
+      const { unmount: unmountWb } = render(
+        <SequenceStudioWorkbench
+          onOpenYouTubePreview={() => {}}
+          onOpenClipper={() => {}}
+          onOpenLogModal={() => {}}
+          onOpenInventory={() => {}}
+          onStartClass={() => {}}
+        />,
+      );
+
+      const relayBanner = await screen.findByTestId('workbench-schedule-carryover-relay-banner');
+      expect(relayBanner.getAttribute('data-relay-class-id')).toBe('cls-relay-grp');
+      expect(relayBanner.getAttribute('data-focus-chain')).toBe('posterior');
+      expect(relayBanner.getAttribute('data-loaded-sequence-title')).toBe(
+        '저녁 그룹 리포머 정규 시퀀스',
+      );
+
+      const applyBtn = screen.getByTestId('workbench-schedule-carryover-apply-btn');
+      expect(applyBtn.getAttribute('data-target-chain')).toBe('posterior');
+      expect(Number(applyBtn.getAttribute('data-spring-switch-delta'))).toBeLessThanOrEqual(0);
+      const recExerciseId = applyBtn.getAttribute('data-recommended-exercise-id') ?? '';
+      expect(recExerciseId.length).toBeGreaterThan(0);
+
+      act(() => {
+        fireEvent.click(applyBtn);
+      });
+
+      const filledSteps = usePilatesStore.getState().activeSteps;
+      expect(filledSteps).toHaveLength(3);
+      expect(filledSteps.some((st) => st.exerciseId === recExerciseId)).toBe(true);
+      expect(getScheduleCarryoverWorkbenchRelay()).toBeNull();
+      expect(screen.queryByTestId('workbench-schedule-carryover-relay-banner')).toBeNull();
+
+      const fullLookup = new Map(usePilatesStore.getState().exercises.map((e) => [e.id, e]));
+      expect(countSequenceSpringChanges(filledSteps, fullLookup)).toBeLessThanOrEqual(
+        beforeChanges,
+      );
+      const insertedEx = fullLookup.get(recExerciseId);
+      if (insertedEx) {
+        expect(classifyExerciseMuscleChains(insertedEx).posterior).toBe(true);
+      }
+
+      // Single-step Undo restores exact 2-step loaded sequence
+      act(() => {
+        usePilatesStore.getState().undoSequence();
+      });
+      expect(usePilatesStore.getState().activeSteps).toHaveLength(2);
+      unmountWb();
+    } finally {
+      clearScheduleCarryoverWorkbenchRelay();
+      usePilatesStore.setState({
+        activeTab: prevState.activeTab,
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeTargetGroupId: prevState.activeTargetGroupId,
+        activeSteps: prevState.activeSteps,
+        undoStack: prevState.undoStack,
+        redoStack: prevState.redoStack,
+        classGroups: prevState.classGroups,
+        savedSequences: prevState.savedSequences,
+        historyLogs: prevState.historyLogs,
+        instructorSchedule: prevState.instructorSchedule,
+      });
+    }
+  });
+
+  it('previews projected anterior/posterior chain ratios, transition efficiency scores, and per-step chain tags in both SequenceQrShareDialog and SequenceQrImportDialog', () => {
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const qrSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'qr-chain-1',
+        order: 1,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        durationMin: 6,
+        selectedLayer: 'standard',
+        customSpringOverride: '2R',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'qr-chain-2',
+        order: 2,
+        exerciseId: refPost.id,
+        blockCategory: 'extension',
+        durationMin: 4,
+        selectedLayer: 'standard',
+        customSpringOverride: '1B',
+      },
+    ];
+
+    // 1) SequenceQrShareDialog preview
+    const { unmount: unmountShare } = render(
+      <SequenceQrShareDialog
+        open
+        onClose={() => {}}
+        title="QR 공유 체인·효율 미리보기"
+        apparatus="reformer"
+        level="1.5"
+        targetMinutes={50}
+        steps={qrSteps}
+        exercises={INITIAL_EXERCISES}
+      />,
+    );
+    const shareSummary = screen.getByTestId('qr-share-chain-efficiency-summary');
+    expect(shareSummary.getAttribute('data-anterior-pct')).toBe('60');
+    expect(shareSummary.getAttribute('data-posterior-pct')).toBe('40');
+    expect(Number(shareSummary.getAttribute('data-efficiency-score'))).toBe(56);
+    expect(shareSummary.getAttribute('data-total-transitions')).toBe('1');
+    expect(shareSummary).toHaveTextContent('예상 전·후면 60:40');
+    expect(shareSummary).toHaveTextContent('전환 효율 56점');
+    unmountShare();
+
+    // 2) SequenceQrImportDialog pre-import preview + per-step chain tags
+    const { unmount: unmountImport } = render(
+      <SequenceQrImportDialog
+        sharedSequence={{
+          title: 'QR 가져오기 체인·효율 미리보기',
+          subtitle: '불러오기 전 확인',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          reformerBrand: 'intopilates',
+          notesIncluded: false,
+          steps: qrSteps,
+        }}
+        onDismiss={() => {}}
+      />,
+    );
+    const importSummary = screen.getByTestId('qr-import-chain-efficiency-summary');
+    expect(importSummary.getAttribute('data-anterior-pct')).toBe('60');
+    expect(importSummary.getAttribute('data-posterior-pct')).toBe('40');
+    expect(Number(importSummary.getAttribute('data-efficiency-score'))).toBe(56);
+    expect(importSummary).toHaveTextContent('예상 전·후면 60:40');
+
+    const importStepTags = screen.getAllByTestId('qr-import-step-chain-tag');
+    expect(importStepTags).toHaveLength(2);
+    expect(importStepTags[0]?.getAttribute('data-chain-kind')).toBe('anterior');
+    expect(importStepTags[1]?.getAttribute('data-chain-kind')).toBe('posterior');
+    unmountImport();
+  });
+
+  it('surfaces saved-sequence chain balance & transition efficiency badges and filters high-efficiency / balanced-chain sequences in StudioCommandPalette (Cmd+K)', () => {
+    const prevState = usePilatesStore.getState();
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+    const cadAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'cadillac' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[2]!;
+
+    usePilatesStore.setState({
+      savedSequences: [
+        {
+          id: 'seq-cmdk-low-eff',
+          title: '다기구 잦은 전환 전면 시퀀스',
+          subtitle: '전환 잦음 · 전면 편중',
+          apparatus: 'mixed',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['코어'],
+          createdAt: '2026-12-12T08:00:00.000Z',
+          updatedAt: '2026-12-12T08:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'low-1',
+              order: 1,
+              exerciseId: refAnt.id,
+              blockCategory: 'core',
+              durationMin: 6,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'low-2',
+              order: 2,
+              exerciseId: cadAnt.id,
+              blockCategory: 'core',
+              durationMin: 6,
+              selectedLayer: 'standard',
+              customSpringOverride: '1B',
+            },
+          ],
+        },
+        {
+          id: 'seq-cmdk-high-eff',
+          title: '무전환 고효율 전·후면 균형 리포머',
+          subtitle: '동일 스프링 균형 흐름',
+          apparatus: 'reformer',
+          level: '1.5',
+          targetMinutes: 50,
+          focusTags: ['균형'],
+          createdAt: '2026-12-12T09:00:00.000Z',
+          updatedAt: '2026-12-12T09:00:00.000Z',
+          taughtCount: 0,
+          steps: [
+            {
+              kind: 'exercise',
+              stepId: 'high-1',
+              order: 1,
+              exerciseId: refAnt.id,
+              blockCategory: 'core',
+              durationMin: 5,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+            {
+              kind: 'exercise',
+              stepId: 'high-2',
+              order: 2,
+              exerciseId: refPost.id,
+              blockCategory: 'extension',
+              durationMin: 5,
+              selectedLayer: 'standard',
+              customSpringOverride: '2R',
+            },
+          ],
+        },
+      ],
+    });
+
+    const onLoadSequence = vi.fn();
+    const onClose = vi.fn();
+    try {
+      const { unmount } = render(
+        <StudioCommandPalette
+          open
+          onClose={onClose}
+          onNavigateTab={vi.fn()}
+          onLoadSequence={onLoadSequence}
+          onSwitchPortalRole={vi.fn()}
+          onInspectExercise3D={vi.fn()}
+          onOpenNewIdea={vi.fn()}
+          canStartLiveStage
+        />,
+      );
+
+      // Both cards initially show chain balance and transition efficiency badges
+      const highChainBadge = screen.getByTestId('cmdk-seq-chain-badge-seq-cmdk-high-eff');
+      const highEffBadge = screen.getByTestId('cmdk-seq-efficiency-badge-seq-cmdk-high-eff');
+      expect(highChainBadge.getAttribute('data-anterior-pct')).toBe('50');
+      expect(highChainBadge.getAttribute('data-posterior-pct')).toBe('50');
+      expect(highChainBadge.getAttribute('data-chain-focus')).toBe('balanced');
+      expect(highEffBadge.getAttribute('data-efficiency-score')).toBe('100');
+      expect(highEffBadge.getAttribute('data-high-efficiency')).toBe('true');
+
+      const lowEffBadge = screen.getByTestId('cmdk-seq-efficiency-badge-seq-cmdk-low-eff');
+      expect(Number(lowEffBadge.getAttribute('data-efficiency-score'))).toBeLessThan(85);
+      expect(lowEffBadge.getAttribute('data-high-efficiency')).toBe('false');
+
+      // 1-tap High-Efficiency filter keeps only >= 85 score sequences
+      fireEvent.click(screen.getByTestId('cmdk-seq-filter-high-efficiency'));
+      expect(screen.getByTestId('cmdk-seq-card-seq-cmdk-high-eff')).toBeInTheDocument();
+      expect(screen.queryByTestId('cmdk-seq-card-seq-cmdk-low-eff')).toBeNull();
+
+      // 1-tap Balanced-Chain filter keeps balanced sequences and excludes 100:0 skewed sequence
+      fireEvent.click(screen.getByTestId('cmdk-seq-filter-balanced-chain'));
+      expect(screen.getByTestId('cmdk-seq-card-seq-cmdk-high-eff')).toBeInTheDocument();
+      expect(screen.queryByTestId('cmdk-seq-card-seq-cmdk-low-eff')).toBeNull();
+
+      // Restore 'all' filter, then pick the high-efficiency sequence
+      fireEvent.click(screen.getByTestId('cmdk-seq-filter-all'));
+      expect(screen.getByTestId('cmdk-seq-card-seq-cmdk-low-eff')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('cmdk-seq-card-seq-cmdk-high-eff'));
+      expect(onLoadSequence).toHaveBeenCalledWith('seq-cmdk-high-eff');
+      expect(onClose).toHaveBeenCalledTimes(1);
+      unmount();
+    } finally {
+      usePilatesStore.setState({
+        savedSequences: prevState.savedSequences,
+      });
+    }
   });
 });

@@ -2234,7 +2234,9 @@ export function SequenceStudioWorkbench(props: Props) {
         activeSteps={s.activeSteps}
         exercisesById={byId}
         candidatePool={unifiedExercisePool}
+        preferredApparatus={s.activeApparatus === 'mixed' ? undefined : s.activeApparatus}
         onApplyCarryoverChainFill={(rec) => {
+          ensureWorldExercisesInStore([rec.exercise]);
           const cur = usePilatesStore.getState();
           usePilatesStore.setState({
             undoStack: [...cur.undoStack.slice(-19), createSequenceSnapshot(cur)],
