@@ -1,15 +1,17 @@
 import { ClassMotionArtwork } from './ClassMotionArtwork';
 import { MovementWorkspaceCover } from './EditorialApparatusCard';
 import { getAccessibleScrollBehavior } from '../utils/scrollBehavior';
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { burstFrom } from '../motion';
 import {
   Activity,
   ArrowLeftRight,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   ListFilter,
   MapPin,
   Rotate3d,
@@ -85,11 +87,13 @@ const LazyMember3DViewport = React.lazy(() =>
 import {
   buildMemberPostClassRecap,
   computePassDdaySummary,
+  formatMemberWeeklyHomeCareSummaryCopyTextKo,
   type MemberCompanionState,
   type MemberCoreBalance5MinMatPoint,
   pickCoreBalanceMatchedMatExercise,
   readMemberCompanionState,
   summarizeBookedHomeCareCompletion,
+  summarizeMemberWeeklyHomeCareAndCoreBalance,
   writeMemberCompanionState,
 } from '../utils/memberHomeCareRecap';
 import {
@@ -372,6 +376,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   const [memberAiCoachExercise, setMemberAiCoachExercise] = useState<PilatesExercise | null>(null);
   const [memberAiCoachCoreBalancePoint, setMemberAiCoachCoreBalancePoint] =
     useState<MemberCoreBalance5MinMatPoint | null>(null);
+  const [walletSummaryCopied, setWalletSummaryCopied] = useState<boolean>(false);
+  const [walletSummaryFallbackText, setWalletSummaryFallbackText] = useState<string | null>(null);
   const [memberTeleRoomOpen, setMemberTeleRoomOpen] = useState<boolean>(false);
   const [memberWellnessHubOpen, setMemberWellnessHubOpen] = useState<boolean>(false);
   const [portalState, setPortalState] = useState<PersistedMemberBookingState>(() =>
@@ -648,49 +654,101 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     setLateCancelAgreed(false);
   };
 
-  const resolveSlotFromDecision = (
-    slotId: string,
-    decision: PersistedMemberSlotDecision,
-    decisionsMap: PersistedMemberBookingState['slotDecisions'],
-  ): MemberBookableSlot => {
-    const targetDate = decision.slotDate ?? selectedDate;
-    const matched = buildMemberSlotsForDate({
-      selectedDate: targetDate,
-      schedule,
-      savedSequences,
-      decisions: decisionsMap,
-      exercises,
-      datedAssignments: datedSequencePlanning?.assignments ?? [],
-    }).slots.find((item) => item.id === slotId);
-    if (matched) return matched;
+  const resolveSlotFromDecision = useCallback(
+    (
+      slotId: string,
+      decision: PersistedMemberSlotDecision,
+      decisionsMap: PersistedMemberBookingState['slotDecisions'],
+    ): MemberBookableSlot => {
+      const targetDate = decision.slotDate ?? selectedDate;
+      const matched = buildMemberSlotsForDate({
+        selectedDate: targetDate,
+        schedule,
+        savedSequences,
+        decisions: decisionsMap,
+        exercises,
+        datedAssignments: datedSequencePlanning?.assignments ?? [],
+      }).slots.find((item) => item.id === slotId);
+      if (matched) return matched;
 
-    return {
-      id: slotId,
-      classId: slotId,
-      date: targetDate,
-      startTime: decision.slotTime ?? '10:00',
-      endTime: decision.slotTime ?? '10:50',
-      title: decision.slotTitle ?? '예약한 수업',
-      locationAlias: '스튜디오 룸',
-      apparatus: 'reformer',
-      equipmentLabels: ['리포머'],
-      occurrenceStatus: 'cancelled',
-      baseEnrolled: 0,
-      maxCapacity: 6,
-      baseWaitlist: 0,
-      maxWaitlist: 3,
-      freeCancelHoursBefore: 12,
-      myState: decision.state,
-      mySpotId: decision.spotId,
-      myWaitlistOrder: decision.waitlistOrder,
-      ...(decision.chainBalanceSnapshot
-        ? {
-            memberChainBalance: buildMemberFriendlyChainBalanceGuide(
-              decision.chainBalanceSnapshot,
-            ),
-          }
-        : {}),
-    };
+      return {
+        id: slotId,
+        classId: slotId,
+        date: targetDate,
+        startTime: decision.slotTime ?? '10:00',
+        endTime: decision.slotTime ?? '10:50',
+        title: decision.slotTitle ?? '예약한 수업',
+        locationAlias: '스튜디오 룸',
+        apparatus: 'reformer',
+        equipmentLabels: ['리포머'],
+        occurrenceStatus: 'cancelled',
+        baseEnrolled: 0,
+        maxCapacity: 6,
+        baseWaitlist: 0,
+        maxWaitlist: 3,
+        freeCancelHoursBefore: 12,
+        myState: decision.state,
+        mySpotId: decision.spotId,
+        myWaitlistOrder: decision.waitlistOrder,
+        ...(decision.chainBalanceSnapshot
+          ? {
+              memberChainBalance: buildMemberFriendlyChainBalanceGuide(
+                decision.chainBalanceSnapshot,
+              ),
+            }
+          : {}),
+      };
+    },
+    [selectedDate, schedule, savedSequences, exercises, datedSequencePlanning],
+  );
+
+  const walletWeeklyCoreSummary = useMemo(() => {
+    const bookedEntries = myActiveBookingEntries
+      .filter(([, decision]) => decision.state === 'BOOKED')
+      .map(([slotId, decision]) => {
+        const resolved = resolveSlotFromDecision(slotId, decision, portalState.slotDecisions);
+        return {
+          slotId,
+          slotDate: decision.slotDate ?? resolved.date,
+          slotTitleKo: decision.slotTitle ?? resolved.title,
+          slot: resolved,
+        };
+      });
+    const weekStartIso = weekDates[0] ?? weekStart;
+    const weekEndIso = weekDates[weekDates.length - 1] ?? clampScheduleDate(addScheduleDays(weekStartIso, 6));
+    return summarizeMemberWeeklyHomeCareAndCoreBalance({
+      bookedEntries,
+      weekStartIso,
+      weekEndIso,
+      completedHomeCareSlotIds: companionState.completedHomeCareSlotIds,
+      exercises,
+    });
+  }, [
+    myActiveBookingEntries,
+    portalState.slotDecisions,
+    resolveSlotFromDecision,
+    weekDates,
+    weekStart,
+    companionState.completedHomeCareSlotIds,
+    exercises,
+  ]);
+
+  const handleCopyWalletWeeklySummary = async () => {
+    const copyText = formatMemberWeeklyHomeCareSummaryCopyTextKo(walletWeeklyCoreSummary);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(copyText);
+        setWalletSummaryCopied(true);
+        setWalletSummaryFallbackText(null);
+        setFeedbackBanner('이번 주 5분 매트 복습 달성률 및 코어 밸런스 요약을 복사했습니다.');
+        return;
+      } catch {
+        // Fall through to inline read-only textarea fallback
+      }
+    }
+    setWalletSummaryCopied(false);
+    setWalletSummaryFallbackText(copyText);
+    setFeedbackBanner('주간 코어 밸런스 요약 노트를 아래 미리보기 상자에 열었습니다.');
   };
 
   const handleSlotActionClick = (slot: MemberBookableSlot, preferredSpotId?: string) => {
@@ -1472,6 +1530,285 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           </div>
         </div>
       </section>}
+
+      {(!page || page === 'wallet') && (
+        <section
+          className="pf-member-pass-card"
+          aria-label="주간 5분 매트 홈케어 복습 달성률 및 앞·뒤 코어 밸런스 누적 요약"
+          data-testid="member-wallet-weekly-homecare-card"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            fontVariantNumeric: 'tabular-nums',
+            wordBreak: 'keep-all',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <strong style={{ fontSize: '0.92rem', color: '#1E4636', fontWeight: 600 }}>
+              주간 5분 매트 홈케어 달성률 &amp; 앞·뒤 코어 누적 밸런스
+            </strong>
+            <span
+              data-testid="member-wallet-weekly-completion-rate"
+              data-rate-pct={String(walletWeeklyCoreSummary.weeklyCompletionRatePct)}
+              data-weekly-completed={String(walletWeeklyCoreSummary.weeklyCompletedCount)}
+              data-weekly-booked={String(walletWeeklyCoreSummary.weeklyBookedCount)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '3px 9px',
+                borderRadius: '6px',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                background:
+                  walletWeeklyCoreSummary.weeklyBookedCount > 0 &&
+                  walletWeeklyCoreSummary.weeklyPendingCount === 0
+                    ? '#EEF3ED'
+                    : '#FAF4EF',
+                color:
+                  walletWeeklyCoreSummary.weeklyBookedCount > 0 &&
+                  walletWeeklyCoreSummary.weeklyPendingCount === 0
+                    ? '#1E4636'
+                    : '#9C4A32',
+                border:
+                  walletWeeklyCoreSummary.weeklyBookedCount > 0 &&
+                  walletWeeklyCoreSummary.weeklyPendingCount === 0
+                    ? '1px solid rgba(30, 70, 54, 0.22)'
+                    : '1px solid rgba(156, 74, 50, 0.24)',
+              }}
+            >
+              {walletWeeklyCoreSummary.weeklyRateBadgeKo}
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '4px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                gap: '6px',
+                fontSize: '0.76rem',
+                color: '#4F4940',
+              }}
+            >
+              <span>
+                집계 주간: {walletWeeklyCoreSummary.weekStartIso} ~{' '}
+                {walletWeeklyCoreSummary.weekEndIso}
+              </span>
+              <span>
+                전체 예약 누적 복습 {walletWeeklyCoreSummary.cumulativeCompletedCount}/{' '}
+                {walletWeeklyCoreSummary.cumulativeBookedCount}건 ({' '}
+                {walletWeeklyCoreSummary.cumulativeCompletionRatePct}%)
+              </span>
+            </div>
+            <div
+              aria-hidden="true"
+              style={{
+                width: '100%',
+                height: '7px',
+                borderRadius: '4px',
+                overflow: 'hidden',
+                background: '#E8E3D9',
+              }}
+            >
+              <div
+                style={{
+                  width: `${walletWeeklyCoreSummary.weeklyCompletionRatePct}%`,
+                  height: '100%',
+                  background: '#1E4636',
+                }}
+              />
+            </div>
+          </div>
+
+          <div
+            data-testid="member-wallet-cumulative-core-balance"
+            data-chain-focus={walletWeeklyCoreSummary.cumulativeFocusKind}
+            data-anterior-pct={String(walletWeeklyCoreSummary.cumulativeAnteriorPct)}
+            data-posterior-pct={String(walletWeeklyCoreSummary.cumulativePosteriorPct)}
+            style={{
+              padding: '10px 12px',
+              borderRadius: '10px',
+              background:
+                walletWeeklyCoreSummary.cumulativeFocusKind === 'balanced'
+                  ? '#EEF3ED'
+                  : '#FAF4EF',
+              border:
+                walletWeeklyCoreSummary.cumulativeFocusKind === 'balanced'
+                  ? '1px solid rgba(30, 70, 54, 0.2)'
+                  : '1px solid rgba(156, 74, 50, 0.24)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+              }}
+            >
+              <strong
+                style={{
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  color:
+                    walletWeeklyCoreSummary.cumulativeFocusKind === 'balanced'
+                      ? '#1E4636'
+                      : '#9C4A32',
+                }}
+              >
+                {walletWeeklyCoreSummary.cumulativeBalanceHeadlineKo}
+              </strong>
+              <span style={{ fontSize: '0.75rem', color: '#4F4940', fontWeight: 500 }}>
+                {walletWeeklyCoreSummary.cumulativeSourceLabelKo}
+              </span>
+            </div>
+
+            <div
+              aria-hidden="true"
+              style={{
+                display: 'flex',
+                width: '100%',
+                height: '6px',
+                borderRadius: '4px',
+                overflow: 'hidden',
+                background: '#E8E3D9',
+              }}
+            >
+              <span
+                style={{
+                  width: `${walletWeeklyCoreSummary.cumulativeAnteriorPct}%`,
+                  background: '#9C4A32',
+                }}
+              />
+              <span
+                style={{
+                  width: `${walletWeeklyCoreSummary.cumulativePosteriorPct}%`,
+                  background: '#1E4636',
+                }}
+              />
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                gap: '6px',
+                fontSize: '0.75rem',
+                color: '#3F3A32',
+              }}
+            >
+              <span>
+                앞쪽 속코어 {walletWeeklyCoreSummary.cumulativeAnteriorPct}% · 뒤쪽 등·엉덩이{' '}
+                {walletWeeklyCoreSummary.cumulativePosteriorPct}%
+              </span>
+              <span style={{ fontWeight: 600, color: '#1E4636' }}>
+                {walletWeeklyCoreSummary.recommended5MinPoint.complementaryFocusKo}
+              </span>
+            </div>
+
+            <small style={{ fontSize: '0.75rem', color: '#4F4940', lineHeight: 1.45 }}>
+              이번 주 보완 5분 매트 루틴:{' '}
+              <strong>{walletWeeklyCoreSummary.recommended5MinPoint.routineTitleKo}</strong> · 자동
+              연결 동작:{' '}
+              <strong>
+                {walletWeeklyCoreSummary.recommended5MinPoint.matchedMatExerciseNameKo}
+              </strong>{' '}
+              ({walletWeeklyCoreSummary.recommended5MinPoint.matchedMatBreathCueKo})
+            </small>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            {walletWeeklyCoreSummary.firstPendingWeeklySlot && (
+              <button
+                type="button"
+                className="pf-member-chip"
+                data-testid="member-wallet-complete-next-btn"
+                onClick={() => {
+                  const pending = walletWeeklyCoreSummary.firstPendingWeeklySlot;
+                  if (!pending) return;
+                  handleToggleHomeCareCompleted(pending.slotId, pending.slotTitleKo);
+                }}
+              >
+                <Check size={14} strokeWidth={1.6} aria-hidden="true" /> ‘
+                {walletWeeklyCoreSummary.firstPendingWeeklySlot.slotTitleKo}’ 5분 복습 바로 완료
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="pf-member-chip"
+              data-testid="member-wallet-ai-coach-btn"
+              onClick={() =>
+                handleOpenHomeCareAiCoach(walletWeeklyCoreSummary.recommended5MinPoint)
+              }
+            >
+              <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치로 보완 매트
+              복습
+            </button>
+
+            <button
+              type="button"
+              className="pf-member-chip"
+              data-testid="member-wallet-copy-summary-btn"
+              onClick={() => {
+                void handleCopyWalletWeeklySummary();
+              }}
+            >
+              <Copy size={14} strokeWidth={1.6} aria-hidden="true" />{' '}
+              {walletSummaryCopied ? '✓ 주간 복습 요약 복사됨' : '주간 복습·밸런스 요약 복사'}
+            </button>
+          </div>
+
+          {walletSummaryFallbackText && (
+            <textarea
+              readOnly
+              rows={5}
+              data-testid="member-wallet-copy-summary-preview"
+              aria-label="주간 5분 매트 복습 및 코어 밸런스 요약 미리보기"
+              value={walletSummaryFallbackText}
+              style={{
+                width: '100%',
+                padding: '8px 10px',
+                borderRadius: '8px',
+                border: '1px solid rgba(30, 70, 54, 0.22)',
+                background: '#FAF8F3',
+                color: '#1C1B18',
+                fontSize: '0.75rem',
+                lineHeight: 1.45,
+                resize: 'vertical',
+              }}
+            />
+          )}
+        </section>
+      )}
 
       {(!page || page === 'bookings') && (myActiveBookingEntries.length > 0 ? (
         <section

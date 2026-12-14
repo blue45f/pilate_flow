@@ -59,11 +59,15 @@ import {
 } from '../utils/memberBookingBridge';
 import {
   MEMBER_COMPANION_STORAGE_KEY,
+  buildCoreBalance5MinMatPointFromRatios,
   buildMemberPostClassRecap,
+  formatInstructor5MinMatClosingBriefKo,
   formatMemberPostClassRecapCopyTextKo,
+  formatMemberWeeklyHomeCareSummaryCopyTextKo,
   pickCoreBalanceMatchedMatExercise,
   readMemberCompanionState,
   summarizeBookedHomeCareCompletion,
+  summarizeMemberWeeklyHomeCareAndCoreBalance,
 } from '../utils/memberHomeCareRecap';
 import {
   buildMemberFeedbackDraft,
@@ -8048,6 +8052,471 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       usePilatesStore.setState({
         savedSequences: prevState.savedSequences,
         instructorSchedule: prevState.instructorSchedule,
+      });
+    }
+  });
+
+  it('renders weekly 5-minute mat home-care completion rate and cumulative core-balance summary card on MemberBookingView wallet tab with 1-tap pending completion, summary copy fallback, and AI Coach preloading', async () => {
+    const clinicalForbidden =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+
+    // Unit verification of summarizeMemberWeeklyHomeCareAndCoreBalance
+    const unitSummary = summarizeMemberWeeklyHomeCareAndCoreBalance({
+      bookedEntries: [
+        {
+          slotId: 'wk-1',
+          slotDate: '2099-07-14',
+          slotTitleKo: '화요 전면 코어 리포머',
+          slot: {
+            title: '화요 전면 코어 리포머',
+            apparatus: 'reformer',
+            memberChainBalance: buildMemberFriendlyChainBalanceGuide({
+              anteriorPct: 80,
+              posteriorPct: 20,
+            }),
+          },
+        },
+        {
+          slotId: 'wk-2',
+          slotDate: '2099-07-16',
+          slotTitleKo: '목요 전면 플로우 리포머',
+          slot: {
+            title: '목요 전면 플로우 리포머',
+            apparatus: 'reformer',
+            memberChainBalance: buildMemberFriendlyChainBalanceGuide({
+              anteriorPct: 70,
+              posteriorPct: 30,
+            }),
+          },
+        },
+      ],
+      weekStartIso: '2099-07-13',
+      weekEndIso: '2099-07-19',
+      completedHomeCareSlotIds: { 'wk-1': '2099-07-14T13:00:00.000Z' },
+      exercises: INITIAL_EXERCISES,
+    });
+    expect(unitSummary.weeklyBookedCount).toBe(2);
+    expect(unitSummary.weeklyCompletedCount).toBe(1);
+    expect(unitSummary.weeklyCompletionRatePct).toBe(50);
+    expect(unitSummary.cumulativeAnteriorPct).toBe(75);
+    expect(unitSummary.cumulativePosteriorPct).toBe(25);
+    expect(unitSummary.cumulativeFocusKind).toBe('anterior');
+    expect(unitSummary.firstPendingWeeklySlot?.slotId).toBe('wk-2');
+    const unitCopy = formatMemberWeeklyHomeCareSummaryCopyTextKo(unitSummary);
+    expect(unitCopy).toContain('주간 5분 매트 홈케어 달성률 & 코어 밸런스 요약');
+    expect(clinicalForbidden.test(unitCopy)).toBe(false);
+
+    const prevState = usePilatesStore.getState();
+    const prevPortalRaw = window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY);
+    const prevCompanionRaw = window.localStorage.getItem(MEMBER_COMPANION_STORAGE_KEY);
+    const originalClipboard = navigator.clipboard;
+
+    const futureTue = '2099-07-14';
+    const futureThu = '2099-07-16';
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2099-07-14T08:00:00'));
+
+    window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
+    writePersistedMemberBookingState({
+      pass: {
+        ...createDefaultMemberPass(futureTue),
+        remainingCount: 6,
+        pendingReservedCount: 2,
+      },
+      slotDecisions: {
+        'wallet-slot-tue': {
+          state: 'BOOKED',
+          spotId: 'R2',
+          slotTitle: '화요 후면 둔근 리포머',
+          slotDate: futureTue,
+          slotTime: '11:00',
+          chainBalanceSnapshot: { anteriorPct: 20, posteriorPct: 80 },
+          updatedAt: '2099-07-13T10:00:00.000Z',
+        },
+        'wallet-slot-thu': {
+          state: 'BOOKED',
+          spotId: 'R4',
+          slotTitle: '목요 후면 신전 리포머',
+          slotDate: futureThu,
+          slotTime: '14:00',
+          chainBalanceSnapshot: { anteriorPct: 30, posteriorPct: 70 },
+          updatedAt: '2099-07-13T11:00:00.000Z',
+        },
+      },
+    });
+
+    try {
+      const noopOpenSchedule = () => {};
+      const view = render(
+        <MemberBookingView activeSection="schedule" onOpenSchedule={noopOpenSchedule} />,
+      );
+      // Strictly hidden on standalone schedule & bookings portal pages
+      expect(screen.queryByTestId('member-wallet-weekly-homecare-card')).not.toBeInTheDocument();
+      view.rerender(
+        <MemberBookingView activeSection="bookings" onOpenSchedule={noopOpenSchedule} />,
+      );
+      expect(screen.queryByTestId('member-wallet-weekly-homecare-card')).not.toBeInTheDocument();
+
+      // Visible on wallet tab
+      view.rerender(
+        <MemberBookingView activeSection="wallet" onOpenSchedule={noopOpenSchedule} />,
+      );
+      const walletCard = screen.getByTestId('member-wallet-weekly-homecare-card');
+      expect(walletCard).toBeInTheDocument();
+
+      const rateBadge = screen.getByTestId('member-wallet-weekly-completion-rate');
+      expect(rateBadge.getAttribute('data-rate-pct')).toBe('0');
+      expect(rateBadge.getAttribute('data-weekly-completed')).toBe('0');
+      expect(rateBadge.getAttribute('data-weekly-booked')).toBe('2');
+
+      const cumCard = screen.getByTestId('member-wallet-cumulative-core-balance');
+      expect(cumCard.getAttribute('data-chain-focus')).toBe('posterior');
+      expect(cumCard.getAttribute('data-anterior-pct')).toBe('25');
+      expect(cumCard.getAttribute('data-posterior-pct')).toBe('75');
+      expect(clinicalForbidden.test(walletCard.textContent ?? '')).toBe(false);
+
+      // 1-tap complete pending weekly slots directly from wallet without touching booking ledger
+      const rawLedgerBefore = window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY);
+      fireEvent.click(screen.getByTestId('member-wallet-complete-next-btn'));
+      expect(window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY)).toBe(rawLedgerBefore);
+      expect(screen.getByTestId('member-wallet-weekly-completion-rate')).toHaveAttribute(
+        'data-rate-pct',
+        '50',
+      );
+      fireEvent.click(screen.getByTestId('member-wallet-complete-next-btn'));
+      expect(window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY)).toBe(rawLedgerBefore);
+      expect(screen.getByTestId('member-wallet-weekly-completion-rate')).toHaveAttribute(
+        'data-rate-pct',
+        '100',
+      );
+      expect(screen.queryByTestId('member-wallet-complete-next-btn')).not.toBeInTheDocument();
+
+      // Copy weekly summary: fallback preview when clipboard throws, then writeText success
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: vi.fn().mockRejectedValueOnce(new Error('Blocked')),
+        },
+      });
+      fireEvent.click(screen.getByTestId('member-wallet-copy-summary-btn'));
+      await waitFor(() => {
+        const fallback = screen.getByTestId(
+          'member-wallet-copy-summary-preview',
+        ) as HTMLTextAreaElement;
+        expect(fallback.value).toContain('이번 주 5분 매트 복습 100% (2/2건 모두 완료)');
+      });
+
+      const writeSpy = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: writeSpy },
+      });
+      fireEvent.click(screen.getByTestId('member-wallet-copy-summary-btn'));
+      await waitFor(() => {
+        expect(writeSpy).toHaveBeenCalledTimes(1);
+        expect(
+          screen.queryByTestId('member-wallet-copy-summary-preview'),
+        ).not.toBeInTheDocument();
+      });
+
+      // 1-tap AI Coach launch preloads complementary anterior Mat exercise for 25:75 posterior week
+      const expectedComplementaryMat = pickCoreBalanceMatchedMatExercise(
+        INITIAL_EXERCISES,
+        'posterior',
+      )!;
+      fireEvent.click(screen.getByTestId('member-wallet-ai-coach-btn'));
+      const coachBanner = await screen.findByTestId('ai-coach-member-core-balance-banner');
+      expect(coachBanner.getAttribute('data-chain-focus')).toBe('posterior');
+      expect(screen.getByTestId('ai-coach-active-exercise-name')).toHaveTextContent(
+        expectedComplementaryMat.nameKo,
+      );
+
+      view.unmount();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+      vi.useRealTimers();
+      if (prevPortalRaw === null) {
+        window.localStorage.removeItem(MEMBER_BOOKING_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(MEMBER_BOOKING_STORAGE_KEY, prevPortalRaw);
+      }
+      if (prevCompanionRaw === null) {
+        window.localStorage.removeItem(MEMBER_COMPANION_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(MEMBER_COMPANION_STORAGE_KEY, prevCompanionRaw);
+      }
+      usePilatesStore.setState({
+        savedSequences: prevState.savedSequences,
+        instructorSchedule: prevState.instructorSchedule,
+      });
+    }
+  });
+
+  it('connects the 5-minute mat core-balance recap across MemberFeedbackCardModal (KakaoTalk, live preview, 4:5 & 9:16 Canvas PNG), LogSessionModal, group observation notes, QR share/import, 1-page & live cue sheets, and LiveStageView finish summary', async () => {
+    const clinicalForbidden =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+    const originalClipboard = navigator.clipboard;
+    const prevState = usePilatesStore.getState();
+
+    const refAnt =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const refPost =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== refAnt.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const skewedPosteriorSteps: SequenceStep[] = [
+      {
+        kind: 'exercise',
+        stepId: 'sync-post-1',
+        order: 1,
+        exerciseId: refPost.id,
+        blockCategory: 'extension',
+        durationMin: 8,
+        selectedLayer: 'standard',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'sync-ant-2',
+        order: 2,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        durationMin: 2,
+        selectedLayer: 'standard',
+      },
+    ];
+
+    const exMap = new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex]));
+
+    try {
+      // 1. MemberFeedbackCardGenerator: draft + KakaoTalk text + 4:5 & 9:16 Canvas PNG
+      const feedbackDraft = buildMemberFeedbackDraft({
+        sequenceTitle: '후면 등·둔근 집중 리포머 50분',
+        steps: skewedPosteriorSteps,
+        exercisesById: exMap,
+        apparatus: 'reformer',
+        dateLabel: '2026.12.14 (월)',
+        unifiedPool: INITIAL_EXERCISES,
+        ratio: '4:5',
+      });
+      expect(feedbackDraft.coreBalance5MinPoint.focusKind).toBe('posterior');
+      expect(feedbackDraft.coreBalance5MinPoint.anteriorPct).toBe(20);
+      expect(feedbackDraft.coreBalance5MinPoint.posteriorPct).toBe(80);
+
+      const kakaoText = formatMemberFeedbackKakaoText(feedbackDraft);
+      expect(kakaoText).toContain('■ 수업 맞춤 5분 매트 코어 밸런스 복습 (20:80)');
+      expect(kakaoText).toContain(feedbackDraft.coreBalance5MinPoint.routineTitleKo);
+      expect(kakaoText).toContain(feedbackDraft.coreBalance5MinPoint.matchedMatExerciseNameKo);
+      expect(clinicalForbidden.test(kakaoText)).toBe(false);
+
+      const fillTextCalls: string[] = [];
+      const fakeCanvas = document.createElement('canvas');
+      const fakeCtx = {
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        font: '',
+        textBaseline: 'top',
+        fillRect: vi.fn(),
+        beginPath: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        quadraticCurveTo: vi.fn(),
+        closePath: vi.fn(),
+        arc: vi.fn(),
+        fill: vi.fn(),
+        stroke: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        clip: vi.fn(),
+        drawImage: vi.fn(),
+        fillText: vi.fn((txt: string) => {
+          fillTextCalls.push(txt);
+        }),
+        measureText: vi.fn((txt: string) => ({ width: txt.length * 10 })),
+      } as unknown as CanvasRenderingContext2D;
+      vi.spyOn(fakeCanvas, 'getContext').mockReturnValue(fakeCtx);
+
+      await renderMemberFeedbackCardToCanvas(fakeCanvas, feedbackDraft, {
+        imageLoader: async () => null,
+      });
+      expect(
+        fillTextCalls.some((line) =>
+          line.includes(feedbackDraft.coreBalance5MinPoint.shortSummaryPillKo),
+        ),
+      ).toBe(true);
+
+      fillTextCalls.length = 0;
+      await renderMemberFeedbackCardToCanvas(
+        fakeCanvas,
+        { ...feedbackDraft, ratio: '9:16' },
+        { imageLoader: async () => null },
+      );
+      expect(
+        fillTextCalls.some((line) =>
+          line.includes(feedbackDraft.coreBalance5MinPoint.shortSummaryPillKo),
+        ),
+      ).toBe(true);
+
+      // MemberFeedbackCardModal live preview card
+      const modalView = render(
+        <MemberFeedbackCardModal
+          embedded
+          sequenceTitle="후면 등·둔근 집중 리포머 50분"
+          steps={skewedPosteriorSteps}
+          exercises={INITIAL_EXERCISES}
+          apparatus="reformer"
+          dateLabel="2026.12.14 (월)"
+        />,
+      );
+      const modalMatBlock = screen.getByTestId('feedback-preview-core-balance-5min-mat');
+      expect(modalMatBlock).toHaveAttribute('data-chain-focus', 'posterior');
+      expect(modalMatBlock).toHaveTextContent(
+        feedbackDraft.coreBalance5MinPoint.matchedMatExerciseNameKo,
+      );
+      modalView.unmount();
+
+      // 2. Group Observation Summary Report + Instructor closing brief formatter
+      const groupReport = buildPostClassGroupObservationReport({
+        sequenceTitle: '후면 등·둔근 집중 리포머',
+        executedSteps: skewedPosteriorSteps,
+        exercisesById: exMap,
+      });
+      expect(groupReport.clipboardTextKo).toContain('회원 5분 매트 복습 연결:');
+      expect(groupReport.markdownReportKo).toContain('회원 5분 매트 복습 연결:');
+      expect(clinicalForbidden.test(groupReport.clipboardTextKo)).toBe(false);
+
+      const directPoint = buildCoreBalance5MinMatPointFromRatios(
+        { anteriorPct: 20, posteriorPct: 80 },
+        { exercises: INITIAL_EXERCISES },
+      );
+      const closingBrief = formatInstructor5MinMatClosingBriefKo({
+        sequenceTitleKo: '후면 등·둔근 집중 리포머',
+        dateLabelKo: '2026-12-14',
+        point: directPoint,
+      });
+      expect(closingBrief).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내]');
+      expect(clinicalForbidden.test(closingBrief)).toBe(false);
+
+      // 3. LogSessionModal 1-tap closing 5-min mat brief copy
+      const writeSpy = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: writeSpy },
+      });
+      usePilatesStore.setState({
+        activeSequenceId: 'seq-log-5min-sync',
+        activeTitle: '후면 등·둔근 집중 리포머',
+        activeSteps: skewedPosteriorSteps,
+        activeApparatus: 'reformer',
+      });
+      const logView = render(
+        <LogSessionModal sequenceId="seq-log-5min-sync" onClose={() => {}} />,
+      );
+      const logStrip = screen.getByTestId('log-session-homecare-5min-mat-strip');
+      expect(logStrip).toHaveAttribute('data-chain-focus', 'posterior');
+      fireEvent.click(screen.getByTestId('log-copy-5min-homecare-btn'));
+      await waitFor(() => {
+        expect(writeSpy).toHaveBeenCalledTimes(1);
+        expect(String(writeSpy.mock.calls[0]?.[0] ?? '')).toContain(
+          '[수업 후 5분 매트 코어 밸런스 복습 안내]',
+        );
+      });
+      logView.unmount();
+
+      // 4. QR Share & Import + OnePageVisual3DCueSheet + ClassCueSheetPreview
+      const qrShareView = render(
+        <SequenceQrShareDialog
+          open
+          onClose={() => {}}
+          title="QR 공유 5분 매트 테스트"
+          apparatus="reformer"
+          level="1.5"
+          targetMinutes={50}
+          steps={skewedPosteriorSteps}
+          exercises={INITIAL_EXERCISES}
+        />,
+      );
+      expect(
+        screen.getByTestId('qr-share-chain-efficiency-summary-5min-mat'),
+      ).toHaveAttribute('data-chain-focus', 'posterior');
+      qrShareView.unmount();
+
+      const qrImportView = render(
+        <SequenceQrImportDialog
+          sharedSequence={{
+            title: 'QR 가져오기 5분 매트 테스트',
+            subtitle: '복습 연동',
+            apparatus: 'reformer',
+            level: '1.5',
+            targetMinutes: 50,
+            reformerBrand: 'intopilates',
+            notesIncluded: false,
+            steps: skewedPosteriorSteps,
+          }}
+          onDismiss={() => {}}
+        />,
+      );
+      expect(
+        screen.getByTestId('qr-import-chain-efficiency-summary-5min-mat'),
+      ).toHaveAttribute('data-chain-focus', 'posterior');
+      qrImportView.unmount();
+
+      const onePageView = render(
+        <OnePageVisual3DCueSheet
+          title="1페이지 큐시트 5분 매트"
+          apparatus="reformer"
+          level="1.5"
+          steps={skewedPosteriorSteps}
+          exercises={INITIAL_EXERCISES}
+        />,
+      );
+      expect(screen.getByTestId('visual-1p-homecare-5min-mat-badge')).toHaveAttribute(
+        'data-chain-focus',
+        'posterior',
+      );
+      onePageView.unmount();
+
+      const liveCueView = render(
+        <ClassCueSheetPreview
+          sourceInput={{
+            title: '진행 큐시트 5분 매트',
+            steps: skewedPosteriorSteps,
+            exercises: INITIAL_EXERCISES,
+            targetMinutes: 50,
+          }}
+        />,
+      );
+      expect(screen.getByTestId('cue-sheet-homecare-5min-mat-badge')).toHaveAttribute(
+        'data-chain-focus',
+        'posterior',
+      );
+      liveCueView.unmount();
+
+      // 5. LiveStageView finish summary dialog
+      const stageView = render(<LiveStageView onOpenLogModal={() => {}} />);
+      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      const stageFinishMat = await screen.findByTestId('live-stage-finish-homecare-5min-mat');
+      expect(stageFinishMat).toHaveAttribute('data-chain-focus', 'posterior');
+      expect(stageFinishMat).toHaveTextContent('귀가 전 5분 매트 복습 안내');
+      stageView.unmount();
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      });
+      usePilatesStore.setState({
+        activeSequenceId: prevState.activeSequenceId,
+        activeTitle: prevState.activeTitle,
+        activeSteps: prevState.activeSteps,
+        activeApparatus: prevState.activeApparatus,
       });
     }
   });

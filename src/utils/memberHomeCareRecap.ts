@@ -482,3 +482,197 @@ export function buildMemberPostClassRecap(
     ],
   };
 }
+
+export function buildCoreBalance5MinMatPointFromRatios(
+  params: {
+    readonly anteriorPct: number;
+    readonly posteriorPct: number;
+  },
+  options?: BuildMemberPostClassRecapOptions,
+): MemberCoreBalance5MinMatPoint {
+  const guide = buildMemberFriendlyChainBalanceGuide({
+    anteriorPct: params.anteriorPct,
+    posteriorPct: params.posteriorPct,
+  });
+  return buildCoreBalance5MinMatPoint(guide, options);
+}
+
+export interface MemberWeeklyHomeCareBookedInput {
+  readonly slotId: string;
+  readonly slotDate: string;
+  readonly slotTitleKo: string;
+  readonly slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
+    Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>;
+}
+
+export interface PendingWeeklyHomeCareSlotSummary {
+  readonly slotId: string;
+  readonly slotTitleKo: string;
+  readonly slotDate: string;
+  readonly point: MemberCoreBalance5MinMatPoint;
+}
+
+export interface MemberWeeklyHomeCareAndCoreBalanceSummary {
+  readonly weekStartIso: string;
+  readonly weekEndIso: string;
+  readonly weeklyBookedCount: number;
+  readonly weeklyCompletedCount: number;
+  readonly weeklyPendingCount: number;
+  readonly weeklyCompletionRatePct: number;
+  readonly weeklyRateBadgeKo: string;
+  readonly cumulativeBookedCount: number;
+  readonly cumulativeCompletedCount: number;
+  readonly cumulativeCompletionRatePct: number;
+  readonly cumulativeSourceLabelKo: '이번 주 예약 수업 누적' | '전체 예약 수업 누적' | '기본 균형 가이드';
+  readonly cumulativeAnteriorPct: number;
+  readonly cumulativePosteriorPct: number;
+  readonly cumulativeFocusKind: MemberChainBalanceGuide['focusKind'];
+  readonly cumulativeBalanceHeadlineKo: string;
+  readonly cumulativeFriendlyGuideKo: string;
+  readonly recommended5MinPoint: MemberCoreBalance5MinMatPoint;
+  readonly firstPendingWeeklySlot: PendingWeeklyHomeCareSlotSummary | null;
+}
+
+export function summarizeMemberWeeklyHomeCareAndCoreBalance(params: {
+  readonly bookedEntries: readonly MemberWeeklyHomeCareBookedInput[];
+  readonly weekStartIso: string;
+  readonly weekEndIso: string;
+  readonly completedHomeCareSlotIds?: Readonly<Record<string, string>>;
+  readonly exercises?: readonly PilatesExercise[];
+}): MemberWeeklyHomeCareAndCoreBalanceSummary {
+  const {
+    bookedEntries,
+    weekStartIso,
+    weekEndIso,
+    completedHomeCareSlotIds = {},
+    exercises,
+  } = params;
+
+  const weeklyBooked = bookedEntries.filter(
+    (entry) => entry.slotDate >= weekStartIso && entry.slotDate <= weekEndIso,
+  );
+  const weeklyBookedCount = weeklyBooked.length;
+  const weeklyCompletedCount = weeklyBooked.filter((entry) =>
+    Boolean(completedHomeCareSlotIds[entry.slotId]),
+  ).length;
+  const weeklyPendingCount = Math.max(0, weeklyBookedCount - weeklyCompletedCount);
+  const weeklyCompletionRatePct =
+    weeklyBookedCount > 0 ? Math.round((weeklyCompletedCount / weeklyBookedCount) * 100) : 0;
+
+  const weeklyRateBadgeKo =
+    weeklyBookedCount === 0
+      ? '이번 주 예약 확정 수업 없음'
+      : weeklyCompletedCount === weeklyBookedCount
+        ? `이번 주 5분 매트 복습 100% (${weeklyCompletedCount}/${weeklyBookedCount}건 모두 완료)`
+        : `이번 주 5분 매트 복습 ${weeklyCompletionRatePct}% (${weeklyCompletedCount}/${weeklyBookedCount}건 완료)`;
+
+  const cumulativeBookedCount = bookedEntries.length;
+  const cumulativeCompletedCount = bookedEntries.filter((entry) =>
+    Boolean(completedHomeCareSlotIds[entry.slotId]),
+  ).length;
+  const cumulativeCompletionRatePct =
+    cumulativeBookedCount > 0
+      ? Math.round((cumulativeCompletedCount / cumulativeBookedCount) * 100)
+      : 0;
+
+  const balanceSampleEntries = weeklyBooked.length > 0 ? weeklyBooked : bookedEntries;
+  const cumulativeSourceLabelKo: MemberWeeklyHomeCareAndCoreBalanceSummary['cumulativeSourceLabelKo'] =
+    weeklyBooked.length > 0
+      ? '이번 주 예약 수업 누적'
+      : bookedEntries.length > 0
+        ? '전체 예약 수업 누적'
+        : '기본 균형 가이드';
+
+  let avgAnt = 50;
+  let avgPost = 50;
+  if (balanceSampleEntries.length > 0) {
+    const sumAnt = balanceSampleEntries.reduce((acc, entry) => {
+      const resolved = resolveRecapChainBalance(entry.slot);
+      return acc + resolved.anteriorPct;
+    }, 0);
+    avgAnt = Math.max(0, Math.min(100, Math.round(sumAnt / balanceSampleEntries.length)));
+    avgPost = 100 - avgAnt;
+  }
+
+  const cumulativeGuide = buildMemberFriendlyChainBalanceGuide({
+    anteriorPct: avgAnt,
+    posteriorPct: avgPost,
+  });
+  const recommended5MinPoint = buildCoreBalance5MinMatPoint(cumulativeGuide, { exercises });
+
+  const cumulativeBalanceHeadlineKo =
+    balanceSampleEntries.length === 0
+      ? '예약 확정 시 앞·뒤 코어 누적 밸런스가 자동 집계됩니다 (기본 50:50)'
+      : cumulativeGuide.focusKind === 'anterior'
+        ? `누적 앞·뒤 ${avgAnt}:${avgPost} · 앞쪽 속코어 중심 (등·엉덩이 보완 추천)`
+        : cumulativeGuide.focusKind === 'posterior'
+          ? `누적 앞·뒤 ${avgAnt}:${avgPost} · 뒤쪽 등·엉덩이 중심 (앞코어 보완 추천)`
+          : `누적 앞·뒤 ${avgAnt}:${avgPost} · 앞·뒤 코어 고른 균형 유지`;
+
+  const firstPendingEntry =
+    weeklyBooked.find((entry) => !completedHomeCareSlotIds[entry.slotId]) ?? null;
+  const firstPendingWeeklySlot: PendingWeeklyHomeCareSlotSummary | null = firstPendingEntry
+    ? {
+        slotId: firstPendingEntry.slotId,
+        slotTitleKo: firstPendingEntry.slotTitleKo,
+        slotDate: firstPendingEntry.slotDate,
+        point: buildCoreBalance5MinMatPoint(resolveRecapChainBalance(firstPendingEntry.slot), {
+          exercises,
+        }),
+      }
+    : null;
+
+  return {
+    weekStartIso,
+    weekEndIso,
+    weeklyBookedCount,
+    weeklyCompletedCount,
+    weeklyPendingCount,
+    weeklyCompletionRatePct,
+    weeklyRateBadgeKo,
+    cumulativeBookedCount,
+    cumulativeCompletedCount,
+    cumulativeCompletionRatePct,
+    cumulativeSourceLabelKo,
+    cumulativeAnteriorPct: cumulativeGuide.anteriorPct,
+    cumulativePosteriorPct: cumulativeGuide.posteriorPct,
+    cumulativeFocusKind: cumulativeGuide.focusKind,
+    cumulativeBalanceHeadlineKo,
+    cumulativeFriendlyGuideKo: cumulativeGuide.friendlyGuideKo,
+    recommended5MinPoint,
+    firstPendingWeeklySlot,
+  };
+}
+
+export function formatMemberWeeklyHomeCareSummaryCopyTextKo(
+  summary: MemberWeeklyHomeCareAndCoreBalanceSummary,
+): string {
+  const pt = summary.recommended5MinPoint;
+  return [
+    `[주간 5분 매트 홈케어 달성률 & 코어 밸런스 요약 (${summary.weekStartIso} ~ ${summary.weekEndIso})]`,
+    `• 주간 복습 달성률: ${summary.weeklyRateBadgeKo}`,
+    `• 누적 복습 현황: 전체 예약 ${summary.cumulativeBookedCount}건 중 ${summary.cumulativeCompletedCount}건 완료 (${summary.cumulativeCompletionRatePct}%)`,
+    `• ${summary.cumulativeSourceLabelKo}: ${summary.cumulativeBalanceHeadlineKo}`,
+    `• 맞춤 5분 보완 루틴: ${pt.routineTitleKo}`,
+    `  1) ${pt.stepsKo[0]}`,
+    `  2) ${pt.stepsKo[1]}`,
+    `• 연결 매트 동작: ${pt.matchedMatExerciseNameKo} (${pt.matchedMatBreathCueKo})`,
+  ].join('\n');
+}
+
+export function formatInstructor5MinMatClosingBriefKo(params: {
+  readonly sequenceTitleKo: string;
+  readonly dateLabelKo?: string;
+  readonly point: MemberCoreBalance5MinMatPoint;
+}): string {
+  const { sequenceTitleKo, dateLabelKo, point } = params;
+  const datePart = dateLabelKo ? ` (${dateLabelKo})` : '';
+  return [
+    `[수업 후 5분 매트 코어 밸런스 복습 안내] ${sequenceTitleKo}${datePart}`,
+    `• ${point.badgeKo}`,
+    `• 오늘의 보완 루틴: ${point.routineTitleKo}`,
+    `  1) ${point.stepsKo[0]}`,
+    `  2) ${point.stepsKo[1]}`,
+    `• 추천 매트 동작: ${point.matchedMatExerciseNameKo} (${point.matchedMatBreathCueKo})`,
+  ].join('\n');
+}

@@ -293,6 +293,46 @@ export const MemberFeedbackCardModal: React.FC<MemberFeedbackCardModalProps> = (
               <p style={{ margin: 0, fontSize: '0.78125rem', color: '#3B342C', lineHeight: 1.4 }}>
                 {draft.chainAlignmentSummary.coreAlignmentPointKo}
               </p>
+              <div
+                data-testid="feedback-preview-core-balance-5min-mat"
+                data-chain-focus={draft.coreBalance5MinPoint.focusKind}
+                data-matched-mat-id={draft.coreBalance5MinPoint.matchedMatExerciseId}
+                style={{
+                  marginTop: '2px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  background:
+                    draft.coreBalance5MinPoint.focusKind === 'balanced' ? '#FAF8F3' : '#FAF4EF',
+                  border:
+                    draft.coreBalance5MinPoint.focusKind === 'balanced'
+                      ? '1px solid rgba(30, 70, 54, 0.16)'
+                      : '1px solid rgba(156, 74, 50, 0.22)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    color:
+                      draft.coreBalance5MinPoint.focusKind === 'balanced'
+                        ? '#1E4636'
+                        : '#9C4A32',
+                  }}
+                >
+                  {draft.coreBalance5MinPoint.shortSummaryPillKo} ·{' '}
+                  {draft.coreBalance5MinPoint.complementaryFocusKo}
+                </span>
+                <strong style={{ fontSize: '0.78125rem', color: '#1C1B18', fontWeight: 600 }}>
+                  {draft.coreBalance5MinPoint.routineTitleKo}
+                </strong>
+                <small style={{ fontSize: '0.75rem', color: '#3F3A32', lineHeight: 1.42 }}>
+                  자동 연결 매트 동작: {draft.coreBalance5MinPoint.matchedMatExerciseNameKo} (
+                  {draft.coreBalance5MinPoint.matchedMatBreathCueKo})
+                </small>
+              </div>
             </div>
 
             {draft.highlights.length > 0 ? (

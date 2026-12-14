@@ -1,13 +1,17 @@
 import { ClassMotionArtwork } from './ClassMotionArtwork';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronDown, Clock3, Info, Plus, ShieldCheck } from 'lucide-react';
+import { Check, ChevronDown, Clock3, Copy, Info, Plus, ShieldCheck } from 'lucide-react';
 import { PfBadge, PfButton, PfField, PfFormError, PfInput, PfSelect, PfTextarea } from '../design-system';
 import { LogClassHistorySchema } from '../schemas/pilatesSchema';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { SequenceStep } from '../types/pilates';
 import type { ClassHistoryLogWithSnapshot } from '../types/teachingHistorySnapshot';
 import { resolveClassCardVisualMeta } from '../utils/memberBookingBridge';
+import {
+  buildCoreBalance5MinMatPointFromRatios,
+  formatInstructor5MinMatClosingBriefKo,
+} from '../utils/memberHomeCareRecap';
 import { getSavedHumanMovementDrafts, getSavedReusableBlocks } from '../utils/movementIdeaDraft';
 import { normalizeWholeSeconds } from '../utils/durationFormat';
 import { isImeComposing } from '../utils/imeGuard';
@@ -364,6 +368,29 @@ const SessionLogForm: React.FC<
       }),
     [exercisesAtOpenById, selectedSteps, snapshot],
   );
+  const liveHomeCare5MinPoint = React.useMemo(
+    () =>
+      buildCoreBalance5MinMatPointFromRatios(
+        {
+          anteriorPct: liveSessionAnalytics.anteriorRatioPct,
+          posteriorPct: liveSessionAnalytics.posteriorRatioPct,
+        },
+        { exercises: exercisesAtOpen },
+      ),
+    [liveSessionAnalytics.anteriorRatioPct, liveSessionAnalytics.posteriorRatioPct, exercisesAtOpen],
+  );
+  const [homeCareBriefCopied, setHomeCareBriefCopied] = useState(false);
+  const handleCopyClosing5MinMatBrief = async () => {
+    const text = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: title || '오늘의 필라테스 수업',
+      dateLabelKo: taughtDate,
+      point: liveHomeCare5MinPoint,
+    });
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+    setHomeCareBriefCopied(true);
+  };
   const selectedGroupProfile = React.useMemo(
     () => classGroups.find((g) => g.id === groupId) ?? null,
     [classGroups, groupId],
@@ -814,6 +841,39 @@ const SessionLogForm: React.FC<
                       저장 시 그룹 관찰 요약 노트와 수업 기록에 자동 반영됩니다.
                     </span>
                   )}
+                  <div
+                    data-testid="log-session-homecare-5min-mat-strip"
+                    data-chain-focus={liveHomeCare5MinPoint.focusKind}
+                    style={{
+                      marginTop: '6px',
+                      paddingTop: '6px',
+                      borderTop: '1px solid rgba(30, 70, 54, 0.16)',
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      fontSize: '0.75rem',
+                      fontWeight: 500,
+                    }}
+                  >
+                    <span>
+                      회원 안내 · {liveHomeCare5MinPoint.shortSummaryPillKo} ({
+                        liveHomeCare5MinPoint.matchedMatExerciseNameKo
+                      })
+                    </span>
+                    <button
+                      type="button"
+                      className="log-quick-note-chip"
+                      data-testid="log-copy-5min-homecare-btn"
+                      onClick={() => {
+                        void handleCopyClosing5MinMatBrief();
+                      }}
+                    >
+                      <Copy size={13} strokeWidth={1.6} aria-hidden="true" />{' '}
+                      {homeCareBriefCopied ? '✓ 5분 매트 복습 안내 복사됨' : '회원 5분 복습 안내 복사'}
+                    </button>
+                  </div>
                 </div>
               )}
               {plannedTiming.restSec > 0 && (

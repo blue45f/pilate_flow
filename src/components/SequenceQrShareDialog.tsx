@@ -22,6 +22,7 @@ import type {
 import { BRAND_SPRING_OPTIONS } from '../utils/brandSpringConverter';
 import { type DecodedSharedSequence, prepareSequenceShare } from '../utils/localQrSequenceShare';
 import { formatDifficultyBadgeKo } from '../utils/memberBookingBridge';
+import { buildCoreBalance5MinMatPointFromRatios } from '../utils/memberHomeCareRecap';
 import { formatSecondsToMMSS, getSequenceDurations, isRestStep } from '../utils/sequenceEngine';
 import { reconstructExerciseFromSnapshot } from '../utils/hierarchyModel';
 import {
@@ -45,7 +46,12 @@ interface QrChainEfficiencyPreviewStripProps {
 const QrChainEfficiencyPreviewStrip: React.FC<QrChainEfficiencyPreviewStripProps> = ({
   dataTestId,
   analytics,
-}) => (
+}) => {
+  const matRecapPoint = buildCoreBalance5MinMatPointFromRatios({
+    anteriorPct: analytics.anteriorRatioPct,
+    posteriorPct: analytics.posteriorRatioPct,
+  });
+  return (
   <div
     data-testid={dataTestId}
     data-anterior-pct={String(analytics.anteriorRatioPct)}
@@ -139,8 +145,16 @@ const QrChainEfficiencyPreviewStrip: React.FC<QrChainEfficiencyPreviewStripProps
         기구 전환 {analytics.apparatusSwitchCount}회 · 스프링 변경 {analytics.springSwitchCount}회
       </span>
     </div>
+    <small
+      data-testid={`${dataTestId}-5min-mat`}
+      data-chain-focus={matRecapPoint.focusKind}
+      style={{ fontSize: '0.75rem', color: '#1E4636', fontWeight: 500, lineHeight: 1.42 }}
+    >
+      수업 후 회원 안내 · {matRecapPoint.shortSummaryPillKo} ({matRecapPoint.matchedMatExerciseNameKo})
+    </small>
   </div>
-);
+  );
+};
 
 export interface SequenceQrShareDialogProps {
   readonly open: boolean;

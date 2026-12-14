@@ -15,6 +15,9 @@ import type {
   GroupStationSourceKind,
 } from './groupPoseBatchEngine';
 import {
+  buildCoreBalance5MinMatPointFromRatios,
+} from './memberHomeCareRecap';
+import {
   computeSessionChainAndTransitionAnalytics,
   type SessionChainTransitionAnalytics,
 } from './sessionChainTransitionAnalytics';
@@ -394,9 +397,17 @@ export function buildGroupSessionObservationReport(
     `전체 평균 균형: ${formatNumberKo(overallAvgBalanceScore)}점 · 기구 간 편차 폭: ${formatNumberKo(groupBalanceSpreadPt)}점 · 관찰 프레임: ${effectiveAcc.sampledFrames}회 (${params.layoutCount}인 분할)`,
   ];
 
-  if (resolvedAnalytics) {
+  const resolvedHomeCare5MinPoint = resolvedAnalytics
+    ? buildCoreBalance5MinMatPointFromRatios({
+        anteriorPct: resolvedAnalytics.anteriorRatioPct,
+        posteriorPct: resolvedAnalytics.posteriorRatioPct,
+      })
+    : null;
+
+  if (resolvedAnalytics && resolvedHomeCare5MinPoint) {
     clipboardLines.push(
       `수행 체인·전환 집계: ${resolvedAnalytics.summaryLineKo} · ${resolvedAnalytics.nextClassChainRecommendationKo}`,
+      `회원 5분 매트 복습 연결: ${resolvedHomeCare5MinPoint.shortSummaryPillKo} — ${resolvedHomeCare5MinPoint.routineTitleKo} (${resolvedHomeCare5MinPoint.matchedMatExerciseNameKo})`,
     );
   }
 
@@ -431,10 +442,11 @@ export function buildGroupSessionObservationReport(
     `- 전체 평균 균형: ${formatNumberKo(overallAvgBalanceScore)}점 (편차 폭 ${formatNumberKo(groupBalanceSpreadPt)}점 · ${effectiveAcc.sampledFrames}프레임)`,
     `- 우선 티칭 집중 기구: ${topPriorityStationLabelKo ?? '전 기구 균형 안정'}`,
   ];
-  if (resolvedAnalytics) {
+  if (resolvedAnalytics && resolvedHomeCare5MinPoint) {
     mdMetaLines.push(
       `- 수행 체인·전환 집계: ${resolvedAnalytics.summaryLineKo}`,
       `- 다음 수업 권장: ${resolvedAnalytics.nextClassChainRecommendationKo}`,
+      `- 회원 5분 매트 복습 연결: ${resolvedHomeCare5MinPoint.shortSummaryPillKo} · ${resolvedHomeCare5MinPoint.routineTitleKo} (${resolvedHomeCare5MinPoint.matchedMatExerciseNameKo})`,
     );
   }
 

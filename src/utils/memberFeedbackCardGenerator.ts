@@ -10,6 +10,10 @@ import type {
   SequenceStep,
 } from '../types/pilates';
 import { getExerciseArtworkFrame } from './exerciseArtworkCache';
+import {
+  buildCoreBalance5MinMatPointFromRatios,
+  type MemberCoreBalance5MinMatPoint,
+} from './memberHomeCareRecap';
 import { inspectSensitiveHealthText } from './sensitiveHealthPrivacy';
 import { isRestStep } from './sequenceEngine';
 import { computeSessionChainAndTransitionAnalytics } from './sessionChainTransitionAnalytics';
@@ -124,6 +128,7 @@ export interface MemberFeedbackDraft {
   readonly totalExerciseCount: number;
   readonly ratio: FeedbackCardRatio;
   readonly chainAlignmentSummary: FeedbackChainAlignmentSummary;
+  readonly coreBalance5MinPoint: MemberCoreBalance5MinMatPoint;
   readonly highlights: readonly FeedbackHighlightMove[];
   readonly homePractice: FeedbackHomePractice;
   readonly instructorNote: string;
@@ -538,6 +543,14 @@ export function buildMemberFeedbackDraft(
     cardSummaryLineKo: `${balanceBadgeKo} · ${coreAlignmentPointKo}`,
   };
 
+  const coreBalance5MinPoint = buildCoreBalance5MinMatPointFromRatios(
+    {
+      anteriorPct: chainAnalytics.anteriorRatioPct,
+      posteriorPct: chainAnalytics.posteriorRatioPct,
+    },
+    { exercises: unifiedPool },
+  );
+
   return {
     sequenceTitle: sequenceTitle.trim() || '오늘의 필라테스 수업',
     dateLabel,
@@ -547,6 +560,7 @@ export function buildMemberFeedbackDraft(
     totalExerciseCount: nonRestEntries.length,
     ratio,
     chainAlignmentSummary,
+    coreBalance5MinPoint,
     highlights,
     homePractice,
     instructorNote,
@@ -578,7 +592,15 @@ export function formatMemberFeedbackKakaoText(draft: MemberFeedbackDraft): strin
     });
   }
 
+  const pt = draft.coreBalance5MinPoint;
   lines.push(
+    '',
+    `■ 수업 맞춤 5분 매트 코어 밸런스 복습 (${pt.anteriorPct}:${pt.posteriorPct})`,
+    `· 초점: ${pt.complementaryFocusKo}`,
+    `· 루틴: ${pt.routineTitleKo}`,
+    `  1) ${pt.stepsKo[0]}`,
+    `  2) ${pt.stepsKo[1]}`,
+    `· 연결 매트 동작: ${pt.matchedMatExerciseNameKo} (${pt.matchedMatBreathCueKo})`,
     '',
     `■ 오늘의 3분 홈트 — ${draft.homePractice.nameKo}`,
     `· ${draft.homePractice.cueLineKo}`,
@@ -910,17 +932,17 @@ export async function renderMemberFeedbackCardToCanvas(
   ctx.fillRect(padX, cursorY, contentW, 1.5);
   cursorY += isStory ? 24 : 16;
 
-  // 2.5) Chain Balance & Core-Alignment Coaching Summary Strip
-  const chainStripH = isStory ? 104 : 84;
+  // 2.5) Chain Balance, Core-Alignment & 5-Min Mat Core-Balance Recap Strip
+  const chainStripH = isStory ? 142 : 114;
   drawRoundedBox(ctx, padX, cursorY, contentW, chainStripH, 16, '#EEF3ED', 'rgba(31, 68, 53, 0.16)', 1.5);
   ctx.fillStyle = '#1F4435';
   ctx.font = `600 ${isStory ? 21 : 19}px ${fontFamily}`;
-  ctx.fillText(draft.chainAlignmentSummary.balanceBadgeKo, padX + 20, cursorY + (isStory ? 16 : 13));
+  ctx.fillText(draft.chainAlignmentSummary.balanceBadgeKo, padX + 20, cursorY + (isStory ? 16 : 12));
 
   const barW = isStory ? 180 : 160;
   const barH = 10;
   const barX = padX + contentW - barW - 20;
-  const barY = cursorY + (isStory ? 22 : 18);
+  const barY = cursorY + (isStory ? 22 : 17);
   drawRoundedBox(ctx, barX, barY, barW, barH, 5, '#1F4435');
   const antW = Math.round((barW * draft.chainAlignmentSummary.anteriorRatioPct) / 100);
   if (antW > 0) {
@@ -936,18 +958,25 @@ export async function renderMemberFeedbackCardToCanvas(
       contentW - 40,
       1,
     )[0] ?? draft.chainAlignmentSummary.coreAlignmentPointKo;
-  ctx.fillText(alignLine, padX + 20, cursorY + (isStory ? 54 : 44));
-  cursorY += chainStripH + (isStory ? 24 : 16);
+  ctx.fillText(alignLine, padX + 20, cursorY + (isStory ? 52 : 42));
+
+  ctx.fillStyle = draft.coreBalance5MinPoint.focusKind === 'balanced' ? '#1F4435' : '#9C4A32';
+  ctx.font = `600 ${isStory ? 19 : 17}px ${fontFamily}`;
+  const matRecapCanvasText = `${draft.coreBalance5MinPoint.shortSummaryPillKo} · ${draft.coreBalance5MinPoint.routineTitleKo} (${draft.coreBalance5MinPoint.matchedMatExerciseNameKo})`;
+  const matRecapLine =
+    wrapKoreanTextLines(measure, matRecapCanvasText, contentW - 40, 1)[0] ?? matRecapCanvasText;
+  ctx.fillText(matRecapLine, padX + 20, cursorY + (isStory ? 92 : 76));
+  cursorY += chainStripH + (isStory ? 22 : 14);
 
   // 3) Core 3 Highlights Section
   ctx.fillStyle = '#1F4435';
   ctx.font = `600 25px ${fontFamily}`;
   ctx.fillText(`오늘의 핵심 동작 (${draft.highlights.length}가지)`, padX, cursorY);
-  cursorY += isStory ? 38 : 30;
+  cursorY += isStory ? 36 : 28;
 
-  const cardHeight = isStory ? 202 : 154;
-  const cardGap = isStory ? 20 : 12;
-  const thumbW = isStory ? 244 : 212;
+  const cardHeight = isStory ? 196 : 146;
+  const cardGap = isStory ? 18 : 11;
+  const thumbW = isStory ? 240 : 206;
   const thumbH = cardHeight - 32;
 
   draft.highlights.forEach((move, idx) => {

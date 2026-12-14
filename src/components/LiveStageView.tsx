@@ -109,6 +109,7 @@ import {
   buildLiveStageTvGroupStationHudModel,
   speakLiveStageNextSpringBriefing,
 } from '../utils/groupStationSetupRecommender';
+import { buildCoreBalance5MinMatPointFromRatios } from '../utils/memberHomeCareRecap';
 import {
   computeSessionChainAndTransitionAnalytics,
   describeStepMuscleChainTag,
@@ -1855,6 +1856,40 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           >
             자동 집계 · {finishSessionAnalytics.summaryLineKo}
           </div>
+          {(() => {
+            const finishMatPoint = buildCoreBalance5MinMatPointFromRatios(
+              {
+                anteriorPct: finishSessionAnalytics.anteriorRatioPct,
+                posteriorPct: finishSessionAnalytics.posteriorRatioPct,
+              },
+              { exercises },
+            );
+            return (
+              <div
+                data-testid="live-stage-finish-homecare-5min-mat"
+                data-chain-focus={finishMatPoint.focusKind}
+                style={{
+                  marginTop: '6px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  background: finishMatPoint.focusKind === 'balanced' ? '#FAF8F3' : '#FAF4EF',
+                  border: '1px solid rgba(30, 70, 54, 0.18)',
+                  color: '#1C1B18',
+                  fontSize: '0.78125rem',
+                  fontWeight: 500,
+                  fontVariantNumeric: 'tabular-nums',
+                  wordBreak: 'keep-all',
+                }}
+              >
+                <strong style={{ color: finishMatPoint.focusKind === 'balanced' ? '#1E4636' : '#9C4A32' }}>
+                  귀가 전 5분 매트 복습 안내 · {finishMatPoint.shortSummaryPillKo}
+                </strong>
+                <span style={{ display: 'block', marginTop: '2px', fontSize: '0.75rem', color: '#3F3A32' }}>
+                  {finishMatPoint.routineTitleKo} (연결 매트 동작: {finishMatPoint.matchedMatExerciseNameKo})
+                </span>
+              </div>
+            );
+          })()}
           {reviewTarget && <p>기록을 마친 뒤 이동할 화면: {targetLabel(reviewTarget)}</p>}
         </div>
         <div className="teaching-form-actions">

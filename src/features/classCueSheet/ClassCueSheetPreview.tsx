@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { INITIAL_EXERCISES } from '../../data/pilatesCatalog';
+import { buildCoreBalance5MinMatPointFromRatios } from '../../utils/memberHomeCareRecap';
 import { computeCueSheetItemsChainAnalytics } from '../../utils/sessionChainTransitionAnalytics';
 import {
   CLASS_CUE_SHEET_FIXTURES,
@@ -716,21 +717,44 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
               필수 검토 게이트 없음 · 즉시 진행 가능
             </span>
             {cueSheetChainModel.analytics.executedExerciseCount > 0 && (
-              <span
-                className="cue-sheet-badge"
-                data-testid="cue-sheet-chain-efficiency-summary"
-                data-anterior-pct={String(cueSheetChainModel.analytics.anteriorRatioPct)}
-                data-posterior-pct={String(cueSheetChainModel.analytics.posteriorRatioPct)}
-                data-efficiency-score={String(
-                  cueSheetChainModel.analytics.transitionEfficiencyScore,
-                )}
-                style={{ fontVariantNumeric: 'tabular-nums' }}
-              >
-                예상 전·후면 {cueSheetChainModel.analytics.anteriorRatioPct}:
-                {cueSheetChainModel.analytics.posteriorRatioPct} · 전환 효율{' '}
-                {cueSheetChainModel.analytics.transitionEfficiencyScore}점 (
-                {cueSheetChainModel.analytics.efficiencyGradeKo})
-              </span>
+              <>
+                <span
+                  className="cue-sheet-badge"
+                  data-testid="cue-sheet-chain-efficiency-summary"
+                  data-anterior-pct={String(cueSheetChainModel.analytics.anteriorRatioPct)}
+                  data-posterior-pct={String(cueSheetChainModel.analytics.posteriorRatioPct)}
+                  data-efficiency-score={String(
+                    cueSheetChainModel.analytics.transitionEfficiencyScore,
+                  )}
+                  style={{ fontVariantNumeric: 'tabular-nums' }}
+                >
+                  예상 전·후면 {cueSheetChainModel.analytics.anteriorRatioPct}:
+                  {cueSheetChainModel.analytics.posteriorRatioPct} · 전환 효율{' '}
+                  {cueSheetChainModel.analytics.transitionEfficiencyScore}점 (
+                  {cueSheetChainModel.analytics.efficiencyGradeKo})
+                </span>
+                {(() => {
+                  const cueMatPoint = buildCoreBalance5MinMatPointFromRatios(
+                    {
+                      anteriorPct: cueSheetChainModel.analytics.anteriorRatioPct,
+                      posteriorPct: cueSheetChainModel.analytics.posteriorRatioPct,
+                    },
+                    { exercises: INITIAL_EXERCISES },
+                  );
+                  return (
+                    <span
+                      className="cue-sheet-badge"
+                      data-testid="cue-sheet-homecare-5min-mat-badge"
+                      data-chain-focus={cueMatPoint.focusKind}
+                      style={{ fontVariantNumeric: 'tabular-nums' }}
+                    >
+                      마무리 안내 · {cueMatPoint.shortSummaryPillKo} ({
+                        cueMatPoint.matchedMatExerciseNameKo
+                      })
+                    </span>
+                  );
+                })()}
+              </>
             )}
             {activeProjection.truncation.isTruncated && (
               <span

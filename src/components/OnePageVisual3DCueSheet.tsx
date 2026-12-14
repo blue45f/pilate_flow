@@ -24,6 +24,7 @@ import {
   getStepTiming,
   isRestStep,
 } from '../utils/sequenceEngine';
+import { buildCoreBalance5MinMatPointFromRatios } from '../utils/memberHomeCareRecap';
 import {
   computeSessionChainAndTransitionAnalytics,
   describeStepMuscleChainTag,
@@ -94,6 +95,17 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
         exercisesById: exerciseMap,
       }),
     [exerciseMap, steps],
+  );
+  const closingHomeCare5MinPoint = useMemo(
+    () =>
+      buildCoreBalance5MinMatPointFromRatios(
+        {
+          anteriorPct: projectedChainAnalytics.anteriorRatioPct,
+          posteriorPct: projectedChainAnalytics.posteriorRatioPct,
+        },
+        { exercises },
+      ),
+    [projectedChainAnalytics.anteriorRatioPct, projectedChainAnalytics.posteriorRatioPct, exercises],
   );
 
   const cornerQrResult = useMemo(() => {
@@ -246,6 +258,30 @@ export const OnePageVisual3DCueSheet: React.FC<OnePageVisual3DCueSheetProps> = (
                 {projectedChainAnalytics.posteriorRatioPct} · 전환 효율{' '}
                 {projectedChainAnalytics.transitionEfficiencyScore}점 (
                 {projectedChainAnalytics.efficiencyGradeKo})
+              </span>
+            )}
+            {movementCount > 0 && (
+              <span
+                data-testid="visual-1p-homecare-5min-mat-badge"
+                data-chain-focus={closingHomeCare5MinPoint.focusKind}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '3px 9px',
+                  borderRadius: '6px',
+                  background:
+                    closingHomeCare5MinPoint.focusKind === 'balanced' ? '#FAF8F3' : '#FAF4EF',
+                  color:
+                    closingHomeCare5MinPoint.focusKind === 'balanced' ? '#1E4636' : '#9C4A32',
+                  border: '1px solid rgba(30, 70, 54, 0.18)',
+                  fontSize: '0.75rem',
+                  fontWeight: 600,
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                마무리 안내 · {closingHomeCare5MinPoint.shortSummaryPillKo} ({
+                  closingHomeCare5MinPoint.matchedMatExerciseNameKo
+                })
               </span>
             )}
             <PfBadge tone="neutral">장력 기준: {activeBrandMeta.shortLabelKo}</PfBadge>
