@@ -519,6 +519,336 @@ def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
     }
 
 
+MATERIAL_ROLE_ORDER: Tuple[str, ...] = (
+    "wood",
+    "leather",
+    "chrome",
+    "brass",
+    "fabric",
+    "gloss",
+)
+
+MATERIAL_KEY_TO_ROLE: Dict[str, str] = {
+    "Mat_RockMaple_wood": "wood",
+    "Mat_ForestLeather_leather": "leather",
+    "Mat_AnodizedCharcoal_chrome": "chrome",
+    "Mat_TerracottaSpring_brass": "brass",
+    "Mat_PorcelainMannequin_matte": "fabric",
+    "Mat_SageAlignment_gloss": "gloss",
+}
+
+MATERIAL_KEY_BY_SPEC: Dict[str, MaterialSpec] = {spec.key: spec for spec in MATERIAL_SPECS}
+
+SPLIT_APPARATUS_GROUPS: Dict[str, Tuple[str, ...]] = {
+    "reformer": (
+        "reformer_frame",
+        "reformer_springs",
+        "reformer_carriage",
+        "reformer_footbar",
+        "mannequin_porcelain",
+    ),
+    "cadillac": (
+        "cadillac_frame",
+        "cadillac_ptb",
+        "mannequin_porcelain",
+    ),
+    "chair": (
+        "chair_frame",
+        "chair_pedal",
+        "mannequin_porcelain",
+    ),
+    "barrel": (
+        "barrel_ladder",
+        "mannequin_porcelain",
+    ),
+    "spine-corrector": (
+        "barrel_spine_corrector",
+        "mannequin_porcelain",
+    ),
+    "mat": (
+        "mat_studio",
+        "mannequin_porcelain",
+    ),
+}
+
+
+def export_packed_single_draw_call_glb(
+    objects_by_name: Dict[str, object],
+    extras_by_name: Dict[str, Optional[Dict[str, object]]],
+    target_part_names: Sequence[str],
+    output_path: Path,
+) -> Dict[str, object]:
+    """
+    Packs all selected Blender 5.3 manifold objects into a single-mesh, single-primitive
+    (1 draw call) binary glTF 2.0 `.glb` compatible with `parseApparatusDynamicGlb()`'s
+    `extras.pilatesApparatusPacked` fast-path (`POSITION`, `NORMAL`, `TEXCOORD_0`, `COLOR_0`, `TEXCOORD_1`).
+    """
+    import bmesh
+
+    part_order = [name for name in target_part_names if name in objects_by_name]
+    role_order = list(MATERIAL_ROLE_ORDER)
+    part_bins = max(16, len(part_order))
+    role_bins = 8
+
+    positions: List[Tuple[float, float, float]] = []
+    normals: List[Tuple[float, float, float]] = []
+    uvs0: List[Tuple[float, float]] = []
+    colors0: List[Tuple[float, float, float]] = []
+    uvs1: List[Tuple[float, float]] = []
+    indices: List[int] = []
+    vert_dedup: Dict[Tuple[object, ...], int] = {}
+
+    def zup_to_yup(x: float, y: float, z: float) -> Tuple[float, float, float]:
+        return (x, z, -y)
+
+    for part_idx, part_name in enumerate(part_order):
+        obj = objects_by_name[part_name]
+        mesh = obj.data
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.triangulate(bm, faces=list(bm.faces), quad_method="BEAUTY", ngon_method="BEAUTY")
+        bm.normal_update()
+        uv_layer = bm.loops.layers.uv.active
+
+        u_part = (part_idx + 0.5) / float(part_bins)
+        mat_slots = list(mesh.materials)
+
+        for face in bm.faces:
+            if len(face.loops) != 3:
+                continue
+            mat_idx = face.material_index
+            mat_key = (
+                mat_slots[mat_idx].name
+                if 0 <= mat_idx < len(mat_slots) and mat_slots[mat_idx] is not None
+                else "Mat_RockMaple_wood"
+            )
+            spec = MATERIAL_KEY_BY_SPEC.get(mat_key, MATERIAL_SPECS[0])
+            role = MATERIAL_KEY_TO_ROLE.get(mat_key, "wood")
+            role_idx = role_order.index(role) if role in role_order else 0
+            v_role = (role_idx + 0.5) / float(role_bins)
+            lin_r, lin_g, lin_b, _ = hex_to_linear_rgba(spec.hex_color)
+
+            l0, l1, l2 = face.loops[0], face.loops[1], face.loops[2]
+            p0 = zup_to_yup(l0.vert.co.x, l0.vert.co.y, l0.vert.co.z)
+            p1 = zup_to_yup(l1.vert.co.x, l1.vert.co.y, l1.vert.co.z)
+            p2 = zup_to_yup(l2.vert.co.x, l2.vert.co.y, l2.vert.co.z)
+
+            e1 = (p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2])
+            e2 = (p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2])
+            cx = e1[1] * e2[2] - e1[2] * e2[1]
+            cy = e1[2] * e2[0] - e1[0] * e2[2]
+            cz = e1[0] * e2[1] - e1[1] * e2[0]
+            if (cx * cx + cy * cy + cz * cz) <= 1e-12:
+                continue
+
+            tri_indices: List[int] = []
+            for loop, pos in ((l0, p0), (l1, p1), (l2, p2)):
+                src_n = loop.vert.normal if face.smooth else face.normal
+                gnx, gny, gnz = zup_to_yup(src_n.x, src_n.y, src_n.z)
+                nlen = math.sqrt(gnx * gnx + gny * gny + gnz * gnz)
+                if nlen > 1e-6:
+                    nrm = (gnx / nlen, gny / nlen, gnz / nlen)
+                else:
+                    nrm = (0.0, 1.0, 0.0)
+
+                if uv_layer is not None:
+                    uv_co = loop[uv_layer].uv
+                    uv0 = (float(uv_co.x), float(uv_co.y))
+                else:
+                    uv0 = (pos[0] * 0.5 + 0.5, pos[2] * 0.5 + 0.5)
+
+                key = (
+                    round(pos[0], 6),
+                    round(pos[1], 6),
+                    round(pos[2], 6),
+                    round(nrm[0], 5),
+                    round(nrm[1], 5),
+                    round(nrm[2], 5),
+                    round(uv0[0], 5),
+                    round(uv0[1], 5),
+                    round(lin_r, 5),
+                    round(lin_g, 5),
+                    round(lin_b, 5),
+                    part_idx,
+                    role_idx,
+                )
+                v_idx = vert_dedup.get(key)
+                if v_idx is None:
+                    v_idx = len(positions)
+                    vert_dedup[key] = v_idx
+                    positions.append(pos)
+                    normals.append(nrm)
+                    uvs0.append(uv0)
+                    colors0.append((lin_r, lin_g, lin_b))
+                    uvs1.append((u_part, v_role))
+                tri_indices.append(v_idx)
+
+            indices.extend(tri_indices)
+        bm.free()
+
+    v_count = len(positions)
+    i_count = len(indices)
+    bin_blob = bytearray()
+    buffer_views: List[Dict[str, int]] = []
+    accessors: List[Dict[str, object]] = []
+
+    def pad4(buf: bytearray) -> None:
+        while len(buf) % 4 != 0:
+            buf.append(0)
+
+    # 0: POSITION (VEC3 FLOAT)
+    pad4(bin_blob)
+    pos_off = len(bin_blob)
+    xs = [p[0] for p in positions]
+    ys = [p[1] for p in positions]
+    zs = [p[2] for p in positions]
+    for px, py, pz in positions:
+        bin_blob.extend(struct.pack("<fff", px, py, pz))
+    buffer_views.append({"buffer": 0, "byteOffset": pos_off, "byteLength": v_count * 12, "target": 34962})
+    accessors.append({
+        "bufferView": 0,
+        "componentType": 5126,
+        "count": v_count,
+        "type": "VEC3",
+        "min": [min(xs), min(ys), min(zs)],
+        "max": [max(xs), max(ys), max(zs)],
+    })
+
+    # 1: NORMAL (VEC3 FLOAT)
+    pad4(bin_blob)
+    nrm_off = len(bin_blob)
+    for nx, ny, nz in normals:
+        bin_blob.extend(struct.pack("<fff", nx, ny, nz))
+    buffer_views.append({"buffer": 0, "byteOffset": nrm_off, "byteLength": v_count * 12, "target": 34962})
+    accessors.append({"bufferView": 1, "componentType": 5126, "count": v_count, "type": "VEC3"})
+
+    # 2: TEXCOORD_0 (VEC2 FLOAT — box UVs)
+    pad4(bin_blob)
+    uv0_off = len(bin_blob)
+    for u, v in uvs0:
+        bin_blob.extend(struct.pack("<ff", u, v))
+    buffer_views.append({"buffer": 0, "byteOffset": uv0_off, "byteLength": v_count * 8, "target": 34962})
+    accessors.append({"bufferView": 2, "componentType": 5126, "count": v_count, "type": "VEC2"})
+
+    # 3: COLOR_0 (VEC3 FLOAT — linear RGB)
+    pad4(bin_blob)
+    col_off = len(bin_blob)
+    for r, g, b in colors0:
+        bin_blob.extend(struct.pack("<fff", r, g, b))
+    buffer_views.append({"buffer": 0, "byteOffset": col_off, "byteLength": v_count * 12, "target": 34962})
+    accessors.append({"bufferView": 3, "componentType": 5126, "count": v_count, "type": "VEC3"})
+
+    # 4: TEXCOORD_1 (VEC2 FLOAT — partIdx / roleIdx encoding)
+    pad4(bin_blob)
+    uv1_off = len(bin_blob)
+    for u, v in uvs1:
+        bin_blob.extend(struct.pack("<ff", u, v))
+    buffer_views.append({"buffer": 0, "byteOffset": uv1_off, "byteLength": v_count * 8, "target": 34962})
+    accessors.append({"bufferView": 4, "componentType": 5126, "count": v_count, "type": "VEC2"})
+
+    # 5: indices (UNSIGNED_SHORT if < 65535 else UNSIGNED_INT)
+    pad4(bin_blob)
+    idx_off = len(bin_blob)
+    use_u16 = v_count < 65535
+    if use_u16:
+        for idx in indices:
+            bin_blob.extend(struct.pack("<H", idx))
+        idx_byte_len = i_count * 2
+        idx_comp_type = 5123
+    else:
+        for idx in indices:
+            bin_blob.extend(struct.pack("<I", idx))
+        idx_byte_len = i_count * 4
+        idx_comp_type = 5125
+    buffer_views.append({"buffer": 0, "byteOffset": idx_off, "byteLength": idx_byte_len, "target": 34963})
+    accessors.append({"bufferView": 5, "componentType": idx_comp_type, "count": i_count, "type": "SCALAR"})
+    pad4(bin_blob)
+
+    pivots_map: Dict[str, Dict[str, object]] = {}
+    node_extras_map: Dict[str, Dict[str, object]] = {}
+    for part_name in part_order:
+        ext = extras_by_name.get(part_name)
+        if ext:
+            node_extras_map[part_name] = ext
+            if "pivot" in ext:
+                pivots_map[part_name] = ext
+
+    gltf_doc = {
+        "asset": {
+            "version": "2.0",
+            "generator": "PilatesFlowAtelier Blender 5.3 Single-Draw-Call Packer",
+        },
+        "extras": {
+            "pilatesApparatusPivots": pivots_map,
+            "pilatesApparatusPacked": {
+                "version": 1,
+                "partBins": part_bins,
+                "roleBins": role_bins,
+                "partOrder": part_order,
+                "roleOrder": role_order,
+                "nodeExtras": node_extras_map,
+            },
+        },
+        "scene": 0,
+        "scenes": [{"name": "PilatesFlowAtelier_3D", "nodes": [0]}],
+        "nodes": [{"name": "atelier_apparatus_packed", "mesh": 0}],
+        "meshes": [
+            {
+                "name": "atelier_apparatus_packed_mesh",
+                "primitives": [
+                    {
+                        "attributes": {
+                            "POSITION": 0,
+                            "NORMAL": 1,
+                            "TEXCOORD_0": 2,
+                            "COLOR_0": 3,
+                            "TEXCOORD_1": 4,
+                        },
+                        "indices": 5,
+                        "material": 0,
+                    }
+                ],
+            }
+        ],
+        "materials": [
+            {
+                "name": "Mat_AtelierPackedSurface",
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": 0.42,
+                },
+                "doubleSided": False,
+            }
+        ],
+        "accessors": accessors,
+        "bufferViews": buffer_views,
+        "buffers": [{"byteLength": len(bin_blob)}],
+    }
+
+    json_bytes = bytearray(json.dumps(gltf_doc, separators=(",", ":")).encode("utf-8"))
+    while len(json_bytes) % 4 != 0:
+        json_bytes.append(0x20)
+
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_blob)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "wb") as f:
+        f.write(struct.pack("<III", 0x46546C67, 2, total_len))
+        f.write(struct.pack("<II", len(json_bytes), 0x4E4F534A))
+        f.write(json_bytes)
+        f.write(struct.pack("<II", len(bin_blob), 0x004E4942))
+        f.write(bin_blob)
+
+    return {
+        "path": str(output_path),
+        "bytes": total_len,
+        "draw_calls": 1,
+        "parts": part_order,
+        "vertices": v_count,
+        "triangles": i_count // 3,
+    }
+
+
 # ==============================================================================
 # PRODUCTION BLENDER 5.3 `bpy` / `bmesh` ARCHITECTURAL APPARATUS BUILDER
 # ==============================================================================
@@ -527,6 +857,7 @@ def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
 def build_with_blender_bpy(
     output_dir: Optional[Path] = None,
     render_preview_path: Optional[Path] = None,
+    render_breath_frames_dir: Optional[Path] = None,
 ) -> Dict[str, object]:
     import bmesh
     import bpy
@@ -805,6 +1136,12 @@ def build_with_blender_bpy(
             return obj
 
     built_objects: List[bpy.types.Object] = []
+    extras_by_name: Dict[str, Optional[Dict[str, object]]] = {}
+
+    def register_node(builder: BlenderNodeBuilder) -> None:
+        obj = builder.finalize()
+        built_objects.append(obj)
+        extras_by_name[builder.name] = builder.extras
 
     # ------------------------------------------------------------------
     # NODE 1: reformer_frame (White-oak rails, tapered legs + brass ferrules, C-tracks, standing deck, riser posts)
@@ -828,7 +1165,7 @@ def build_with_blender_bpy(
     for y in (-0.24, 0.24):
         rf.add_cylinder((1.10, y, 0.34), (1.10, y, 0.62), 0.013, 0.011, "Mat_AnodizedCharcoal_chrome", 12)
         rf.add_capsule_ellipsoid((1.10, y, 0.625), (0.018, 0.018, 0.018), "Mat_TerracottaSpring_brass", 12, 8)
-    built_objects.append(rf.finalize())
+    register_node(rf)
 
     # ------------------------------------------------------------------
     # NODE 2: reformer_springs (5 watertight 3D helical spring coils, >2000 tris)
@@ -840,7 +1177,7 @@ def build_with_blender_bpy(
     for idx_s, sy in enumerate((-0.14, -0.07, 0.0, 0.07, 0.14)):
         mkey = "Mat_TerracottaSpring_brass" if idx_s in (1, 2, 3) else "Mat_AnodizedCharcoal_chrome"
         rs.add_helical_coil(-0.92, -0.48, sy, 0.27, mkey, coil_radius=0.0145, wire_radius=0.0033, turns=10, steps_per_turn=10, radial_seg=6)
-    built_objects.append(rs.finalize())
+    register_node(rs)
 
     # ------------------------------------------------------------------
     # NODE 3: reformer_carriage (Cushion leather carriage, rounded shoulder rests, contoured headrest)
@@ -853,7 +1190,7 @@ def build_with_blender_bpy(
         # Ergonomic curved shoulder rest posts + padded blocks
         rc.add_beveled_box((0.16, y, 0.435), (0.085, 0.095, 0.125), "Mat_ForestLeather_leather", bevel=0.022, segments=2)
         rc.add_cylinder((0.195, y, 0.34), (0.195, y, 0.46), 0.010, 0.010, "Mat_AnodizedCharcoal_chrome", 10)
-    built_objects.append(rc.finalize())
+    register_node(rc)
 
     # ------------------------------------------------------------------
     # NODE 4: reformer_footbar (Local pivot [-0.955, 0.0, 0.31], padded leather grip + steel arms)
@@ -866,7 +1203,7 @@ def build_with_blender_bpy(
         fb.add_cylinder((0.0, y, 0.0), (0.12, y, 0.25), 0.015, 0.015, "Mat_AnodizedCharcoal_chrome", 14)
         fb.add_capsule_ellipsoid((0.0, y, 0.0), (0.022, 0.018, 0.022), "Mat_TerracottaSpring_brass", 12, 8)
     fb.add_cylinder((0.12, -0.30, 0.25), (0.12, 0.30, 0.25), 0.022, 0.022, "Mat_ForestLeather_leather", 16)
-    built_objects.append(fb.finalize())
+    register_node(fb)
 
     # ------------------------------------------------------------------
     # NODE 5: cadillac_frame (Architectural white-oak table, padded sage mat, 4-post steel canopy + slider)
@@ -884,7 +1221,7 @@ def build_with_blender_bpy(
         cd.add_cylinder((-0.98, y, 1.98), (0.98, y, 1.98), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
     # Overhead trapeze slider cross-rail + brass collars
     cd.add_cylinder((0.25, -0.33, 1.98), (0.25, 0.33, 1.98), 0.016, 0.016, "Mat_TerracottaSpring_brass", 12)
-    built_objects.append(cd.finalize())
+    register_node(cd)
 
     # ------------------------------------------------------------------
     # NODE 6: cadillac_ptb (Local pivot [-0.62, 0.0, 1.94])
@@ -896,7 +1233,7 @@ def build_with_blender_bpy(
     for y in (-0.32, 0.32):
         ptb.add_cylinder((0.0, y, 0.0), (0.0, y, -0.52), 0.015, 0.015, "Mat_AnodizedCharcoal_chrome", 14)
     ptb.add_cylinder((0.0, -0.32, -0.52), (0.0, 0.32, -0.52), 0.021, 0.021, "Mat_ForestLeather_leather", 16)
-    built_objects.append(ptb.finalize())
+    register_node(ptb)
 
     # ------------------------------------------------------------------
     # NODE 7: chair_frame (White-oak Wunda Chair cabinet + sage seat cushion + brass adjustment knobs)
@@ -908,7 +1245,7 @@ def build_with_blender_bpy(
         ch.add_cylinder((0.10, y * 1.07, 0.44), (0.10, y * 1.15, 0.44), 0.018, 0.018, "Mat_TerracottaSpring_brass", 12)
     ch.add_beveled_box((0.42, 0.0, 0.29), (0.04, 0.54, 0.49), "Mat_RockMaple_wood", bevel=0.005, segments=1)
     ch.add_beveled_box((0.10, 0.0, 0.568), (0.69, 0.59, 0.062), "Mat_ForestLeather_leather", bevel=0.018, segments=2)
-    built_objects.append(ch.finalize())
+    register_node(ch)
 
     # ------------------------------------------------------------------
     # NODE 8: chair_pedal (Local pivot [0.22, 0.0, 0.09], dual arms + split-ready padded pedal)
@@ -922,7 +1259,7 @@ def build_with_blender_bpy(
     cp.add_beveled_box((-0.48, -0.125, 0.20), (0.13, 0.22, 0.032), "Mat_ForestLeather_leather", bevel=0.008, segments=2)
     cp.add_beveled_box((-0.48, 0.125, 0.20), (0.13, 0.22, 0.032), "Mat_ForestLeather_leather", bevel=0.008, segments=2)
     cp.add_cylinder((-0.48, -0.24, 0.20), (-0.48, 0.24, 0.20), 0.014, 0.014, "Mat_AnodizedCharcoal_chrome", 14)
-    built_objects.append(cp.finalize())
+    register_node(cp)
 
     # ------------------------------------------------------------------
     # NODE 9: barrel_ladder (White-oak base, 4 maple rungs, sculpted curved barrel arch, >300 tris)
@@ -935,7 +1272,7 @@ def build_with_blender_bpy(
         bl.add_cylinder((-0.50, -0.28, rz), (-0.50, 0.28, rz), 0.016, 0.016, "Mat_RockMaple_wood", 16)
     bl.add_beveled_box((0.24, 0.0, 0.24), (0.54, 0.56, 0.42), "Mat_RockMaple_wood", bevel=0.009, segments=2)
     bl.add_capsule_ellipsoid((0.24, 0.0, 0.50), (0.305, 0.295, 0.245), "Mat_ForestLeather_leather", 22, 14)
-    built_objects.append(bl.finalize())
+    register_node(bl)
 
     # ------------------------------------------------------------------
     # NODE 10: barrel_spine_corrector (Sculpted arch, step lip, brass grab dowels, >300 tris)
@@ -950,14 +1287,14 @@ def build_with_blender_bpy(
     sc.add_cylinder((-0.11, -0.225, 0.18), (-0.11, 0.225, 0.18), 0.046, 0.046, "Mat_ForestLeather_leather", 16)
     for y in (-0.258, 0.258):
         sc.add_cylinder((0.06, y, 0.21), (0.24, y, 0.21), 0.012, 0.012, "Mat_TerracottaSpring_brass", 14)
-    built_objects.append(sc.finalize())
+    register_node(sc)
 
     # ------------------------------------------------------------------
     # NODE 11: mat_studio (Soft-beveled thick botanical sage studio mat resting on Z=0)
     # ------------------------------------------------------------------
     mt = BlenderNodeBuilder("mat_studio")
     mt.add_beveled_box((0.0, 0.0, 0.018), (1.88, 0.66, 0.036), "Mat_ForestLeather_leather", bevel=0.011, segments=2)
-    built_objects.append(mt.finalize())
+    register_node(mt)
 
     # ------------------------------------------------------------------
     # NODE 12: mannequin_porcelain (Smooth ceramic alignment mannequin + sage meridian rings)
@@ -971,44 +1308,50 @@ def build_with_blender_bpy(
         mq.add_cylinder((-0.54, y, 0.66), (-0.83, y, 0.56), 0.043, 0.032, "Mat_PorcelainMannequin_matte", 16)
     mq.add_cylinder((-0.24, -0.155, 0.45), (-0.24, 0.155, 0.45), 0.008, 0.008, "Mat_SageAlignment_gloss", 12)
     mq.add_cylinder((-0.24, 0.0, 0.545), (0.18, 0.0, 0.555), 0.007, 0.007, "Mat_SageAlignment_gloss", 12)
-    built_objects.append(mq.finalize())
+    register_node(mq)
 
-    # 4. Export GLB (12 articulated nodes at canonical studio origin + custom properties as glTF extras)
+    # 4. Export 1-draw-call packed suite GLB + 6 per-apparatus lazy-load split GLBs
     exported = ""
+    exported_splits: Dict[str, Dict[str, object]] = {}
+    suite_pack_summary: Optional[Dict[str, object]] = None
     if output_dir is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
+        objects_by_name = {obj.name: obj for obj in built_objects}
+        suite_order = [obj.name for obj in built_objects]
         glb_file = output_dir / "pilates_atelier_apparatus_suite.glb"
-        bpy.ops.object.select_all(action="DESELECT")
-        for obj in built_objects:
-            obj.select_set(True)
-        bpy.ops.export_scene.gltf(
-            filepath=str(glb_file),
-            export_format="GLB",
-            use_selection=True,
-            export_apply=True,
-            export_yup=True,
-            export_extras=True,
-            export_normals=True,
-            export_texcoords=True,
-            export_materials="EXPORT",
-            export_cameras=False,
-            export_lights=False,
+        suite_pack_summary = export_packed_single_draw_call_glb(
+            objects_by_name=objects_by_name,
+            extras_by_name=extras_by_name,
+            target_part_names=suite_order,
+            output_path=glb_file,
         )
         exported = str(glb_file)
 
-    # 5. Optional Studio Turnaround Preview Render (arranges Reformer hero cleanly on sunlit floor)
+        split_dir = output_dir / "apparatus"
+        split_dir.mkdir(parents=True, exist_ok=True)
+        for group_id, group_parts in SPLIT_APPARATUS_GROUPS.items():
+            split_path = split_dir / f"{group_id}.glb"
+            exported_splits[group_id] = export_packed_single_draw_call_glb(
+                objects_by_name=objects_by_name,
+                extras_by_name=extras_by_name,
+                target_part_names=group_parts,
+                output_path=split_path,
+            )
+
+    # 5. Optional Studio Turnaround Preview & 4s Breath Loop Render (sunlit oak Reformer)
     rendered = ""
-    if render_preview_path is not None:
-        render_preview_path.parent.mkdir(parents=True, exist_ok=True)
+    rendered_breath_frames = 0
+    if render_preview_path is not None or render_breath_frames_dir is not None:
         # Hide overlapping non-reformer apparatuses so the hero Reformer reads crisply
         reformer_names = {"reformer_frame", "reformer_springs", "reformer_carriage", "reformer_footbar"}
+        obj_map = {obj.name: obj for obj in built_objects}
         for obj in built_objects:
             if obj.name not in reformer_names:
                 obj.hide_render = True
             elif obj.name == "reformer_footbar":
                 obj.location = Vector((-0.955, 0.0, 0.31))
 
-        # Studio cyclorama floor
+        # Studio cyclorama floor + warm alabaster backdrop wall
         floor_bm = bmesh.new()
         bmesh.ops.create_grid(floor_bm, x_segments=1, y_segments=1, size=8.0)
         floor_mesh = bpy.data.meshes.new("StudioFloor_Mesh")
@@ -1029,7 +1372,7 @@ def build_with_blender_bpy(
         bg = world.node_tree.nodes.get("Background")
         if bg:
             bg.inputs["Color"].default_value = hex_to_linear_rgba("#FAF8F4")
-            bg.inputs["Strength"].default_value = 0.75
+            bg.inputs["Strength"].default_value = 0.85
 
         def add_area_light(name: str, loc: Tuple[float, float, float], rot_deg: Tuple[float, float, float], energy: float, size: float, color: Tuple[float, float, float]) -> None:
             ldata = bpy.data.lights.new(name, type="AREA")
@@ -1041,8 +1384,8 @@ def build_with_blender_bpy(
             lobj.rotation_euler = Euler([math.radians(a) for a in rot_deg], "XYZ")
             master_col.objects.link(lobj)
 
-        add_area_light("KeySun", (2.4, -2.6, 2.8), (52, 0, 42), 260.0, 2.6, (1.0, 0.96, 0.90))
-        add_area_light("FillSoft", (-2.6, -1.8, 1.9), (60, 0, -52), 110.0, 3.0, (0.94, 0.97, 1.0))
+        add_area_light("KeySun", (2.4, -2.6, 2.8), (52, 0, 42), 270.0, 2.6, (1.0, 0.96, 0.90))
+        add_area_light("FillSoft", (-2.6, -1.8, 1.9), (60, 0, -52), 115.0, 3.0, (0.94, 0.97, 1.0))
         add_area_light("RimWarm", (-1.5, 2.5, 2.0), (118, 0, -145), 95.0, 2.0, (1.0, 0.94, 0.86))
 
         cam_data = bpy.data.cameras.new("Cam_Editorial55mm")
@@ -1056,21 +1399,67 @@ def build_with_blender_bpy(
 
         scene.render.engine = "CYCLES"
         scene.cycles.device = "CPU"
-        scene.cycles.samples = 32
-        scene.cycles.use_denoising = False
-        scene.render.resolution_x = 1024
-        scene.render.resolution_y = 640
         scene.render.image_settings.file_format = "PNG"
-        scene.render.filepath = str(render_preview_path)
-        bpy.ops.render.render(write_still=True)
-        rendered = str(render_preview_path)
+
+        if render_preview_path is not None:
+            render_preview_path.parent.mkdir(parents=True, exist_ok=True)
+            scene.cycles.samples = 32
+            scene.cycles.use_denoising = False
+            scene.render.resolution_x = 1024
+            scene.render.resolution_y = 640
+            scene.render.filepath = str(render_preview_path)
+            bpy.ops.render.render(write_still=True)
+            rendered = str(render_preview_path)
+
+        if render_breath_frames_dir is not None:
+            render_breath_frames_dir.mkdir(parents=True, exist_ok=True)
+            # 4:5 portrait framing focused on sunlit Reformer carriage & helical springs
+            cam_data.lens = 50.0
+            cam_obj.location = Vector((1.72, -1.95, 1.12))
+            look_dir = Vector((-0.10, 0.0, 0.32)) - cam_obj.location
+            cam_obj.rotation_euler = look_dir.to_track_quat("-Z", "Y").to_euler()
+
+            scene.cycles.samples = 14
+            scene.cycles.use_denoising = True
+            scene.render.resolution_x = 480
+            scene.render.resolution_y = 600
+
+            carriage_obj = obj_map.get("reformer_carriage")
+            springs_obj = obj_map.get("reformer_springs")
+            rest_span = 0.44  # -0.48 - (-0.92)
+            half_frames = 25  # 0..24 inclusive -> mirrored to 48 frames @ 12fps = 4.0s exact seamless cosine loop
+            max_travel = 0.34
+            base_spring_verts = [v.co.copy() for v in springs_obj.data.vertices] if springs_obj else []
+
+            for fi in range(half_frames):
+                u = fi / float(half_frames - 1)
+                # Smooth inhale-exhale half cosine envelope 0 -> 1
+                env = 0.5 - 0.5 * math.cos(math.pi * u)
+                travel = max_travel * env
+                if carriage_obj is not None:
+                    carriage_obj.location = Vector((travel, 0.0, 0.0))
+                if springs_obj is not None:
+                    stretch = (rest_span + travel) / rest_span
+                    for vi, base_co in enumerate(base_spring_verts):
+                        dx = base_co.x - (-0.92)
+                        springs_obj.data.vertices[vi].co.x = -0.92 + dx * stretch
+                    springs_obj.data.update()
+                # Subtle camera breath drift (1.5cm)
+                cam_obj.location = Vector((1.72 + 0.025 * env, -1.95, 1.12 + 0.015 * env))
+                frame_path = render_breath_frames_dir / f"half_{fi:03d}.png"
+                scene.render.filepath = str(frame_path)
+                bpy.ops.render.render(write_still=True)
+                rendered_breath_frames += 1
 
     total_verts = sum(len(o.data.vertices) for o in built_objects)
     total_polys = sum(len(o.data.polygons) for o in built_objects)
     return {
-        "mode": "blender-5.3-bpy",
+        "mode": "blender-5.3-bpy-packed",
         "exported_glb": exported,
+        "suite_pack": suite_pack_summary,
+        "split_exports": exported_splits,
         "rendered_preview": rendered,
+        "rendered_breath_frames": rendered_breath_frames,
         "nodes": [o.name for o in built_objects],
         "total_vertices": total_verts,
         "total_polygons": total_polys,
@@ -1082,6 +1471,7 @@ def parse_cli_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build Pilates Flow Atelier production 3D apparatus & mannequin GLB")
     parser.add_argument("--output-dir", type=Path, default=Path("public/models/atelier"))
     parser.add_argument("--render-preview", type=Path, default=None)
+    parser.add_argument("--render-breath-frames-dir", type=Path, default=None)
     return parser.parse_args(script_args)
 
 
@@ -1094,7 +1484,11 @@ def main() -> None:
         has_bpy = False
 
     if has_bpy:
-        summary = build_with_blender_bpy(output_dir=args.output_dir, render_preview_path=args.render_preview)
+        summary = build_with_blender_bpy(
+            output_dir=None if args.render_breath_frames_dir and str(args.output_dir) == "skip" else args.output_dir,
+            render_preview_path=args.render_preview,
+            render_breath_frames_dir=args.render_breath_frames_dir,
+        )
     else:
         glb_target = args.output_dir / "pilates_atelier_apparatus_suite.glb"
         summary = export_pure_python_atelier_glb(glb_target)

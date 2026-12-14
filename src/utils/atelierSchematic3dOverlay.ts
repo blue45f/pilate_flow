@@ -13,6 +13,26 @@ import {
 export const ATELIER_APPARATUS_SUITE_GLB_URL =
   '/models/atelier/pilates_atelier_apparatus_suite.glb';
 
+export const ATELIER_SPLIT_APPARATUS_GLB_URLS: Readonly<
+  Record<AtelierMotionViewApparatus, string>
+> = {
+  reformer: '/models/atelier/apparatus/reformer.glb',
+  cadillac: '/models/atelier/apparatus/cadillac.glb',
+  chair: '/models/atelier/apparatus/chair.glb',
+  barrel: '/models/atelier/apparatus/barrel.glb',
+  'spine-corrector': '/models/atelier/apparatus/spine-corrector.glb',
+  mat: '/models/atelier/apparatus/mat.glb',
+};
+
+const ATELIER_APPARATUS_PRIMARY_NODE: Readonly<Record<AtelierMotionViewApparatus, string>> = {
+  reformer: 'reformer_frame',
+  cadillac: 'cadillac_frame',
+  chair: 'chair_frame',
+  barrel: 'barrel_ladder',
+  'spine-corrector': 'barrel_spine_corrector',
+  mat: 'mat_studio',
+};
+
 export const ATELIER_SPRING_ANCHOR_X = -0.92;
 export const ATELIER_SPRING_REST_HOOK_X = -0.48;
 export const ATELIER_SPRING_REST_SPAN_M =
@@ -905,14 +925,50 @@ export function buildAtelierSchematicOverlay(
 
 let cachedSuiteAsset: ApparatusDynamicAsset | null = null;
 let inflightSuitePromise: Promise<ApparatusDynamicAsset | null> | null = null;
+let cachedSplitMergedAsset: ApparatusDynamicAsset | null = null;
+const inflightSplitPromises = new Map<
+  AtelierMotionViewApparatus,
+  Promise<ApparatusDynamicAsset | null>
+>();
+
+function mergeApparatusDynamicAssets(
+  base: ApparatusDynamicAsset | null,
+  incoming: ApparatusDynamicAsset,
+): ApparatusDynamicAsset {
+  if (!base) return incoming;
+  const mergedNodes = new Map(base.nodes);
+  for (const [name, node] of incoming.nodes.entries()) {
+    mergedNodes.set(name, node);
+  }
+  const mergedPivots = new Map(base.pivots);
+  for (const [name, pivot] of incoming.pivots.entries()) {
+    mergedPivots.set(name, pivot);
+  }
+  const mergedNodeNames = Array.from(mergedNodes.keys());
+  let totalVertices = 0;
+  let totalTriangles = 0;
+  for (const node of mergedNodes.values()) {
+    totalVertices += node.vertexCount;
+    totalTriangles += node.triangleCount;
+  }
+  return {
+    nodes: mergedNodes,
+    nodeNames: mergedNodeNames,
+    pivots: mergedPivots,
+    totalVertices,
+    totalTriangles,
+  };
+}
 
 export function getCachedAtelierApparatusSuiteGlb(): ApparatusDynamicAsset | null {
-  return cachedSuiteAsset;
+  return cachedSuiteAsset ?? cachedSplitMergedAsset;
 }
 
 export function setCachedAtelierApparatusSuiteGlb(asset: ApparatusDynamicAsset | null): void {
   cachedSuiteAsset = asset;
   inflightSuitePromise = null;
+  cachedSplitMergedAsset = null;
+  inflightSplitPromises.clear();
 }
 
 export async function loadAtelierApparatusSuiteGlb(
@@ -946,6 +1002,66 @@ export async function loadAtelierApparatusSuiteGlb(
 
   if (!fetchImpl) {
     inflightSuitePromise = task;
+  }
+  return task;
+}
+
+export function hasLoadedApparatusInAsset(
+  asset: ApparatusDynamicAsset | null,
+  apparatus: AtelierMotionViewApparatus,
+): boolean {
+  if (!asset) return false;
+  return asset.nodes.has(ATELIER_APPARATUS_PRIMARY_NODE[apparatus]);
+}
+
+/**
+ * Lazy-loads the lightweight 1-draw-call split GLB for the requested apparatus and
+ * progressively merges it into the in-memory asset cache, falling back seamlessly
+ * to the full suite GLB if a split asset is unavailable or mocked out.
+ */
+export async function loadAtelierApparatusForView(
+  apparatus: AtelierMotionViewApparatus,
+  fetchImpl?: typeof fetch,
+): Promise<ApparatusDynamicAsset | null> {
+  if (cachedSuiteAsset) return cachedSuiteAsset;
+  if (!fetchImpl && hasLoadedApparatusInAsset(cachedSplitMergedAsset, apparatus)) {
+    return cachedSplitMergedAsset;
+  }
+
+  const isJsdom =
+    !fetchImpl && typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+  if (isJsdom) return null;
+
+  const fn = fetchImpl ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
+  if (!fn) return null;
+
+  if (!fetchImpl) {
+    const existing = inflightSplitPromises.get(apparatus);
+    if (existing) return existing;
+  }
+
+  const splitUrl = ATELIER_SPLIT_APPARATUS_GLB_URLS[apparatus];
+  const task = fn(splitUrl)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((buf) => {
+      if (!buf) return null;
+      const parsed = parseApparatusDynamicGlb(buf);
+      if (!fetchImpl) {
+        cachedSplitMergedAsset = mergeApparatusDynamicAssets(cachedSplitMergedAsset, parsed);
+        return cachedSplitMergedAsset;
+      }
+      return parsed;
+    })
+    .catch(() => null)
+    .then((loaded) => loaded ?? loadAtelierApparatusSuiteGlb(ATELIER_APPARATUS_SUITE_GLB_URL, fetchImpl))
+    .finally(() => {
+      if (!fetchImpl) {
+        inflightSplitPromises.delete(apparatus);
+      }
+    });
+
+  if (!fetchImpl) {
+    inflightSplitPromises.set(apparatus, task);
   }
   return task;
 }

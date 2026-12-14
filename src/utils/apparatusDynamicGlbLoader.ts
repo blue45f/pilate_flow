@@ -667,6 +667,8 @@ export function parseApparatusDynamicGlb(buffer: ArrayBuffer): ApparatusDynamicA
       buckets[partIdx]![roleIdx]!.push(i0, i1, i2);
     }
 
+    const packedNodeExtras = isRecord(packedMeta.nodeExtras) ? packedMeta.nodeExtras : null;
+
     for (let pi = 0; pi < partOrder.length; pi++) {
       const name = partOrder[pi]!;
       const partBuckets = buckets[pi]!;
@@ -708,7 +710,9 @@ export function parseApparatusDynamicGlb(buffer: ArrayBuffer): ApparatusDynamicA
       }
       if (primitives.length === 0) continue;
 
-      const pivotMeta = resolvePivotMetadata(name, null, rootPivotsMap, [0, 0, 0]);
+      const nodeExtras =
+        packedNodeExtras && isRecord(packedNodeExtras[name]) ? packedNodeExtras[name] : null;
+      const pivotMeta = resolvePivotMetadata(name, nodeExtras, rootPivotsMap, [0, 0, 0]);
       if (pivotMeta) {
         pivotsMap.set(name, pivotMeta);
       }
@@ -719,7 +723,7 @@ export function parseApparatusDynamicGlb(buffer: ArrayBuffer): ApparatusDynamicA
         triangleCount: partTris,
         translationZup: [0, 0, 0],
         pivotMeta,
-        extras: null,
+        extras: nodeExtras,
       });
       nodeNames.push(name);
       totalTriangles += partTris;

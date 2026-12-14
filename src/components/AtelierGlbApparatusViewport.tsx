@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Box, Crosshair, Eye, Gauge, Orbit, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
 import type { ApparatusType, PilatesExercise } from '../types/pilates';
 import {
-  ATELIER_APPARATUS_SUITE_GLB_URL,
   ATELIER_CAMERA_ANGLE_PRESETS,
   ATELIER_HOLD_SNAP_ELAPSED_MS,
   ATELIER_MOTION_KEYFRAME_PRESETS,
@@ -11,8 +10,9 @@ import {
   computeSpringStretchRatio,
   evaluateAtelierMotionPresetAtMs,
   getCachedAtelierApparatusSuiteGlb,
+  hasLoadedApparatusInAsset,
   inferDefaultMotionPresetForApparatus,
-  loadAtelierApparatusSuiteGlb,
+  loadAtelierApparatusForView,
   matchExerciseToAtelierMotionProfile,
   resolveAtelierCameraAngleOrbit,
   type AtelierCameraAnglePresetId,
@@ -695,17 +695,39 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
 
   useEffect(() => {
     if (customGlbAsset) return;
+    if (!customFetch && hasLoadedApparatusInAsset(loadedGlb, activeApparatus)) return;
     let active = true;
-    void loadAtelierApparatusSuiteGlb(ATELIER_APPARATUS_SUITE_GLB_URL, customFetch).then(
-      (parsed) => {
-        if (!active || !parsed) return;
-        setLoadedGlb(parsed);
-      },
-    );
+    void loadAtelierApparatusForView(activeApparatus, customFetch).then((parsed) => {
+      if (!active || !parsed) return;
+      setLoadedGlb((prev) => {
+        if (!prev || prev === parsed) return parsed;
+        const mergedNodes = new Map(prev.nodes);
+        for (const [name, node] of parsed.nodes.entries()) {
+          mergedNodes.set(name, node);
+        }
+        const mergedPivots = new Map(prev.pivots);
+        for (const [name, pivot] of parsed.pivots.entries()) {
+          mergedPivots.set(name, pivot);
+        }
+        let totalVertices = 0;
+        let totalTriangles = 0;
+        for (const node of mergedNodes.values()) {
+          totalVertices += node.vertexCount;
+          totalTriangles += node.triangleCount;
+        }
+        return {
+          nodes: mergedNodes,
+          nodeNames: Array.from(mergedNodes.keys()),
+          pivots: mergedPivots,
+          totalVertices,
+          totalTriangles,
+        };
+      });
+    });
     return () => {
       active = false;
     };
-  }, [customFetch, customGlbAsset]);
+  }, [activeApparatus, customFetch, customGlbAsset, loadedGlb]);
 
   useEffect(() => {
     if (!ultraQualityBoost) return;
