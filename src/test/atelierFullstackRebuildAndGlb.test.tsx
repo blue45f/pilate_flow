@@ -8915,4 +8915,274 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(balMat?.apparatus).toBe('mat');
     expect(pickCoreBalanceMatchedMatExercise(pool, 'posterior')?.id).toBe(postMat?.id);
   });
+
+  it('copies 5-minute mat home-care closing briefs in 1 tap from InstructorScheduleView daily scheduled class cards across dated, linked, and unlinked occurrences without mutating drafts', async () => {
+    const clinicalGuard =
+      /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+    const prevState = usePilatesStore.getState();
+    const prevClipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    const anteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.anterior && !c.posterior;
+      }) ?? INITIAL_EXERCISES[0]!;
+    const posteriorEx =
+      INITIAL_EXERCISES.find((ex) => {
+        const c = classifyExerciseMuscleChains(ex);
+        return ex.apparatus === 'reformer' && c.posterior && !c.anterior && ex.id !== anteriorEx.id;
+      }) ?? INITIAL_EXERCISES[1]!;
+
+    const anteriorSeq = {
+      id: 'seq-sched-homecare-ant',
+      title: '복부 속코어 집중 리포머',
+      subtitle: '전면 80:20',
+      apparatus: 'reformer' as const,
+      level: '1.5' as const,
+      targetMinutes: 50,
+      focusTags: ['속코어'],
+      taughtCount: 1,
+      createdAt: '2026-12-10T09:00:00.000Z',
+      updatedAt: '2026-12-14T09:00:00.000Z',
+      steps: [
+        {
+          kind: 'exercise' as const,
+          stepId: 'sh-ant-1',
+          order: 1,
+          exerciseId: anteriorEx.id,
+          blockCategory: anteriorEx.blockCategory,
+          durationMin: 16,
+          selectedLayer: 'standard' as const,
+        },
+        {
+          kind: 'exercise' as const,
+          stepId: 'sh-post-1',
+          order: 2,
+          exerciseId: posteriorEx.id,
+          blockCategory: posteriorEx.blockCategory,
+          durationMin: 4,
+          selectedLayer: 'standard' as const,
+        },
+      ],
+    };
+
+    const posteriorSeq = {
+      id: 'seq-sched-homecare-post',
+      title: '등·둔근 스완 시그니처',
+      subtitle: '후면 20:80',
+      apparatus: 'reformer' as const,
+      level: '1.5' as const,
+      targetMinutes: 50,
+      focusTags: ['후면 사슬'],
+      taughtCount: 1,
+      createdAt: '2026-12-10T09:00:00.000Z',
+      updatedAt: '2026-12-14T09:00:00.000Z',
+      steps: [
+        {
+          kind: 'exercise' as const,
+          stepId: 'sh-post-2',
+          order: 1,
+          exerciseId: posteriorEx.id,
+          blockCategory: posteriorEx.blockCategory,
+          durationMin: 16,
+          selectedLayer: 'standard' as const,
+        },
+        {
+          kind: 'exercise' as const,
+          stepId: 'sh-ant-2',
+          order: 2,
+          exerciseId: anteriorEx.id,
+          blockCategory: anteriorEx.blockCategory,
+          durationMin: 4,
+          selectedLayer: 'standard' as const,
+        },
+      ],
+    };
+
+    usePilatesStore.setState({
+      activeSequenceId: 'draft-keep-untouched',
+      activeTitle: '절대 변경되면 안 되는 작업대 초안',
+      savedSequences: [anteriorSeq, posteriorSeq],
+      datedSequencePlanning: undefined,
+      instructorSchedule: {
+        locations: [
+          {
+            id: 'loc-sched-hc',
+            alias: '송파 아틀리에 메인룸',
+            equipmentIds: ['reformer', 'mat'],
+            propIds: [],
+            notes: '',
+          },
+        ],
+        classes: [
+          {
+            id: 'cls-hc-dated',
+            title: '오전 코어 그룹반',
+            participantAlias: '오전 A반',
+            locationId: 'loc-sched-hc',
+            startDate: '2026-12-14',
+            startTime: '10:00',
+            endTime: '10:50',
+            recurrence: 'once',
+            weekdays: [],
+            notes: '',
+          },
+          {
+            id: 'cls-hc-linked',
+            title: '오후 신전 그룹반',
+            participantAlias: '오후 B반',
+            locationId: 'loc-sched-hc',
+            startDate: '2026-12-14',
+            startTime: '14:00',
+            endTime: '14:50',
+            recurrence: 'once',
+            weekdays: [],
+            linkSavedSequenceId: posteriorSeq.id,
+            notes: '',
+          },
+          {
+            id: 'cls-hc-unlinked',
+            title: '저녁 스완·둔근 스트레치반',
+            participantAlias: '저녁 C반',
+            locationId: 'loc-sched-hc',
+            startDate: '2026-12-14',
+            startTime: '19:00',
+            endTime: '19:50',
+            recurrence: 'once',
+            weekdays: [],
+            notes: '',
+          },
+          {
+            id: 'cls-hc-cancelled',
+            title: '취소된 심야 수업',
+            participantAlias: '심야반',
+            locationId: 'loc-sched-hc',
+            startDate: '2026-12-14',
+            startTime: '21:00',
+            endTime: '21:50',
+            recurrence: 'once',
+            weekdays: [],
+            notes: '',
+          },
+        ],
+        exceptions: [
+          {
+            id: 'exc-hc-cancel',
+            kind: 'cancel',
+            classId: 'cls-hc-cancelled',
+            originalDate: '2026-12-14',
+            reason: '강사 세미나',
+          },
+        ],
+      },
+    });
+
+    const assignRes = usePilatesStore.getState().assignSequenceToOccurrence({
+      sequenceId: anteriorSeq.id,
+      classId: 'cls-hc-dated',
+      originalDate: '2026-12-14',
+      state: 'prepared',
+    });
+    expect(assignRes.success).toBe(true);
+
+    const storeBeforeRender = usePilatesStore.getState();
+
+    try {
+      localStorage.removeItem('pilates-flow-browse-schedule');
+      sessionStorage.clear();
+      const view = render(<InstructorScheduleView today="2026-12-14" />);
+
+      // Cancelled occurrence must NOT render a home-care copy button
+      expect(
+        screen.queryByTestId('schedule-copy-homecare-btn-cls-hc-cancelled@2026-12-14'),
+      ).toBeNull();
+
+      // 1) Dated sequence assignment (80:20 anterior -> posterior complement routine)
+      const datedPill = screen.getByTestId(
+        'schedule-homecare-summary-pill-cls-hc-dated@2026-12-14',
+      );
+      expect(datedPill).toHaveAttribute('data-chain-focus', 'anterior');
+      expect(datedPill).toHaveTextContent('5분 매트 · 앞·뒤 80:20 등·엉덩이 보완');
+
+      const datedBtn = screen.getByTestId('schedule-copy-homecare-btn-cls-hc-dated@2026-12-14');
+      expect(datedBtn).toHaveAttribute('data-anterior-pct', '80');
+      expect(datedBtn).toHaveAttribute('data-posterior-pct', '20');
+      expect(datedBtn).toHaveAttribute('data-copied', 'false');
+
+      fireEvent.click(datedBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(1);
+      });
+      const datedCopied = String(writeTextMock.mock.calls[0]?.[0] ?? '');
+      expect(datedCopied).toContain(
+        '[수업 후 5분 매트 코어 밸런스 복습 안내] 오전 코어 그룹반 · 복부 속코어 집중 리포머',
+      );
+      expect(datedCopied).toContain('12월 14일');
+      expect(datedCopied).toContain('등·엉덩이 펴기 5분 매트 복습');
+      expect(datedCopied).not.toMatch(clinicalGuard);
+      expect(datedBtn).toHaveAttribute('data-copied', 'true');
+      expect(datedBtn).toHaveTextContent('5분 복습 복사됨');
+      expect(usePilatesStore.getState()).toBe(storeBeforeRender);
+
+      // 2) Linked base sequence (20:80 posterior -> anterior complement routine)
+      const linkedBtn = screen.getByTestId('schedule-copy-homecare-btn-cls-hc-linked@2026-12-14');
+      expect(linkedBtn).toHaveAttribute('data-chain-focus', 'posterior');
+      expect(linkedBtn).toHaveAttribute('data-anterior-pct', '20');
+      expect(linkedBtn).toHaveAttribute('data-posterior-pct', '80');
+
+      fireEvent.click(linkedBtn);
+      await waitFor(() => {
+        expect(writeTextMock).toHaveBeenCalledTimes(2);
+        expect(linkedBtn).toHaveAttribute('data-copied', 'true');
+      });
+      const linkedCopied = String(writeTextMock.mock.calls[1]?.[0] ?? '');
+      expect(linkedCopied).toContain(
+        '[수업 후 5분 매트 코어 밸런스 복습 안내] 오후 신전 그룹반 · 등·둔근 스완 시그니처',
+      );
+      expect(linkedCopied).toContain('앞쪽 속코어 감싸기 5분 매트 복습');
+      expect(linkedCopied).not.toMatch(clinicalGuard);
+      expect(datedBtn).toHaveAttribute('data-copied', 'false');
+
+      // 3) Unlinked scheduled class + clipboard rejection fallback preview
+      const prevExecCommand = document.execCommand;
+      document.execCommand = vi.fn(() => false);
+      try {
+        writeTextMock.mockRejectedValueOnce(new Error('Clipboard blocked'));
+        const unlinkedBtn = screen.getByTestId(
+          'schedule-copy-homecare-btn-cls-hc-unlinked@2026-12-14',
+        );
+        expect(unlinkedBtn).toHaveAttribute('data-chain-focus', 'posterior');
+        fireEvent.click(unlinkedBtn);
+        await waitFor(() => {
+          expect(writeTextMock).toHaveBeenCalledTimes(3);
+        });
+        const fallbackPreview = await screen.findByTestId('schedule-homecare-copy-preview');
+        expect((fallbackPreview as HTMLTextAreaElement).value).toContain(
+          '[수업 후 5분 매트 코어 밸런스 복습 안내] 저녁 스완·둔근 스트레치반',
+        );
+        expect((fallbackPreview as HTMLTextAreaElement).value).not.toMatch(clinicalGuard);
+        expect(usePilatesStore.getState()).toBe(storeBeforeRender);
+      } finally {
+        document.execCommand = prevExecCommand;
+      }
+
+      // Navigating date clears fallback preview cleanly
+      fireEvent.click(screen.getByRole('button', { name: '다음 기간' }));
+      expect(screen.queryByTestId('schedule-homecare-copy-preview')).toBeNull();
+
+      view.unmount();
+    } finally {
+      if (prevClipboardDescriptor) {
+        Object.defineProperty(navigator, 'clipboard', prevClipboardDescriptor);
+      }
+      localStorage.removeItem('pilates-flow-browse-schedule');
+      sessionStorage.clear();
+      usePilatesStore.setState(prevState, true);
+    }
+  });
 });

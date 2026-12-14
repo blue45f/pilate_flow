@@ -8,10 +8,12 @@ import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Copy,
   MapPin,
   Orbit,
   Plus,
@@ -83,6 +85,11 @@ import {
   type WeeklyScheduledGroupChainReportEntry,
 } from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
+import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
+import {
+  buildCoreBalance5MinMatPoint,
+  formatInstructor5MinMatClosingBriefKo,
+} from '../utils/memberHomeCareRecap';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
 import { ScheduleWeeklyGroupDetailPanel } from './ScheduleWeeklyGroupDetailPanel';
 import { StudioCarePlaybookPanel } from './StudioCarePlaybookPanel';
@@ -605,11 +612,47 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
   };
 
   const [highlightedRowId, setHighlightedRowId] = useState<string | null>(null);
+  const [copiedScheduleHomeCareRowId, setCopiedScheduleHomeCareRowId] = useState<string | null>(
+    null,
+  );
+  const [scheduleHomeCareFallbackText, setScheduleHomeCareFallbackText] = useState<string | null>(
+    null,
+  );
   const occurrenceCardRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const copyScheduledRow5MinHomeCareBrief = async (params: {
+    readonly rowId: string;
+    readonly classTitleKo: string;
+    readonly sequenceTitleKo?: string;
+    readonly dateLabelKo: string;
+    readonly chainBalance: ReturnType<typeof resolveClassCardVisualMeta>['memberChainBalance'];
+  }) => {
+    const point = buildCoreBalance5MinMatPoint(params.chainBalance, { exercises });
+    const headlineTitleKo =
+      params.sequenceTitleKo &&
+      params.sequenceTitleKo.trim() &&
+      params.sequenceTitleKo.trim() !== params.classTitleKo.trim()
+        ? `${params.classTitleKo} · ${params.sequenceTitleKo}`
+        : params.classTitleKo;
+    const text = formatInstructor5MinMatClosingBriefKo({
+      sequenceTitleKo: headlineTitleKo,
+      dateLabelKo: params.dateLabelKo,
+      point,
+    });
+    const ok = await copyTextToClipboardSafe(text);
+    setCopiedScheduleHomeCareRowId(params.rowId);
+    setScheduleHomeCareFallbackText(ok ? null : text);
+    setMessage(
+      ok
+        ? `'${params.classTitleKo}' 수업 후 5분 매트 복습 안내문을 복사했습니다.`
+        : `'${params.classTitleKo}' 5분 매트 복습 안내문을 아래 미리보기 상자에 열었습니다.`,
+    );
+  };
   const setModeWithReset = (nextMode: 'day' | 'week') => {
     setMode(nextMode);
     setPrepFilter('all');
     setHighlightedRowId(null);
+    setCopiedScheduleHomeCareRowId(null);
+    setScheduleHomeCareFallbackText(null);
   };
   const start = mode === 'week' ? scheduleWeekStart(selectedDate) : selectedDate;
   const rawEnd = mode === 'week' ? addScheduleDays(start, 6) : start;
@@ -619,6 +662,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       setSelectedDate(date);
       setPrepFilter('all');
       setHighlightedRowId(null);
+      setCopiedScheduleHomeCareRowId(null);
+      setScheduleHomeCareFallbackText(null);
     } else setMessage('일정 날짜는 1900년부터 2199년까지 선택해 주세요.');
   };
   const previousDate = addScheduleDays(selectedDate, mode === 'day' ? -1 : -7);
@@ -1307,9 +1352,30 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         </div>
       </div>
       {message && (
-        <p className="status schedule-feedback" role="status">
+        <p className="status schedule-feedback" role="status" data-testid="schedule-feedback-banner">
           {message}
         </p>
+      )}
+      {scheduleHomeCareFallbackText && (
+        <textarea
+          readOnly
+          rows={5}
+          data-testid="schedule-homecare-copy-preview"
+          aria-label="수업 후 5분 매트 코어 밸런스 복습 안내문 미리보기"
+          value={scheduleHomeCareFallbackText}
+          style={{
+            width: '100%',
+            margin: '0 0 12px',
+            padding: '8px 10px',
+            borderRadius: '10px',
+            border: '1px solid rgba(30, 70, 54, 0.22)',
+            background: '#FAF8F3',
+            color: '#1C1B18',
+            fontSize: '0.78rem',
+            lineHeight: 1.45,
+            resize: 'vertical',
+          }}
+        />
       )}
       {generationError?.includes('일정') && (
         <p className="schedule-warning" role="alert">
@@ -2159,6 +2225,45 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                     });
                     const levelBadgeTone = visualMeta.level === '2.0' ? 'warning' : 'neutral';
                     const isHighlighted = highlightedRowId === row.id;
+                    const activeSequenceForHomeCare =
+                      datedAssignment && datedContextMatches
+                        ? datedAssignment.sequenceSnapshot
+                        : linkedSequence;
+                    const scheduleHomeCarePoint =
+                      row.status === 'scheduled'
+                        ? buildCoreBalance5MinMatPoint(visualMeta.memberChainBalance, { exercises })
+                        : null;
+                    const isScheduleHomeCareCopied = copiedScheduleHomeCareRowId === row.id;
+                    const renderScheduleHomeCareCopyBtn = () =>
+                      scheduleHomeCarePoint ? (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          data-testid={`schedule-copy-homecare-btn-${row.id}`}
+                          data-chain-focus={scheduleHomeCarePoint.focusKind}
+                          data-anterior-pct={String(scheduleHomeCarePoint.anteriorPct)}
+                          data-posterior-pct={String(scheduleHomeCarePoint.posteriorPct)}
+                          data-copied={String(isScheduleHomeCareCopied)}
+                          aria-label={`${row.title} 5분 매트 복습 안내 복사`}
+                          style={{ fontVariantNumeric: 'tabular-nums', wordBreak: 'keep-all' }}
+                          onClick={() => {
+                            void copyScheduledRow5MinHomeCareBrief({
+                              rowId: row.id,
+                              classTitleKo: row.title,
+                              sequenceTitleKo: activeSequenceForHomeCare?.title,
+                              dateLabelKo: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)}`,
+                              chainBalance: visualMeta.memberChainBalance,
+                            });
+                          }}
+                        >
+                          {isScheduleHomeCareCopied ? (
+                            <Check size={15} aria-hidden="true" />
+                          ) : (
+                            <Copy size={15} aria-hidden="true" />
+                          )}{' '}
+                          {isScheduleHomeCareCopied ? '5분 복습 복사됨' : '5분 복습 복사'}
+                        </button>
+                      ) : null;
                     const openOccurrencePlanning = () =>
                       setPlanningTarget({
                         date: row.date,
@@ -2500,6 +2605,17 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                     </button>
                                   );
                                 })()}
+                                {scheduleHomeCarePoint && (
+                                  <span
+                                    className="pf-v70-briefing-chip"
+                                    data-testid={`schedule-homecare-summary-pill-${row.id}`}
+                                    data-chain-focus={scheduleHomeCarePoint.focusKind}
+                                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                                  >
+                                    {scheduleHomeCarePoint.shortSummaryPillKo} ·{' '}
+                                    {scheduleHomeCarePoint.matchedMatExerciseNameKo}
+                                  </span>
+                                )}
                                 {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (
                                   <span className="pf-v70-briefing-chip is-caution">
                                     지난 메모: {recentSignal.cautionLabelsKo[0]}
@@ -2648,6 +2764,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                   >
                                     날짜별 계획
                                   </button>
+                                  {renderScheduleHomeCareCopyBtn()}
                                 </div>
                                 {linkedSequence && (
                                   <button
@@ -2734,6 +2851,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                 >
                                   날짜별 계획
                                 </button>
+                                {renderScheduleHomeCareCopyBtn()}
                               </div>
                             ) : (
                               <>
@@ -2755,6 +2873,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                   >
                                     날짜별 계획
                                   </button>
+                                  {renderScheduleHomeCareCopyBtn()}
                                   {datedAssignment && linkedSequence && (
                                     <button
                                       type="button"
