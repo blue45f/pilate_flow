@@ -37,6 +37,10 @@ import {
   type RehearsalSpeechBridge,
   type RehearsalVoiceRate,
 } from '../utils/sequenceGlbRehearsalEngine';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  describeStepMuscleChainTag,
+} from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSimdTessellatedMeshOffThread } from '../utils/atelierWorkerClient';
 import { buildViewportMeshPrefetchPayload } from '../utils/atelierGlbViewportGeometry';
 import {
@@ -124,6 +128,10 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     () => buildTransitionCheatSheetModel(sequenceTitle, plan, targetMinutes),
     [plan, sequenceTitle, targetMinutes],
   );
+  const rehearsalChainAnalytics = useMemo(
+    () => computeSessionChainAndTransitionAnalytics({ steps, exercisesById }),
+    [exercisesById, steps],
+  );
 
   const handlePrintCheatSheet = useCallback(() => {
     setCheatSheetOpen(true);
@@ -138,7 +146,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   }, []);
 
   const handleShareOrCopyCheatSheet = useCallback(async () => {
-    const text = formatTransitionCheatSheetTextKo(cheatSheetModel);
+    const text = `${formatTransitionCheatSheetTextKo(cheatSheetModel)}\n전·후면 체인 ${rehearsalChainAnalytics.anteriorRatioPct}:${rehearsalChainAnalytics.posteriorRatioPct} · 전환 효율 ${rehearsalChainAnalytics.transitionEfficiencyScore}점 (${rehearsalChainAnalytics.efficiencyGradeKo})`;
     const nav = typeof navigator !== 'undefined' ? navigator : undefined;
     if (nav && typeof nav.share === 'function') {
       try {
@@ -163,7 +171,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     }
     setCheatSheetOpen(true);
     setCheatSheetFeedbackKo('아래 1페이지 전환 요약표를 직접 선택해 복사하거나 인쇄할 수 있습니다.');
-  }, [cheatSheetModel]);
+  }, [cheatSheetModel, rehearsalChainAnalytics]);
 
   const activeVisibleIndex = useMemo(() => {
     if (visibleFrames.length === 0) return 0;
@@ -174,6 +182,18 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
 
   const activeFrame = visibleFrames[activeVisibleIndex] ?? null;
   const activeFrameIndex = activeFrame?.frameIndex ?? 0;
+  const activeStepChainTag = useMemo(
+    () =>
+      activeFrame
+        ? describeStepMuscleChainTag({
+            exercise: activeFrame.effectiveExercise,
+            blockCategory: activeFrame.step.blockCategory,
+            isUnilateralHint:
+              Boolean(activeFrame.step.sideMode) && activeFrame.step.sideMode !== 'together',
+          })
+        : null,
+    [activeFrame],
+  );
 
   const activeVoiceScriptKo = useMemo(
     () => (activeFrame ? buildRehearsalStepVoiceBriefingKo(activeFrame) : ''),
@@ -489,6 +509,27 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             >
               기구 전환 {plan.apparatusSwitchCount}회 · 스프링 전환 {plan.springSwitchCount}회 · 세팅 전환{' '}
               {plan.setupTransitionCount}회
+            </span>
+            <span
+              data-testid={`${dataTestId}-chain-efficiency-pill`}
+              data-anterior-pct={String(rehearsalChainAnalytics.anteriorRatioPct)}
+              data-posterior-pct={String(rehearsalChainAnalytics.posteriorRatioPct)}
+              data-efficiency-score={String(rehearsalChainAnalytics.transitionEfficiencyScore)}
+              style={{
+                padding: '3px 9px',
+                borderRadius: '8px',
+                background:
+                  rehearsalChainAnalytics.chainBalanceFocus === 'balanced' ? '#EEF3ED' : '#FAF4EF',
+                color:
+                  rehearsalChainAnalytics.chainBalanceFocus === 'balanced' ? '#1E4636' : '#9C4A32',
+                fontSize: '0.75rem',
+                fontWeight: 600,
+                fontVariantNumeric: 'tabular-nums',
+              }}
+            >
+              예상 전·후면 {rehearsalChainAnalytics.anteriorRatioPct}:
+              {rehearsalChainAnalytics.posteriorRatioPct} · 전환 효율{' '}
+              {rehearsalChainAnalytics.transitionEfficiencyScore}점
             </span>
           </div>
         </div>
@@ -923,6 +964,23 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             <strong style={{ color: '#1C1B18', fontWeight: 600 }}>
               {activeFrame.stepNumber}번 · {activeFrame.exercise.nameKo} ({activeFrame.layerLabelKo})
             </strong>
+            {activeStepChainTag && (
+              <span
+                data-testid={`${dataTestId}-active-step-chain-pill`}
+                data-chain-kind={activeStepChainTag.chainKind}
+                style={{
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background:
+                    activeStepChainTag.chainKind === 'anterior' ? '#FAF4EF' : '#EEF3ED',
+                  color: activeStepChainTag.chainKind === 'anterior' ? '#9C4A32' : '#1E4636',
+                  fontSize: '0.73rem',
+                  fontWeight: 600,
+                }}
+              >
+                {activeStepChainTag.shortTagKo}
+              </span>
+            )}
 
             {activeFrame.precedingRestSec > 0 && (
               <span style={{ color: '#585248', fontWeight: 500 }}>
@@ -1066,6 +1124,23 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                 총 계획 {cheatSheetModel.totalPlannedMMSS} (목표 {cheatSheetModel.targetMinutes}분) · 기구 전환{' '}
                 {cheatSheetModel.apparatusSwitchCount}회 · 스프링 전환 {cheatSheetModel.springSwitchCount}회 · 핵심 전환{' '}
                 {cheatSheetModel.rows.length}개 구간
+              </p>
+              <p
+                data-testid={`${dataTestId}-cheatsheet-chain-summary`}
+                data-anterior-pct={String(rehearsalChainAnalytics.anteriorRatioPct)}
+                data-posterior-pct={String(rehearsalChainAnalytics.posteriorRatioPct)}
+                data-efficiency-score={String(rehearsalChainAnalytics.transitionEfficiencyScore)}
+                style={{
+                  margin: '2px 0 0',
+                  fontSize: '0.79rem',
+                  color: '#1E4636',
+                  fontWeight: 600,
+                }}
+              >
+                전·후면 체인 {rehearsalChainAnalytics.anteriorRatioPct}:
+                {rehearsalChainAnalytics.posteriorRatioPct} · 기구·스프링 전환 효율{' '}
+                {rehearsalChainAnalytics.transitionEfficiencyScore}점 (
+                {rehearsalChainAnalytics.efficiencyGradeKo})
               </p>
             </div>
             <div

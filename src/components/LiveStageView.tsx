@@ -109,7 +109,10 @@ import {
   buildLiveStageTvGroupStationHudModel,
   speakLiveStageNextSpringBriefing,
 } from '../utils/groupStationSetupRecommender';
-import { computeSessionChainAndTransitionAnalytics } from '../utils/sessionChainTransitionAnalytics';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  describeStepMuscleChainTag,
+} from '../utils/sessionChainTransitionAnalytics';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 import {
   ATELIER_CAMERA_ANGLE_PRESETS,
@@ -1773,6 +1776,21 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
       }),
     [exerciseMap, steps, taughtStepIds],
   );
+  const plannedStageAnalytics = useMemo(
+    () => computeSessionChainAndTransitionAnalytics({ steps, exercisesById: exerciseMap }),
+    [exerciseMap, steps],
+  );
+  const activeConsoleChainTag = useMemo(
+    () =>
+      current && !currentIsRest
+        ? describeStepMuscleChainTag({
+            exercise,
+            blockCategory: current.blockCategory,
+            isUnilateralHint: Boolean(current.sideMode) && current.sideMode !== 'together',
+          })
+        : null,
+    [current, currentIsRest, exercise],
+  );
   const logContext: TeachingLogContext = {
     actualDurationSec: Math.round(clock.elapsedMs / 1000),
     actualRestDurationSec: Math.round(trackedRestSec),
@@ -2345,6 +2363,30 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
         >
           3D 기구 PIP
         </button>
+        <span
+          data-testid="live-stage-console-chain-efficiency-pill"
+          data-active-chain={activeConsoleChainTag?.chainKind ?? 'rest'}
+          data-anterior-pct={String(plannedStageAnalytics.anteriorRatioPct)}
+          data-posterior-pct={String(plannedStageAnalytics.posteriorRatioPct)}
+          data-efficiency-score={String(plannedStageAnalytics.transitionEfficiencyScore)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '5px',
+            padding: '4px 10px',
+            borderRadius: '999px',
+            background:
+              activeConsoleChainTag?.chainKind === 'anterior' ? '#FAF4EF' : '#EEF3ED',
+            color: activeConsoleChainTag?.chainKind === 'anterior' ? '#9C4A32' : '#1E4636',
+            fontSize: '0.76rem',
+            fontWeight: 600,
+            fontVariantNumeric: 'tabular-nums',
+          }}
+        >
+          {activeConsoleChainTag ? `${activeConsoleChainTag.shortTagKo} · ` : '휴식 · '}전·후면{' '}
+          {plannedStageAnalytics.anteriorRatioPct}:{plannedStageAnalytics.posteriorRatioPct} · 전환
+          효율 {plannedStageAnalytics.transitionEfficiencyScore}점
+        </span>
       </div>
       <div
         className="teaching-step-progress-banner"

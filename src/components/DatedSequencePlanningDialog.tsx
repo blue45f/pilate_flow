@@ -46,6 +46,8 @@ import {
   resolveScheduledGroupChainCarryoverBadge,
   type FourWeekChainEfficiencyLogLike,
   type SequenceCarryoverCompensationFit,
+  type SessionChainBalanceFocus,
+  type SessionChainTransitionAnalytics,
 } from '../utils/sessionChainTransitionAnalytics';
 import { LightDismissDialog } from './LightDismissDialog';
 import '../styles/dated-sequence-planning.css';
@@ -116,6 +118,73 @@ interface LastWeekCopyOutcome {
 function parseReportedWeekCopyCount(message: string): number | null {
   const match = /^(\d+)개\s*다음 주 계획/.exec(message.trim());
   return match ? Number(match[1]) : null;
+}
+
+interface WeekCopyPreviewChainEfficiencySummary {
+  readonly proposalCount: number;
+  readonly avgAnteriorPct: number;
+  readonly avgPosteriorPct: number;
+  readonly avgEfficiencyScore: number;
+  readonly totalSwitches: number;
+  readonly weeklyChainFocus: SessionChainBalanceFocus;
+  readonly weeklyBalanceLabelKo: string;
+  readonly weeklyEfficiencyGradeKo: SessionChainTransitionAnalytics['efficiencyGradeKo'];
+  readonly byKey: ReadonlyMap<string, SessionChainTransitionAnalytics>;
+}
+
+function summarizeWeekCopyProposalsChainEfficiency(
+  proposals: readonly DatedWeekCopyProposal[],
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): WeekCopyPreviewChainEfficiencySummary | null {
+  if (proposals.length === 0) return null;
+  const byKey = new Map<string, SessionChainTransitionAnalytics>();
+  let sumAnt = 0;
+  let sumEff = 0;
+  let totalSwitches = 0;
+  for (const proposal of proposals) {
+    const analytics = computeSessionChainAndTransitionAnalytics({
+      steps: proposal.sequenceSnapshot.steps,
+      exercisesById,
+    });
+    byKey.set(getDatedPlanKey(proposal.classId, proposal.originalDate), analytics);
+    sumAnt += analytics.anteriorRatioPct;
+    sumEff += analytics.transitionEfficiencyScore;
+    totalSwitches += analytics.totalTransitionCount;
+  }
+  const proposalCount = proposals.length;
+  const avgAnteriorPct = Math.max(0, Math.min(100, Math.round(sumAnt / proposalCount)));
+  const avgPosteriorPct = 100 - avgAnteriorPct;
+  const avgEfficiencyScore = Math.max(20, Math.min(100, Math.round(sumEff / proposalCount)));
+  const weeklyChainFocus: SessionChainBalanceFocus =
+    avgAnteriorPct >= 62
+      ? 'anterior-dominant'
+      : avgPosteriorPct >= 62
+        ? 'posterior-dominant'
+        : 'balanced';
+  const weeklyBalanceLabelKo =
+    weeklyChainFocus === 'anterior-dominant'
+      ? `전면 우세 (${avgAnteriorPct}:${avgPosteriorPct})`
+      : weeklyChainFocus === 'posterior-dominant'
+        ? `후면 우세 (${avgAnteriorPct}:${avgPosteriorPct})`
+        : `전·후면 균형 (${avgAnteriorPct}:${avgPosteriorPct})`;
+  const weeklyEfficiencyGradeKo: SessionChainTransitionAnalytics['efficiencyGradeKo'] =
+    avgEfficiencyScore >= 88
+      ? '최적 흐름'
+      : avgEfficiencyScore >= 74
+        ? '안정 흐름'
+        : '전환 개선 권장';
+
+  return {
+    proposalCount,
+    avgAnteriorPct,
+    avgPosteriorPct,
+    avgEfficiencyScore,
+    totalSwitches,
+    weeklyChainFocus,
+    weeklyBalanceLabelKo,
+    weeklyEfficiencyGradeKo,
+    byKey,
+  };
 }
 
 interface LastReplaceOutcome {
@@ -613,6 +682,33 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
     () => new Map(exercises.map((exercise) => [exercise.id, exercise])),
     [exercises],
   );
+  const assignmentAnalytics = useMemo(
+    () =>
+      assignment
+        ? computeSessionChainAndTransitionAnalytics({
+            steps: assignment.sequenceSnapshot.steps,
+            exercisesById,
+          })
+        : null,
+    [assignment, exercisesById],
+  );
+  const revisionPreviewAnalytics = useMemo(
+    () =>
+      revisionPreview
+        ? computeSessionChainAndTransitionAnalytics({
+            steps: revisionPreview.snapshot.steps,
+            exercisesById,
+          })
+        : null,
+    [revisionPreview, exercisesById],
+  );
+  const copyPreviewWeeklyAnalytics = useMemo(() => {
+    if (!copyPreview || !copyPreview.result.success) return null;
+    return summarizeWeekCopyProposalsChainEfficiency(
+      copyPreview.result.proposals,
+      exercisesById,
+    );
+  }, [copyPreview, exercisesById]);
   const occurrenceCarryover = useMemo(() => {
     if (!identity || !occurrence) return null;
     if (!props.historyLogs || props.historyLogs.length === 0) return null;
@@ -1795,6 +1891,26 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   계획 {formatSecondsToMMSS(snapshotTotal)} · 그 안의 휴식{' '}
                   {formatSecondsToMMSS(snapshotRest)}
                 </p>
+                {assignmentAnalytics && (
+                  <p
+                    data-testid="dated-planning-assigned-chain-efficiency"
+                    data-anterior-pct={String(assignmentAnalytics.anteriorRatioPct)}
+                    data-posterior-pct={String(assignmentAnalytics.posteriorRatioPct)}
+                    data-efficiency-score={String(assignmentAnalytics.transitionEfficiencyScore)}
+                    style={{
+                      fontVariantNumeric: 'tabular-nums',
+                      fontSize: '0.82rem',
+                      color: '#1E4636',
+                      fontWeight: 600,
+                    }}
+                  >
+                    예상 전·후면 {assignmentAnalytics.anteriorRatioPct}:
+                    {assignmentAnalytics.posteriorRatioPct} · 기구·스프링 전환 효율{' '}
+                    {assignmentAnalytics.transitionEfficiencyScore}점 (
+                    {assignmentAnalytics.efficiencyGradeKo} · 전환{' '}
+                    {assignmentAnalytics.totalTransitionCount}회)
+                  </p>
+                )}
                 <p className="dated-planning-note">
                   준비 표시는 개인적인 정리 상태입니다. 전문가 검수·동작 적합성·리허설 가능
                   여부·실제 수업 완료를 뜻하지 않습니다.
@@ -2192,6 +2308,23 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                                 )}
                               </td>
                             </tr>
+                            {assignmentAnalytics && revisionPreviewAnalytics && (
+                              <tr data-testid="dated-planning-revision-chain-efficiency-row">
+                                <th scope="row">전·후면 체인 · 전환 효율</th>
+                                <td>
+                                  전·후면 {assignmentAnalytics.anteriorRatioPct}:
+                                  {assignmentAnalytics.posteriorRatioPct} · 전환 효율{' '}
+                                  {assignmentAnalytics.transitionEfficiencyScore}점 (전환{' '}
+                                  {assignmentAnalytics.totalTransitionCount}회)
+                                </td>
+                                <td>
+                                  전·후면 {revisionPreviewAnalytics.anteriorRatioPct}:
+                                  {revisionPreviewAnalytics.posteriorRatioPct} · 전환 효율{' '}
+                                  {revisionPreviewAnalytics.transitionEfficiencyScore}점 (전환{' '}
+                                  {revisionPreviewAnalytics.totalTransitionCount}회)
+                                </td>
+                              </tr>
+                            )}
                           </tbody>
                         </table>
                       </div>
@@ -2399,6 +2532,105 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     {copyPreview.result.skipped.length}개 · 기존 계획 충돌{' '}
                     {copyPreview.result.conflicts}개
                   </p>
+                  {copyPreviewWeeklyAnalytics && (
+                    <div
+                      data-testid="dated-planning-copy-weekly-chain-summary"
+                      data-proposal-count={String(copyPreviewWeeklyAnalytics.proposalCount)}
+                      data-avg-anterior-pct={String(copyPreviewWeeklyAnalytics.avgAnteriorPct)}
+                      data-avg-posterior-pct={String(copyPreviewWeeklyAnalytics.avgPosteriorPct)}
+                      data-avg-efficiency-score={String(
+                        copyPreviewWeeklyAnalytics.avgEfficiencyScore,
+                      )}
+                      data-weekly-chain-focus={copyPreviewWeeklyAnalytics.weeklyChainFocus}
+                      style={{
+                        margin: '8px 0 10px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        background:
+                          copyPreviewWeeklyAnalytics.weeklyChainFocus === 'balanced'
+                            ? '#EEF3ED'
+                            : '#FAF4EF',
+                        border:
+                          copyPreviewWeeklyAnalytics.weeklyChainFocus === 'balanced'
+                            ? '1px solid rgba(30, 70, 54, 0.22)'
+                            : '1px solid rgba(156, 74, 50, 0.26)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '6px',
+                        fontVariantNumeric: 'tabular-nums',
+                        wordBreak: 'keep-all',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '0.81rem',
+                        }}
+                      >
+                        <strong
+                          style={{
+                            color:
+                              copyPreviewWeeklyAnalytics.weeklyChainFocus === 'balanced'
+                                ? '#1E4636'
+                                : '#9C4A32',
+                          }}
+                        >
+                          복사 대상 주간 평균 ({copyPreviewWeeklyAnalytics.proposalCount}회) · 평균
+                          전·후면 {copyPreviewWeeklyAnalytics.avgAnteriorPct}:
+                          {copyPreviewWeeklyAnalytics.avgPosteriorPct} (
+                          {copyPreviewWeeklyAnalytics.weeklyBalanceLabelKo})
+                        </strong>
+                        <span
+                          style={{
+                            fontSize: '0.77rem',
+                            fontWeight: 600,
+                            padding: '2px 8px',
+                            borderRadius: '999px',
+                            background:
+                              copyPreviewWeeklyAnalytics.avgEfficiencyScore >= 85
+                                ? 'rgba(30, 70, 54, 0.12)'
+                                : 'rgba(156, 74, 50, 0.12)',
+                            color:
+                              copyPreviewWeeklyAnalytics.avgEfficiencyScore >= 85
+                                ? '#1E4636'
+                                : '#9C4A32',
+                          }}
+                        >
+                          평균 전환 효율 {copyPreviewWeeklyAnalytics.avgEfficiencyScore}점 (
+                          {copyPreviewWeeklyAnalytics.weeklyEfficiencyGradeKo} · 총 전환{' '}
+                          {copyPreviewWeeklyAnalytics.totalSwitches}회)
+                        </span>
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          display: 'flex',
+                          width: '100%',
+                          height: '6px',
+                          borderRadius: '999px',
+                          overflow: 'hidden',
+                          background: '#E8E3D9',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: `${copyPreviewWeeklyAnalytics.avgAnteriorPct}%`,
+                            background: '#9C4A32',
+                          }}
+                        />
+                        <span
+                          style={{
+                            width: `${copyPreviewWeeklyAnalytics.avgPosteriorPct}%`,
+                            background: '#1E4636',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
                   {copyPreview.result.proposals.length === 0 && (
                     <p className="dated-planning-note">
                       새로 복사할 빈 회차가 없습니다. 기존 계획과 취소·휴무 회차는 변경하지 않습니다.
@@ -2408,16 +2640,39 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     <div className="dated-planning-copy-group">
                       <strong>새로 복사할 빈 회차 ({copyPreview.result.proposals.length}개)</strong>
                       <ul>
-                        {copyPreview.result.proposals.map((proposal) => (
-                          <li key={getDatedPlanKey(proposal.classId, proposal.originalDate)}>
-                            {schedule.classes.find((item) => item.id === proposal.classId)?.title ??
-                              '수업'}{' '}
-                            · 원래 {proposal.originalDate} → 실제 {proposal.occurrenceSnapshot.date}{' '}
-                            {proposal.occurrenceSnapshot.startTime} ·{' '}
-                            {locationName(proposal.occurrenceSnapshot.locationId)} ·{' '}
-                            {proposal.sequenceSnapshot.title}
-                          </li>
-                        ))}
+                        {copyPreview.result.proposals.map((proposal) => {
+                          const proposalKey = getDatedPlanKey(
+                            proposal.classId,
+                            proposal.originalDate,
+                          );
+                          const itemAnalytics =
+                            copyPreviewWeeklyAnalytics?.byKey.get(proposalKey) ?? null;
+                          return (
+                            <li key={proposalKey}>
+                              {schedule.classes.find((item) => item.id === proposal.classId)
+                                ?.title ?? '수업'}{' '}
+                              · 원래 {proposal.originalDate} → 실제{' '}
+                              {proposal.occurrenceSnapshot.date}{' '}
+                              {proposal.occurrenceSnapshot.startTime} ·{' '}
+                              {locationName(proposal.occurrenceSnapshot.locationId)} ·{' '}
+                              {proposal.sequenceSnapshot.title}
+                              {itemAnalytics && (
+                                <small
+                                  data-testid={`dated-planning-copy-proposal-metrics-${proposal.classId}-${proposal.originalDate}`}
+                                  style={{
+                                    marginLeft: '6px',
+                                    color: '#585248',
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
+                                >
+                                  (전·후면 {itemAnalytics.anteriorRatioPct}:
+                                  {itemAnalytics.posteriorRatioPct} · 전환{' '}
+                                  {itemAnalytics.transitionEfficiencyScore}점)
+                                </small>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     </div>
                   )}

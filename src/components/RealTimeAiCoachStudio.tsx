@@ -103,6 +103,7 @@ import {
   type TelestrationToolKind,
   type WebcamPrivacyFilterMode,
 } from '../utils/telePilatesAndCoPilotEngine';
+import type { MemberCoreBalance5MinMatPoint } from '../utils/memberHomeCareRecap';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import '../styles/realtime-ai-coach.css';
 import '../styles/tele-pilates-copilot.css';
@@ -115,6 +116,7 @@ export interface RealTimeAiCoachStudioProps {
   readonly initialPrivacyMode?: WebcamPrivacyFilterMode;
   readonly activeStepIndex?: number;
   readonly audienceMode?: 'instructor' | 'member';
+  readonly homeCareCoreBalancePoint?: MemberCoreBalance5MinMatPoint | null;
   readonly onApplyLayerToStep?: (stepIndex: number, layer: LayerMode) => void;
   readonly onAppendNoteToStep?: (stepIndex: number, noteLine: string) => void;
   readonly onSelectExercise?: (exercise: PilatesExercise) => void;
@@ -217,6 +219,7 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   initialPrivacyMode = 'mirror',
   activeStepIndex,
   audienceMode = 'instructor',
+  homeCareCoreBalancePoint = null,
   onApplyLayerToStep,
   onAppendNoteToStep,
   onSelectExercise,
@@ -1304,6 +1307,43 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
           <span>기기 내 즉시 분석 · 영상 외부 전송 없음</span>
         </span>
       </div>
+
+      {homeCareCoreBalancePoint && (
+        <div
+          data-testid="ai-coach-member-core-balance-banner"
+          data-chain-focus={homeCareCoreBalancePoint.focusKind}
+          data-anterior-pct={String(homeCareCoreBalancePoint.anteriorPct)}
+          data-posterior-pct={String(homeCareCoreBalancePoint.posteriorPct)}
+          style={{
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background:
+              homeCareCoreBalancePoint.focusKind === 'balanced' ? '#EEF3ED' : '#FAF4EF',
+            border:
+              homeCareCoreBalancePoint.focusKind === 'balanced'
+                ? '1px solid rgba(30, 70, 54, 0.22)'
+                : '1px solid rgba(156, 74, 50, 0.24)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '3px',
+            fontVariantNumeric: 'tabular-nums',
+            wordBreak: 'keep-all',
+          }}
+        >
+          <strong
+            style={{
+              fontSize: '0.82rem',
+              color:
+                homeCareCoreBalancePoint.focusKind === 'balanced' ? '#1E4636' : '#9C4A32',
+            }}
+          >
+            {homeCareCoreBalancePoint.badgeKo} · {homeCareCoreBalancePoint.durationKo}
+          </strong>
+          <span style={{ fontSize: '0.79rem', color: '#3F3A32', lineHeight: 1.45 }}>
+            {homeCareCoreBalancePoint.routineTitleKo} — {homeCareCoreBalancePoint.pointSummaryKo}
+          </span>
+        </div>
+      )}
 
       {/* Benchmarked Vision HUD Bar: Privacy Silhouette Mode, Joint Protractor, Framing Gate & PiP */}
       <div className="pf-ai-coach__vision-strip" data-testid="ai-coach-vision-benchmark-strip">

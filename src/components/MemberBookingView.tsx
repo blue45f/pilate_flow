@@ -84,6 +84,8 @@ import {
   buildMemberPostClassRecap,
   computePassDdaySummary,
   type MemberCompanionState,
+  type MemberCoreBalance5MinMatPoint,
+  pickCoreBalanceMatchedMatExercise,
   readMemberCompanionState,
   writeMemberCompanionState,
 } from '../utils/memberHomeCareRecap';
@@ -365,6 +367,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   const [hasInteractedSchedule, setHasInteractedSchedule] = useState<boolean>(false);
   const [memberAiCoachOpen, setMemberAiCoachOpen] = useState<boolean>(false);
   const [memberAiCoachExercise, setMemberAiCoachExercise] = useState<PilatesExercise | null>(null);
+  const [memberAiCoachCoreBalancePoint, setMemberAiCoachCoreBalancePoint] =
+    useState<MemberCoreBalance5MinMatPoint | null>(null);
   const [memberTeleRoomOpen, setMemberTeleRoomOpen] = useState<boolean>(false);
   const [memberWellnessHubOpen, setMemberWellnessHubOpen] = useState<boolean>(false);
   const [portalState, setPortalState] = useState<PersistedMemberBookingState>(() =>
@@ -1175,6 +1179,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           className="pf-member-chip"
           data-testid="member-open-ai-coach-btn"
           onClick={() => {
+            setMemberAiCoachCoreBalancePoint(null);
             setMemberAiCoachExercise(exercises[0] ?? null);
             setMemberAiCoachOpen(true);
           }}
@@ -1577,6 +1582,86 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                         <p style={{ margin: '4px 0', fontSize: '0.78rem', color: '#4c5f55' }}>
                           {recap.hydrationAndRecoveryNoteKo}
                         </p>
+                        <div
+                          data-testid={`member-homecare-core-balance-5min-${slotId}`}
+                          data-chain-focus={recap.coreBalance5MinPoint.focusKind}
+                          data-anterior-pct={String(recap.coreBalance5MinPoint.anteriorPct)}
+                          data-posterior-pct={String(recap.coreBalance5MinPoint.posteriorPct)}
+                          style={{
+                            margin: '6px 0 8px',
+                            padding: '9px 12px',
+                            borderRadius: '10px',
+                            background:
+                              recap.coreBalance5MinPoint.focusKind === 'balanced'
+                                ? '#EEF3ED'
+                                : '#FAF4EF',
+                            border:
+                              recap.coreBalance5MinPoint.focusKind === 'balanced'
+                                ? '1px solid rgba(30, 70, 54, 0.2)'
+                                : '1px solid rgba(156, 74, 50, 0.24)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '4px',
+                            fontVariantNumeric: 'tabular-nums',
+                            wordBreak: 'keep-all',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexWrap: 'wrap',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '6px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: '0.75rem',
+                                fontWeight: 600,
+                                color:
+                                  recap.coreBalance5MinPoint.focusKind === 'balanced'
+                                    ? '#1E4636'
+                                    : '#9C4A32',
+                              }}
+                            >
+                              {recap.coreBalance5MinPoint.badgeKo}
+                            </span>
+                            <small
+                              style={{
+                                fontSize: '0.73rem',
+                                fontWeight: 600,
+                                color: '#1E4636',
+                              }}
+                            >
+                              {recap.coreBalance5MinPoint.durationKo}
+                            </small>
+                          </div>
+                          <strong style={{ fontSize: '0.82rem', color: '#1C1B18' }}>
+                            {recap.coreBalance5MinPoint.routineTitleKo}
+                          </strong>
+                          <small
+                            style={{ fontSize: '0.76rem', color: '#4F4940', lineHeight: 1.45 }}
+                          >
+                            {recap.coreBalance5MinPoint.pointSummaryKo}
+                          </small>
+                          <ul
+                            style={{
+                              margin: '2px 0 0',
+                              paddingLeft: '16px',
+                              fontSize: '0.75rem',
+                              color: '#3F3A32',
+                              lineHeight: 1.45,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px',
+                            }}
+                          >
+                            {recap.coreBalance5MinPoint.stepsKo.map((stepLine) => (
+                              <li key={stepLine}>{stepLine}</li>
+                            ))}
+                          </ul>
+                        </div>
                         <div className="pf-member-homecare-list">
                           {recap.homeExercises.map((exItem) => (
                             <div key={exItem.titleKo} className="pf-member-homecare-item">
@@ -1593,10 +1678,11 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                           className="pf-member-chip"
                           data-testid={`member-homecare-ai-coach-${slotId}`}
                           onClick={() => {
-                            const matched =
-                              exercises.find((ex) => ex.apparatus === 'mat') ??
-                              exercises[0] ??
-                              null;
+                            const matched = pickCoreBalanceMatchedMatExercise(
+                              exercises,
+                              recap.coreBalance5MinPoint.focusKind,
+                            );
+                            setMemberAiCoachCoreBalancePoint(recap.coreBalance5MinPoint);
                             setMemberAiCoachExercise(matched);
                             setMemberAiCoachOpen(true);
                           }}
@@ -2705,8 +2791,12 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         <Suspense fallback={null}>
           <LazyRealTimeAiCoachDialog
             open={memberAiCoachOpen}
-            onClose={() => setMemberAiCoachOpen(false)}
+            onClose={() => {
+              setMemberAiCoachOpen(false);
+              setMemberAiCoachCoreBalancePoint(null);
+            }}
             initialExercise={memberAiCoachExercise ?? exercises[0] ?? null}
+            homeCareCoreBalancePoint={memberAiCoachCoreBalancePoint}
             audienceMode="member"
           />
         </Suspense>

@@ -120,6 +120,10 @@ import {
   type AdaptiveNextClassPrescription,
 } from '../utils/historyAdaptiveBridge';
 import { loadGroupObservationLocalHistory } from '../utils/groupSessionSummaryNote';
+import {
+  computeSessionChainAndTransitionAnalytics,
+  type SessionChainTransitionAnalytics,
+} from '../utils/sessionChainTransitionAnalytics';
 import { FourWeekChainEfficiencyTrendCard } from './FourWeekChainEfficiencyTrendCard';
 import { GroupObservationHistoryPanel } from './GroupObservationHistoryPanel';
 import type { TeachingLogContext } from './LogSessionModal';
@@ -254,6 +258,83 @@ interface ClassBinderViewProps {
 }
 
 type SavedQuickFilter = 'all' | 'taught' | ApparatusType | 'mixed';
+type SavedFlowEfficiencyFilter = 'all' | 'high-efficiency' | 'balanced-chain';
+
+const SAVED_HIGH_EFFICIENCY_THRESHOLD = 85;
+
+function computeSavedSequencesAnalyticsMap(
+  savedSequences: readonly SavedSequence[],
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): ReadonlyMap<string, SessionChainTransitionAnalytics> {
+  const map = new Map<string, SessionChainTransitionAnalytics>();
+  for (const seq of savedSequences) {
+    map.set(
+      seq.id,
+      computeSessionChainAndTransitionAnalytics({
+        steps: seq.steps,
+        exercisesById,
+      }),
+    );
+  }
+  return map;
+}
+
+function matchesSavedFlowEfficiencyFilter(
+  analytics: SessionChainTransitionAnalytics | undefined,
+  filter: SavedFlowEfficiencyFilter,
+): boolean {
+  if (filter === 'all') return true;
+  if (!analytics) return false;
+  if (filter === 'high-efficiency') {
+    return analytics.transitionEfficiencyScore >= SAVED_HIGH_EFFICIENCY_THRESHOLD;
+  }
+  return analytics.chainBalanceFocus === 'balanced';
+}
+
+function countSavedSequencesByFlowFilter(
+  savedSequences: readonly SavedSequence[],
+  analyticsById: ReadonlyMap<string, SessionChainTransitionAnalytics>,
+): { readonly highEfficiencyCount: number; readonly balancedChainCount: number } {
+  let highEfficiencyCount = 0;
+  let balancedChainCount = 0;
+  for (const seq of savedSequences) {
+    const analytics = analyticsById.get(seq.id);
+    if (!analytics) continue;
+    if (analytics.transitionEfficiencyScore >= SAVED_HIGH_EFFICIENCY_THRESHOLD) {
+      highEfficiencyCount += 1;
+    }
+    if (analytics.chainBalanceFocus === 'balanced') {
+      balancedChainCount += 1;
+    }
+  }
+  return { highEfficiencyCount, balancedChainCount };
+}
+
+function computeBlockItemsChainAnalytics(
+  items: ReadonlyArray<{
+    readonly exerciseId: string;
+    readonly blockCategory: SequenceStep['blockCategory'];
+    readonly durationMin: number;
+    readonly selectedLayer: SequenceStep['selectedLayer'];
+    readonly customSpringOverride?: string;
+    readonly sideMode?: SequenceStep['sideMode'];
+    readonly exerciseSnapshot?: SequenceStep['exerciseSnapshot'];
+  }>,
+  exercisesById: ReadonlyMap<string, PilatesExercise>,
+): SessionChainTransitionAnalytics {
+  const steps: SequenceStep[] = items.map((item, idx) => ({
+    stepId: `block-item-${idx}`,
+    order: idx + 1,
+    exerciseId: item.exerciseId,
+    blockCategory: item.blockCategory,
+    durationMin: item.durationMin,
+    selectedLayer: item.selectedLayer,
+    ...(item.customSpringOverride ? { customSpringOverride: item.customSpringOverride } : {}),
+    ...(item.sideMode ? { sideMode: item.sideMode } : {}),
+    ...(item.exerciseSnapshot ? { exerciseSnapshot: item.exerciseSnapshot } : {}),
+  }));
+  return computeSessionChainAndTransitionAnalytics({ steps, exercisesById });
+}
 
 interface SavedSequencePreviewState {
   sequence: SavedSequence;
@@ -535,6 +616,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const cloudBackup = useCloudSession((state) => state.backup);
   const [query, setQuery] = useState('');
   const [savedFilter, setSavedFilter] = useState<SavedQuickFilter>('all');
+  const [savedFlowFilter, setSavedFlowFilter] = useState<SavedFlowEfficiencyFilter>('all');
   const [p12SavedSection, setP12SavedSection] = useState<'sequences' | 'blocks'>('sequences');
   const [historyBrowse, setHistoryBrowse] = useWorkspaceBrowseState(
     'history',
@@ -722,14 +804,25 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       : null;
   }, [selectedRoutineTag, activeRoutineTagCounts]);
 
+  const savedAnalyticsById = useMemo(
+    () => computeSavedSequencesAnalyticsMap(savedSequences, exercisesMap),
+    [savedSequences, exercisesMap],
+  );
+  const savedFlowCounts = useMemo(
+    () => countSavedSequencesByFlowFilter(savedSequences, savedAnalyticsById),
+    [savedSequences, savedAnalyticsById],
+  );
+
   const hasActiveSavedFilter =
     Boolean(trimmedSavedQuery) ||
     effectiveSavedFilter !== 'all' ||
+    savedFlowFilter !== 'all' ||
     Boolean(effectiveSelectedRoutineTag);
 
   const resetSavedFilters = (focusInput = false) => {
     setQuery('');
     setSavedFilter('all');
+    setSavedFlowFilter('all');
     setSelectedRoutineTag(null);
     if (focusInput) savedSearchInputRef.current?.focus();
   };
@@ -773,6 +866,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
           }
           return true;
         })
+        .filter((s) => matchesSavedFlowEfficiencyFilter(savedAnalyticsById.get(s.id), savedFlowFilter))
         .filter((s) => {
           if (!effectiveSelectedRoutineTag) return true;
           const targetKey = routineTagCanonicalKey(effectiveSelectedRoutineTag);
@@ -803,6 +897,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     [
       savedSequences,
       effectiveSavedFilter,
+      savedFlowFilter,
+      savedAnalyticsById,
       effectiveSelectedRoutineTag,
       routineTagState,
       trimmedSavedQuery,
@@ -1807,6 +1903,103 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 )}
               </div>
             )}
+            {savedSequences.length > 0 && (
+              <div
+                data-testid="binder-saved-chain-efficiency-filter-bar"
+                role="group"
+                aria-label="전·후면 체인 균형 및 전환 효율 필터"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '6px',
+                  margin: '0 0 10px',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: '#585248',
+                    marginRight: '2px',
+                  }}
+                >
+                  흐름·균형
+                </span>
+                <button
+                  type="button"
+                  data-testid="binder-saved-flow-filter-all"
+                  aria-pressed={savedFlowFilter === 'all'}
+                  onClick={() => setSavedFlowFilter('all')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.77rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: savedFlowFilter === 'all' ? '#1E4636' : '#FAF8F3',
+                    color: savedFlowFilter === 'all' ? '#FFFFFF' : '#3F3A32',
+                    border:
+                      savedFlowFilter === 'all'
+                        ? '1px solid #1E4636'
+                        : '1px solid rgba(28, 27, 24, 0.14)',
+                  }}
+                >
+                  전체 흐름 {savedSequences.length}
+                </button>
+                <button
+                  type="button"
+                  data-testid="binder-saved-flow-filter-high-efficiency"
+                  aria-pressed={savedFlowFilter === 'high-efficiency'}
+                  onClick={() =>
+                    setSavedFlowFilter((prev) =>
+                      prev === 'high-efficiency' ? 'all' : 'high-efficiency',
+                    )
+                  }
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.77rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: savedFlowFilter === 'high-efficiency' ? '#1E4636' : '#FAF8F3',
+                    color: savedFlowFilter === 'high-efficiency' ? '#FFFFFF' : '#1E4636',
+                    border:
+                      savedFlowFilter === 'high-efficiency'
+                        ? '1px solid #1E4636'
+                        : '1px solid rgba(30, 70, 54, 0.24)',
+                  }}
+                >
+                  고효율 전환 85+ ({savedFlowCounts.highEfficiencyCount})
+                </button>
+                <button
+                  type="button"
+                  data-testid="binder-saved-flow-filter-balanced-chain"
+                  aria-pressed={savedFlowFilter === 'balanced-chain'}
+                  onClick={() =>
+                    setSavedFlowFilter((prev) =>
+                      prev === 'balanced-chain' ? 'all' : 'balanced-chain',
+                    )
+                  }
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.77rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: savedFlowFilter === 'balanced-chain' ? '#1E4636' : '#FAF8F3',
+                    color: savedFlowFilter === 'balanced-chain' ? '#FFFFFF' : '#1E4636',
+                    border:
+                      savedFlowFilter === 'balanced-chain'
+                        ? '1px solid #1E4636'
+                        : '1px solid rgba(30, 70, 54, 0.24)',
+                  }}
+                >
+                  전·후면 균형 ({savedFlowCounts.balancedChainCount})
+                </button>
+              </div>
+            )}
             {savedSequences.length > 0 && activeRoutineTagCounts.length > 0 && (
               <div
                 className="pf-routine-tag-filter-bar"
@@ -1888,7 +2081,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                     }
                   >
                     {hasActiveSavedFilter
-                      ? trimmedSavedQuery && effectiveSavedFilter === 'all'
+                      ? trimmedSavedQuery &&
+                        effectiveSavedFilter === 'all' &&
+                        savedFlowFilter === 'all'
                         ? '검색 지우기'
                         : '필터 초기화'
                       : '수업 계획하기'}
@@ -1937,6 +2132,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                     title: sequence.title,
                     fallbackLevel: sequence.level,
                   });
+                  const savedSeqAnalytics = savedAnalyticsById.get(sequence.id);
                   return (
                     <PfCard
                       as="article"
@@ -2043,6 +2239,93 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           )
                         }
                       />
+                      {savedSeqAnalytics && (
+                        <div
+                          data-testid={`binder-saved-flow-badges-${sequence.id}`}
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '6px',
+                            margin: '4px 0 6px',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          <span
+                            data-testid={`binder-saved-chain-badge-${sequence.id}`}
+                            data-anterior-pct={String(savedSeqAnalytics.anteriorRatioPct)}
+                            data-posterior-pct={String(savedSeqAnalytics.posteriorRatioPct)}
+                            data-chain-focus={savedSeqAnalytics.chainBalanceFocus}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              background:
+                                savedSeqAnalytics.chainBalanceFocus === 'balanced'
+                                  ? '#EEF3ED'
+                                  : '#FAF4EF',
+                              color:
+                                savedSeqAnalytics.chainBalanceFocus === 'balanced'
+                                  ? '#1E4636'
+                                  : '#9C4A32',
+                              border:
+                                savedSeqAnalytics.chainBalanceFocus === 'balanced'
+                                  ? '1px solid rgba(30, 70, 54, 0.18)'
+                                  : '1px solid rgba(156, 74, 50, 0.22)',
+                            }}
+                          >
+                            예상 전·후면 {savedSeqAnalytics.anteriorRatioPct}:
+                            {savedSeqAnalytics.posteriorRatioPct}
+                            {savedSeqAnalytics.chainBalanceFocus === 'balanced'
+                              ? ' · 균형'
+                              : savedSeqAnalytics.chainBalanceFocus === 'anterior-dominant'
+                                ? ' · 전면 우세'
+                                : ' · 후면 우세'}
+                          </span>
+                          <span
+                            data-testid={`binder-saved-efficiency-badge-${sequence.id}`}
+                            data-efficiency-score={String(
+                              savedSeqAnalytics.transitionEfficiencyScore,
+                            )}
+                            data-total-transitions={String(
+                              savedSeqAnalytics.totalTransitionCount,
+                            )}
+                            data-high-efficiency={String(
+                              savedSeqAnalytics.transitionEfficiencyScore >=
+                                SAVED_HIGH_EFFICIENCY_THRESHOLD,
+                            )}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '0.75rem',
+                              fontWeight: 600,
+                              background:
+                                savedSeqAnalytics.transitionEfficiencyScore >=
+                                SAVED_HIGH_EFFICIENCY_THRESHOLD
+                                  ? '#EEF3ED'
+                                  : '#F5EFE6',
+                              color:
+                                savedSeqAnalytics.transitionEfficiencyScore >=
+                                SAVED_HIGH_EFFICIENCY_THRESHOLD
+                                  ? '#1E4636'
+                                  : '#7A4B2A',
+                              border:
+                                savedSeqAnalytics.transitionEfficiencyScore >=
+                                SAVED_HIGH_EFFICIENCY_THRESHOLD
+                                  ? '1px solid rgba(30, 70, 54, 0.18)'
+                                  : '1px solid rgba(122, 75, 42, 0.2)',
+                            }}
+                          >
+                            전환 효율 {savedSeqAnalytics.transitionEfficiencyScore}점 · 전환{' '}
+                            {savedSeqAnalytics.totalTransitionCount}회
+                          </span>
+                        </div>
+                      )}
                       <p
                         className="teaching-saved-glance"
                         style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -2435,6 +2718,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 const blockThumb = getApparatusPrimary3DThumb(block.apparatus);
                 const blockSprings =
                   block.items[0]?.customSpringOverride || firstItemEx?.springs || '2R 1B';
+                const blockAnalytics = computeBlockItemsChainAnalytics(block.items, exercisesMap);
                 return (
                   <div
                     key={block.id}
@@ -2466,6 +2750,57 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       <span className="muted">
                         {block.items.length}개 동작 · {getApparatusLabelKo(block.apparatus)}
                       </span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '4px',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <span
+                          data-testid={`binder-block-chain-badge-${block.id}`}
+                          data-anterior-pct={String(blockAnalytics.anteriorRatioPct)}
+                          data-posterior-pct={String(blockAnalytics.posteriorRatioPct)}
+                          data-chain-focus={blockAnalytics.chainBalanceFocus}
+                          style={{
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background:
+                              blockAnalytics.chainBalanceFocus === 'balanced'
+                                ? '#EEF3ED'
+                                : '#FAF4EF',
+                            color:
+                              blockAnalytics.chainBalanceFocus === 'balanced'
+                                ? '#1E4636'
+                                : '#9C4A32',
+                          }}
+                        >
+                          전·후면 {blockAnalytics.anteriorRatioPct}:{blockAnalytics.posteriorRatioPct}
+                        </span>
+                        <span
+                          data-testid={`binder-block-efficiency-badge-${block.id}`}
+                          data-efficiency-score={String(blockAnalytics.transitionEfficiencyScore)}
+                          style={{
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background:
+                              blockAnalytics.transitionEfficiencyScore >= 85
+                                ? '#EEF3ED'
+                                : '#FAF4EF',
+                            color:
+                              blockAnalytics.transitionEfficiencyScore >= 85
+                                ? '#1E4636'
+                                : '#9C4A32',
+                          }}
+                        >
+                          전환 효율 {blockAnalytics.transitionEfficiencyScore}점
+                        </span>
+                      </div>
                       <PfButton
                         variant="secondary"
                         aria-label={`${block.title} 현재 수업안에 블록 넣기`}
@@ -2488,6 +2823,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 const presetThumb = getApparatusPrimary3DThumb(preset.apparatus);
                 const presetSprings =
                   preset.items[0]?.customSpringOverride || firstPresetEx?.springs || '2R 1B';
+                const presetAnalytics = computeBlockItemsChainAnalytics(preset.items, exercisesMap);
                 return (
                   <div
                     key={preset.id}
@@ -2522,6 +2858,57 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       <span className="muted">
                         {preset.items.length}개 동작 · {preset.durationMin}분
                       </span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '4px',
+                          fontVariantNumeric: 'tabular-nums',
+                        }}
+                      >
+                        <span
+                          data-testid={`binder-block-chain-badge-${preset.id}`}
+                          data-anterior-pct={String(presetAnalytics.anteriorRatioPct)}
+                          data-posterior-pct={String(presetAnalytics.posteriorRatioPct)}
+                          data-chain-focus={presetAnalytics.chainBalanceFocus}
+                          style={{
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background:
+                              presetAnalytics.chainBalanceFocus === 'balanced'
+                                ? '#EEF3ED'
+                                : '#FAF4EF',
+                            color:
+                              presetAnalytics.chainBalanceFocus === 'balanced'
+                                ? '#1E4636'
+                                : '#9C4A32',
+                          }}
+                        >
+                          전·후면 {presetAnalytics.anteriorRatioPct}:{presetAnalytics.posteriorRatioPct}
+                        </span>
+                        <span
+                          data-testid={`binder-block-efficiency-badge-${preset.id}`}
+                          data-efficiency-score={String(presetAnalytics.transitionEfficiencyScore)}
+                          style={{
+                            fontSize: '0.73rem',
+                            fontWeight: 600,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background:
+                              presetAnalytics.transitionEfficiencyScore >= 85
+                                ? '#EEF3ED'
+                                : '#FAF4EF',
+                            color:
+                              presetAnalytics.transitionEfficiencyScore >= 85
+                                ? '#1E4636'
+                                : '#9C4A32',
+                          }}
+                        >
+                          전환 효율 {presetAnalytics.transitionEfficiencyScore}점
+                        </span>
+                      </div>
                       <PfButton
                         variant="secondary"
                         aria-label={`${preset.title} 현재 수업안에 블록 넣기`}
@@ -3521,6 +3908,33 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       {savedPreview.sequence.steps.filter(isRestStep).length}개
                     </dd>
                   </div>
+                  {(() => {
+                    const previewChainAnalytics = computeSessionChainAndTransitionAnalytics({
+                      steps: savedPreview.sequence.steps,
+                      exercisesById: new Map(
+                        savedPreview.expectedState.exercises.map((item) => [item.id, item]),
+                      ),
+                    });
+                    return (
+                      <div>
+                        <dt>체인 균형 · 전환 효율</dt>
+                        <dd
+                          data-testid="binder-preview-chain-efficiency-dd"
+                          data-anterior-pct={String(previewChainAnalytics.anteriorRatioPct)}
+                          data-posterior-pct={String(previewChainAnalytics.posteriorRatioPct)}
+                          data-efficiency-score={String(
+                            previewChainAnalytics.transitionEfficiencyScore,
+                          )}
+                          style={{ fontVariantNumeric: 'tabular-nums' }}
+                        >
+                          전·후면 {previewChainAnalytics.anteriorRatioPct}:
+                          {previewChainAnalytics.posteriorRatioPct} · 전환 효율{' '}
+                          {previewChainAnalytics.transitionEfficiencyScore}점 (전환{' '}
+                          {previewChainAnalytics.totalTransitionCount}회)
+                        </dd>
+                      </div>
+                    );
+                  })()}
                 </dl>
                 <p>전체 시간에는 양쪽 수행·설명·전환·휴식이 포함됩니다.</p>
               </section>
