@@ -4713,6 +4713,16 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             <Bell size={16} strokeWidth={1.5} aria-hidden="true" />
             <span>{sensoryCueEnabled ? '벨·진동 켜짐' : '벨·진동 꺼짐'}</span>
           </button>
+          <button
+            type="button"
+            className="pf-live-thumb-dock__btn"
+            data-testid="live-thumb-finish"
+            aria-label="한 손 도크 종료 / 기록"
+            onClick={pauseForReview}
+          >
+            <Flag size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span>종료</span>
+          </button>
           {undoState && (
             <button
               type="button"
