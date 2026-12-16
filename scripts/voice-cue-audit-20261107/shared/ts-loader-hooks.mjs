@@ -63,56 +63,50 @@ module.registerHooks({
 });
 
 const BROWSER_SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.json']);
+const RELATIVE_MODULE_IMPORT = /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])(\.\.?\/[^'"]+)(['"])/g;
 
-export function resolveBrowserSourceFile(filePath, repoRoot) {
-  const configuredSource = path.join(fs.realpathSync(repoRoot), 'src');
-  const canonicalSource = fs.realpathSync(configuredSource);
-  if (canonicalSource !== configuredSource) {
+/**
+ * Build the browser's read-only, in-memory module graph before opening the local server.
+ * Only the explicit harness entry points and their relative dependencies are exposed.
+ * Request paths are keys into this snapshot, never filesystem inputs.
+ */
+export function createBrowserSourceSnapshot(repoRoot, entryFiles) {
+  const root = fs.realpathSync(repoRoot);
+  const sourceRoot = path.join(root, 'src');
+  if (fs.realpathSync(sourceRoot) !== sourceRoot) {
     throw new RangeError('Audit source directory must not be a symbolic link.');
   }
 
-  const canonicalFile = fs.realpathSync(filePath);
-  const relative = path.relative(canonicalSource, canonicalFile);
-  if (
-    !relative || relative === '..' || relative.startsWith(`..${path.sep}`) ||
-    path.isAbsolute(relative) || !BROWSER_SOURCE_EXTENSIONS.has(path.extname(canonicalFile)) ||
-    !fs.statSync(canonicalFile).isFile()
-  ) {
-    throw new RangeError('File is outside the audit source boundary or has unsupported type.');
+  const modules = new Map();
+  function visit(filename) {
+    const relative = path.relative(sourceRoot, filename);
+    const canonical = fs.realpathSync(filename);
+    if (
+      !relative || relative === '..' || relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative) || canonical !== filename ||
+      !BROWSER_SOURCE_EXTENSIONS.has(path.extname(filename)) || !fs.statSync(filename).isFile()
+    ) {
+      throw new RangeError('Audit module is outside the permitted source files.');
+    }
+    const key = '/src/' + relative.split(path.sep).join('/');
+    if (modules.has(key)) return key;
+    modules.set(key, '');
+
+    const source = fs.readFileSync(filename, 'utf8');
+    if (filename.endsWith('.json')) {
+      modules.set(key, `export default ${source};\n`);
+      return key;
+    }
+
+    const javascript = module.stripTypeScriptTypes(source, { mode: 'transform', sourceUrl: key });
+    const rewritten = javascript.replace(RELATIVE_MODULE_IMPORT, (original, prefix, specifier, suffix) => {
+      const dependency = resolveRelativePath(path.dirname(filename), specifier);
+      return dependency ? `${prefix}${visit(dependency)}${suffix}` : original;
+    });
+    modules.set(key, rewritten);
+    return key;
   }
-  return canonicalFile;
-}
 
-/**
- * Transforms a read-only TypeScript or JSON file from `src/` into browser-loadable
- * ES module JavaScript without modifying any source file on disk.
- */
-export function transformRepoFileForBrowser(absFilePath, repoRoot) {
-  const canonicalRoot = fs.realpathSync(repoRoot);
-  const sourceFile = resolveBrowserSourceFile(absFilePath, canonicalRoot);
-  if (sourceFile.endsWith('.json')) {
-    const raw = fs.readFileSync(sourceFile, 'utf8');
-    return `export default ${raw};\n`;
-  }
-
-  const rawTs = fs.readFileSync(sourceFile, 'utf8');
-  const stripped = module.stripTypeScriptTypes(rawTs, {
-    mode: 'transform',
-    sourceUrl: path.relative(canonicalRoot, sourceFile),
-  });
-
-  const fileDir = path.dirname(sourceFile);
-
-  return stripped.replace(
-    /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])(\.\.?\/[^'"]+)(['"])/g,
-    (fullMatch, prefix, specifier, suffix) => {
-      const resolved = resolveRelativePath(fileDir, specifier);
-      if (!resolved) {
-        return fullMatch;
-      }
-      const safeImport = resolveBrowserSourceFile(resolved, canonicalRoot);
-      const relFromRepo = '/' + path.relative(canonicalRoot, safeImport).split(path.sep).join('/');
-      return `${prefix}${relFromRepo}${suffix}`;
-    },
-  );
+  for (const entry of entryFiles) visit(path.resolve(sourceRoot, entry));
+  return { get: (pathname) => modules.get(pathname) };
 }

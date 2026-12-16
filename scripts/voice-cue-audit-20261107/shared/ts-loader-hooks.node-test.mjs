@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { resolveBrowserSourceFile, transformRepoFileForBrowser } from './ts-loader-hooks.mjs';
+import { createBrowserSourceSnapshot } from './ts-loader-hooks.mjs';
 
 test('browser audit reads only allowed module files physically inside src', (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'pilates-audit-boundary-')));
@@ -24,10 +24,15 @@ test('browser audit reads only allowed module files physically inside src', (t) 
   const link = join(src, 'linked.ts');
   symlinkSync(sibling, link);
 
-  assert.equal(resolveBrowserSourceFile(app, root), app);
-  assert.match(transformRepoFileForBrowser(app, root), /from '\/src\/values\.ts'/);
-  assert.match(transformRepoFileForBrowser(data, root), /export default \{"enabled":true\}/);
-  for (const rejected of [sibling, link, text, src]) {
-    assert.throws(() => resolveBrowserSourceFile(rejected, root), RangeError);
+  const snapshot = createBrowserSourceSnapshot(root, ['entry.ts', 'item.json']);
+  assert.match(snapshot.get('/src/entry.ts'), /from '\/src\/values\.ts'/);
+  assert.match(snapshot.get('/src/item.json'), /export default \{"enabled":true\}/);
+  assert.match(snapshot.get('/src/values.ts'), /export const n = 2/);
+  for (const omitted of ['/src/linked.ts', '/src/notes.txt', '/src-other/fixture.ts']) {
+    assert.equal(snapshot.get(omitted), undefined);
   }
+
+  // The serving-time view is closed even if a source file changes after startup.
+  writeFileSync(join(src, 'values.ts'), 'export const n = 3;');
+  assert.match(snapshot.get('/src/values.ts'), /export const n = 2/);
 });

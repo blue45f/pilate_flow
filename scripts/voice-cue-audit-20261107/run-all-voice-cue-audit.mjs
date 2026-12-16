@@ -47,25 +47,16 @@ steps.push(
     '--test',
     'scripts/voice-cue-audit-20261107/shared/ts-loader-hooks.node-test.mjs',
   ]),
-);
-
-steps.push(
   runStep('track-a-lifecycle-regression-node-tests', [
     '--experimental-transform-types',
     '--test',
     'scripts/voice-cue-audit-20261107/track-a-implementation/track-a-lifecycle-regression.node-test.mjs',
   ]),
-);
-
-steps.push(
   runStep('track-b-adversarial-audit-node-tests', [
     '--experimental-transform-types',
     '--test',
     'scripts/voice-cue-audit-20261107/track-b-verification/track-b-adversarial-audit.node-test.mjs',
   ]),
-);
-
-steps.push(
   runStep('track-b-real-chromium-browser-verification', [
     '--experimental-transform-types',
     'scripts/voice-cue-audit-20261107/track-b-verification/track-b-browser-lifecycle-verify.mjs',
