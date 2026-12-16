@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { transformRepoFileForBrowser } from '../shared/ts-loader-hooks.mjs';
+import { resolveBrowserSourceFile, transformRepoFileForBrowser } from '../shared/ts-loader-hooks.mjs';
 
 const { puppeteer } = await import(
   '/usr/local/lib/node_modules/chrome-devtools-mcp/build/src/third_party/index.js'
@@ -139,8 +139,6 @@ function startLocalHarnessServer() {
     }
 
     if (pathname === '/__zod_shim.js') {
-      const zodFile =
-        '/usr/local/lib/node_modules/chrome-devtools-mcp/build/src/third_party/index.js';
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
       res.end(`
         export const z = {
@@ -155,8 +153,10 @@ function startLocalHarnessServer() {
     }
 
     if (pathname.startsWith('/src/')) {
-      const absPath = path.resolve(REPO_ROOT, '.' + pathname);
-      if (!absPath.startsWith(path.join(REPO_ROOT, 'src')) || !fs.existsSync(absPath)) {
+      let absPath;
+      try {
+        absPath = resolveBrowserSourceFile(path.resolve(REPO_ROOT, '.' + pathname), REPO_ROOT);
+      } catch {
         res.writeHead(404);
         res.end('Not found');
         return;
@@ -166,9 +166,9 @@ function startLocalHarnessServer() {
         js = js.replace(/from\s+['"]zod['"]/g, 'from "/__zod_shim.js"');
         res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
         res.end(js);
-      } catch (err) {
+      } catch {
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end(String(err?.stack ?? err));
+        res.end('Audit source could not be loaded.');
       }
       return;
     }

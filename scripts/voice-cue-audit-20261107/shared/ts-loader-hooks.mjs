@@ -62,23 +62,46 @@ module.registerHooks({
   },
 });
 
+const BROWSER_SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.mjs', '.json']);
+
+export function resolveBrowserSourceFile(filePath, repoRoot) {
+  const configuredSource = path.join(fs.realpathSync(repoRoot), 'src');
+  const canonicalSource = fs.realpathSync(configuredSource);
+  if (canonicalSource !== configuredSource) {
+    throw new RangeError('Audit source directory must not be a symbolic link.');
+  }
+
+  const canonicalFile = fs.realpathSync(filePath);
+  const relative = path.relative(canonicalSource, canonicalFile);
+  if (
+    !relative || relative === '..' || relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative) || !BROWSER_SOURCE_EXTENSIONS.has(path.extname(canonicalFile)) ||
+    !fs.statSync(canonicalFile).isFile()
+  ) {
+    throw new RangeError('File is outside the audit source boundary or has unsupported type.');
+  }
+  return canonicalFile;
+}
+
 /**
  * Transforms a read-only TypeScript or JSON file from `src/` into browser-loadable
  * ES module JavaScript without modifying any source file on disk.
  */
 export function transformRepoFileForBrowser(absFilePath, repoRoot) {
-  if (absFilePath.endsWith('.json')) {
-    const raw = fs.readFileSync(absFilePath, 'utf8');
+  const canonicalRoot = fs.realpathSync(repoRoot);
+  const sourceFile = resolveBrowserSourceFile(absFilePath, canonicalRoot);
+  if (sourceFile.endsWith('.json')) {
+    const raw = fs.readFileSync(sourceFile, 'utf8');
     return `export default ${raw};\n`;
   }
 
-  const rawTs = fs.readFileSync(absFilePath, 'utf8');
+  const rawTs = fs.readFileSync(sourceFile, 'utf8');
   const stripped = module.stripTypeScriptTypes(rawTs, {
     mode: 'transform',
-    sourceUrl: path.relative(repoRoot, absFilePath),
+    sourceUrl: path.relative(canonicalRoot, sourceFile),
   });
 
-  const fileDir = path.dirname(absFilePath);
+  const fileDir = path.dirname(sourceFile);
 
   return stripped.replace(
     /((?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"])(\.\.?\/[^'"]+)(['"])/g,
@@ -87,8 +110,8 @@ export function transformRepoFileForBrowser(absFilePath, repoRoot) {
       if (!resolved) {
         return fullMatch;
       }
-      const relFromRepo =
-        '/' + path.relative(repoRoot, resolved).split(path.sep).join('/');
+      const safeImport = resolveBrowserSourceFile(resolved, canonicalRoot);
+      const relFromRepo = '/' + path.relative(canonicalRoot, safeImport).split(path.sep).join('/');
       return `${prefix}${relFromRepo}${suffix}`;
     },
   );
