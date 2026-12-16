@@ -151,12 +151,10 @@ async function playVideoElementSafe(videoEl: HTMLVideoElement): Promise<void> {
     return;
   }
   try {
-    const maybePromise = videoEl.play();
-    if (maybePromise && typeof maybePromise.catch === 'function') {
-      await maybePromise.catch(() => undefined);
-    }
+    await videoEl.play();
   } catch {
-    // Headless or JSDOM environments may throw synchronously on HTMLMediaElement.play
+    // Playback can reject (for example, due to media policy) or throw
+    // synchronously in embedded browsers. Keep the feed attached either way.
   }
 }
 
