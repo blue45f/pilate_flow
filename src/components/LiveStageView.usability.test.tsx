@@ -513,7 +513,8 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
     expect(usePilatesStore.getState().activeSteps).toEqual(pausedPlan);
 
     fireEvent.click(screen.getByRole('button', { name: '다음 동작' }));
-    fireEvent.click(screen.getByRole('button', { name: '종료 / 기록' }));
+    fireEvent.click(screen.getByRole('button', { name: '한 손 도크 종료 / 기록' }));
+    expect(onOpenLogModal).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '검토하고 기록하기' }));
 
     expect(onOpenLogModal).toHaveBeenCalledTimes(1);
