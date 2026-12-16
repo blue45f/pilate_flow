@@ -2445,8 +2445,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
               {formatSecondsToMMSS(trackedRestSec)}
             </p>
             <p className="muted">
-              복구 정책: 벽시계 기준 계산 · 일시정지 시간 제외 · 백그라운드 복귀 시 경과 동기화 ·
-              새로고침 시 일시정지로 위치 복구 · 수업 중 변경은 원본 계획과 분리됩니다.
+              새로고침하면 일시정지 상태로 복구됩니다.
             </p>
           </details>
         </div>
@@ -2528,7 +2527,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           aria-pressed={aiCoachOpen}
           onClick={() => setAiCoachOpen(true)}
         >
-          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치
+          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 자세 확인
         </button>
         <button
           type="button"
@@ -2536,7 +2535,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           aria-pressed={teleCoPilotOpen}
           onClick={() => setTeleCoPilotOpen(true)}
         >
-          <Video size={14} strokeWidth={1.6} aria-hidden="true" /> 원격 · 코파일럿
+          <Video size={14} strokeWidth={1.6} aria-hidden="true" /> 원격 수업
         </button>
         <button
           type="button"
@@ -4018,7 +4017,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     onClick={pauseForReview}
                   >
                     <Flag size={16} aria-hidden="true" />
-                    <span>수업 마무리 및 기록 확인</span>
+                    <span>종료</span>
                   </button>
                 )}
               </div>
@@ -4810,10 +4809,10 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
               );
               setPlanBNotice(
                 layer === 'easy'
-                  ? '실시간 AI 코치 제안: 완화 레이어를 현재 순서에 적용했습니다.'
+                  ? '완화 레이어로 바꿨어요.'
                   : layer === 'hard'
-                    ? '실시간 AI 코치 제안: 심화 레이어를 현재 순서에 적용했습니다.'
-                    : '실시간 AI 코치 제안: 표준 레이어를 현재 순서에 적용했습니다.',
+                    ? '심화 레이어로 바꿨어요.'
+                    : '표준 레이어로 바꿨어요.',
               );
             }}
             onAppendNoteToStep={(stepIdx, noteLine) => {
