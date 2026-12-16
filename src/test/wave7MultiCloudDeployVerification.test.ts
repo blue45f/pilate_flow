@@ -300,7 +300,17 @@ describe('Wave 7 Canonical Production Deployment & Class Pacing Verification', (
     expect(workflowYaml).toContain('deploy-hosting:');
     expect(workflowYaml).toContain('needs: verify-and-build');
     expect(workflowYaml).toContain('cancel-in-progress: false');
-    expect(workflowYaml).toContain('google-github-actions/auth@v2');
+    expect(workflowYaml).toMatch(/uses: google-github-actions\/auth@[0-9a-f]{40}\b/);
+    expect(workflowYaml).toMatch(
+      /uses: dtolnay\/rust-toolchain@[0-9a-f]{40}[^\n]*\n\s+with:\s*\n\s+toolchain: stable\b/,
+    );
+    const externalActionRefs = [...workflowYaml.matchAll(/^\s*uses:\s+([^\s#]+)/gm)].map(
+      ([, ref]) => ref,
+    );
+    expect(externalActionRefs.length).toBeGreaterThan(0);
+    for (const ref of externalActionRefs) {
+      expect(ref).toMatch(/^[^@]+@[0-9a-f]{40}$/);
+    }
     expect(workflowYaml).toContain(
       `firebase-tools@${CANONICAL_PRODUCTION_DEPLOY_SPEC.firebaseToolsVersion}`,
     );
