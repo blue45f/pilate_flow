@@ -67,7 +67,15 @@
   border-color: #6e866e;
 }
 @media (max-width: 600px) {
+  /* Keep the timer, current name, and next setup above the sticky thumb controls. */
+  #root .vnext-shell .teaching-timer-area > .pf-live-stage-heading-row {
+    order: -2;
+  }
+  html body #root .flow-app .teaching-stage .teaching-timer-area > .teaching-timer-digits {
+    order: -3 !important;
+  }
   #root .vnext-shell .teaching-next-glance {
+    order: -1;
     gap: 0 8px;
     margin-top: 6px;
     padding-top: 6px;
