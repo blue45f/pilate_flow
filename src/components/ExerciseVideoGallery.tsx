@@ -1,11 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, ExternalLink, ImageOff, Play, X } from 'lucide-react';
+import { Check, ExternalLink, ImageOff, Play, Search, X } from 'lucide-react';
 import type { PilatesExercise } from '../types/pilates';
 import {
+  buildExerciseVideoDiscoveryLinks,
   exerciseVideoGalleryKey,
+  getInstructorVideoSources,
   getExerciseVideoReferences,
   type ExerciseVideoReference,
 } from '../utils/exerciseVideoReferences';
+import { INSTRUCTOR_VIDEO_SOURCE_CHECKED_ON } from '../data/instructorVideoSources';
 import { normalizeReferenceUrlPolicy } from '../features/referenceLinkPolicyCandidate';
 import { formatSecondsToMMSS } from '../utils/sequenceEngine';
 import { isStrictNoAutoplayEmbedUrl } from '../features/referenceLinkPolicyCandidate/urlPolicyEngine';
@@ -48,6 +51,24 @@ export function ExerciseVideoThumbnail({
   );
 }
 
+function VideoDiscoveryLinks({ links }: { links: ReturnType<typeof buildExerciseVideoDiscoveryLinks> }) {
+  return (
+    <div className="evg-discovery">
+      <div className="evg-discovery-links">
+        <a href={links.youtube} target="_blank" rel="noopener noreferrer">
+          <Search size={16} aria-hidden="true" /> YouTube 검색
+        </a>
+        <a href={links.browser} target="_blank" rel="noopener noreferrer">
+          <ExternalLink size={16} aria-hidden="true" /> 웹 영상 검색
+        </a>
+      </div>
+      {!links.isCatalogSearch && (
+        <p className="evg-evidence-limit">내가 만든 동작 이름이나 메모는 보내지 않고 기구 이름으로만 검색해요.</p>
+      )}
+    </div>
+  );
+}
+
 function GalleryContent({
   exercise,
   compact = false,
@@ -56,6 +77,8 @@ function GalleryContent({
   onUseForNoteDraft,
 }: ExerciseVideoGalleryProps) {
   const videos = useMemo(() => getExerciseVideoReferences(exercise), [exercise]);
+  const publisherSources = useMemo(() => getInstructorVideoSources(exercise), [exercise]);
+  const discovery = useMemo(() => buildExerciseVideoDiscoveryLinks(exercise), [exercise]);
   const [region, setRegion] = useState<'all' | 'kr' | 'global'>('all');
   const [selectedId, setSelectedId] = useState(videos[0]?.videoId ?? '');
   const [playingId, setPlayingId] = useState<string | null>(null);
@@ -176,6 +199,35 @@ function GalleryContent({
             </div>
           )}
       </div>
+      {(publisherSources.length > 0 || videos.length === 0) && (
+        <section className="evg-original-sources" aria-labelledby={`${id}-original-sources`}>
+          <h4 id={`${id}-original-sources`}>{publisherSources.length ? '발행처 영상' : '외부 영상 찾기'}</h4>
+          {publisherSources.length > 0 ? (
+            <>
+              <ul>
+                {publisherSources.map((item) => (
+                  <li key={item.href}>
+                    <a href={item.href} target="_blank" rel="noopener noreferrer">
+                      <span>
+                        <small>{item.publisher} · {item.match}</small>
+                        <strong>{item.title}</strong>
+                      </span>
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </a>
+                    <p>{item.note}</p>
+                  </li>
+                ))}
+              </ul>
+              <p className="evg-evidence-limit">
+                발행처 페이지 확인 <time dateTime={INSTRUCTOR_VIDEO_SOURCE_CHECKED_ON}>{INSTRUCTOR_VIDEO_SOURCE_CHECKED_ON}</time> · 실제 영상 구간·강사 검수 미확인. 재생에는 로그인이 필요할 수 있어요.
+              </p>
+            </>
+          ) : (
+            <p className="evg-evidence-limit">아래는 검색 링크예요. 결과의 자세와 기구는 직접 비교해야 해요.</p>
+          )}
+          {videos.length === 0 && <VideoDiscoveryLinks links={discovery} />}
+        </section>
+      )}
       {!videos.length ? (
         <p
           className="evg-empty"
@@ -190,7 +242,7 @@ function GalleryContent({
           {exercise.youtube.url.trim() &&
           !/^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(exercise.youtube.url.trim())
             ? '등록된 영상 URL 형식을 확인하지 못해 재생할 수 없습니다. 영상 없이도 시퀀스 작성과 수업 진행은 계속할 수 있습니다.'
-            : '이 동작에 연결된 참고 영상이 아직 없어요.'}
+            : '이 동작에 저장된 YouTube 참고 영상은 아직 없어요.'}
         </p>
       ) : (
         <>
@@ -373,6 +425,13 @@ function GalleryContent({
             </div>
           )}
         </>
+      )}
+      {videos.length > 0 && (
+        <details className="evg-original-sources evg-discovery-more">
+          <summary>외부 영상 더 찾기</summary>
+          <p className="evg-evidence-limit">검색 결과는 앱의 동작이나 세팅과 다를 수 있어요.</p>
+          <VideoDiscoveryLinks links={discovery} />
+        </details>
       )}
     </section>
   );

@@ -1,3 +1,4 @@
+import { INSTRUCTOR_VIDEO_SOURCES } from '../data/instructorVideoSources';
 import {
   VERIFIED_YOUTUBE_VIDEO_POOL,
   type CuratedYouTubeVideoItem,
@@ -13,6 +14,8 @@ import {
   GLOBAL_CRAWLED_REPERTOIRE_EXERCISES,
 } from '../data/globalCrawledRepertoirePack';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
+import { WORLD_PILATES_EXERCISES } from '../data/worldPilatesRepertoire1000';
+import { SPECIALTY_PILATES_EXERCISES } from '../data/completePilatesSpecialtyRepertoire';
 import { normalizeReferenceUrlPolicy } from '../features/referenceLinkPolicyCandidate/urlPolicyEngine';
 import type {
   ApparatusType,
@@ -95,8 +98,7 @@ const labels: Record<ExerciseVideoRelation, string> = {
 const sameItems = (left: readonly string[], right: readonly string[]) =>
   [...new Set(left)].sort().join('|') === [...new Set(right)].sort().join('|');
 
-function hasCurrentCatalogIdentity(exercise: PilatesExercise): boolean {
-  const original = canonicalExercises.get(exercise.id);
+function matchesCatalogIdentity(exercise: PilatesExercise, original?: PilatesExercise): boolean {
   return Boolean(
     original &&
     original.nameEn === exercise.nameEn &&
@@ -108,6 +110,46 @@ function hasCurrentCatalogIdentity(exercise: PilatesExercise): boolean {
       exercise.requiredEquipment ?? [exercise.apparatus],
     ),
   );
+}
+
+function hasCurrentCatalogIdentity(exercise: PilatesExercise): boolean {
+  return matchesCatalogIdentity(exercise, canonicalExercises.get(exercise.id));
+}
+
+const discoveryCatalog = new Map<string, PilatesExercise>(
+  [...SPECIALTY_PILATES_EXERCISES, ...WORLD_PILATES_EXERCISES].map((exercise) => [exercise.id, exercise]),
+);
+
+const APPARATUS_SEARCH_LABEL: Record<ApparatusType, string> = {
+  mat: 'mat Pilates',
+  reformer: 'reformer Pilates',
+  cadillac: 'Cadillac Pilates',
+  chair: 'Wunda chair Pilates',
+  barrel: 'ladder barrel Pilates',
+};
+
+export function getInstructorVideoSources(exercise: PilatesExercise) {
+  const original = canonicalExercises.get(exercise.id);
+  if (
+    !original || !hasCurrentCatalogIdentity(exercise)
+    || original.box !== exercise.box || original.footbar !== exercise.footbar
+    || original.headrest !== exercise.headrest || original.springs !== exercise.springs
+  ) return [];
+  return INSTRUCTOR_VIDEO_SOURCES.filter((entry) => entry.exerciseId === exercise.id);
+}
+
+export function buildExerciseVideoDiscoveryLinks(exercise: PilatesExercise) {
+  // Never pass a private exercise title, cue or note to an outside search engine.
+  const known = discoveryCatalog.get(exercise.id) ?? canonicalExercises.get(exercise.id);
+  const catalogName = matchesCatalogIdentity(exercise, known) ? known?.nameEn : null;
+  const query = [catalogName, APPARATUS_SEARCH_LABEL[exercise.apparatus], 'instructor demonstration']
+    .filter(Boolean).join(' ');
+  const youtube = new URL('https://www.youtube.com/results');
+  youtube.searchParams.set('search_query', query);
+  const browser = new URL('https://www.google.com/search');
+  browser.searchParams.set('tbm', 'vid');
+  browser.searchParams.set('q', query);
+  return { youtube: youtube.href, browser: browser.href, isCatalogSearch: Boolean(catalogName) };
 }
 
 function scoreNamedReference(query: VideoSemanticExercise, video: Candidate) {
