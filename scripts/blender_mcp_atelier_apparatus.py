@@ -56,6 +56,20 @@ MATERIAL_SPECS: Tuple[MaterialSpec, ...] = (
 )
 
 
+# Shared Cadillac coordinates in metres, Z-up; leave the rotating bar on its original datum.
+CADILLAC_BAR_PIVOT = (-0.62, 0.0, 1.94)
+CADILLAC_BAR_HINGE_DEPTHS = (-0.32, 0.32)
+CADILLAC_CANOPY_HEIGHT = 1.98
+
+
+def cadillac_fixed_hinges():
+    """Fixed frame sleeves and collars, not part of the rotating bar."""
+    x, _, z = CADILLAC_BAR_PIVOT
+    for y in CADILLAC_BAR_HINGE_DEPTHS:
+        yield ((x, y, z), (x, y, CADILLAC_CANOPY_HEIGHT), 0.020,
+               (x, y - 0.024, z), (x, y + 0.024, z), 0.025)
+
+
 def srgb_channel_to_linear(channel: float) -> float:
     if channel <= 0.04045:
         return channel / 12.92
@@ -325,26 +339,31 @@ def export_pure_python_atelier_glb(glb_path: Path) -> Dict[str, object]:
         {"pivot": [-0.955, 0.0, 0.31], "axis": "+Y", "restAngleDeg": 0, "localOrigin": "pivot"},
     ))
 
-    cd_wood, cd_leather, cd_chrome = PureGlbMeshBuilder(), PureGlbMeshBuilder(), PureGlbMeshBuilder()
+    cd_wood, cd_leather, cd_chrome, cd_brass = (PureGlbMeshBuilder() for _ in range(4))
     cd_wood.add_box_zup((0.0, 0.0, 0.48), (2.12, 0.76, 0.09))
     cd_leather.add_box_zup((0.0, 0.0, 0.56), (2.06, 0.72, 0.065))
     for x in (-1.0, 1.0):
         for y in (-0.34, 0.34):
             cd_wood.add_box_zup((x, y, 0.22), (0.065, 0.065, 0.44))
-            cd_chrome.add_tube_zup((x, y, 0.56), (x, y, 1.98), 0.018, 0.018, 14)
-        cd_chrome.add_tube_zup((x, -0.34, 1.98), (x, 0.34, 1.98), 0.018, 0.018, 14)
+            cd_chrome.add_tube_zup((x, y, 0.56), (x, y, CADILLAC_CANOPY_HEIGHT), 0.018, 0.018, 14)
+        cd_chrome.add_tube_zup((x, -0.34, CADILLAC_CANOPY_HEIGHT), (x, 0.34, CADILLAC_CANOPY_HEIGHT), 0.018, 0.018, 14)
     for y in (-0.34, 0.34):
-        cd_chrome.add_tube_zup((-1.0, y, 1.98), (1.0, y, 1.98), 0.018, 0.018, 14)
-    nodes_spec.append(("cadillac_frame", [(MAT_WOOD, cd_wood), (MAT_LEATHER, cd_leather), (MAT_CHROME, cd_chrome)], None))
+        cd_chrome.add_tube_zup((-1.0, y, CADILLAC_CANOPY_HEIGHT), (1.0, y, CADILLAC_CANOPY_HEIGHT), 0.018, 0.018, 14)
+    for sleeve_start, sleeve_end, sleeve_radius, collar_start, collar_end, collar_radius in cadillac_fixed_hinges():
+        cd_chrome.add_tube_zup(sleeve_start, sleeve_end, sleeve_radius, sleeve_radius, 16)
+        cd_brass.add_tube_zup(collar_start, collar_end, collar_radius, collar_radius, 16)
+    nodes_spec.append(("cadillac_frame", [
+        (MAT_WOOD, cd_wood), (MAT_LEATHER, cd_leather), (MAT_CHROME, cd_chrome), (MAT_BRASS, cd_brass),
+    ], None))
 
     ptb_chrome, ptb_leather = PureGlbMeshBuilder(), PureGlbMeshBuilder()
-    ptb_chrome.add_tube_zup((0.0, -0.32, 0.0), (0.0, -0.32, -0.52), 0.015, 0.015, 14)
-    ptb_chrome.add_tube_zup((0.0, 0.32, 0.0), (0.0, 0.32, -0.52), 0.015, 0.015, 14)
+    for y in CADILLAC_BAR_HINGE_DEPTHS:
+        ptb_chrome.add_tube_zup((0.0, y, 0.0), (0.0, y, -0.52), 0.015, 0.015, 14)
     ptb_leather.add_tube_zup((0.0, -0.32, -0.52), (0.0, 0.32, -0.52), 0.021, 0.021, 16)
     nodes_spec.append((
         "cadillac_ptb",
         [(MAT_CHROME, ptb_chrome), (MAT_LEATHER, ptb_leather)],
-        {"pivot": [-0.62, 0.0, 1.94], "axis": "+Y", "restAngleDeg": 0, "localOrigin": "pivot"},
+        {"pivot": list(CADILLAC_BAR_PIVOT), "axis": "+Y", "restAngleDeg": 0, "localOrigin": "pivot"},
     ))
 
     ch_wood, ch_leather = PureGlbMeshBuilder(), PureGlbMeshBuilder()
@@ -1215,17 +1234,17 @@ def build_with_blender_bpy(
         for y in (-0.33, 0.33):
             cd.add_tapered_leg((x, y, 0.028), (0.072, 0.072), (0.056, 0.056), 0.41, "Mat_RockMaple_wood", bevel=0.005)
             cd.add_beveled_box((x, y, 0.014), (0.058, 0.058, 0.028), "Mat_TerracottaSpring_brass", bevel=0.003, segments=1)
-            cd.add_cylinder((x, y, 0.55), (x, y, 1.98), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
-        cd.add_cylinder((x, -0.33, 1.98), (x, 0.33, 1.98), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
+            cd.add_cylinder((x, y, 0.55), (x, y, CADILLAC_CANOPY_HEIGHT), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
+        cd.add_cylinder((x, -0.33, CADILLAC_CANOPY_HEIGHT), (x, 0.33, CADILLAC_CANOPY_HEIGHT), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
     for y in (-0.33, 0.33):
-        cd.add_cylinder((-0.98, y, 1.98), (0.98, y, 1.98), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
+        cd.add_cylinder((-0.98, y, CADILLAC_CANOPY_HEIGHT), (0.98, y, CADILLAC_CANOPY_HEIGHT), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
     # Overhead trapeze slider cross-rail + brass collars
-    cd.add_cylinder((0.25, -0.33, 1.98), (0.25, 0.33, 1.98), 0.016, 0.016, "Mat_TerracottaSpring_brass", 12)
+    cd.add_cylinder((0.25, -0.33, CADILLAC_CANOPY_HEIGHT), (0.25, 0.33, CADILLAC_CANOPY_HEIGHT), 0.016, 0.016, "Mat_TerracottaSpring_brass", 12)
     # Fixed hangers connect the push-through bar hinge to both canopy rails.
     # Keep the animated bar origin and throw unchanged: these sleeves are frame hardware.
-    for y in (-0.32, 0.32):
-        cd.add_cylinder((-0.62, y, 1.94), (-0.62, y, 1.98), 0.020, 0.020, "Mat_AnodizedCharcoal_chrome", 16)
-        cd.add_cylinder((-0.62, y - 0.024, 1.94), (-0.62, y + 0.024, 1.94), 0.025, 0.025, "Mat_TerracottaSpring_brass", 16)
+    for sleeve_start, sleeve_end, sleeve_radius, collar_start, collar_end, collar_radius in cadillac_fixed_hinges():
+        cd.add_cylinder(sleeve_start, sleeve_end, sleeve_radius, sleeve_radius, "Mat_AnodizedCharcoal_chrome", 16)
+        cd.add_cylinder(collar_start, collar_end, collar_radius, collar_radius, "Mat_TerracottaSpring_brass", 16)
     register_node(cd)
 
     # ------------------------------------------------------------------
@@ -1233,9 +1252,9 @@ def build_with_blender_bpy(
     # ------------------------------------------------------------------
     ptb = BlenderNodeBuilder(
         "cadillac_ptb",
-        extras={"pivot": [-0.62, 0.0, 1.94], "axis": "+Y", "restAngleDeg": 0, "localOrigin": "pivot"},
+        extras={"pivot": list(CADILLAC_BAR_PIVOT), "axis": "+Y", "restAngleDeg": 0, "localOrigin": "pivot"},
     )
-    for y in (-0.32, 0.32):
+    for y in CADILLAC_BAR_HINGE_DEPTHS:
         ptb.add_cylinder((0.0, y, 0.0), (0.0, y, -0.52), 0.015, 0.015, "Mat_AnodizedCharcoal_chrome", 14)
     ptb.add_cylinder((0.0, -0.32, -0.52), (0.0, 0.32, -0.52), 0.021, 0.021, "Mat_ForestLeather_leather", 16)
     register_node(ptb)
