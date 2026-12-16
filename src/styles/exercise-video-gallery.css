@@ -341,3 +341,13 @@
   font-weight: 600;
   word-break: keep-all;
 }
+
+.pf-preview-video-jump-target {
+  min-width: 0;
+  scroll-margin-block-start: 76px;
+}
+.pf-preview-video-jump-target:focus-visible {
+  outline: 2px solid #355441;
+  outline-offset: 4px;
+  border-radius: 10px;
+}

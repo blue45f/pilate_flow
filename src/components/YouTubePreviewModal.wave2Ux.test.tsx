@@ -48,6 +48,10 @@ describe('Wave2-3 YouTubePreviewModal step clarity, edit draft recovery & reset'
     const guide = within(screen.getByTestId('yt-preview-step-guide'));
     const practice = guide.getByRole('button', { name: '동작 따라 하기' });
     const edit = guide.getByRole('button', { name: '수업 메모 편집' });
+    fireEvent.click(guide.getByRole('button', { name: '참고 영상' }));
+    const videoSection = screen.getByRole('region', { name: '영상 자료 모음' });
+    expect(videoSection).toHaveFocus();
+    expect(videoSection.querySelector('iframe')).toBeNull();
     expect(practice).toHaveAttribute('aria-current', 'page');
     expect(guide.getAllByRole('button')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: '이렇게 해 보세요' })).toBeVisible();
