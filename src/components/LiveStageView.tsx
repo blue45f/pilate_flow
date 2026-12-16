@@ -96,6 +96,7 @@ import {
   triggerLiveSensoryCue,
 } from '../utils/liveStageSensoryCueEngine';
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
+import { getExerciseArtworkFrame, hasDirectExerciseArtwork } from '../utils/exerciseArtworkCache';
 import { BRAND_SPRING_OPTIONS, formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import {
   describeStepTransitionFromPrevious,
@@ -2279,6 +2280,10 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
       ].filter(Boolean).join(' · ')
     : '';
 
+  const nextStartArtwork = next && !isRestStep(next) && nextExercise && hasDirectExerciseArtwork(nextExercise)
+    ? getExerciseArtworkFrame(nextExercise, 'start')
+    : undefined;
+
   const isStepCompleted = !clock.running && clock.remainingMs === 0;
   const isPausedMidStep = !clock.running && clock.elapsedMs > 0 && clock.remainingMs > 0;
   const isLastStep = clock.index === steps.length - 1;
@@ -2912,11 +2917,28 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 : ''}
             </p>
             <div className="teaching-next-glance" data-testid="live-stage-timer-next-glance">
-              <span>{next ? '다음 순서' : '마지막 순서'}</span>
-              <strong>{next ? isRestStep(next) ? '중간 휴식' : (nextExercise?.nameKo ?? '동작 정보 확인 필요') : '수업 종료 및 기록'}</strong>
-              {next && isRestStep(next) ? (
-                <small>{formatSecondsToMMSS(getStepTiming(next).totalSec)}</small>
-              ) : nextSetupGlance ? <small>{nextSetupGlance}</small> : null}
+              <div className="teaching-next-glance__copy">
+                <span>{next ? '다음 순서' : '마지막 순서'}</span>
+                <strong>
+                  {next
+                    ? isRestStep(next) ? '중간 휴식' : (nextExercise?.nameKo ?? '동작 정보 확인 필요')
+                    : '수업 종료 및 기록'}
+                </strong>
+                {next && isRestStep(next) ? (
+                  <small>{formatSecondsToMMSS(getStepTiming(next).totalSec)}</small>
+                ) : nextSetupGlance ? <small>{nextSetupGlance}</small> : null}
+              </div>
+              {nextStartArtwork && (
+                <img
+                  src={nextStartArtwork.src}
+                  className="teaching-next-glance__art"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  width={nextStartArtwork.width}
+                  height={nextStartArtwork.height}
+                />
+              )}
             </div>
             <details
               className="teaching-presentation-details teaching-secondary-timing"

@@ -751,3 +751,75 @@ html body #root .flow-app .flow-atlas__preview .flow-atlas__preview-button {
     transform: none !important;
   }
 }
+
+/* Pictures identify equipment; the same labeled buttons carry selection state. */
+#root .flow-atlas .flow-atlas__apparatus-picker {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  flex: 1 1 100%;
+  overflow: visible;
+  gap: 8px;
+}
+#root .flow-atlas .flow-atlas__apparatus-picker > button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 70px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 4px 6px;
+  border: 1px solid var(--atlas-line);
+  border-radius: 10px;
+  background: #fff;
+  color: #355441;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  word-break: keep-all;
+}
+#root .flow-atlas .flow-atlas__apparatus-picker > button:hover {
+  background: #f3f5ee;
+}
+#root .flow-atlas .flow-atlas__apparatus-picker > button[aria-pressed="true"] {
+  border-color: #355441;
+  background: #355441;
+  color: #fff;
+}
+#root .flow-atlas .flow-atlas__apparatus-picker > button:focus-visible {
+  outline: 2px solid var(--atlas-green);
+  outline-offset: 2px;
+}
+#root .flow-atlas .flow-atlas__apparatus-visual {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: clamp(36px, 4.5vw, 64px);
+  overflow: hidden;
+  border-radius: 6px;
+  background: #efe9df;
+  color: #355441;
+}
+#root .flow-atlas .flow-atlas__apparatus-visual picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#root .flow-atlas .flow-atlas__apparatus-visual img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+#root .flow-atlas .flow-atlas__browse-row:has(.flow-atlas__apparatus-picker) {
+  flex-wrap: wrap;
+}
+@media (max-width: 640px) {
+  #root .flow-atlas .flow-atlas__apparatus-picker {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+}

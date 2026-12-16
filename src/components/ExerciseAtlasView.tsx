@@ -34,6 +34,7 @@ import {
   SlidersHorizontal,
   X,
   Youtube,
+  LayoutGrid,
 } from 'lucide-react';
 import {
   APPARATUS_LABELS,
@@ -138,7 +139,7 @@ import {
   DIFFICULTY_FILTER_OPTIONS,
   formatDifficultyMeta,
 } from '../utils/instructorUxHelpers';
-import { MovementWorkspaceCover } from './EditorialApparatusCard';
+import { EditorialApparatusImage, MovementWorkspaceCover } from './EditorialApparatusCard';
 import { PilatesFundamentalsDrawer } from './IntuitiveAnatomyGuideCard';
 import { LightDismissDialog } from './LightDismissDialog';
 import { DualScreenNfcPanel } from './DualScreenNfcPanel';
@@ -1965,13 +1966,16 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
               </button>
             </div>
             <div className="flow-atlas__browse-row">
-              <div className="flow-atlas__chips" role="group" aria-label="기구 선택">
+              <div className="flow-atlas__apparatus-picker" role="group" aria-label="기구 선택">
                 <button
                   type="button"
                   aria-pressed={equipment.length === 0}
                   onClick={() => onSelectEquipment([])}
                 >
-                  전체
+                  <span className="flow-atlas__apparatus-visual" aria-hidden="true">
+                    <LayoutGrid size={24} />
+                  </span>
+                  <span>전체</span>
                 </button>
                 {CATALOG_APPARATUS_FILTERS.map(({ apparatus, ids }) => {
                   const selected = selectedApparatus?.apparatus === apparatus;
@@ -1982,7 +1986,10 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                       aria-pressed={selected}
                       onClick={() => onSelectEquipment(selected ? [] : ids)}
                     >
-                      {APPARATUS_LABELS[apparatus].ko}
+                      <span className="flow-atlas__apparatus-visual" aria-hidden="true">
+                        <EditorialApparatusImage apparatus={apparatus} preferPortrait eager alt="" />
+                      </span>
+                      <span>{APPARATUS_LABELS[apparatus].ko}</span>
                     </button>
                   );
                 })}

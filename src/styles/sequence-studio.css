@@ -1527,3 +1527,30 @@ dialog .pf-smart-tools-rail .pf-smart-tool-pill {
 .flow-mobile-brief-toggle[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
+
+/* One illustrated entry. Keep authoring actions separate from the class itself. */
+.flow-authoring-toolbar,
+.flow-authoring-toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.flow-authoring-toolbar {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.flow-authoring-toolbar > h1 {
+  margin: 0;
+  font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+  font-weight: 600;
+  word-break: keep-all;
+}
+.flow-authoring-toolbar .flow-tools > summary {
+  display: flex;
+  width: auto;
+  gap: 6px;
+  padding-inline: 10px;
+  white-space: nowrap;
+  line-height: 1;
+}
