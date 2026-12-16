@@ -2270,6 +2270,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const nextSetupGlance = nextSetup
     ? [nextSetup.apparatusLabelKo, nextSetup.springLabelKo, nextBoxLabel].filter(Boolean).join(' · ')
     : '';
+  const nextSpringRaw = (next?.customSpringOverride ?? nextExercise?.springs ?? '').trim();
+  const nextSpringTransitionLabel = nextSetup && (
+    nextSetup.springUnknown || nextSetup.apparatus === 'mat' || nextSetup.apparatus === 'barrel'
+  ) ? nextSetup.springLabelKo : nextSpringRaw;
+
   // Catalog artwork cannot safely illustrate a different physical setup.
   const nextStartArtwork = next && nextExercise && nextSetup
     && nextSetup.box === nextExercise.box
@@ -3731,7 +3736,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             (() => {
               const delta = computeSpringTransitionDelta(
                 currentSpringRaw,
-                next.customSpringOverride || nextExercise.springs || '',
+                nextSpringTransitionLabel,
                 exercise?.apparatus,
                 nextExercise.apparatus,
               );
@@ -3953,14 +3958,13 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 </span>
               ) : nextExercise && nextSetup ? (
                 (() => {
-                  const nextRaw = next.customSpringOverride ?? nextExercise.springs ?? '';
                   const inlineDelta = computeSpringTransitionDelta(
                     currentSpringRaw,
-                    nextRaw,
+                    nextSpringTransitionLabel,
                     exercise?.apparatus,
                     nextExercise.apparatus,
                   );
-                  const brand = formatBrandSpringEquivalent(nextRaw, reformerBrand, nextExercise.apparatus);
+                  const brand = formatBrandSpringEquivalent(nextSpringRaw, reformerBrand, nextExercise.apparatus);
                   return (
                     <div className="teaching-inline-next-content">
                       <strong>{nextExercise.nameKo}</strong>
@@ -3972,8 +3976,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                       >
                         {inlineDelta.summaryKo}
                       </span>
-                      {nextRaw && !nextSetup.springUnknown && !brand.isNonSpringApparatus && (
-                        <SpringVisualPills springs={nextRaw} />
+                      {nextSpringRaw && !nextSetup.springUnknown && !brand.isNonSpringApparatus && (
+                        <SpringVisualPills springs={nextSpringRaw} />
                       )}
                       {!nextSetup.springUnknown && !brand.isNonSpringApparatus && (
                         <span className="pf-brand-spring-pill" data-testid="live-stage-next-brand-spring">

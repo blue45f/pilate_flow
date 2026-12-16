@@ -183,7 +183,11 @@ describe('Step-by-step guided flow & design mockup alignment upgrades', () => {
   });
 
   it('shows glanceable breath callout, tactile spring pills, and inline next-step preview in LiveStageView', () => {
-    const [ex1, ex2] = usePilatesStore.getState().exercises;
+    const exercises = usePilatesStore.getState().exercises;
+    const ex1 = exercises[0];
+    const ex2 = exercises.find((movement) => movement.apparatus === 'reformer');
+    expect(ex1).toBeDefined();
+    expect(ex2).toBeDefined();
     usePilatesStore.setState({
       activeTitle: '라이브 스테이지 검증',
       activeTargetMinutes: 30,
