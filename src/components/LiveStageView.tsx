@@ -283,19 +283,6 @@ const formatSideSeconds = (seconds: number) =>
   `${formatSecondsToMMSS(seconds)}${seconds % 1 ? '.5' : ''}`;
 
 const LAYER_LABELS = { easy: '가볍게', standard: '기본', hard: '도전' };
-const BOX_LABELS = { none: '없음', 'long-box': '롱박스', 'short-box': '숏박스' };
-const FOOTBAR_LABELS = {
-  none: '해당 없음',
-  down: '내림',
-  low: '낮음',
-  mid: '중간',
-  high: '높음',
-} as const;
-const HEADREST_LABELS = {
-  flat: '평평하게',
-  up: '올림',
-  down: '내림',
-} as const;
 const CANONICAL_BLOCK_BY_CATEGORY = new Map(
   CANONICAL_BLOCKS.map((value) => [value.category, value]),
 );
@@ -2266,23 +2253,38 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
       : `${nextExercise?.nameKo ?? '다음 동작'} 준비`
     : '마무리 후 종료 · 기록';
 
-  const currentSpringRaw = (current.customSpringOverride || exercise?.springs || '').trim();
-  const currentBoxRaw =
-    exercise && !currentIsRest && exercise.box !== 'none' ? BOX_LABELS[exercise.box] : '';
-  const currentSetupQuickSummary = [currentSpringRaw, currentBoxRaw].filter(Boolean).join(' · ');
-
-  const nextSpring = nextExercise ? (next?.customSpringOverride || nextExercise.springs || '').trim() : '';
-  const nextSetupGlance = nextExercise
-    ? [
-        APPARATUS_LABELS[nextExercise.apparatus].ko,
-        nextSpring === 'Bodyweight' ? '맨몸' : nextSpring,
-        nextExercise.box !== 'none' ? BOX_LABELS[nextExercise.box] : '',
-      ].filter(Boolean).join(' · ')
-    : '';
-
-  const nextStartArtwork = next && !isRestStep(next) && nextExercise && hasDirectExerciseArtwork(nextExercise)
-    ? getExerciseArtworkFrame(nextExercise, 'start')
+  const currentSpringRaw = (current.customSpringOverride ?? exercise?.springs ?? '').trim();
+  const currentSetup = exercise && !currentIsRest
+    ? resolveStepSetup(current, exercise, reformerBrand)
     : undefined;
+  const nextSetup = next && nextExercise && !isRestStep(next)
+    ? resolveStepSetup(next, nextExercise, reformerBrand)
+    : undefined;
+  const currentBoxLabel = currentSetup && (currentSetup.box !== 'none' || current.boxOverride === 'none')
+    ? currentSetup.boxLabelKo
+    : '';
+  const nextBoxLabel = nextSetup && (nextSetup.box !== 'none' || next?.boxOverride === 'none')
+    ? nextSetup.boxLabelKo
+    : '';
+  const currentSetupQuickSummary = [currentSetup?.springLabelKo, currentBoxLabel].filter(Boolean).join(' · ');
+  const nextSetupGlance = nextSetup
+    ? [nextSetup.apparatusLabelKo, nextSetup.springLabelKo, nextBoxLabel].filter(Boolean).join(' · ')
+    : '';
+  const nextSpringRaw = (next?.customSpringOverride ?? nextExercise?.springs ?? '').trim();
+  const nextSpringTransitionLabel = nextSetup && (
+    nextSetup.springUnknown || nextSetup.apparatus === 'mat' || nextSetup.apparatus === 'barrel'
+  ) ? nextSetup.springLabelKo : nextSpringRaw;
+
+  // Catalog artwork cannot safely illustrate a different physical setup.
+  const nextStartArtwork = next && nextExercise && nextSetup
+    && nextSetup.box === nextExercise.box
+    && nextSetup.footbar === nextExercise.footbar
+    && nextSetup.headrest === nextExercise.headrest
+    && next.propOverride === undefined
+    && (next.customSpringOverride === undefined || next.customSpringOverride.trim() === nextExercise.springs?.trim())
+    && hasDirectExerciseArtwork(nextExercise)
+      ? getExerciseArtworkFrame(nextExercise, 'start')
+      : undefined;
 
   const isStepCompleted = !clock.running && clock.remainingMs === 0;
   const isPausedMidStep = !clock.running && clock.elapsedMs > 0 && clock.remainingMs > 0;
@@ -2912,9 +2914,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
             </div>
             <p className="teaching-timer-sub" style={{ fontVariantNumeric: 'tabular-nums' }}>
               남은 전체 수업 {formatSecondsToMMSS(remainingTotalPlanSec)}
-              {currentSpringRaw
-                ? ` · ${currentSpringRaw === 'Bodyweight' ? '맨몸' : currentSpringRaw}`
-                : ''}
+              {currentSetupQuickSummary ? ` · ${currentSetupQuickSummary}` : ''}
             </p>
             <div className="teaching-next-glance" data-testid="live-stage-timer-next-glance">
               <div className="teaching-next-glance__copy">
@@ -3732,11 +3732,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           {(phase === '다음 동작 전환' || (clock.running && clock.remainingMs <= 15000)) &&
             next &&
             nextExercise &&
-            !isRestStep(next) &&
+            nextSetup &&
             (() => {
               const delta = computeSpringTransitionDelta(
                 currentSpringRaw,
-                next.customSpringOverride || nextExercise.springs || '',
+                nextSpringTransitionLabel,
                 exercise?.apparatus,
                 nextExercise.apparatus,
               );
@@ -3768,20 +3768,16 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                       기구 · {APPARATUS_LABELS[nextExercise.apparatus].ko}
                     </span>
                     <span className="teaching-transition-chip is-spring">
-                      스프링 ·{' '}
-                      {(next.customSpringOverride || nextExercise.springs) === 'Bodyweight'
-                        ? '맨몸'
-                        : next.customSpringOverride || nextExercise.springs || '기구 세팅 확인'}
+                      스프링 · {nextSetup.springLabelKo}
                     </span>
-                    {nextExercise.box !== 'none' && (
+                    {nextBoxLabel && (
                       <span className="teaching-transition-chip is-box">
-                        박스 · {BOX_LABELS[nextExercise.box]}
+                        박스 · {nextBoxLabel}
                       </span>
                     )}
-                    {nextExercise.footbar !== 'none' && (
+                    {nextSetup.footbar !== 'none' && (
                       <span className="teaching-transition-chip is-footbar">
-                        풋바/헤드 · {FOOTBAR_LABELS[nextExercise.footbar]} /{' '}
-                        {HEADREST_LABELS[nextExercise.headrest]}
+                        {nextSetup.footbarLabelKo} / {nextSetup.headrestLabelKo}
                       </span>
                     )}
                   </div>
@@ -3960,14 +3956,15 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 <span className="teaching-inline-next-value">
                   중간 휴식 ({formatSecondsToMMSS(getStepTiming(next).totalSec)})
                 </span>
-              ) : nextExercise ? (
+              ) : nextExercise && nextSetup ? (
                 (() => {
                   const inlineDelta = computeSpringTransitionDelta(
                     currentSpringRaw,
-                    next.customSpringOverride || nextExercise.springs || '',
+                    nextSpringTransitionLabel,
                     exercise?.apparatus,
                     nextExercise.apparatus,
                   );
+                  const brand = formatBrandSpringEquivalent(nextSpringRaw, reformerBrand, nextExercise.apparatus);
                   return (
                     <div className="teaching-inline-next-content">
                       <strong>{nextExercise.nameKo}</strong>
@@ -3979,37 +3976,18 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                       >
                         {inlineDelta.summaryKo}
                       </span>
-                      {(next.customSpringOverride || nextExercise.springs) && (
-                        <SpringVisualPills
-                          springs={next.customSpringOverride || nextExercise.springs}
-                        />
+                      {nextSpringRaw && !nextSetup.springUnknown && !brand.isNonSpringApparatus && (
+                        <SpringVisualPills springs={nextSpringRaw} />
                       )}
-                      {(next.customSpringOverride || nextExercise.springs) &&
-                        (() => {
-                          const nextConv = formatBrandSpringEquivalent(
-                            next.customSpringOverride || nextExercise.springs,
-                            reformerBrand,
-                            nextExercise.apparatus,
-                          );
-                          if (nextConv.isNonSpringApparatus) return null;
-                          return (
-                            <span
-                              className="pf-brand-spring-pill"
-                              data-testid="live-stage-next-brand-spring"
-                            >
-                              {nextConv.brandShortLabelKo}: {nextConv.equivalentLabelKo}
-                            </span>
-                          );
-                        })()}
+                      {!nextSetup.springUnknown && !brand.isNonSpringApparatus && (
+                        <span className="pf-brand-spring-pill" data-testid="live-stage-next-brand-spring">
+                          {brand.brandShortLabelKo}: {nextSetup.springLabelKo}
+                        </span>
+                      )}
                       <span className="teaching-inline-next-meta">
-                        {APPARATUS_LABELS[nextExercise.apparatus].ko}
-                        {(next.customSpringOverride || nextExercise.springs) &&
-                          ` · ${
-                            (next.customSpringOverride || nextExercise.springs) === 'Bodyweight'
-                              ? '맨몸'
-                              : next.customSpringOverride || nextExercise.springs
-                          }`}
-                        {nextExercise.box !== 'none' && ` · ${BOX_LABELS[nextExercise.box]}`}
+                        {nextSetup.apparatusLabelKo}
+                        {(nextSetup.springUnknown || brand.isNonSpringApparatus) && ` · ${nextSetup.springLabelKo}`}
+                        {nextBoxLabel && ` · ${nextBoxLabel}`}
                       </span>
                     </div>
                   );
@@ -4431,12 +4409,12 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 </div>
                 <div>
                   <dt>박스</dt>
-                  <dd>{BOX_LABELS[exercise.box]}</dd>
+                  <dd>{currentSetup?.boxLabelKo ?? '박스 미확인'}</dd>
                 </div>
                 <div>
                   <dt>풋바 / 헤드레스트</dt>
                   <dd>
-                    {FOOTBAR_LABELS[exercise.footbar]} / {HEADREST_LABELS[exercise.headrest]}
+                    {currentSetup?.footbarLabelKo} / {currentSetup?.headrestLabelKo}
                   </dd>
                 </div>
                 <div>
@@ -4482,7 +4460,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                   전체 {formatSecondsToMMSS(getStepTiming(next).totalSec)} · 전체 수업 시간에 포함
                 </p>
               </>
-            ) : next && nextExercise ? (
+            ) : next && nextExercise && nextSetup ? (
               <>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <ExerciseThumbnailBadge exercise={nextExercise} size="sm" decorative />
@@ -4493,7 +4471,6 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                   {POSITION_LABELS[nextExercise.bodyPosition].ko}
                 </p>
                 {(() => {
-                  const nextSetup = resolveStepSetup(next, nextExercise, reformerBrand);
                   const nextTransition = describeStepTransitionFromPrevious(
                     steps,
                     clock.index + 1,
@@ -4506,7 +4483,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                       data-testid="live-stage-next-quick-setup"
                     >
                       다음 세팅: {nextSetup.apparatusLabelKo} · {nextSetup.springLabelKo}
-                      {nextSetup.box !== 'none' ? ` · ${nextSetup.boxLabelKo}` : ''}
+                      {nextBoxLabel ? ` · ${nextBoxLabel}` : ''}
                       {nextTransition && nextTransition.changes.length > 0
                         ? ` (${nextTransition.changes.slice(0, 2).join(', ')})`
                         : ''}
@@ -4531,8 +4508,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     </strong>
                     <span>박스 · 풋바 · 헤드레스트</span>
                     <strong>
-                      {BOX_LABELS[nextExercise.box]} · {FOOTBAR_LABELS[nextExercise.footbar]} ·{' '}
-                      {HEADREST_LABELS[nextExercise.headrest]}
+                      {nextSetup.boxLabelKo} · {nextSetup.footbarLabelKo} · {nextSetup.headrestLabelKo}
                     </strong>
                   </div>
                   <p className="teaching-next-cue">{nextExercise.cues[0]}</p>

@@ -9,6 +9,7 @@ import { usePilatesStore } from '../store/usePilatesStore';
 import { syntheticPlanningExercise } from '../test/planningFixtures';
 import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { exerciseRevision, isExerciseAutoEligible } from '../utils/exerciseReview';
+import { resolveStepSetup } from '../utils/transitionSummary';
 
 const originalStore = usePilatesStore.getState();
 const productionSnapshot = structuredClone(INITIAL_EXERCISES);
@@ -166,14 +167,15 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
       '남은 수업 06:00',
     );
     expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent(
-      '리포머 · 수파인 (누운 자세) · 1R 1B',
+      resolveStepSetup(THREE_STAGE_STEPS[0]!, warmupEx, originalStore.reformerBrand).springLabelKo,
     );
     expect(screen.queryByTestId('live-stage-next-action-bar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('live-stage-undo-banner')).not.toBeInTheDocument();
 
     const nextGlance = screen.getByTestId('live-stage-timer-next-glance');
     expect(nextGlance).toHaveTextContent(mainEx.nameKo);
-    expect(nextGlance).toHaveTextContent('리포머 · 2R · 숏박스');
+    expect(nextGlance).toHaveTextContent(resolveStepSetup(THREE_STAGE_STEPS[1]!, mainEx, originalStore.reformerBrand).springLabelKo);
+    expect(nextGlance).toHaveTextContent('숏박스');
 
     // Opt in to device voice to verify 1-tap next-step start preserves voice contract
     fireEvent.click(screen.getByRole('button', { name: '음성 안내 켜기' }));
@@ -220,7 +222,7 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
     expect(screen.getByRole('timer')).toHaveTextContent('02:00');
     expect(screen.getByRole('button', { name: '일시정지' })).toBeInTheDocument();
     expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent(
-      '리포머 · 수파인 (누운 자세) · 2R · 숏박스',
+      resolveStepSetup(THREE_STAGE_STEPS[1]!, mainEx, originalStore.reformerBrand).springLabelKo,
     );
     const lastSpoken = synthMock.speak.mock.calls.at(-1)?.[0] as FakeUtterance;
     expect(lastSpoken.text).toContain(mainEx.nameKo);
@@ -253,6 +255,35 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
         taughtStepIds: ['usability-step-1', 'usability-step-3'],
       }),
     );
+  });
+
+  it('keeps quick and detailed setup consistent with overrides, brand, and unknown springs', () => {
+    const steps: SequenceStep[] = [
+      THREE_STAGE_STEPS[0]!,
+      { ...THREE_STAGE_STEPS[1]!, boxOverride: 'none', customSpringOverride: '1R 1B' },
+      { ...THREE_STAGE_STEPS[2]!, boxOverride: 'long-box', customSpringOverride: '확인 필요' },
+    ];
+    usePilatesStore.setState({ activeSteps: steps, reformerBrand: 'stott' });
+    render(<LiveStageView onOpenLogModal={vi.fn()} />);
+    const glance = screen.getByTestId('live-stage-timer-next-glance');
+    const detail = () => screen.getByTestId('live-stage-next-quick-setup');
+    const stottLabel = resolveStepSetup(steps[1]!, mainEx, 'stott').springLabelKo;
+    expect(stottLabel).not.toBe('1R 1B');
+    for (const view of [glance, detail()]) {
+      expect(view).toHaveTextContent(stottLabel);
+      expect(view).toHaveTextContent('박스 없음');
+      expect(view).not.toHaveTextContent('숏박스');
+    }
+    expect(glance.querySelector('img')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^다음 동작$/ }));
+    expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent('박스 없음');
+    for (const view of [glance, detail()]) {
+      expect(view).toHaveTextContent('스프링 미확인');
+      expect(view).toHaveTextContent('롱박스');
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^다음 동작$/ }));
+    expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent('스프링 미확인 · 롱박스');
+    expect(glance).toHaveTextContent('수업 종료 및 기록');
   });
 
   it('recovers accidental single and rapid double-tap step jumps with exact remaining time, running state, and honest elapsed time', () => {
