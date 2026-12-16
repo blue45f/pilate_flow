@@ -429,7 +429,7 @@ describe('ClassCueSheetPreview real Chromium 320px / 390px and multi-page @media
         '--remote-debugging-port=0',
         'about:blank',
       ],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      { stdio: ['ignore', 'ignore', 'pipe'] },
     );
 
     const browserWsUrl = await new Promise<string>((resolve, reject) => {
@@ -492,22 +492,30 @@ describe('ClassCueSheetPreview real Chromium 320px / 390px and multi-page @media
 
   afterAll(async () => {
     cdp?.close();
-    if (chromeProcess && chromeProcess.exitCode === null && chromeProcess.signalCode === null) {
-      const browser = chromeProcess;
-      const closed = once(browser, 'close');
-      browser.kill('SIGTERM');
-      const forceKill = setTimeout(() => browser.kill('SIGKILL'), 2000);
-      try {
-        await closed;
-      } finally {
-        clearTimeout(forceKill);
+    try {
+      if (chromeProcess && chromeProcess.exitCode === null && chromeProcess.signalCode === null) {
+        const browser = chromeProcess;
+        // Chromium helpers may keep stderr open after the browser itself exits.
+        const exited = once(browser, 'exit');
+        browser.kill('SIGTERM');
+        const forceKill = setTimeout(() => browser.kill('SIGKILL'), 2000);
+        try {
+          await exited;
+        } finally {
+          clearTimeout(forceKill);
+          browser.stderr?.destroy();
+        }
       }
-    }
-    if (viteServer) {
-      await viteServer.close();
-    }
-    if (userDataDir) {
-      rmSync(userDataDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+    } finally {
+      try {
+        // Do not leave Vite waiting on the headless browser's keep-alive connections.
+        viteServer?.httpServer?.closeAllConnections();
+        await viteServer?.close();
+      } finally {
+        if (userDataDir) {
+          rmSync(userDataDir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+        }
+      }
     }
   });
 
