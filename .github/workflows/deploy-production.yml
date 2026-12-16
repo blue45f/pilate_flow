@@ -67,6 +67,9 @@ jobs:
       - name: Run secrets, motion-study, Cloud Run rewrite doctor & deployment orchestrator unit guards
         run: pnpm check:secrets && pnpm check:motion-study && pnpm deploy:rust:doctor && pnpm test:deploy && pnpm test:motion-artwork
 
+      - name: Verify Cadillac hinge in a fresh Python fallback export
+        run: python3 -B scripts/test_cadillac_fallback_hinge.py
+
       - name: Run Rust workspace unit tests (pilates-rust-db, pilates-rust-server, pilates-wasm-core)
         run: cargo test --workspace
 
