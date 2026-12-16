@@ -1305,7 +1305,6 @@ function StudioFullWorkspaceApp() {
                 <SequenceStudioWorkbench
                   onStartClass={() => changeTab('stage')}
                   onOpenLibrary={() => changeTab('atlas')}
-                  onOpenStudioHub={openStudioHub}
                   sourceDetailOpen={!!preview || ideaSheetState.open}
                   onRegisterDetailAddHandler={(handler) => {
                     workbenchDetailAddRef.current = handler;

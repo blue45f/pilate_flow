@@ -13,7 +13,6 @@ import {
   type DragEvent,
 } from 'react';
 import {
-  Activity,
   ArrowDown,
   ArrowDownUp,
   ArrowLeft,
@@ -22,12 +21,10 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
-  ChevronRight,
   Clock3,
   Copy,
   GripVertical,
   Heart,
-  LayoutTemplate,
   LockKeyhole,
   MapPin,
   MoreHorizontal,
@@ -122,7 +119,6 @@ import { IntuitiveAnatomyGuideCard } from './IntuitiveAnatomyGuideCard';
 import { ZeroTransitionNextStrip } from './ZeroTransitionNextStrip';
 import { QuickRemixSheet } from './QuickRemixSheet';
 import { MobileSimpleSequenceBar } from './MobileSimpleSequenceBar';
-import { MovementWorkspaceCover } from './EditorialApparatusCard';
 import { RoutineTagInlineStrip, RoutineTagSheetDialog } from './RoutineTagManagerDialog';
 import {
   ACTIVE_DRAFT_TAG_TARGET_ID,
@@ -203,7 +199,6 @@ interface Props {
   onOpenIdeaSheet?: (exercise?: PilatesExercise | null) => void;
   onOpenClipper: () => void;
   onOpenLibrary?: () => void;
-  onOpenStudioHub?: () => void;
   onOpenLogModal: (sequenceId: string) => void;
   onOpenInventory: () => void;
   onStartClass: () => void;
@@ -1492,23 +1487,108 @@ export function SequenceStudioWorkbench(props: Props) {
 
   return (
     <section className="flow-studio" data-testid="sequence-studio" data-mobile-pane={mobilePane}>
+      <header className="flow-authoring-toolbar">
+        <h1 id="workspace-main-heading" tabIndex={-1}>수업 만들기</h1>
+        <div className="flow-authoring-toolbar__actions">
+          <button
+            className="flow-button"
+            onClick={() =>
+              s.activeSteps.length
+                ? setNewClassOpen(true)
+                : setNotice(s.startBlankSequence().message)
+            }
+          >
+            <Plus size={16} strokeWidth={1.5} /> 새 수업
+          </button>
+          <details
+            className="flow-tools"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector('summary')?.focus();
+              }
+            }}
+          >
+            <summary ref={toolsSummaryRef} aria-label="수업 작성 도구 더보기">
+              <MoreHorizontal size={18} strokeWidth={1.5} aria-hidden="true" /> 도구
+            </summary>
+            <div>
+              <button
+                onClick={() => {
+                  setAdvanced(true);
+                  scheduleRaf(() => advancedReturnRef.current?.focus());
+                }}
+              >
+                자동 구성 · 고급 편집
+              </button>
+              <button
+                onClick={() => {
+                  const menu = toolsSummaryRef.current?.closest('details');
+                  if (menu) menu.open = false;
+                  toolsSummaryRef.current?.focus();
+                  setToolsOpen(true);
+                }}
+              >
+                강사 도구
+              </button>
+              {props.onOpenLibrary && (
+                <button type="button" onClick={props.onOpenLibrary}>전체 동작 라이브러리</button>
+              )}
+              {s.savedSequences.length > 0 && (
+                <button type="button" onClick={() => setPresetsOpen(true)}>수업 템플릿</button>
+              )}
+              {s.exercises.length >= 100 && (
+                <>
+                  <button type="button" data-testid="workbench-open-specialty-btn" onClick={() => setSpecialtyExplorerOpen(true)}>
+                    20영역 도감
+                  </button>
+                  <button type="button" data-testid="workbench-open-ai-coach-btn" onClick={() => {
+                    setAiCoachTarget(lastExerciseInPlan ?? s.exercises[0] ?? null);
+                    setAiCoachOpen(true);
+                  }}>
+                    실시간 AI 코치
+                  </button>
+                </>
+              )}
+              <button onClick={props.onOpenClipper}>영상에서 동작 가져오기</button>
+              <button onClick={() => props.onOpenIdeaSheet?.()}>내 동작 만들기</button>
+              <button onClick={props.onOpenInventory}>기구 · 소도구 관리</button>
+              {exerciseCount > 0 && (
+                <button
+                  type="button"
+                  data-testid="flow-copy-cuesheet-btn"
+                  onClick={async () => {
+                    const sheet = formatSequenceAsStudioSheet(
+                      s.activeTitle || '수업 시퀀스',
+                      s.activeSubtitle || `목표 ${s.activeTargetMinutes}분 클래스`,
+                      s.activeSteps,
+                      new Map(s.exercises.map((ex) => [ex.id, ex])),
+                      s.reformerBrand,
+                    );
+                    try {
+                      await navigator.clipboard.writeText(sheet);
+                      setNotice('수업 진행 메모를 복사했어요.');
+                    } catch {
+                      setNotice('복사하지 못했어요. 저장한 수업에서 메모를 확인해 주세요.');
+                    }
+                  }}
+                >
+                  수업 진행 메모 복사
+                </button>
+              )}
+            </div>
+          </details>
+        </div>
+      </header>
+
       <TodayStudioHomeCard
-        apparatus={criteria.apparatus}
+        apparatus={exerciseCount > 0 ? s.activeApparatus : criteria.apparatus}
         activeTitle={s.activeTitle}
         plannedMinutes={Math.round(total / 60)}
         targetMinutes={s.activeTargetMinutes}
         exerciseCount={exerciseCount}
         canStartNow={simulation.gate.canRehearse}
-        nextScheduled={
-          nextScheduledContext
-            ? {
-                title: nextScheduledContext.occurrence.title,
-                timeLabel: `${nextScheduledContext.occurrence.startTime}–${nextScheduledContext.occurrence.endTime}`,
-                locationLabel: nextScheduledContext.location?.alias,
-                inProgress: nextScheduledContext.inProgress,
-              }
-            : null
-        }
         recentSaved={
           s.savedSequences[0]
             ? {
@@ -1523,9 +1603,12 @@ export function SequenceStudioWorkbench(props: Props) {
             start();
             return;
           }
-          s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
-          setMobilePane('plan');
-          setNotice('50분 수업을 바로 구성했어요. 구성을 확인한 뒤 수업을 시작해 보세요.');
+          if (exerciseCount > 0) {
+            setNotice(simulation.gate.reasons.map((reason) => reason.message).join(' '));
+            showPlan();
+          } else {
+            showLibrary();
+          }
         }}
         onAutoGenerate50m={() => {
           s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
@@ -1543,148 +1626,6 @@ export function SequenceStudioWorkbench(props: Props) {
           }
         }}
       />
-
-      <MovementWorkspaceCover
-        apparatus={criteria.apparatus}
-        title="수업 만들기"
-        description="동작을 골라 수업 순서 만들기"
-      >
-        <button type="button" className="cover-primary-action" onClick={props.onOpenLibrary ?? showLibrary}>
-          동작 둘러보기 <ChevronRight size={17} aria-hidden="true" />
-        </button>
-        {props.onOpenStudioHub && (
-          <button
-            type="button"
-            className="flow-button pf-workbench-hub-cover-btn"
-            data-testid="workbench-open-studio-hub-btn"
-            onClick={props.onOpenStudioHub}
-          >
-            플로어 · 통합 허브
-          </button>
-        )}
-        <button className="flow-button" onClick={() => setPresetsOpen(true)}>
-          <LayoutTemplate size={16} strokeWidth={1.5} /> 템플릿
-        </button>
-        <button
-          className="flow-button"
-          onClick={() =>
-            s.activeSteps.length
-              ? setNewClassOpen(true)
-              : setNotice(s.startBlankSequence().message)
-          }
-        >
-          <Plus size={16} strokeWidth={1.5} /> 새 수업
-        </button>
-        <details
-          className="flow-tools"
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }
-          }}
-        >
-          <summary ref={toolsSummaryRef} aria-label="수업 작성 도구 더보기">
-            <MoreHorizontal size={18} strokeWidth={1.5} />
-          </summary>
-          <div>
-            <button
-              onClick={() => {
-                setAdvanced(true);
-                scheduleRaf(() => advancedReturnRef.current?.focus());
-              }}
-            >
-              자동 구성 · 고급 편집
-            </button>
-            <button
-              onClick={() => {
-                const menu = toolsSummaryRef.current?.closest('details');
-                if (menu) menu.open = false;
-                toolsSummaryRef.current?.focus();
-                setToolsOpen(true);
-              }}
-            >
-              강사 도구
-            </button>
-            <button onClick={props.onOpenClipper}>영상에서 동작 가져오기</button>
-            <button onClick={() => props.onOpenIdeaSheet?.()}>내 동작 만들기</button>
-            <button onClick={props.onOpenInventory}>기구 · 소도구 관리</button>
-            {exerciseCount > 0 && (
-              <button
-                type="button"
-                data-testid="flow-copy-cuesheet-btn"
-                onClick={async () => {
-                  const sheet = formatSequenceAsStudioSheet(
-                    s.activeTitle || '수업 시퀀스',
-                    s.activeSubtitle || `목표 ${s.activeTargetMinutes}분 클래스`,
-                    s.activeSteps,
-                    new Map(s.exercises.map((ex) => [ex.id, ex])),
-                    s.reformerBrand,
-                  );
-                  try {
-                    await navigator.clipboard.writeText(sheet);
-                    setNotice('수업 진행 메모를 복사했어요.');
-                  } catch {
-                    setNotice('복사하지 못했어요. 저장한 수업에서 메모를 확인해 주세요.');
-                  }
-                }}
-              >
-                수업 진행 메모 복사
-              </button>
-            )}
-          </div>
-        </details>
-      </MovementWorkspaceCover>
-
-      {activeTabConflict && (
-        <div
-          className="flow-conflict-banner"
-          role="alert"
-          data-testid="flow-cross-tab-conflict-banner"
-        >
-          <div>
-            <strong>다른 탭 변경 감지</strong>
-            <p>{activeTabConflict.message}</p>
-          </div>
-          <div className="flow-conflict-banner__actions">
-            <button
-              type="button"
-              className="flow-button"
-              onClick={() => {
-                const res = usePilatesStore.getState().reloadFromExternalTabStorage();
-                setNotice(res.message);
-              }}
-            >
-              최신 저장본 불러오기
-            </button>
-            <button
-              type="button"
-              className="flow-button"
-              onClick={() => {
-                const requested = downloadEmergencyBackupJson();
-                setNotice(
-                  requested
-                    ? '현재 초안을 포함한 JSON 백업 파일의 다운로드를 요청했습니다.'
-                    : '백업 파일을 만들지 못했습니다. 브라우저의 다운로드 권한을 확인해 주세요.',
-                );
-              }}
-            >
-              현재 작업 JSON 백업
-            </button>
-            <button
-              type="button"
-              className="flow-button flow-button--primary"
-              disabled={!exerciseCount}
-              onClick={() => {
-                void save(true);
-              }}
-            >
-              현재 내용으로 덮어쓰기
-            </button>
-          </div>
-        </div>
-      )}
 
       {nextScheduledContext && (
         <section
@@ -1740,10 +1681,60 @@ export function SequenceStudioWorkbench(props: Props) {
               onClick={() => continueNextScheduledClass()}
               disabled={isSaving || Boolean(activeTabConflict)}
             >
-              이어서 준비
+              예정 수업 준비
             </button>
           </div>
         </section>
+      )}
+
+
+      {activeTabConflict && (
+        <div
+          className="flow-conflict-banner"
+          role="alert"
+          data-testid="flow-cross-tab-conflict-banner"
+        >
+          <div>
+            <strong>다른 탭 변경 감지</strong>
+            <p>{activeTabConflict.message}</p>
+          </div>
+          <div className="flow-conflict-banner__actions">
+            <button
+              type="button"
+              className="flow-button"
+              onClick={() => {
+                const res = usePilatesStore.getState().reloadFromExternalTabStorage();
+                setNotice(res.message);
+              }}
+            >
+              최신 저장본 불러오기
+            </button>
+            <button
+              type="button"
+              className="flow-button"
+              onClick={() => {
+                const requested = downloadEmergencyBackupJson();
+                setNotice(
+                  requested
+                    ? '현재 초안을 포함한 JSON 백업 파일의 다운로드를 요청했습니다.'
+                    : '백업 파일을 만들지 못했습니다. 브라우저의 다운로드 권한을 확인해 주세요.',
+                );
+              }}
+            >
+              현재 작업 JSON 백업
+            </button>
+            <button
+              type="button"
+              className="flow-button flow-button--primary"
+              disabled={!exerciseCount}
+              onClick={() => {
+                void save(true);
+              }}
+            >
+              현재 내용으로 덮어쓰기
+            </button>
+          </div>
+        </div>
       )}
 
       {s.instructorSchedule.locations.length > 0 && s.activeSteps.length > 0 && (
@@ -1962,25 +1953,6 @@ export function SequenceStudioWorkbench(props: Props) {
                 onClick={() => setRepertoireScope('care-gentle')}
               >
                 관절·산전 배려
-              </button>
-              <button
-                type="button"
-                className="pf-difficulty-filter-chip"
-                data-testid="workbench-open-specialty-btn"
-                onClick={() => setSpecialtyExplorerOpen(true)}
-              >
-                <Sparkles size={13} strokeWidth={1.6} aria-hidden="true" /> 20영역 도감
-              </button>
-              <button
-                type="button"
-                className="pf-difficulty-filter-chip"
-                data-testid="workbench-open-ai-coach-btn"
-                onClick={() => {
-                  setAiCoachTarget(lastExerciseInPlan ?? s.exercises[0] ?? null);
-                  setAiCoachOpen(true);
-                }}
-              >
-                <Activity size={13} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치
               </button>
             </div>
           )}
@@ -2484,10 +2456,6 @@ export function SequenceStudioWorkbench(props: Props) {
                   <h3>첫 동작부터 시작해 볼까요?</h3>
                   <button className="flow-button flow-button--primary" onClick={showLibrary}>
                     <Plus size={16} strokeWidth={1.5} /> 동작 고르기
-                  </button>
-                  <button className="flow-text-button" onClick={() => setPresetsOpen(true)}>
-                    <LayoutTemplate size={15} strokeWidth={1.5} /> 템플릿으로 시작하기{' '}
-                    <ChevronRight size={15} strokeWidth={1.5} />
                   </button>
                   {s.savedSequences.length > 0 && (
                     <div className="flow-recent-plans">

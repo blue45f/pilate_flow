@@ -114,11 +114,15 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
   it('browses apparatus families without treating their exact equipment as owned', () => {
     render(<ExerciseAtlasView onOpenYouTubePreview={vi.fn()} onOpenClipper={vi.fn()} />);
     const before = usePilatesStore.getState().ownedEquipment;
-    fireEvent.click(
-      within(screen.getByRole('group', { name: '기구 선택' })).getByRole('button', {
-        name: '바렐',
-      }),
+    const apparatus = within(screen.getByRole('group', { name: '기구 선택' }));
+    const barrel = apparatus.getByRole('button', { name: '바렐' });
+    expect(barrel.querySelector('img')).toHaveAttribute(
+      'src', '/images/atelier-mobile-cards/barrel-portrait.webp',
     );
+    expect(barrel.querySelector('img')).toHaveAttribute('alt', '');
+    expect(barrel).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(barrel);
+    expect(barrel).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('article')).toHaveLength(2);
     expect(screen.getByRole('article', { name: `${ladder.nameKo} 동작` })).toBeInTheDocument();
     expect(screen.getByRole('article', { name: `${corrector.nameKo} 동작` })).toBeInTheDocument();

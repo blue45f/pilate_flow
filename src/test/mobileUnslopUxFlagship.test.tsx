@@ -196,7 +196,9 @@ describe('Mobile-First Unslop Flagship Instructor UX', () => {
       />,
     );
 
-    expect(screen.getByTestId('editorial-apparatus-hero-reformer')).toBeVisible();
+    expect(screen.getByTestId('today-home-visual-frame').querySelector('img')).toHaveAttribute(
+      'src', '/images/atelier-mobile-cards/reformer-portrait.webp',
+    );
     expect(screen.getByTestId('workbench-difficulty-filter-row')).toBeVisible();
     expect(screen.getByTestId('zero-transition-next-strip')).toBeVisible();
     expect(screen.queryByTestId('mobile-simple-sequence-bar')).toBeNull();
