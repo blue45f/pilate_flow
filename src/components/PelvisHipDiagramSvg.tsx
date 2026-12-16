@@ -10,6 +10,7 @@
  */
 
 import React, { useId } from 'react';
+import { MotionPhaseCard } from './MotionPhaseCard';
 import type {
   CatalogMovementVisualAsset,
   Point2D,
@@ -852,11 +853,12 @@ export function PelvisHipTriptychSvg({
         {phases.map((phaseId) => {
           const isSelected = selectedPhase === phaseId;
           return (
-            <div
+            <MotionPhaseCard
               key={phaseId}
-              data-triptych-phase={phaseId}
-              data-selected={isSelected ? 'true' : 'false'}
-              onClick={() => onSelectPhase?.(phaseId)}
+              phase={phaseId}
+              selected={isSelected}
+              label={resolvedAsset.phases[phaseId].badgeKo}
+              onSelect={onSelectPhase}
               style={{
                 border: isSelected ? '2px solid #254d45' : '1px solid #d6cfc0',
                 borderRadius: '8px',
@@ -871,7 +873,7 @@ export function PelvisHipTriptychSvg({
                 phase={phaseId}
                 mirrored={mirrored}
               />
-            </div>
+            </MotionPhaseCard>
           );
         })}
       </div>

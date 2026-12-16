@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { MotionPhaseComparison } from './MotionPhaseComparison';
 import {
   getLateralAndApparatusDiagramCorrections,
   LATERAL_AND_APPARATUS_DIAGRAM_IDS,
@@ -519,50 +520,21 @@ export function LateralAndApparatusDiagramFigure({
       </div>
 
       {/* 3-Phase Triptych Cards */}
-      <div
-        data-testid={`lateral-apparatus-triptych-${activeDiagramId}`}
-        className="movement-studio-phase-grid"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 12,
-        }}
-      >
-        {PHASE_ORDER.map((phaseId) => {
-          const phaseSpec = activeSpec.asset.phases[phaseId];
-          const isSelected = activePhase === phaseId;
-          return (
-            <div
-              key={phaseId}
-              data-testid={`lateral-apparatus-triptych-card-${activeDiagramId}-${phaseId}`}
-              onClick={() => setActivePhase(phaseId)}
-              style={{
-                padding: 10,
-                borderRadius: 10,
-                border: isSelected ? '2px solid #2b6a58' : '1px solid #dcd5c5',
-                background: isSelected ? '#f3f8f5' : '#ffffff',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                <strong style={{ fontSize: 12, color: '#1e293b' }}>{PHASE_TAB_LABELS[phaseId]}</strong>
-                <span style={{ fontSize: 11, color: '#475569' }}>{phaseSpec.shortTitleKo}</span>
-              </div>
-              <LateralAndApparatusPhaseSvg
-                diagramId={activeDiagramId}
-                phase={phaseId}
-                showVectors={showVectors}
-              />
-              <p style={{ fontSize: 11.5, color: '#334155', margin: '8px 0 4px' }}>
-                {phaseSpec.summaryKo}
-              </p>
-              <p style={{ fontSize: 11, color: '#0f766e', margin: 0, fontWeight: 600 }}>
-                {phaseSpec.breathCueKo}
-              </p>
-            </div>
-          );
-        })}
-      </div>
+      <MotionPhaseComparison
+        figure="lateral-apparatus"
+        diagramId={activeDiagramId}
+        phases={activeSpec.asset.phases}
+        labels={PHASE_TAB_LABELS}
+        selectedPhase={activePhase}
+        onSelect={setActivePhase}
+        renderDiagram={(phaseId) => (
+          <LateralAndApparatusPhaseSvg
+            diagramId={activeDiagramId}
+            phase={phaseId}
+            showVectors={showVectors}
+          />
+        )}
+      />
 
       {/* Source Verification & Truthfulness Disclosure */}
       <footer
