@@ -509,7 +509,10 @@ describe('ClassCueSheetPreview real Chromium 320px / 390px and multi-page @media
     } finally {
       try {
         // Do not leave Vite waiting on the headless browser's keep-alive connections.
-        viteServer?.httpServer?.closeAllConnections();
+        const httpServer = viteServer?.httpServer;
+        if (httpServer && 'closeAllConnections' in httpServer) {
+          httpServer.closeAllConnections();
+        }
         await viteServer?.close();
       } finally {
         if (userDataDir) {
