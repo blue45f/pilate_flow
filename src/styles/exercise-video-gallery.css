@@ -291,3 +291,63 @@
     scroll-behavior: auto !important;
   }
 }
+
+.evg-original-sources {
+  padding: 12px 0;
+  border-block: 1px solid #dce7df;
+  color: #273c32;
+  min-width: 0;
+}
+.evg-original-sources h4 {
+  margin: 0 0 6px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+.evg-original-sources ul { margin: 0; padding: 0; list-style: none; }
+.evg-original-sources a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #f3f5ee;
+  color: #2e4a3a;
+  text-decoration: none;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.evg-original-sources a:hover { background: #e9efe6; }
+.evg-original-sources a:focus-visible { outline: 2px solid #355441; outline-offset: 2px; }
+.evg-original-sources a svg { flex: none; }
+.evg-original-sources a span { display: grid; gap: 2px; }
+.evg-original-sources a small { font-size: 0.75rem; }
+.evg-original-sources li p,
+.evg-evidence-limit {
+  margin: 6px 0;
+  color: #4b5e53;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.evg-discovery-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.evg-discovery-more summary {
+  min-height: 44px;
+  padding: 12px 4px;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+  word-break: keep-all;
+}
+
+.pf-preview-video-jump-target {
+  min-width: 0;
+  scroll-margin-block-start: 76px;
+}
+.pf-preview-video-jump-target:focus-visible {
+  outline: 2px solid #355441;
+  outline-offset: 4px;
+  border-radius: 10px;
+}

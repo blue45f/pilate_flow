@@ -61,6 +61,37 @@ describe('ExerciseVideoGallery', () => {
     vi.restoreAllMocks();
   });
 
+
+  it('shows an original publisher link separately from video playback or professional approval', () => {
+    const movement = INITIAL_EXERCISES.find((item) => item.id === 'original-mat-single-leg-stretch')!;
+    expect(movement).toBeDefined();
+    vi.mocked(getExerciseVideoReferences).mockReturnValue([]);
+    render(<ExerciseVideoGallery exercise={movement} />);
+    const section = screen.getByRole('region', { name: '발행처 영상' });
+    expect(within(section).getByRole('link', { name: /Single Leg Stretch/ })).toHaveAttribute(
+      'href', 'https://www.pilatesanytime.com/exercise-view/5599/video/Pilates-Single-Leg-Stretch-by-Mychele-Sims',
+    );
+    expect(section).toHaveTextContent('강사 검수 미확인');
+    expect(section.querySelector('iframe,img,video')).toBeNull();
+    const query = new URL(within(section).getByRole('link', { name: 'YouTube 검색' }).getAttribute('href')!);
+    expect(query.searchParams.get('search_query')).toContain('Single Leg Stretch');
+  });
+
+  it('never transfers a private title or notes into either external search link', () => {
+    vi.mocked(getExerciseVideoReferences).mockReturnValue([]);
+    const movement = INITIAL_EXERCISES.find((item) => item.id === 'original-mat-single-leg-stretch')!;
+    render(<ExerciseVideoGallery exercise={{ ...movement, nameEn: 'Private student note', nameKo: '개인 이름' }} />);
+    expect(screen.queryByRole('region', { name: '발행처 영상' })).toBeNull();
+    const section = screen.getByRole('region', { name: '외부 영상 찾기' });
+    for (const link of within(section).getAllByRole('link')) {
+      const url = new URL(link.getAttribute('href')!);
+      expect(url.protocol).toBe('https:');
+      const query = url.searchParams.get('search_query') ?? url.searchParams.get('q');
+      expect(query).toBe('mat Pilates instructor demonstration');
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+  });
+
   it('shows six lazy thumbnails, selects the saved primary, and focuses the first newly revealed reference', () => {
     render(<ExerciseVideoGallery exercise={exercise} />);
     expect(screen.getByRole('heading', { name: '참고 영상 8' })).toBeInTheDocument();
@@ -199,7 +230,7 @@ describe('ExerciseVideoGallery', () => {
     vi.mocked(getExerciseVideoReferences).mockReturnValue([]);
     render(<ExerciseVideoGallery exercise={exercise} />);
     expect(screen.getByRole('status')).toHaveTextContent(
-      '이 동작에 연결된 참고 영상이 아직 없어요.',
+      '이 동작에 저장된 YouTube 참고 영상은 아직 없어요.',
     );
     expect(screen.queryByRole('button', { name: /영상 선택/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /인베드 영상 불러오기/ })).not.toBeInTheDocument();

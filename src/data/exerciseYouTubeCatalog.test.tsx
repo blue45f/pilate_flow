@@ -189,7 +189,7 @@ describe('oEmbed-verified domestic & global YouTube catalog and inline embedded 
     )!;
     render(<ExerciseYouTubeGallery exercise={exercise} />);
     expect(screen.getByRole('status')).toHaveTextContent(
-      '이 동작에 연결된 참고 영상이 아직 없어요.',
+      '이 동작에 저장된 YouTube 참고 영상은 아직 없어요.',
     );
     expect(screen.queryByRole('button', { name: /인베드 영상/ })).not.toBeInTheDocument();
     expect(document.querySelector('iframe')).toBeNull();

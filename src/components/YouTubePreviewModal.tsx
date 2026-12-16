@@ -20,6 +20,7 @@ import {
   FileText,
   Info,
   ListPlus,
+  Play,
   Plus,
 } from 'lucide-react';
 
@@ -887,6 +888,8 @@ const MovementDetails: React.FC<{
   const { scheduleRaf } = useManagedRaf();
   const step1Ref = useRef<HTMLDivElement>(null);
   const step2Ref = useRef<HTMLDetailsElement>(null);
+  const videoSectionRef = useRef<HTMLElement>(null);
+  const videoSectionId = React.useId();
   const unsavedDescriptionId = React.useId();
   const currentRevision = exerciseRevision(exercise);
   const hasUnsavedReview =
@@ -969,6 +972,19 @@ const MovementDetails: React.FC<{
           onClick={() => navigatePreviewStep(2)}
         >
           수업 메모 편집
+        </button>
+        <button
+          type="button"
+          aria-controls={videoSectionId}
+          onClick={() => {
+            videoSectionRef.current?.focus({ preventScroll: true });
+            videoSectionRef.current?.scrollIntoView?.({
+              behavior: getAccessibleScrollBehavior(),
+              block: 'start',
+            });
+          }}
+        >
+          <Play size={14} aria-hidden="true" /> 참고 영상
         </button>
       </nav>
       {(draftRestoredNotice || hasUnsavedReview) && (
@@ -1076,37 +1092,45 @@ const MovementDetails: React.FC<{
           }}
         />
       </details>
-      <ExerciseVideoGallery
-        initialVisible={3}
-        exercise={exercise}
-        onUseForNoteDraft={(video) => {
-          const base = restoredDraft ?? makeInitialDraft(exercise);
-          const nextDraft: PilatesExercise = {
-            ...base,
-            youtube: {
-              ...base.youtube,
-              url: video.watchUrl,
-              videoId: video.videoId,
-              channelName: video.authorName,
-              videoTitle: video.title,
-              startSec: video.startSec ?? 0,
-              ...(video.endSec !== undefined ? { endSec: video.endSec } : { endSec: undefined }),
-            },
-          };
-          const isDirty =
-            exerciseRevision(nextDraft) !== exerciseRevision(makeInitialDraft(exercise));
-          if (isDirty) {
-            writePreviewEditDraft(exercise.id, currentRevision, nextDraft);
-          } else {
-            clearPreviewEditDraft(exercise.id);
-          }
-          setRestoredDraft(nextDraft);
-          setDraftRestoredNotice(false);
-          setDraftResetVersion((v) => v + 1);
-          onDraftStatusChange({ baseRevision: currentRevision, dirty: isDirty });
-          navigatePreviewStep(2);
-        }}
-      />
+      <section
+        ref={videoSectionRef}
+        id={videoSectionId}
+        tabIndex={-1}
+        aria-label="영상 자료 모음"
+        className="pf-preview-video-jump-target"
+      >
+        <ExerciseVideoGallery
+          initialVisible={3}
+          exercise={exercise}
+          onUseForNoteDraft={(video) => {
+            const base = restoredDraft ?? makeInitialDraft(exercise);
+            const nextDraft: PilatesExercise = {
+              ...base,
+              youtube: {
+                ...base.youtube,
+                url: video.watchUrl,
+                videoId: video.videoId,
+                channelName: video.authorName,
+                videoTitle: video.title,
+                startSec: video.startSec ?? 0,
+                ...(video.endSec !== undefined ? { endSec: video.endSec } : { endSec: undefined }),
+              },
+            };
+            const isDirty =
+              exerciseRevision(nextDraft) !== exerciseRevision(makeInitialDraft(exercise));
+            if (isDirty) {
+              writePreviewEditDraft(exercise.id, currentRevision, nextDraft);
+            } else {
+              clearPreviewEditDraft(exercise.id);
+            }
+            setRestoredDraft(nextDraft);
+            setDraftRestoredNotice(false);
+            setDraftResetVersion((v) => v + 1);
+            onDraftStatusChange({ baseRevision: currentRevision, dirty: isDirty });
+            navigatePreviewStep(2);
+          }}
+        />
+      </section>
       <div className="pf-preview-secondary-group" aria-label="보조 학습 및 출처 자료">
         <p className="pf-preview-secondary-group__heading pf-shift-left-audit-only">
           상세 가이드 · 내 검토 기록 (필요할 때 펼쳐보기)
