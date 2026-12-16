@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { MotionPhaseCard } from './MotionPhaseCard';
 import {
   CORE_ABDOMINAL_DIAGRAM_IDS,
   CORE_ABDOMINAL_DIAGRAM_SPECS,
@@ -418,10 +419,13 @@ export function CoreAbdominalTriptychFigure({
         const phaseSpec = spec.asset.phases[phaseId];
         const isSelected = selectedPhase === phaseId;
         return (
-          <div
+          <MotionPhaseCard
             key={phaseId}
-            data-testid={`core-triptych-card-${diagramId}-${phaseId}`}
-            onClick={() => onSelectPhase?.(phaseId)}
+            phase={phaseId}
+            selected={isSelected}
+            label={`${PHASE_TAB_LABELS[phaseId]}: ${phaseSpec.shortTitleKo}`}
+            testId={`core-triptych-card-${diagramId}-${phaseId}`}
+            onSelect={onSelectPhase}
             style={{
               padding: 10,
               borderRadius: 10,
@@ -446,7 +450,7 @@ export function CoreAbdominalTriptychFigure({
             <p style={{ fontSize: 11, color: '#0f766e', margin: 0, fontWeight: 600 }}>
               {phaseSpec.breathCueKo}
             </p>
-          </div>
+          </MotionPhaseCard>
         );
       })}
     </div>

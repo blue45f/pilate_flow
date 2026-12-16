@@ -133,6 +133,7 @@ jobs:
           src/test/motionRenderingQualityRegression.test.tsx
           src/test/catalogMotionContinuity.test.ts
           src/test/motionSemanticCorrections.test.ts
+          src/test/motionPhaseCard.test.tsx
           src/data/exerciseVideoBindings.test.ts
           src/utils/videoSemanticMatching.test.ts
           src/components/ExerciseVideoGallery.test.tsx

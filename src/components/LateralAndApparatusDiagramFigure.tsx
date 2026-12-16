@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { MotionPhaseCard } from './MotionPhaseCard';
 import {
   getLateralAndApparatusDiagramCorrections,
   LATERAL_AND_APPARATUS_DIAGRAM_IDS,
@@ -532,10 +533,13 @@ export function LateralAndApparatusDiagramFigure({
           const phaseSpec = activeSpec.asset.phases[phaseId];
           const isSelected = activePhase === phaseId;
           return (
-            <div
+            <MotionPhaseCard
               key={phaseId}
-              data-testid={`lateral-apparatus-triptych-card-${activeDiagramId}-${phaseId}`}
-              onClick={() => setActivePhase(phaseId)}
+              phase={phaseId}
+              selected={isSelected}
+              label={`${PHASE_TAB_LABELS[phaseId]}: ${phaseSpec.shortTitleKo}`}
+              testId={`lateral-apparatus-triptych-card-${activeDiagramId}-${phaseId}`}
+              onSelect={setActivePhase}
               style={{
                 padding: 10,
                 borderRadius: 10,
@@ -559,7 +563,7 @@ export function LateralAndApparatusDiagramFigure({
               <p style={{ fontSize: 11, color: '#0f766e', margin: 0, fontWeight: 600 }}>
                 {phaseSpec.breathCueKo}
               </p>
-            </div>
+            </MotionPhaseCard>
           );
         })}
       </div>
