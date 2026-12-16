@@ -1221,6 +1221,11 @@ def build_with_blender_bpy(
         cd.add_cylinder((-0.98, y, 1.98), (0.98, y, 1.98), 0.018, 0.018, "Mat_AnodizedCharcoal_chrome", 14)
     # Overhead trapeze slider cross-rail + brass collars
     cd.add_cylinder((0.25, -0.33, 1.98), (0.25, 0.33, 1.98), 0.016, 0.016, "Mat_TerracottaSpring_brass", 12)
+    # Fixed hangers connect the push-through bar hinge to both canopy rails.
+    # Keep the animated bar origin and throw unchanged: these sleeves are frame hardware.
+    for y in (-0.32, 0.32):
+        cd.add_cylinder((-0.62, y, 1.94), (-0.62, y, 1.98), 0.020, 0.020, "Mat_AnodizedCharcoal_chrome", 16)
+        cd.add_cylinder((-0.62, y - 0.024, 1.94), (-0.62, y + 0.024, 1.94), 0.025, 0.025, "Mat_TerracottaSpring_brass", 16)
     register_node(cd)
 
     # ------------------------------------------------------------------
