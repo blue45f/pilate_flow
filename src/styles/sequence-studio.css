@@ -1554,3 +1554,87 @@ dialog .pf-smart-tools-rail .pf-smart-tool-pill {
   white-space: nowrap;
   line-height: 1;
 }
+
+/* Keep readiness and the active correction visible without expanding the footer. */
+.flow-actionbar__time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+}
+.flow-actionbar__time-goal {
+  color: #4d5d52;
+  font-size: 0.75rem;
+}
+.flow-actionbar__time-meter {
+  height: 5px;
+  overflow: hidden;
+  margin-block: 2px;
+  border-radius: 3px;
+  background: #e9eee7;
+}
+.flow-actionbar__time-meter > span {
+  display: block;
+  height: 100%;
+  background: #355441;
+}
+.flow-actionbar__time-meter[data-over="true"] > span { background: #8b573b; }
+.flow-actionbar .flow-start-blockers {
+  max-height: min(144px, 22vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: 4px;
+  list-style: none;
+}
+.flow-start-blockers__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.flow-start-blockers__action {
+  min-height: 44px;
+  border: 0;
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: transparent;
+  color: #355441;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.flow-start-blockers__action:focus-visible {
+  outline: 2px solid #355441;
+  outline-offset: -2px;
+}
+@media (max-width: 800px) {
+  .flow-actionbar small.is-persistence-warning {
+    display: block;
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+}
+
+.flow-mobile-preflight { display: none; }
+.pf-mobile-bar-save-warning {
+  margin: 0;
+  color: #74442f;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+@media (max-width: 768px) {
+  .flow-mobile-preflight {
+    display: block;
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-inline-start: 3px solid #8b573b;
+    border-radius: 6px;
+    background: #faf4ee;
+    scroll-margin-bottom: 176px;
+  }
+  .flow-mobile-preflight h3 { margin: 0; font-size: 0.9375rem; font-weight: 600; }
+  .flow-mobile-preflight:focus { outline: 2px solid #355441; outline-offset: -2px; }
+}
