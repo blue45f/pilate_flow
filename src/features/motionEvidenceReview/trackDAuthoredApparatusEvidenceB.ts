@@ -36,8 +36,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(체어 시트 좌골(pelvis: 132,108), 요추(lumbar: 132,92), 바닥 양발(ankle: 186,170)이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(체어 시트 좌골(pelvis: 132,108), 요추(lumbar: 132,92), 바닥 양발(ankle: 186,170)이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 체어 시티드 가슴 리치의 핵심 가동 구간(두 발과 좌골을 지지하고 가슴을 앞·위로 조금 길게 보냈다 돌아옵니다.)을 수행한다. 높이와 횟수보다 편안한 범위와 일정한 속도를 먼저 확인합니다.",
@@ -46,8 +45,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "등·흉곽·어깨의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 좌골(132,108)과 요추(132,92)를 안정적으로 지지한 채 흉추(132,74→142,68)와 머리(132,26→142,20)를 앞·위로 길게 뻗어 가슴을 엽니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 좌골(132,108)과 요추(132,92)를 안정적으로 지지한 채 흉추(132,74→142,68)와 머리(132,26→142,20)를 앞·위로 길게 뻗어 가슴을 엽니다."
       },
       "end": {
         "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 갈비뼈를 부드럽게 정돈하며 상부 흉추(142,68→136,71)가 중립 수직선으로 돌아옵니다. (해부학적 실측 아님)"
@@ -123,8 +121,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(골반(pelvis)과 고관절(hip) 하체 지지 앵커가 바닥/기구 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(골반(pelvis)과 고관절(hip) 하체 지지 앵커가 바닥/기구 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 캐딜락 시티드 사이드 리치의 핵심 가동 구간(테이블에 안정적으로 앉아 한 팔을 길게 보내며 편한 측굴 범위를 찾습니다.)을 수행한다. 높이와 횟수보다 편안한 범위와 일정한 속도를 먼저 확인합니다.",
@@ -133,8 +130,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "옆구리·몸통·어깨의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 골반(pelvis x:148,y:138)은 고정된 채 머리(x:148→198)와 손(x:88→236, y:50→36)이 측면 아크를 그리며 깊게 측굴합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 골반(pelvis x:148,y:138)은 고정된 채 머리(x:148→198)와 손(x:88→236, y:50→36)이 측면 아크를 그리며 깊게 측굴합니다."
       },
       "end": {
         "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 측면 복사근 수축으로 몸통이 수직 중심축(head x:148,y:34)으로 복귀하고 팔이 카운터 스트레치(x:82,y:98)로 내려옵니다."
@@ -210,8 +206,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(골반(pelvis)과 고관절(hip) 하체 지지 앵커가 바닥/기구 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(골반(pelvis)과 고관절(hip) 하체 지지 앵커가 바닥/기구 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 체어 시티드 머메이드의 핵심 가동 구간(발을 바닥에 둔 채 한 팔을 위로 길게 보내 작은 옆 기울임을 탐색합니다.)을 수행한다. 높이와 횟수보다 편안한 범위와 일정한 속도를 먼저 확인합니다.",
@@ -220,8 +215,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "옆구리·몸통의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 골반(pelvis x:148,y:138)은 고정된 채 머리(x:148→198)와 손(x:88→236, y:50→36)이 측면 아크를 그리며 깊게 측굴합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 골반(pelvis x:148,y:138)은 고정된 채 머리(x:148→198)와 손(x:88→236, y:50→36)이 측면 아크를 그리며 깊게 측굴합니다."
       },
       "end": {
         "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 측면 복사근 수축으로 몸통이 수직 중심축(head x:148,y:34)으로 복귀하고 팔이 카운터 스트레치(x:82,y:98)로 내려옵니다."
@@ -289,6 +283,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "코로 깊게 들쉬며 갈비뼈 양옆 확장 → 입으로 가늘게 내쉬며 아랫배 납작하게 닫기",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R 1B) 설정을 확인한다. 무릎 사이에 미니볼을 가볍게 끼워 내전근 텐션을 깨워주세요.",
@@ -297,8 +292,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(후두부(head), 흉추(thoracic), 양발 뒤꿈치(heel) 지지점은 흔들림 없이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (코로 깊게 들쉬며 갈비뼈 양옆 확장 → 입으로 가늘게 내쉬며 아랫배 납작하게 닫기)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(후두부(head), 흉추(thoracic), 양발 뒤꿈치(heel) 지지점은 흔들림 없이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 펠빅 클락 & 흉식 호흡 임프린팅의 핵심 가동 구간(미니볼 균등한 비율 조이기 + 골반 시계 방향/반시계 방향 12방위 서클)을 수행한다. 꼬리뼈(6시)와 배꼽(12시) 사이로 작은 구슬을 굴리듯 골반 경사를 부드럽게 만듭니다. 어깨와 귀 사이가 멀어지도록 쇄골을 옆으로 길게 펼쳐주세요.",
@@ -307,8 +301,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "횡격막·복횡근·골반저근·다열근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 손끝이 천장(x:120,y:74)에서 머리 위 사선(x:56,y:70)으로 이동하며 요추가 매트로 밀착됩니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (코로 깊게 들쉬며 갈비뼈 양옆 확장 → 입으로 가늘게 내쉬며 아랫배 납작하게 닫기)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 손끝이 천장(x:120,y:74)에서 머리 위 사선(x:56,y:70)으로 이동하며 요추가 매트로 밀착됩니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 양팔이 큰 원호를 그리며 골반 옆(x:166,y:138)으로 내려오고 골반이 중립(y:142)으로 복귀합니다."
@@ -378,6 +371,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "롤다운 바(Roll-Down Bar)를 어깨너비로 파지한 양손",
       "하부 흉곽 및 골반 중립 지지 축"
     ],
+    "movementBreathingCueKo": "들쉬며 정수리 길게 세우기 → 내쉬며 정수리부터 분절해 바를 앞으로 밀어내기",
     "phases": {
       "start": {
         "postureAndTransitionKo": "캐딜락/타워(Cadillac/Tower)에서 무릎 선 자세(Kneeling)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R 1B) 설정을 확인한다. 겨드랑이 아래 전거근을 끌어내려 롤다운 바를 누르는 힘을 유지하세요.",
@@ -386,8 +380,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "무릎 선 자세(Kneeling) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(캐딜락 테이블 위 양무릎(knee: 146,142)과 정강이(ankle: 108,144)가 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 정수리 길게 세우기 → 내쉬며 정수리부터 분절해 바를 앞으로 밀어내기)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(캐딜락 테이블 위 양무릎(knee: 146,142)과 정강이(ankle: 108,144)가 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 캐딜락 롤다운 바 흉추 모빌리티 & 캣 스트레치의 핵심 가동 구간(톨 닐링(Tall Kneeling) 자세에서 롤다운 + 하단 스완 신전 연결)을 수행한다. 허리가 꺾이지 않도록 배꼽을 등 쪽으로 당기며 C-커브를 먼저 만듭니다. 하단에서 흉추를 길게 신전하며 가슴을 매트 쪽으로 부드럽게 녹여냅니다.",
@@ -396,8 +389,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "척추기립근·광배근·전거근·복직근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 양무릎(146,142) 지지 위에서 복부를 등 쪽으로 당기며 정수리(142,30→188,76)와 흉추(142,86→152,68)를 둥글게 말아 롤다운 바(hand: 198,78→230,114)를 아래로 밀어냅니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 정수리 길게 세우기 → 내쉬며 정수리부터 분절해 바를 앞으로 밀어내기)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 양무릎(146,142) 지지 위에서 복부를 등 쪽으로 당기며 정수리(142,30→188,76)와 흉추(142,86→152,68)를 둥글게 말아 롤다운 바(hand: 198,78→230,114)를 아래로 밀어냅니다."
       },
       "end": {
         "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 하단 흉추 신전 후 골반 위에 요추·흉추·머리를 차례로 쌓아 올려(head: 148,34) 복귀합니다. (해부학적 실측 아님)"
@@ -466,6 +458,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 캐리지 길게 밀어내기 → 들쉬며 저항 느끼며 천천히 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R 1B) 설정을 확인한다. 발뒤꿈치(Heels) → 발아치(Arches) → 필라테스 V(Toes V) → 텐던 스트레치(Running) 순서로 이어갑니다.",
@@ -474,8 +467,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(풋바 위의 발목(ankle), 뒤꿈치(heel), 발끝(toe) 접촉점이 기준 앵커로 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 캐리지 길게 밀어내기 → 들쉬며 저항 느끼며 천천히 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(풋바 위의 발목(ankle), 뒤꿈치(heel), 발끝(toe) 접촉점이 기준 앵커로 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 클래식 풋워크 4종 & 카프레이즈/프랜싱의 핵심 가동 구간(발목 또는 허벅지 사이에 미니볼 끼우고 상단에서 3카운트 펄스(Pulse) 추가)을 수행한다. 무릎을 다 폈을 때 관절을 과신전(Locking)하지 말고 허벅지 안쪽을 지퍼 잠그듯 끌어올리세요. 돌아올 때 캐리지가 쿵 부딪히지 않도록 마지막 5cm를 속근육으로 브레이크 걸어줍니다.",
@@ -484,8 +476,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "대퇴사두근·내전근·둔근·비복근/가자미근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 발(ankle·heel)은 풋바(x:276~278)에 고정된 채 무릎이 펴지며 몸통과 골반(x:204→160)이 캐리지와 함께 44px 활주합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 캐리지 길게 밀어내기 → 들쉬며 저항 느끼며 천천히 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 발(ankle·heel)은 풋바(x:276~278)에 고정된 채 무릎이 펴지며 몸통과 골반(x:204→160)이 캐리지와 함께 44px 활주합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee y:134→98)이 다시 굴곡되며 캐리지가 감속 복귀(pelvis x:160→196)합니다."
@@ -554,6 +545,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 링을 밀어내며 캐리지 확장 → 들쉬며 텐션 유지한 채 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R 1B) 설정을 확인한다. 허벅지 바깥쪽에 써클링을 착용해 중둔근 외전 텐션을 먼저 만든 뒤 캐리지를 밀어냅니다.",
@@ -562,8 +554,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(풋바 위의 발목(ankle), 뒤꿈치(heel), 발끝(toe) 접촉점이 기준 앵커로 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 링을 밀어내며 캐리지 확장 → 들쉬며 텐션 유지한 채 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(풋바 위의 발목(ankle), 뒤꿈치(heel), 발끝(toe) 접촉점이 기준 앵커로 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 써클링 와이드 세컨드 & 내전근/외전근 풋워크의 핵심 가동 구간(써클링 외측 착용(외전) 8회 + 내측 착용(내전) 8회 콤비네이션)을 수행한다. 캐리지 위에서 골반이 좌우로 흔들리지 않게 양쪽 엉덩이 무게중심을 50:50으로 고정하세요. 탑 포지션에서 써클링을 바깥으로 5회 짧게 벌려 중둔근 자극을 극대화합니다.",
@@ -572,8 +563,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "중둔근·대퇴근막장근·내전근·대퇴사두근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 발(ankle·heel)은 풋바(x:276~278)에 고정된 채 무릎이 펴지며 몸통과 골반(x:204→160)이 캐리지와 함께 44px 활주합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 링을 밀어내며 캐리지 확장 → 들쉬며 텐션 유지한 채 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 발(ankle·heel)은 풋바(x:276~278)에 고정된 채 무릎이 펴지며 몸통과 골반(x:204→160)이 캐리지와 함께 44px 활주합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee y:134→98)이 다시 굴곡되며 캐리지가 감속 복귀(pelvis x:160→196)합니다."
@@ -642,6 +632,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "바닥 또는 체어 페달(Pedal) 위에 지지한 양발 발바닥/발볼",
       "체어 시트 가장자리를 가볍게 잡은 양손 또는 체간 수직 축"
     ],
+    "movementBreathingCueKo": "들쉬며 코어 세팅 → 내쉬며 정수리는 천장으로, 페달은 바닥으로 프레스",
     "phases": {
       "start": {
         "postureAndTransitionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 앉은 자세(Seated)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R) 설정을 확인한다. 좌골(Sit-bones) 두 개를 체어 시트에 수직으로 꽂아 척추를 타워처럼 길게 세웁니다.",
@@ -650,8 +641,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(머리(head), 흉추(thoracic), 좌골(pelvis) 수직 축이 시트 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 코어 세팅 → 내쉬며 정수리는 천장으로, 페달은 바닥으로 프레스)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(머리(head), 흉추(thoracic), 좌골(pelvis) 수직 축이 시트 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 운다 체어 시티드 & 스탠딩 풋워크 프레스의 핵심 가동 구간(양팔 지니(Genie) 포지션 또는 만세 상태에서 더블 레그 펌프)을 수행한다. 페달을 밟아 내릴 때 상체가 뒤로 눕거나 앞으로 쏟아지지 않게 복부 코르셋을 조여주세요. 페달이 올라올 때 다리가 튕겨 올라오지 않게 허벅지 뒤쪽 힘으로 컨트롤합니다.",
@@ -660,8 +650,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "대퇴사두근·장요근·복횡근·척추기립근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 머리부터 좌골(x:120~122)까지 상체 수직 기둥은 고정된 채 무릎(y:98→132)과 발목(y:136→168)이 페달을 밟아 하강합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 코어 세팅 → 내쉬며 정수리는 천장으로, 페달은 바닥으로 프레스)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 머리부터 좌골(x:120~122)까지 상체 수직 기둥은 고정된 채 무릎(y:98→132)과 발목(y:136→168)이 페달을 밟아 하강합니다."
       },
       "end": {
         "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 스프링 반발력을 제어하며 무릎(y:132→104)과 발목(y:168→142)이 상단으로 복귀합니다."
@@ -732,6 +721,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 꼬리뼈부터 말아 브릿지 업 → 들쉬며 밀고 → 내쉬며 당긴 후 윗등부터 분절 하강",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R) 설정을 확인한다. 주의! 브릿지 전 반드시 헤드레스트를 완전히 평평하게(Flat) 내려 경추를 보호하세요.",
@@ -740,8 +730,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(고정 풋바 위 뒤꿈치(266,126)와 평평한 헤드레스트(y:143) 기준선이 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 꼬리뼈부터 말아 브릿지 업 → 들쉬며 밀고 → 내쉬며 당긴 후 윗등부터 분절 하강)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(고정 풋바 위 뒤꿈치(266,126)와 평평한 헤드레스트(y:143) 기준선이 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 아티큘레이팅 펠빅 리프트 & 햄스트링 컬의 핵심 가동 구간(스프링 2R + 무릎 사이 미니볼 조이며 브릿지 홀드 & 햄스트링 컬 6회)을 수행한다. 골반을 들어 올릴 때 캐리지가 전혀 밀리지 않도록 뒤꿈치로 풋바를 내 몸 쪽으로 끌어당기는 힘을 씁니다. 브릿지 탑에서 무릎-골반-어깨 사선 라인을 유지한 채 캐리지를 15cm만 밀었다가 햄스트링 힘으로 당겨옵니다.",
@@ -755,8 +744,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "상부 흉추·견갑대 및 풋바 위 양발 지지점(골반 거상)",
           "풋바(Footbar) 또는 핸드 스트랩 접촉점"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 풋바(266,126) 뒤꿈치 지지와 미니볼 조임으로 브리지 정점(23.2° 사선)에 오른 뒤 캐리지가 18px 활주하며 햄스트링 컬을 수행합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 꼬리뼈부터 말아 브릿지 업 → 들쉬며 밀고 → 내쉬며 당긴 후 윗등부터 분절 하강)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 풋바(266,126) 뒤꿈치 지지와 미니볼 조임으로 브리지 정점(23.2° 사선)에 오른 뒤 캐리지가 18px 활주하며 햄스트링 컬을 수행합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 캐리지를 홈 스토퍼(0px)로 되돌린 후 흉추(118,142)→요추(148,142)→골반(178,143)이 캐리지 베드에 완전히 착지합니다."
@@ -826,6 +814,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "5카운트 스타카토 들쉬고(In 2-3-4-5) → 5카운트 스타카토 내쉬기(Out 2-3-4-5)",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R 1B) 설정을 확인한다. 양손에 핸드 스트랩을 걸고 손목이 꺾이지 않게 손끝을 멀리 뻗어 광배근부터 연결합니다.",
@@ -834,8 +823,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(견갑골 하각(thoracic y:136), 요추(lumbar y:144), 천골(pelvis y:143) 3점 매트 지지선이 전 구간 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (5카운트 스타카토 들쉬고(In 2-3-4-5) → 5카운트 스타카토 내쉬기(Out 2-3-4-5))."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(견갑골 하각(thoracic y:136), 요추(lumbar y:144), 천골(pelvis y:143) 3점 매트 지지선이 전 구간 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 수파인 암워크 & 헌드레드 시리즈의 핵심 가동 구간(상체 컬업 + 테이블탑에서 헌드레드 50카운트 + 45도 다리 뻗어 50카운트)을 수행한다. 컬업(Curl-up) 시 턱 밑에 계란 하나 공간을 유지하고 시선은 허벅지 안쪽을 바라보세요. 헌드레드 펌핑 시 어깨가 흔들리지 않게 몸통은 단단히 고정하고 팔만 골반 옆에서 힘차게 위아래로 흔듭니다.",
@@ -844,8 +832,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "복직근·복횡근·내/외복사근·광배근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 요추(y:144)·골반(y:143)·견갑골 하각(y:136)은 고정된 채 양다리가 90° 테이블탑(knee 162,96)에서 45° 사선(ankle 244,60)으로 신전되고 양팔이 골반 옆(y:120..148)에서 수직 펌핑합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (5카운트 스타카토 들쉬고(In 2-3-4-5) → 5카운트 스타카토 내쉬기(Out 2-3-4-5))."
+        "apparatusInteractionKo": "리포머(Reformer)에서 요추(y:144)·골반(y:143)·견갑골 하각(y:136)은 고정된 채 양다리가 90° 테이블탑(knee 162,96)에서 45° 사선(ankle 244,60)으로 신전되고 양팔이 골반 옆(y:120..148)에서 수직 펌핑합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 상체 컬업 높이를 유지한 채 양다리가 다시 90° 테이블탑(knee 162,98, ankle 212,98)으로 제어 회수됩니다."
@@ -916,6 +903,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "풋 스트랩 또는 숄더레스트에 지지된 하지 접촉면",
       "핸드 스트랩 또는 풋바를 파지한 양손"
     ],
+    "movementBreathingCueKo": "들쉬며 꼬리뼈 말아 하프 롤백 → 내쉬며 복부 스쿱(Scoop)으로 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 앉은 자세(Seated)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R 1B) 및 박스(short-box) 설정을 확인한다. 풋 스트랩에 두 발을 단단히 걸고 박스 앞쪽에서 손바닥 한 뼘 뒤에 앉아 세팅합니다.",
@@ -924,8 +912,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(상체 컬업 피벗(thoracic y:136), 요추(lumbar y:144), 골반(pelvis y:143) 지지선이 좌우 교대 중에도 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 꼬리뼈 말아 하프 롤백 → 내쉬며 복부 스쿱(Scoop)으로 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(상체 컬업 피벗(thoracic y:136), 요추(lumbar y:144), 골반(pelvis y:143) 지지선이 좌우 교대 중에도 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 숏박스 앱 시리즈 (라운드백 · 플랫백 · 오블리크 트위스트)의 핵심 가동 구간(다웰 바(Dowel Bar)를 들고 라운드백 6회 + 플랫백 6회 + 트위스트 6회)을 수행한다. 라운드백: 아랫배를 등 뒤로 깊게 파내며(C-Curve) 어깨는 긴장을 풀고 내려갑니다. 트위스트 & 리치: 골반과 두 무릎 높이가 절대 밀리지 않게 고정하고 갈비뼈(흉곽)만 회전하세요.",
@@ -934,8 +921,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "복직근·내복사근·외복사근·장요근·다열근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 양손이 정강이(164,98)에서 중심 전환점(158,90)으로 이동하며 당긴 다리(knee 126,90)와 뻗은 다리(farKnee 202,94)가 공중에서 교차합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 꼬리뼈 말아 하프 롤백 → 내쉬며 복부 스쿱(Scoop)으로 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 양손이 정강이(164,98)에서 중심 전환점(158,90)으로 이동하며 당긴 다리(knee 126,90)와 뻗은 다리(farKnee 202,94)가 공중에서 교차합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 반대쪽 무릎(farKnee 122,88)이 가슴으로 당겨지고 우측 다리(knee 206,96, ankle 248,54)가 45° 사선으로 뻗어 78° 시저 스플릿을 완성합니다."
@@ -1007,6 +993,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "숄더레스트에 가볍게 닿은 양발 또는 발목 지지점",
       "핸드 스트랩 또는 풋바/프레임을 지지한 양손"
     ],
+    "movementBreathingCueKo": "들쉬며 스트랩을 골반 뒤로 당겨 홀드(고개 좌/우 회전) → 내쉬며 천천히 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 무릎 선 자세(Kneeling)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R) 설정을 확인한다. 스트랩을 당길 때 어깨가 앞으로 말리지 않도록 쇄골을 활짝 열고 날개뼈를 뒷주머니 쪽으로 끌어내립니다.",
@@ -1015,8 +1002,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "무릎 선 자세(Kneeling) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(양무릎(knee)과 정강이·발목(ankle) 하체 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 스트랩을 골반 뒤로 당겨 홀드(고개 좌/우 회전) → 내쉬며 천천히 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(양무릎(knee)과 정강이·발목(ankle) 하체 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 닐링 체스트 익스팬션 & 스파인 트위스트/허그어트리의 핵심 가동 구간(스프링 1R + 톨 닐링 체스트 익스팬션 8회 + 스파인 트위스트 좌/우 각 8회)을 수행한다. 톨 닐링(무릎 선 자세)에서 허벅지 앞쪽과 엉덩이에 힘을 줘서 골반이 뒤로 빠지지 않게 벽처럼 세워주세요. 시티드 트위스트로 전환 시 좌우 각 8회씩 갈비뼈 전체가 회전문처럼 돌아가도록 유도합니다.",
@@ -1025,8 +1011,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "광배근·후면삼각근·능형근·외복사근·삼두근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee)과 발목(ankle) 기저면 위에서 손(x:214→102, y:92→130)과 팔꿈치(x:174→124)가 몸통 뒤로 크게 당겨집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 스트랩을 골반 뒤로 당겨 홀드(고개 좌/우 회전) → 내쉬며 천천히 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee)과 발목(ankle) 기저면 위에서 손(x:214→102, y:92→130)과 팔꿈치(x:174→124)가 몸통 뒤로 크게 당겨집니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 몸통 수직 기둥을 지킨 채 손과 팔꿈치가 전방 준비 위치(hand x:198,y:96)로 제어 복귀합니다."
@@ -1098,6 +1083,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "풋 스트랩 또는 숄더레스트에 지지된 하지 접촉면",
       "핸드 스트랩 또는 풋바를 파지한 양손"
     ],
+    "movementBreathingCueKo": "내쉬며 팔을 앞으로 뻗어 트레이 서빙 → 들쉬며 가슴 활짝 열고 암써클",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 앉은 자세(Seated)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1B) 설정을 확인한다. 두 다리를 앞으로 뻗고(햄스트링이 타이트하면 양반다리) 척추를 정수리까지 수직으로 세워 앉습니다.",
@@ -1106,8 +1092,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(좌골(pelvis)과 발뒤꿈치(heel) 하체 기저면이 흔들림 없이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 팔을 앞으로 뻗어 트레이 서빙 → 들쉬며 가슴 활짝 열고 암써클)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(좌골(pelvis)과 발뒤꿈치(heel) 하체 기저면이 흔들림 없이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 백 로잉 & 프론트 로잉 (써브 어 트레이 & 쉐이브)의 핵심 가동 구간(1B 스프링에서 백 로잉 6회 + 써브 어 트레이 8회 + 더 쉐이브 8회)을 수행한다. 써브 어 트레이(Serve a Tray): 팔꿈치를 옆구리에서 앞으로 뻗을 때 몸통이 뒤로 밀리지 않게 복부로 버텨주세요. 더 쉐이브(The Shave): 뒤통수 뒤에서 엄지손가락을 맞대고 정수리 사선 위로 팔꿈치를 펴며 삼두근과 하부승모근을 씁니다.",
@@ -1116,8 +1101,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "전면/측면 삼각근·상완이두근·상완삼두근·하부승모근·전거근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 좌골(pelvis)과 다리(heel)는 고정된 채 팔꿈치(x:162→102)와 손(x:206→128)이 몸통 뒤로 당겨지며 견갑이 수축합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 팔을 앞으로 뻗어 트레이 서빙 → 들쉬며 가슴 활짝 열고 암써클)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 좌골(pelvis)과 다리(heel)는 고정된 채 팔꿈치(x:162→102)와 손(x:206→128)이 몸통 뒤로 당겨지며 견갑이 수축합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 몸통 수직 축을 유지하며 손끝이 전상방 사선(x:216,y:52)으로 길게 확장됩니다."
@@ -1188,6 +1172,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "암 스프링 핸들을 단단히 쥔 양손 그립",
       "입위 골반-척추 수직 안정 축"
     ],
+    "movementBreathingCueKo": "내쉬며 펀치 & 몸통 트위스트 → 들쉬며 중심 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "캐딜락/타워(Cadillac/Tower)에서 선 자세(Standing)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R 1Y) 설정을 확인한다. 캐딜락 기둥을 등지고 서서 두 발을 골반 너비로 단단히 뿌리내리고 몸통을 5도만 살짝 앞으로 기울입니다(Pilates Stance).",
@@ -1196,8 +1181,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "선 자세(Standing) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(바닥에 뿌리내린 뒤꿈치(heel: 140,174), 발목(ankle: 146,170), 골반(pelvis: 142,114)이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 펀치 & 몸통 트위스트 → 들쉬며 중심 복귀)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(바닥에 뿌리내린 뒤꿈치(heel: 140,174), 발목(ankle: 146,170), 골반(pelvis: 142,114)이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 캐딜락 암 스프링 스탠딩 펀치 & 트라이셉스 프레스의 핵심 가동 구간(필라테스 V 스탠스에서 체스트 프레스 8회 + 복싱 트위스트 10회 + 살루트 8회)을 수행한다. 복싱(Boxing) 시 한 팔은 앞으로 뻗고 반대 팔은 뒤로 당기며 흉추 회전을 함께 연결하세요. 스프링 장력에 몸통이 뒤로 끌려가지 않도록 발가락 끝까지 바닥을 누르는 힘을 유지합니다.",
@@ -1206,8 +1190,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "전면삼각근·대흉근·삼두근·내/외복사근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 뒤꿈치(140,174)를 바닥에 단단히 뿌리내린 채 암 스프링을 정면 어깨 높이(hand: 168,74→238,62)로 펀치하며 흉추를 회전합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 펀치 & 몸통 트위스트 → 들쉬며 중심 복귀)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 뒤꿈치(140,174)를 바닥에 단단히 뿌리내린 채 암 스프링을 정면 어깨 높이(hand: 168,74→238,62)로 펀치하며 흉추를 회전합니다."
       },
       "end": {
         "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 몸통이 뒤로 끌려가지 않게 발바닥 접지를 유지하며 손(238,62→178,73)을 감속 복귀합니다. (해부학적 실측 아님)"
@@ -1277,6 +1260,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 표면 또는 숄더블록에 닿은 가동 측 발/앞꿈치",
       "균형 보조 시 풋바 위에 가볍게 얹은 양손 또는 골반 중립 축"
     ],
+    "movementBreathingCueKo": "내쉬며 뒤쪽 다리 밀어내기 → 들쉬며 앞쪽 지지 다리 무릎 고정한 채 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 선 자세(Standing)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R) 설정을 확인한다. 바닥에 지지한 다리의 무릎을 30도 구부려 고정하고, 엉덩이 옆쪽(중둔근)에 체중의 균등한 비율를 실어주세요!",
@@ -1285,8 +1269,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "선 자세(Standing) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(지지측 발목(farAnkle), 발끝(farToe), 지지 무릎(farKnee)이 흔들리지 않고 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 뒤쪽 다리 밀어내기 → 들쉬며 앞쪽 지지 다리 무릎 고정한 채 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(지지측 발목(farAnkle), 발끝(farToe), 지지 무릎(farKnee)이 흔들리지 않고 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 스탠딩 스쿠터 & 이브스 런지의 핵심 가동 구간(양손 골반 또는 가슴 앞 기도 손(Hands in Prayer)에서 스쿠터 10회 + 펄스 10회 + 풀 런지 연결)을 수행한다. 캐리지 위 발을 뒤로 밀고 들어올 때 바닥 쪽 무릎은 1mm도 앞뒤로 흔들리지 않아야 둔근에 정확히 들어갑니다. 좌측 3분 30초 진행 후 반대쪽(우측)으로 방향을 바꿔 동일하게 진행합니다.",
@@ -1295,8 +1278,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "대둔근·중둔근·대퇴사두근·장요근 스트레칭의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 지지측 무릎·발목(farKnee x:124, farAnkle x:124)은 부동 고정된 채 가동 다리 무릎(x:184→220)과 발목(x:214→278)이 후방으로 64px 뻗어집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 뒤쪽 다리 밀어내기 → 들쉬며 앞쪽 지지 다리 무릎 고정한 채 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 지지측 무릎·발목(farKnee x:124, farAnkle x:124)은 부동 고정된 채 가동 다리 무릎(x:184→220)과 발목(x:214→278)이 후방으로 64px 뻗어집니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 지지 둔근 버팀 속에서 가동 다리(ankle x:278→222)가 제어 복귀합니다."
@@ -1365,6 +1347,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 표면 또는 숄더블록에 닿은 가동 측 발/앞꿈치",
       "균형 보조 시 풋바 위에 가볍게 얹은 양손 또는 골반 중립 축"
     ],
+    "movementBreathingCueKo": "내쉬며 캐리지 밀어 스플릿 → 들쉬며 안쪽 허벅지 힘으로 닫기",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 선 자세(Standing)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R) 설정을 확인한다. 한 발은 플랫폼에, 한 발은 캐리지 끝에 평행(Parallel)하게 두고 승마 자세(Squat)로 낮게 앉아 시작합니다.",
@@ -1373,8 +1356,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "선 자세(Standing) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(우측 플랫폼 지지 발(farAnkle: 214,138)과 양발 수평 지지 높이(y:138)가 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 캐리지 밀어 스플릿 → 들쉬며 안쪽 허벅지 힘으로 닫기)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(우측 플랫폼 지지 발(farAnkle: 214,138)과 양발 수평 지지 높이(y:138)가 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 스탠딩 사이드 스플릿 & 스케이터의 핵심 가동 구간(스케이터 스쿼트 자세 유지 + 사이드 스플릿 10회 + 캐리지 펄스 10회 (좌/우 교대))을 수행한다. 무거운 스프링(1R)에서는 바깥쪽 중둔근 힘으로 밀어내고, 가벼운 스프링(1Y)에서는 안쪽 내전근 힘으로 끌어당깁니다. 상체가 위아래로 바운스되지 않게 천장이 머리 바로 위에 있다고 상상하며 높이를 고정하세요.",
@@ -1383,8 +1365,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "중둔근·소둔근·내전근·대퇴사두근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 우측 플랫폼 발(farAnkle: 214,138)을 고정하고 상체 수직 축을 유지한 채 좌측 캐리지 발(ankle: 148,138→96,138)을 옆으로 밀어냅니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 캐리지 밀어 스플릿 → 들쉬며 안쪽 허벅지 힘으로 닫기)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 우측 플랫폼 발(farAnkle: 214,138)을 고정하고 상체 수직 축을 유지한 채 좌측 캐리지 발(ankle: 148,138→96,138)을 옆으로 밀어냅니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 상체 높이를 일정하게 유지하며 내전근과 중둔근 제어로 캐리지 발(96,138→140,138)을 모읍니다. (해부학적 실측 아님)"
@@ -1453,6 +1434,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "체어 고정 지지부·시트 모서리 또는 페달에 닿은 보조 접촉점",
       "고관절-무릎-발목 일직선 정렬 축"
     ],
+    "movementBreathingCueKo": "내쉬며 시트 위 뒤꿈치로 바닥 밀어 스텝업 → 들쉬며 3카운트 버티며 하강",
     "phases": {
       "start": {
         "postureAndTransitionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 선 자세(Standing)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R 1B) 설정을 확인한다. 시트 위에 올린 앞발 뒤꿈치(Heel)에 체중을 균등한 비율 실어야 무릎이 아닌 엉덩이 아래쪽(Under-butt)이 쓰입니다.",
@@ -1461,8 +1443,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "선 자세(Standing) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(지지측 발목(farAnkle), 발끝(farToe), 지지 무릎(farKnee)이 흔들리지 않고 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 시트 위 뒤꿈치로 바닥 밀어 스텝업 → 들쉬며 3카운트 버티며 하강)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(지지측 발목(farAnkle), 발끝(farToe), 지지 무릎(farKnee)이 흔들리지 않고 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 운다 체어 스탠딩 포워드 런지 & 마운틴 클라이머의 핵심 가동 구간(양손 골반 짚고 포워드 런지 8회 + 탑에서 마운틴 클라이머 펌핑 12회 (좌/우))을 수행한다. 페달이 바닥에 닿기 직전 2cm 위에서 멈춘 뒤 다시 올라가며 둔근의 지속적 긴장(Time Under Tension)을 유지하세요. 마운틴 클라이머로 전환 시 상체 각도는 고정하고 아래쪽 페달만 빠르게 펌핑합니다.",
@@ -1471,8 +1452,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "대둔근·대퇴사두근·중둔근·코어 밸런스의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 지지측 무릎·발목(farKnee x:124, farAnkle x:124)은 부동 고정된 채 가동 다리 무릎(x:184→220)과 발목(x:214→278)이 후방으로 64px 뻗어집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 시트 위 뒤꿈치로 바닥 밀어 스텝업 → 들쉬며 3카운트 버티며 하강)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 지지측 무릎·발목(farKnee x:124, farAnkle x:124)은 부동 고정된 채 가동 다리 무릎(x:184→220)과 발목(x:214→278)이 후방으로 64px 뻗어집니다."
       },
       "end": {
         "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 지지 둔근 버팀 속에서 가동 다리(ankle x:278→222)가 제어 복귀합니다."
@@ -1542,6 +1522,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "래더 하단 가로대에 단단히 고정한 양발 아치/발볼",
       "준비 및 복귀 구간에서 바렐 또는 이마 아래를 지지하는 양손"
     ],
+    "movementBreathingCueKo": "들쉬며 정수리부터 아치 그리며 신전 → 내쉬며 아랫배 끌어당기며 바렐 곡선 따라 하강",
     "phases": {
       "start": {
         "postureAndTransitionKo": "래더 바렐(Ladder Barrel)에서 엎드린 자세(Prone)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(Bodyweight) 설정을 확인한다. 래더 하단 가로대에 발아치를 단단히 걸고 치골이 바렐 정점 살짝 앞에 오도록 세팅합니다.",
@@ -1550,8 +1531,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "엎드린 자세(Prone) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)의 지지면과 접촉점(바렐 돔 정점 치골(132,104) 및 래더 가로대 발목(228,132)·발끝(234,138) 고정)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 정수리부터 아치 그리며 신전 → 내쉬며 아랫배 끌어당기며 바렐 곡선 따라 하강)."
+        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)의 지지면과 접촉점(바렐 돔 정점 치골(132,104) 및 래더 가로대 발목(228,132)·발끝(234,138) 고정)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 래더 바렐 스완 다이브 & 백 익스텐션의 핵심 가동 구간(풀 레인지 바렐 스완 익스텐션 + 암 오픈 서클 8회)을 수행한다. 올라올 때 허리로 꺾어 올라오지 않고, 둔근과 햄스트링을 조여 다리에서부터 에너지를 뻗어 올리세요. 탑에서 양팔을 만세(V-Position)로 뻗어 척추 전체가 긴 활 모양을 그리도록 만듭니다.",
@@ -1560,8 +1540,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "척추기립근·대둔근·햄스트링·다열근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)에서 바렐 정점(132,104) 치골 지지와 래더 발(228,132) 고정 위에서 사선 준비(손 24,80·머리 42,84)가 오버헤드 V-리치 풀 스완 아크(손 28,32·머리 48,49)로 확장됩니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 정수리부터 아치 그리며 신전 → 내쉬며 아랫배 끌어당기며 바렐 곡선 따라 하강)."
+        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)에서 바렐 정점(132,104) 치골 지지와 래더 발(228,132) 고정 위에서 사선 준비(손 24,80·머리 42,84)가 오버헤드 V-리치 풀 스완 아크(손 28,32·머리 48,49)로 확장됩니다."
       },
       "end": {
         "apparatusInteractionKo": "래더 바렐(Ladder Barrel)에서 축성 신장을 유지하며 오버헤드 정점(손 28,32·머리 48,49)에서 사선 제어 호버(손 26,60·머리 44,71)로 복귀합니다."
@@ -1631,6 +1610,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "양발 아치에 건 롱 스트랩(Long Loops) 지지점"
     ],
+    "movementBreathingCueKo": "내쉬며 뒤꿈치 밀어 프로그 확장 → 들쉬며 꼬리뼈가 뜨지 않는 범위까지만 다리 들어 올리기",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R 1B) 설정을 확인한다. 두 발아치에 긴 스트랩(Long Loops)을 걸고, 동작 내내 꼬리뼈(Sacrum)가 캐리지 바닥에 무겁게 붙어 있어야 합니다!",
@@ -1639,8 +1619,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(머리(head), 흉추(thoracic), 천골(pelvis)이 캐리지/매트 위에 무겁게 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 뒤꿈치 밀어 프로그 확장 → 들쉬며 꼬리뼈가 뜨지 않는 범위까지만 다리 들어 올리기)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(머리(head), 흉추(thoracic), 천골(pelvis)이 캐리지/매트 위에 무겁게 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 핏인스트랩 (프로그 · 레그써클 · 피터팬 · 숏스파인)의 핵심 가동 구간(프로그 8회 + 양방향 레그써클 각 6회 + 오프닝(Openings) + 피터팬 스트레치)을 수행한다. 레그 써클(Leg Circles) 시 원을 크게 그리는 것보다 골반이 흔들리지 않는 범위 안에서 대퇴골두만 부드럽게 굴리는 것에 집중하세요. 마지막에 피터팬(Peter Pan)과 해피베이비 스트레칭으로 고관절과 내전근을 시원하게 풀어줍니다.",
@@ -1649,8 +1628,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "내전근·햄스트링·장요근 이완·골반 안정화근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 천골(pelvis)을 고정한 채 무릎(x:182→242)과 발목(x:214→284)이 45도 사선으로 길게 뻗어집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 뒤꿈치 밀어 프로그 확장 → 들쉬며 꼬리뼈가 뜨지 않는 범위까지만 다리 들어 올리기)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 천골(pelvis)을 고정한 채 무릎(x:182→242)과 발목(x:214→284)이 45도 사선으로 길게 뻗어집니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 사선 정점(x:284,y:80)에서 고관절 굴곡 아크를 따라 천장 방향(x:222,y:40)으로 리프트 및 복귀합니다."
@@ -1719,6 +1697,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "테이블 매트 위 천골(브리지 구간에서는 상부 흉추와 양발 지지)",
       "테이블 바닥 양발 또는 레그 스프링/푸시스루바/수직 폴 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 두 다리를 바닥 쪽으로 길게 뻗어 내리기 → 들쉬며 복부 고정한 채 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "캐딜락/타워(Cadillac/Tower)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2Y) 설정을 확인한다. 리포머와 달리 캐딜락 레그 스프링은 좌우가 독립되어 있어 양다리 대칭 밸런스를 잡기에 최고입니다.",
@@ -1727,8 +1706,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(앙와위 후두부·견갑·천골(y=136), 고관절 중심(168,136), 매트 지지 다리 뒤꿈치(y=144) 및 대퇴(48px)·경골(44px) 강체 길이가 241 샘플 전 구간 불변입니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 두 다리를 바닥 쪽으로 길게 뻗어 내리기 → 들쉬며 복부 고정한 채 복귀)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(앙와위 후두부·견갑·천골(y=136), 고관절 중심(168,136), 매트 지지 다리 뒤꿈치(y=144) 및 대퇴(48px)·경골(44px) 강체 길이가 241 샘플 전 구간 불변입니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 캐딜락 레그 스프링 프로그 & 에어플레인 써클의 핵심 가동 구간(스트레이트 레그 로워/리프트 8회 + 써클 8회 + 시저스 워킹(Walking))을 수행한다. 양손으로 머리 위 수직 기둥(Vertical Poles)을 잡아 견갑골과 윗등을 매트에 넓게 고정하세요. 두 다리가 각자 따로 놀지 않도록 뒤꿈치끼리 자석이 붙은 것처럼 대칭 속도를 맞춥니다.",
@@ -1737,8 +1715,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "내전근·둔근·복횡근·햄스트링의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 천골(164,136)과 바닥 지지 다리 뒤꿈치(y=144)를 고정한 채 작동 다리가 고관절 수직(-90°)에서 중심선 내전 교차를 거쳐 원위 하방 아크(-38°)로 회전합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 두 다리를 바닥 쪽으로 길게 뻗어 내리기 → 들쉬며 복부 고정한 채 복귀)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 천골(164,136)과 바닥 지지 다리 뒤꿈치(y=144)를 고정한 채 작동 다리가 고관절 수직(-90°)에서 중심선 내전 교차를 거쳐 원위 하방 아크(-38°)로 회전합니다."
       },
       "end": {
         "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 외측 원호를 따라 골반 흔들림(pelvisDriftMm=0)과 분절 길이 왜곡(drift < 1e-6) 없이 고관절 상방 정점(-78°~-90°)으로 제어 복귀합니다."
@@ -1809,6 +1786,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "풋 스트랩 또는 숄더레스트에 지지된 하지 접촉면",
       "핸드 스트랩 또는 풋바를 파지한 양손"
     ],
+    "movementBreathingCueKo": "들쉬며 풋바 밀어 옆구리 활짝 측굴 → 내쉬며 양손 풋바 잡고 흉추 회전 스트레칭",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 앉은 자세(Seated)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1B) 설정을 확인한다. 정강이를 숄더레스트에 대고 인어공주(Z-Sit) 자세로 앉아 양쪽 엉덩이를 최대한 바닥에 무겁게 내려놓습니다.",
@@ -1817,8 +1795,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "앉은 자세(Seated) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(골반(pelvis)과 고관절(hip) 하체 지지 앵커가 바닥/기구 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 풋바 밀어 옆구리 활짝 측굴 → 내쉬며 양손 풋바 잡고 흉추 회전 스트레칭)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(골반(pelvis)과 고관절(hip) 하체 지지 앵커가 바닥/기구 위에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 머메이드 측굴 스트레치 & 흉추 로테이션의 핵심 가동 구간(Z-Sit 머메이드 측굴 4회 + 양손 풋바 잡고 고양이 등/소 등 스완 스트레칭 (좌/우))을 수행한다. 풋바를 밀며 내려갈 때 위쪽 골반이 따라 들리지 않도록 반대쪽으로 팽팽하게 저항(Opposition)하세요. 갈비뼈 사이사이(늑간근)로 깊은 숨을 불어넣으며 수업 동안 조였던 코어와 옆구리를 길게 이완합니다.",
@@ -1827,8 +1804,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "요방형근·외/내복사근·광배근·늑간근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 골반(pelvis x:148,y:138)은 고정된 채 머리(x:148→198)와 손(x:88→236, y:50→36)이 측면 아크를 그리며 깊게 측굴합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 풋바 밀어 옆구리 활짝 측굴 → 내쉬며 양손 풋바 잡고 흉추 회전 스트레칭)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 골반(pelvis x:148,y:138)은 고정된 채 머리(x:148→198)와 손(x:88→236, y:50→36)이 측면 아크를 그리며 깊게 측굴합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 측면 복사근 수축으로 몸통이 수직 중심축(head x:148,y:34)으로 복귀하고 팔이 카운터 스트레치(x:82,y:98)로 내려옵니다."
@@ -1897,6 +1873,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "숄더레스트에 가볍게 닿은 양발 또는 발목 지지점",
       "핸드 스트랩 또는 풋바/프레임을 지지한 양손"
     ],
+    "movementBreathingCueKo": "내쉬며 아랫배 동그랗게 말아 무릎을 가슴 쪽으로 당기기 → 들쉬며 중립 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 무릎 선 자세(Kneeling)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1B) 설정을 확인한다. 풋바를 바라보고 네발기기(Quadruped) 자세에서 두 손으로 프레임이나 숄더레스트를 잡습니다.",
@@ -1905,8 +1882,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "무릎 선 자세(Kneeling) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(손목(wrist), 손(hand), 어깨(shoulder) 전면 지지 기둥이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 아랫배 동그랗게 말아 무릎을 가슴 쪽으로 당기기 → 들쉬며 중립 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(손목(wrist), 손(hand), 어깨(shoulder) 전면 지지 기둥이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 리버스 앱스 & 닐링 크런치의 핵심 가동 구간(스프링 1B에서 센터 니 인 10회 + 좌/우 오블리크 니 인 각 8회)을 수행한다. 팔로 당기는 것이 아니라 아랫배(치골-배꼽)를 둥글게 말아 올리는 힘으로 캐리지를 끌어당기세요. 좌우 무릎 방향을 틀어 오블리크(Oblique) 니 인으로 연결하면 옆구리 자극이 배가됩니다.",
@@ -1915,8 +1891,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "하복부·복횡근·내/외복사근·전거근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 손목(wrist)과 어깨(shoulder)는 고정된 채 무릎(x:224→182)과 골반(x:212→184)이 전방으로 당겨지고 요추(y:82→68)가 둥글게 말립니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 아랫배 동그랗게 말아 무릎을 가슴 쪽으로 당기기 → 들쉬며 중립 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 손목(wrist)과 어깨(shoulder)는 고정된 채 무릎(x:224→182)과 골반(x:212→184)이 전방으로 당겨지고 요추(y:82→68)가 둥글게 말립니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 하복부 편심성 제어로 무릎(x:182→218)과 요추(y:68→80)가 중립 네발기기로 복귀합니다."
@@ -1985,6 +1960,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 위에서 접어 지지한 아래쪽 다리",
       "풋바 또는 스트랩에 연결된 위쪽 발 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 다리를 골반 높이로 길게 차내기 → 들쉬며 위쪽 골반 고정한 채 앞으로 스윕",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 옆으로 누운 자세(Side-Lying)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R) 설정을 확인한다. 옆으로 누웠을 때 아래쪽 옆구리에 개미 한 마리가 지나갈 만큼 작은 터널(Mouse House)을 유지해 골반이 무너지지 않게 합니다.",
@@ -1993,8 +1969,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "옆으로 누운 자세(Side-Lying) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(귀-어깨-고관절 일직선(y=128), 양측 골반 수직 적층(x=168), 바닥 지지 뒤꿈치(supportHeelX 불변, y=144) 및 하지 강체 분절 길이가 241 샘플 전 구간 불변입니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 다리를 골반 높이로 길게 차내기 → 들쉬며 위쪽 골반 고정한 채 앞으로 스윕)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(귀-어깨-고관절 일직선(y=128), 양측 골반 수직 적층(x=168), 바닥 지지 뒤꿈치(supportHeelX 불변, y=144) 및 하지 강체 분절 길이가 241 샘플 전 구간 불변입니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 리포머 사이드 라잉 스트랩 싱글 레그 시리즈의 핵심 가동 구간(스프링 1R에서 프론트/백 스윕 8회 + 업/다운 8회 + 레그 써클 8회 (좌/우))을 수행한다. 위쪽 발에 스트랩을 걸고 다리를 앞으로 보낼 때 엉덩이가 뒤로 말리지 않도록 좌골을 벽 쪽으로 길게 뻗어내세요. 좌측 4분 진행 후 반대쪽으로 돌아누워 우측 4분 동일하게 진행합니다.",
@@ -2003,8 +1978,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "중둔근·소둔근·대퇴근막장근·외복사근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 측와위 귀(56,128)-어깨(92,128)-골반(164,128)-고관절(168,128) 일직선과 바닥 파이크 지지 다리(y=144)를 고정한 채 위쪽 다리가 고관절 높이에서 전방(-40°, 발목 배굴)으로 스윕합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 다리를 골반 높이로 길게 차내기 → 들쉬며 위쪽 골반 고정한 채 앞으로 스윕)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 측와위 귀(56,128)-어깨(92,128)-골반(164,128)-고관절(168,128) 일직선과 바닥 파이크 지지 다리(y=144)를 고정한 채 위쪽 다리가 고관절 높이에서 전방(-40°, 발목 배굴)으로 스윕합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 골반 전·후방 회전 없이 위쪽 다리를 고관절 후방 신전(+14°, 발목 저굴)으로 길게 리치하여 고관절 수평 스윕을 완성합니다."
@@ -2074,6 +2048,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 캐리지 밀어내고 골반 중립 유지 → 들쉬며 무릎 정렬 지켜 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R 1B) 설정을 확인한다. 무릎 사이 미니볼을 가볍게 조여 내전근부터 복부 코어까지 지퍼를 잠그듯 연결합니다.",
@@ -2082,8 +2057,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(풋바 위의 발목(ankle), 뒤꿈치(heel), 발끝(toe) 접촉점이 기준 앵커로 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 캐리지 밀어내고 골반 중립 유지 → 들쉬며 무릎 정렬 지켜 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(풋바 위의 발목(ankle), 뒤꿈치(heel), 발끝(toe) 접촉점이 기준 앵커로 유지됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 시퀀스] 정혜선 원장 리포머 50분 오프닝 풋워크 & 브릿지 연결의 핵심 가동 구간(패럴렐 → 필라테스 V → 와이드 세컨드 → 카프레이즈 후 펠빅 리프트 연결)을 수행한다. 풋워크 마지막 카운트에서 헤드레스트를 평평하게 내리고 즉시 분절 브릿지로 물 흐르듯 이어갑니다.",
@@ -2092,8 +2066,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "대퇴사두근·내전근·둔근·복횡근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 발(ankle·heel)은 풋바(x:276~278)에 고정된 채 무릎이 펴지며 몸통과 골반(x:204→160)이 캐리지와 함께 44px 활주합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 캐리지 밀어내고 골반 중립 유지 → 들쉬며 무릎 정렬 지켜 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 발(ankle·heel)은 풋바(x:276~278)에 고정된 채 무릎이 펴지며 몸통과 골반(x:204→160)이 캐리지와 함께 44px 활주합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee y:134→98)이 다시 굴곡되며 캐리지가 감속 복귀(pelvis x:160→196)합니다."
@@ -2163,6 +2136,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "테이블 매트 위 천골(브리지 구간에서는 상부 흉추와 양발 지지)",
       "테이블 바닥 양발 또는 레그 스프링/푸시스루바/수직 폴 접촉점"
     ],
+    "movementBreathingCueKo": "들쉬며 바를 위로 컨트롤 → 내쉬며 턱부터 말아 올려 티저 V-포지션 홀드",
     "phases": {
       "start": {
         "postureAndTransitionKo": "캐딜락/타워(Cadillac/Tower)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1B (상단 스프링)) 설정을 확인한다. 푸쉬스루바가 올라갈 때 어깨가 따라 올라가지 않도록 겨드랑이 아래 광배근을 먼저 끌어내립니다.",
@@ -2171,8 +2145,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(고관절(164,140)·무릎(214,140)·발목(262,140)·뒤꿈치(268,144)는 3단계 내내 매트에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 바를 위로 컨트롤 → 내쉬며 턱부터 말아 올려 티저 V-포지션 홀드)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(고관절(164,140)·무릎(214,140)·발목(262,140)·뒤꿈치(268,144)는 3단계 내내 매트에 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 시퀀스] 단필라 캐딜락 푸쉬스루바 척추 분절 & 티저 플로우의 핵심 가동 구간(수파인 롤업 → 상단에서 흉추 신전 오픈 → 분절 롤다운 6회)을 수행한다. 내쉬는 숨에 갈비뼈를 골반 쪽으로 닫으며 명치부터 차례대로 매트에서 떨어집니다.",
@@ -2181,8 +2154,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "복직근·장요근·척추기립근·전거근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 앙와위(C7~S1 매트 접지)에서 경추·상부흉추(C7·T4·T8)가 순차 거상되며 요추(L3)가 매트에 임프린트됩니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 바를 위로 컨트롤 → 내쉬며 턱부터 말아 올려 티저 V-포지션 홀드)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 앙와위(C7~S1 매트 접지)에서 경추·상부흉추(C7·T4·T8)가 순차 거상되며 요추(L3)가 매트에 임프린트됩니다."
       },
       "end": {
         "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 요추(L3)가 매트에서 떨어지며 후방 스쿱을 유지한 채 양팔이 바닥과 평행(y=76)한 C-커브 정점에 도달합니다."
@@ -2252,6 +2224,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 표면 또는 숄더블록에 닿은 가동 측 발/앞꿈치",
       "균형 보조 시 풋바 위에 가볍게 얹은 양손 또는 골반 중립 축"
     ],
+    "movementBreathingCueKo": "들쉬며 지지 다리 고관절 힌지 → 내쉬며 앞꿈치와 둔근 힘으로 캐리지 홈 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 선 자세(Standing)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R) 설정을 확인한다. 앞쪽 지지 다리의 무릎이 안쪽으로 무너지지 않도록 두 번째 발가락 라인과 일직선을 유지하세요.",
@@ -2260,8 +2233,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "선 자세(Standing) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(지지측 발목(farAnkle), 발끝(farToe), 지지 무릎(farKnee)이 흔들리지 않고 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 지지 다리 고관절 힌지 → 내쉬며 앞꿈치와 둔근 힘으로 캐리지 홈 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(지지측 발목(farAnkle), 발끝(farToe), 지지 무릎(farKnee)이 흔들리지 않고 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 매운맛] 지영쌤 리포머 런지 & 아라베스크 힙 폭격 시퀀스의 핵심 가동 구간(스탠딩 런지 10회 + 바텀 홀드 뒷다리 스케이팅 8회 (좌/우 교대))을 수행한다. 후반 4분에는 양손을 풋바에 짚고 뒷다리를 길게 뻗어 아라베스크 펄스 10회로 연결합니다.",
@@ -2270,8 +2242,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "대둔근·중둔근·햄스트링·코어 밸런스의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 지지측 무릎·발목(farKnee x:124, farAnkle x:124)은 부동 고정된 채 가동 다리 무릎(x:184→220)과 발목(x:214→278)이 후방으로 64px 뻗어집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 지지 다리 고관절 힌지 → 내쉬며 앞꿈치와 둔근 힘으로 캐리지 홈 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 지지측 무릎·발목(farKnee x:124, farAnkle x:124)은 부동 고정된 채 가동 다리 무릎(x:184→220)과 발목(x:214→278)이 후방으로 64px 뻗어집니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 지지 둔근 버팀 속에서 가동 다리(ankle x:278→222)가 제어 복귀합니다."
@@ -2342,6 +2313,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "래더 가로대에 앞뒤로 엇갈려 걸어 고정한 양발 측면",
       "초기 지지 시 바렐을 가볍게 짚은 아래쪽 손 또는 미니볼을 쥔 양손"
     ],
+    "movementBreathingCueKo": "들쉬며 바렐 곡선을 따라 옆구리 늘리기 → 내쉬며 미니볼을 쥐어짜며 정수리 사선 업",
     "phases": {
       "start": {
         "postureAndTransitionKo": "래더 바렐(Ladder Barrel)에서 옆으로 누운 자세(Side-Lying)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(Bodyweight) 설정을 확인한다. 래더에 걸친 위쪽 발은 앞쪽, 아래쪽 발은 뒤쪽에 두어 골반이 정면을 바라보게 고정합니다.",
@@ -2350,8 +2322,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "옆으로 누운 자세(Side-Lying) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)의 지지면과 접촉점(바렐 아치 위 골반(pelvis: 126,116)과 사다리 가로대에 건 양발(ankle: 228,132, farAnkle: 242,142)이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 바렐 곡선을 따라 옆구리 늘리기 → 내쉬며 미니볼을 쥐어짜며 정수리 사선 업)."
+        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)의 지지면과 접촉점(바렐 아치 위 골반(pelvis: 126,116)과 사다리 가로대에 건 양발(ankle: 228,132, farAnkle: 242,142)이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 시퀀스] 혀니쌤 래더 바렐 + 미니볼 사이드 밴드 & 스완 신전의 핵심 가동 구간(양손 미니볼 파지 사이드 밴드 10회 + 상단 흉추 로테이션 6회 (좌/우))을 수행한다. 양손 사이에 미니볼을 쥐고 올라올 때 어깨가 아닌 위쪽 갈비뼈와 골반 사이를 좁혀 올라오세요.",
@@ -2360,8 +2331,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "외복사근·내복사근·요방형근·척추기립근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)에서 바렐 아치 상단(pelvis: 126,116)과 우측 사다리 가로대 발 지지(ankle: 228,132)를 고정한 채 상체(head: 52,88→84,32)를 옆구리 힘으로 들어 올립니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 바렐 곡선을 따라 옆구리 늘리기 → 내쉬며 미니볼을 쥐어짜며 정수리 사선 업)."
+        "apparatusInteractionKo": "래더 바렐(Ladder Barrel)에서 바렐 아치 상단(pelvis: 126,116)과 우측 사다리 가로대 발 지지(ankle: 228,132)를 고정한 채 상체(head: 52,88→84,32)를 옆구리 힘으로 들어 올립니다."
       },
       "end": {
         "apparatusInteractionKo": "래더 바렐(Ladder Barrel)에서 측면 복사근 편심성 제어로 상체를 바렐 곡선 사선 정렬(head: 56,74)로 내려놓습니다. (해부학적 실측 아님)"
@@ -2431,6 +2401,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "숄더레스트에 가볍게 닿은 양발 또는 발목 지지점",
       "핸드 스트랩 또는 풋바/프레임을 지지한 양손"
     ],
+    "movementBreathingCueKo": "내쉬며 팔꿈치 고정한 채 스트랩 뻗어내기 → 들쉬며 천천히 90도 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 무릎 선 자세(Kneeling)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1B) 설정을 확인한다. 팔꿈치가 몸통 옆구리에서 흔들리지 않도록 단단히 고정하고 전완근만 펴내세요.",
@@ -2439,8 +2410,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "무릎 선 자세(Kneeling) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(양무릎(knee)과 정강이·발목(ankle) 하체 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 팔꿈치 고정한 채 스트랩 뻗어내기 → 들쉬며 천천히 90도 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(양무릎(knee)과 정강이·발목(ankle) 하체 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 시퀀스] 혀니쌤 리포머 스트랩 팔뚝 슬리밍 트라이셉스 & 로잉의 핵심 가동 구간(톨 닐링(Tall Kneeling) 체스트 익스팬션 10회 + 트라이셉스 프레스 12회)을 수행한다. 승모근이 솟지 않도록 정수리는 천장, 날개뼈 아래쪽 끝은 뒷주머니 방향으로 끌어내립니다.",
@@ -2449,8 +2419,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "상완삼두근·후면삼각근·능형근·광배근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee)과 발목(ankle) 기저면 위에서 손(x:214→102, y:92→130)과 팔꿈치(x:174→124)가 몸통 뒤로 크게 당겨집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 팔꿈치 고정한 채 스트랩 뻗어내기 → 들쉬며 천천히 90도 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee)과 발목(ankle) 기저면 위에서 손(x:214→102, y:92→130)과 팔꿈치(x:174→124)가 몸통 뒤로 크게 당겨집니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 몸통 수직 기둥을 지킨 채 손과 팔꿈치가 전방 준비 위치(hand x:198,y:96)로 제어 복귀합니다."
@@ -2520,6 +2489,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "체어 페달 위에 올린 양발 앞꿈치",
       "전거근으로 채운 견갑대와 복부 코어 연결 축"
     ],
+    "movementBreathingCueKo": "들쉬며 플랭크 일직선 세팅 → 내쉬며 아랫배를 천장으로 끌어올려 파이크 업",
     "phases": {
       "start": {
         "postureAndTransitionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 네발기기/플랭크 지지 자세(Quadruped)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1 Heavy (상단 1)) 설정을 확인한다. 손바닥으로 체어 시트를 밀어내어 날개뼈 사이를 평평하게 채운 플랭크 자세를 먼저 만듭니다.",
@@ -2528,8 +2498,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "네발기기/플랭크 지지 자세(Quadruped) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(체어 시트 상단 손목(wrist: 132,106)과 손(hand: 124,106) 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 플랭크 일직선 세팅 → 내쉬며 아랫배를 천장으로 끌어올려 파이크 업)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)의 지지면과 접촉점(체어 시트 상단 손목(wrist: 132,106)과 손(hand: 124,106) 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 시퀀스] Today Sequence 운다 체어 페달 플랭크 & 파이크 코어의 핵심 가동 구간(플랭크 홀드 10초 + 파이크 업/다운 8회 연속 진행)을 수행한다. 다리의 힘이 아니라 아랫배가 등 쪽으로 쏙 빨려 들어가는 힘으로 페달을 가볍게 들어 올리세요.",
@@ -2538,8 +2507,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "복횡근·복직근·전거근·둔근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 체어 시트 상단(132,106)에 손목을 지지한 채 복부 스쿱으로 골반(178,104→176,48)과 페달 위 발목(216,156→208,134)을 끌어올립니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 플랭크 일직선 세팅 → 내쉬며 아랫배를 천장으로 끌어올려 파이크 업)."
+        "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 체어 시트 상단(132,106)에 손목을 지지한 채 복부 스쿱으로 골반(178,104→176,48)과 페달 위 발목(216,156→208,134)을 끌어올립니다."
       },
       "end": {
         "apparatusInteractionKo": "운다/스태빌리티 체어(Wunda/Stability Chair)에서 시트 손목 지지를 유지하며 페달 위 발목(208,134→216,159)과 골반을 시작 사선 정렬로 감속 복귀합니다. (해부학적 실측 아님)"
@@ -2610,6 +2578,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 상체 컬업 & 반대쪽 다리 45도 뻗기 → 들쉬며 테이블탑 정렬 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R 1B) 설정을 확인한다. 스트랩을 쥔 손과 뻗어내는 다리가 서로 멀어지며 복부 사선 슬링(Oblique Sling)을 강하게 연결합니다.",
@@ -2618,8 +2587,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(요추(lumbar)와 천골(pelvis) 중심 지지점이 매트/캐리지에 밀착 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 상체 컬업 & 반대쪽 다리 45도 뻗기 → 들쉬며 테이블탑 정렬 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(요추(lumbar)와 천골(pelvis) 중심 지지점이 매트/캐리지에 밀착 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 30분 플로우] 유진쌤 리포머 상·하체 통합 코어 협응 시퀀스의 핵심 가동 구간(컬업 유지 + 코디네이션(Coordination) 오픈/클로즈 + 크리스크로스 8회)을 수행한다. 동작 사이 휴식 시간을 최소화하고 호흡 리듬에 맞춰 물 흐르듯 다음 변형으로 이어갑니다.",
@@ -2628,8 +2596,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "복횡근·내복사근·외복사근·고관절 굴곡근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 요추(lumbar)와 골반(pelvis)은 고정된 채 발끝(toe)이 x:248,y:88에서 45도 사선(x:292,y:66)으로 뻗고 손이 골반 옆(x:202,y:134)으로 프레스됩니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 상체 컬업 & 반대쪽 다리 45도 뻗기 → 들쉬며 테이블탑 정렬 복귀)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 요추(lumbar)와 골반(pelvis)은 고정된 채 발끝(toe)이 x:248,y:88에서 45도 사선(x:292,y:66)으로 뻗고 손이 골반 옆(x:202,y:134)으로 프레스됩니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 상체 컬업을 유지한 상태에서 다리가 테이블탑(ankle x:238,y:92)으로 제어 복귀합니다."
@@ -2698,6 +2665,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "테이블 매트 위 천골(브리지 구간에서는 상부 흉추와 양발 지지)",
       "테이블 바닥 양발 또는 레그 스프링/푸시스루바/수직 폴 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 두 발뒤꿈치를 붙여 45도 사선 프레스 → 들쉬며 고관절 접어 복귀",
     "phases": {
       "start": {
         "postureAndTransitionKo": "캐딜락/타워(Cadillac/Tower)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2 Yellow (레그 스프링)) 설정을 확인한다. 양손으로 캐딜락 수직 폴(Upright Poles)을 가볍게 밀어내며 상체와 견갑골을 매트에 단단히 고정합니다.",
@@ -2706,8 +2674,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(앙와위 후두부·견갑·천골(y=136), 고관절 중심(168,136), 매트 지지 다리 뒤꿈치(y=144) 및 대퇴(48px)·경골(44px) 강체 길이가 241 샘플 전 구간 불변입니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 두 발뒤꿈치를 붙여 45도 사선 프레스 → 들쉬며 고관절 접어 복귀)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)의 지지면과 접촉점(앙와위 후두부·견갑·천골(y=136), 고관절 중심(168,136), 매트 지지 다리 뒤꿈치(y=144) 및 대퇴(48px)·경골(44px) 강체 길이가 241 샘플 전 구간 불변입니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [국내 시퀀스] 서아앤헤이즐 캐딜락 레그 스프링 프로그 & 시저스의 핵심 가동 구간(프로그 10회 → 레그 써클 양방향 8회 → 워킹(Walking) 교차 10회)을 수행한다. 양쪽 다리가 각각 독립된 스프링에 걸려 있으므로 좌·우 다리 높이와 속도를 대칭으로 맞추는 데 집중하세요.",
@@ -2716,8 +2683,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "내전근·햄스트링·둔근·복횡근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 천골(164,136)과 바닥 지지 다리 뒤꿈치(y=144)를 고정한 채 작동 다리가 고관절 수직(-90°)에서 중심선 내전 교차를 거쳐 원위 하방 아크(-38°)로 회전합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 두 발뒤꿈치를 붙여 45도 사선 프레스 → 들쉬며 고관절 접어 복귀)."
+        "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 천골(164,136)과 바닥 지지 다리 뒤꿈치(y=144)를 고정한 채 작동 다리가 고관절 수직(-90°)에서 중심선 내전 교차를 거쳐 원위 하방 아크(-38°)로 회전합니다."
       },
       "end": {
         "apparatusInteractionKo": "캐딜락/타워(Cadillac/Tower)에서 외측 원호를 따라 골반 흔들림(pelvisDriftMm=0)과 분절 길이 왜곡(drift < 1e-6) 없이 고관절 상방 정점(-78°~-90°)으로 제어 복귀합니다."
@@ -2787,6 +2753,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "캐리지 매트 위 천골(Sacrum)",
       "풋바(Footbar) 또는 핸드 스트랩 접촉점"
     ],
+    "movementBreathingCueKo": "내쉬며 써클링 조이고 힙 브릿지 업 → 상단에서 캐리지 인/아웃 컨트롤",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 바로 누운 자세(Supine)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(2R) 설정을 확인한다. 허벅지 사이에 매직써클(써클링)을 끼워 일정한 텐션을 유지한 채 캐리지를 밀고 당깁니다.",
@@ -2795,8 +2762,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "바로 누운 자세(Supine) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(머리(head), 어깨(shoulder), 발뒤꿈치(heel) 3점 앵커가 지지면을 단단히 지킵니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (내쉬며 써클링 조이고 힙 브릿지 업 → 상단에서 캐리지 인/아웃 컨트롤)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(머리(head), 어깨(shoulder), 발뒤꿈치(heel) 3점 앵커가 지지면을 단단히 지킵니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [해외 마스터] Dez Fit 리포머 45분 인터미디어트 전신 스컬프 플로우의 핵심 가동 구간(써클링 펄스 10회 + 브릿지 상태 캐리지 인/아웃 8회)을 수행한다. 엉덩이 높이가 바닥으로 떨어지지 않도록 뒤꿈치로 풋바를 강하게 누르며 햄스트링과 둔근을 연결하세요.",
@@ -2805,8 +2771,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "둔근·대퇴사두근·내전근·외복사근의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 골반(pelvis)과 고관절(hip)이 바닥(y:144)에서 사선 정점(y:94~96)으로 50px 수직 상승합니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (내쉬며 써클링 조이고 힙 브릿지 업 → 상단에서 캐리지 인/아웃 컨트롤)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 골반(pelvis)과 고관절(hip)이 바닥(y:144)에서 사선 정점(y:94~96)으로 50px 수직 상승합니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 흉추→요추→골반 순서로 분절 하강하며 시작 지지선(y:144)으로 안정 복귀합니다."
@@ -2877,6 +2842,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
       "숄더레스트에 가볍게 닿은 양발 또는 발목 지지점",
       "핸드 스트랩 또는 풋바/프레임을 지지한 양손"
     ],
+    "movementBreathingCueKo": "들쉬며 캐리지를 밀어 고관절 굴곡근 오픈 → 내쉬며 앞다리 무릎 펴 햄스트링 스트레치",
     "phases": {
       "start": {
         "postureAndTransitionKo": "리포머(Reformer)에서 무릎 선 자세(Kneeling)로 시작 자세를 세팅하고 기구 고정 상태와 스프링(1R) 설정을 확인한다. 수업 마무리 단계에서 긴장된 장요근과 햄스트링을 부드럽게 늘려주며 호흡을 가라앉힙니다.",
@@ -2885,8 +2851,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "무릎 선 자세(Kneeling) 기반 지지 관절(고관절·슬관절·견갑대)의 좌우 대칭 정렬 유지",
           "동작 시작 전 심부 복횡근과 견갑 하강 안정화를 선행 연결"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(양무릎(knee)과 정강이·발목(ankle) 하체 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다.",
-        "breathingKo": "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다 (들쉬며 캐리지를 밀어 고관절 굴곡근 오픈 → 내쉬며 앞다리 무릎 펴 햄스트링 스트레치)."
+        "apparatusInteractionKo": "리포머(Reformer)의 지지면과 접촉점(양무릎(knee)과 정강이·발목(ankle) 하체 지지점이 고정됩니다.)을 흔들림 없이 확보하고 초기 스프링/중력 부하를 안전하게 수용한다."
       },
       "middle": {
         "postureAndTransitionKo": "호흡과 코어 지지를 연결하며 [해외 공식] Balanced Body 리포머 기초 스트렝스 & 스트레치 플로우의 핵심 가동 구간(닐링 이브스 런지 스트레치 + 앞다리 신전 러너스 스트레치 (좌/우 90초))을 수행한다. 양쪽 골반 헤드라이트가 정면을 향하도록 맞춘 상태에서 흉추를 길게 세워줍니다.",
@@ -2895,8 +2860,7 @@ export const TRACK_D_AUTHORED_APPARATUS_B: readonly AuthoredRecord[] = [
           "장요근·광배근·햄스트링·흉추 가동성의 협응 수축으로 사지 및 체간 정렬 유지",
           "관절 끝 범위에서 잠금(Locking)이나 반동 없이 능동적 근육 지지 유지"
         ],
-        "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee)과 발목(ankle) 기저면 위에서 손(x:214→102, y:92→130)과 팔꿈치(x:174→124)가 몸통 뒤로 크게 당겨집니다.",
-        "breathingKo": "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다 (들쉬며 캐리지를 밀어 고관절 굴곡근 오픈 → 내쉬며 앞다리 무릎 펴 햄스트링 스트레치)."
+        "apparatusInteractionKo": "리포머(Reformer)에서 무릎(knee)과 발목(ankle) 기저면 위에서 손(x:214→102, y:92→130)과 팔꿈치(x:174→124)가 몸통 뒤로 크게 당겨집니다."
       },
       "end": {
         "apparatusInteractionKo": "리포머(Reformer)에서 몸통 수직 기둥을 지킨 채 손과 팔꿈치가 전방 준비 위치(hand x:198,y:96)로 제어 복귀합니다."

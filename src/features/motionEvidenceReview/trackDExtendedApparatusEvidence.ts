@@ -7,6 +7,7 @@ type Phases = MotionEvidenceReviewRecord['phases'];
 type Phase = Phases[keyof Phases];
 type AuthoredPhase = Omit<Phase, 'phaseId' | 'supportPointsKo'> &
   Partial<Pick<Phase, 'supportPointsKo'>>;
+type AuthoredMovementPhase = Omit<AuthoredPhase, 'breathingKo'>;
 type AuthoredEndPhase = Omit<AuthoredPhase, keyof typeof SHARED_END_PHASE>;
 type AuthoredMuscles = Omit<
   NonNullable<MotionEvidenceReviewRecord['muscles']>, keyof typeof SHARED_MUSCLE_SUPPORT
@@ -17,9 +18,11 @@ export type AuthoredRecord = Omit<
   'sources' | 'commonCompensations' | 'discrepancyChecks' | 'discrepancyAudit'
 > & {
   readonly supportPointsKo: Phase['supportPointsKo'];
+  /** 동작별 호흡 안내는 준비·가동에서 공유하며 공통 원칙과 다를 때만 입력한다. */
+  readonly movementBreathingCueKo?: string;
   readonly phases: {
-    readonly start: AuthoredPhase;
-    readonly middle: AuthoredPhase;
+    readonly start: AuthoredMovementPhase;
+    readonly middle: AuthoredMovementPhase;
     readonly end: AuthoredEndPhase;
   };
   readonly muscles: AuthoredMuscles;
@@ -41,12 +44,13 @@ export type AuthoredRecord = Omit<
 };
 
 function materialize({
-  supportPointsKo, phases, muscles, sources, pelvisCorrectionKo, illustrationComparison, audit, ...record
+  supportPointsKo, phases, muscles, sources, pelvisCorrectionKo, illustrationComparison, audit,
+  movementBreathingCueKo = DEFAULT_MOVEMENT_BREATHING_CUE_KO, ...record
 }: AuthoredRecord): MotionEvidenceReviewRecord {
   function withSupport(phaseId: keyof Phases): Phase {
     const phase = phaseId === 'end'
       ? { ...SHARED_END_PHASE, jointDirectionsKo: [...SHARED_END_PHASE.jointDirectionsKo], ...phases.end }
-      : phases[phaseId];
+      : { ...phases[phaseId], breathingKo: `${MOVEMENT_BREATHING_LEAD_KO[phaseId]} (${movementBreathingCueKo}).` };
     return { ...phase, phaseId, supportPointsKo: [...(phase.supportPointsKo ?? supportPointsKo)] };
   }
   return {
@@ -99,6 +103,13 @@ function materialize({
     truthfulnessFlags: HONEST_DEFAULT_TRUTHFULNESS_FLAGS,
   };
 }
+
+// 준비와 가동 문구를 한 동작별 지도 문구에 연결해 서로 엇갈리지 않도록 한다.
+const DEFAULT_MOVEMENT_BREATHING_CUE_KO = "편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.";
+const MOVEMENT_BREATHING_LEAD_KO = {
+  start: "코로 들쉬며(Inhale) 흉곽을 확장하고 축 신장(Axial Elongation)을 준비한다",
+  middle: "힘을 쓰는 가동 정점 구간에서 호흡을 참지 않고 리듬에 맞춰 내쉬거나(Exhale) 조절 호흡을 이어간다",
+} as const;
 
 // 모든 D 트랙 동작에서 같은 복귀 원칙과 보조 근육 자료를 공통으로 사용한다.
 const SHARED_END_PHASE = {
