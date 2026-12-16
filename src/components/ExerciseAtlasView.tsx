@@ -1983,6 +1983,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                     <button
                       key={apparatus}
                       type="button"
+                      data-apparatus={apparatus}
                       aria-pressed={selected}
                       onClick={() => onSelectEquipment(selected ? [] : ids)}
                     >
