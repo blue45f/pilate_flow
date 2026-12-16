@@ -1,4 +1,5 @@
 import React, { useId, useState } from 'react';
+import { MotionPhaseComparison } from './MotionPhaseComparison';
 import {
   BREATHING_PELVIC_DIAGRAM_IDS,
   BREATHING_PELVIC_DIAGRAM_LEGEND_ITEMS,
@@ -477,52 +478,23 @@ export function BreathingPelvicTriptychFigure({
   const spec = BREATHING_PELVIC_DIAGRAM_SPECS[diagramId];
 
   return (
-    <div
-      data-testid={`breathing-pelvic-triptych-${diagramId}`}
-      className="movement-studio-phase-grid"
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-        gap: 12,
-      }}
-    >
-      {PHASE_ORDER.map((phaseId) => {
-        const phaseSpec = spec.asset.phases[phaseId];
-        const isSelected = selectedPhase === phaseId;
-        return (
-          <div
-            key={phaseId}
-            data-testid={`breathing-pelvic-triptych-card-${diagramId}-${phaseId}`}
-            onClick={() => onSelectPhase?.(phaseId)}
-            style={{
-              padding: 10,
-              borderRadius: 10,
-              border: isSelected ? '2px solid #2b6a58' : '1px solid #dcd5c5',
-              background: isSelected ? '#f3f8f5' : '#ffffff',
-              cursor: onSelectPhase ? 'pointer' : 'default',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-              <strong style={{ fontSize: 12, color: '#1e293b' }}>{PHASE_TAB_LABELS[phaseId]}</strong>
-              <span style={{ fontSize: 11, color: '#475569' }}>{phaseSpec.shortTitleKo}</span>
-            </div>
-            <BreathingPelvicPhaseSvg
-              diagramId={diagramId}
-              phase={phaseId}
-              showTrajectoryOverlay={showTrajectoryOverlay}
-              showAnchorGuide={showAnchorGuide}
-              testIdPrefix="breathing-pelvic-triptych-svg"
-            />
-            <p style={{ fontSize: 11.5, color: '#334155', margin: '8px 0 4px' }}>
-              {phaseSpec.summaryKo}
-            </p>
-            <p style={{ fontSize: 11, color: '#0f766e', margin: 0, fontWeight: 600 }}>
-              {phaseSpec.breathCueKo}
-            </p>
-          </div>
-        );
-      })}
-    </div>
+    <MotionPhaseComparison
+      figure="breathing-pelvic"
+      diagramId={diagramId}
+      phases={spec.asset.phases}
+      labels={PHASE_TAB_LABELS}
+      selectedPhase={selectedPhase}
+      onSelect={onSelectPhase}
+      renderDiagram={(phaseId) => (
+        <BreathingPelvicPhaseSvg
+          diagramId={diagramId}
+          phase={phaseId}
+          showTrajectoryOverlay={showTrajectoryOverlay}
+          showAnchorGuide={showAnchorGuide}
+          testIdPrefix="breathing-pelvic-triptych-svg"
+        />
+      )}
+    />
   );
 }
 
