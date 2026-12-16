@@ -53,7 +53,7 @@ describe('Wave2-3 YouTubePreviewModal step clarity, edit draft recovery & reset'
     expect(videoSection).toHaveFocus();
     expect(videoSection.querySelector('iframe')).toBeNull();
     expect(practice).toHaveAttribute('aria-current', 'page');
-    expect(guide.getAllByRole('button')).toHaveLength(2);
+    expect(guide.getAllByRole('button')).toHaveLength(3);
     expect(screen.getByRole('heading', { name: '이렇게 해 보세요' })).toBeVisible();
 
     fireEvent.click(edit);
