@@ -20,3 +20,48 @@
   outline: 3px solid #254d45;
   outline-offset: 2px;
 }
+
+.movement-studio-phase-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.movement-studio-phase-comparison > .movement-studio-phase-card {
+  padding: 10px;
+  border: 1px solid #dcd5c5;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.movement-studio-phase-comparison > [data-selected='true'] {
+  border: 2px solid #2b6a58;
+  background: #f3f8f5;
+}
+
+.movement-studio-phase-comparison__heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #475569;
+  font-size: 11px;
+}
+
+.movement-studio-phase-comparison__heading strong {
+  color: #1e293b;
+  font-size: 12px;
+}
+
+.movement-studio-phase-comparison__summary {
+  margin: 8px 0 4px;
+  color: #334155;
+  font-size: 11.5px;
+}
+
+.movement-studio-phase-comparison__breath {
+  margin: 0;
+  color: #0f766e;
+  font-size: 11px;
+  font-weight: 600;
+}

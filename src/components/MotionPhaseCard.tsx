@@ -7,7 +7,7 @@ interface MotionPhaseCardProps {
   readonly phase: VisualPhaseId;
   readonly selected: boolean;
   readonly testId?: string;
-  readonly style: CSSProperties;
+  readonly style?: CSSProperties;
   readonly onSelect?: (phase: VisualPhaseId) => void;
   readonly children: ReactNode;
 }
