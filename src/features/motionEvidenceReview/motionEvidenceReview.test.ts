@@ -414,3 +414,22 @@ describe('motionEvidenceReview — historical evidence and current target valida
     expect(JSON.stringify(FULL_CATALOG_MOTION_EVIDENCE_REVIEW_RECORDS)).toBe(before);
   });
 });
+
+it('장치 근거는 공통 지지점을 유지하면서 브리지 정점의 별도 지지점을 보존한다', () => {
+  const peakSupportOverrides: string[] = [];
+  for (const record of TRACK_D_EXTENDED_APPARATUS_EVIDENCE_RECORDS) {
+    expect(record.exercise?.id).toBe(record.exerciseId);
+    expect(record.exercise?.spinalPlanes).toEqual(record.spinalPlanes);
+    const { start, middle, end } = record.phases;
+    expect([start.phaseId, middle.phaseId, end.phaseId]).toEqual(['start', 'middle', 'end']);
+    expect(end.supportPointsKo).toEqual(start.supportPointsKo);
+    const changesAtPeak = middle.supportPointsKo.some(
+      (point, index) => point !== start.supportPointsKo[index],
+    ) || middle.supportPointsKo.length !== start.supportPointsKo.length;
+    if (changesAtPeak) {
+      peakSupportOverrides.push(record.exerciseId);
+      expect(middle.supportPointsKo).toContain('상부 흉추·견갑대 및 풋바 위 양발 지지점(골반 거상)');
+    }
+  }
+  expect(peakSupportOverrides).toEqual(['original-reformer-supported-bridge', 'ex-bridging-01']);
+});
