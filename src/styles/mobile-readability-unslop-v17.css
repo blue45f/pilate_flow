@@ -1187,3 +1187,84 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
 }
 
 
+
+/* ==========================================================================
+   Mobile simple pass (2026-12-16) — one-hand class use first.
+   Fixes verified against the cascade: dock safe-area was erased by an
+   earlier !important padding, timer digits were shrunk back to 2.75rem,
+   sequence row name target was 24px, play button matched +-15s size.
+   ========================================================================== */
+@media (max-width: 767px) {
+  /* Live dock: keep home-indicator clear, make play the big target */
+  html body #root .flow-app .teaching-stage .pf-live-thumb-dock {
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  html body #root .flow-app .teaching-stage .pf-live-thumb-dock__primary {
+    grid-template-columns: 1fr 0.8fr 1.7fr 0.8fr 1fr !important;
+    gap: 8px !important;
+  }
+
+  html body #root .flow-app .teaching-stage .pf-live-thumb-dock__btn.is-primary {
+    min-height: 56px !important;
+    font-size: 1rem !important;
+    font-weight: 600 !important;
+  }
+
+  /* Reserve the secondary row so undo appearing never shifts the dock */
+  html body #root .flow-app .teaching-stage .pf-live-thumb-dock__secondary {
+    min-height: 44px !important;
+  }
+
+  /* Timer digits: readable at arm's length during class */
+  html body #root .flow-app .teaching-stage .teaching-timer-area .teaching-timer-digits {
+    font-size: clamp(56px, 17vw, 76px) !important;
+    line-height: 1.02 !important;
+    letter-spacing: -1px !important;
+  }
+
+  /* Sequence row: name is the edit entry, give it a full touch target */
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-name-button {
+    min-height: 44px !important;
+    display: flex !important;
+    align-items: center !important;
+  }
+
+  /* Row meta stays one line: spring + time read first, rest scrolls away */
+  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-meta {
+    flex-wrap: nowrap !important;
+    overflow: hidden !important;
+    mask-image: linear-gradient(to right, #000 88%, transparent) !important;
+  }
+
+  /* Keyboard hints mean nothing on touch */
+  @media (pointer: coarse) {
+    html body #root .flow-app .teaching-keyboard-shortcut-hint,
+    html body #root .flow-app .pf-topbar-cmdk-kbd {
+      display: none !important;
+    }
+  }
+
+  /* Footer is desktop furniture; bottom nav owns mobile */
+  html body #root .flow-app .app-footer {
+    display: none !important;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Mode strip buttons were 36px; thumb target floor is 44px */
+  html body #root .vnext-shell.flow-app .pf-mobile-mode-strip__btn {
+    min-height: 44px !important;
+    height: 44px !important;
+  }
+
+  /* Atlas search stays reachable while scrolling the long card list */
+  html body #root .flow-app .flow-atlas__search-panel {
+    position: sticky !important;
+    top: calc(104px + env(safe-area-inset-top, 0px)) !important;
+    z-index: 20 !important;
+    background: rgba(250, 248, 244, 0.96) !important;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+}

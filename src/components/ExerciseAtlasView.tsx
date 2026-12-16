@@ -1828,7 +1828,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
       <style>{ATLAS_UNSLOP_CSS}</style>
       <MovementWorkspaceCover
         title="동작 라이브러리"
-        description="기구와 자극 부위별로 동작을 고르고, 카드를 눌러 3D 자세와 호흡 큐를 확인한 뒤 수업에 바로 담아 보세요."
+        description="동작을 골라 수업에 담기"
         apparatus={selectedApparatus?.apparatus ?? 'mat'}
       >
         <button
@@ -2471,7 +2471,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
         <LightDismissDialog
           open
           onClose={() => setQuickModal(null)}
-          title="강사 동작 숙지 · 마스터 훈련소"
+          title="동작 연습"
           className="pf-smart-tool-dialog"
         >
           <MovementMasteryStudioPanel
@@ -4761,7 +4761,7 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
               <div className="library-learning-actions">
                 {onOpenStudy && (
                   <PfButton variant="text" onClick={() => onOpenStudy()}>
-                    숙지·북마크 연습실 <ArrowUpRight size={15} />
+                    동작 연습 <ArrowUpRight size={15} />
                   </PfButton>
                 )}
                 {onOpenMotionDrafts && (

@@ -1538,7 +1538,7 @@ export function SequenceStudioWorkbench(props: Props) {
       <MovementWorkspaceCover
         apparatus={criteria.apparatus}
         title="수업 만들기"
-        description="기구와 오늘의 집중 부위를 고르고, 동작 카드를 담아 매끄러운 수업 흐름을 완성해 보세요."
+        description="동작을 골라 수업 순서 만들기"
       >
         <button type="button" className="cover-primary-action" onClick={props.onOpenLibrary ?? showLibrary}>
           동작 둘러보기 <ChevronRight size={17} aria-hidden="true" />
@@ -3166,7 +3166,7 @@ export function SequenceStudioWorkbench(props: Props) {
                   </button>
                 </div>
               ) : s.activeSteps.length > 1 ? (
-                <span>끌어서 순서 변경 · 버튼으로도 이동 가능</span>
+                <span>···를 눌러 순서·시간 편집</span>
               ) : null}
             </div>
           </div>
@@ -3328,12 +3328,12 @@ export function SequenceStudioWorkbench(props: Props) {
       >
         <summary>
           <span>
-            맞춤 수업 추천 · 스프링 최적화 · 호흡 페이서
+            추천 · 스프링 전환 · 호흡
           </span>
           <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
         </summary>
         {startupSuiteDrawerOpen && (
-          <Suspense fallback={<p role="status">스마트 스튜디오 도구함을 여는 중…</p>}>
+          <Suspense fallback={<p role="status">여는 중…</p>}>
             <LazyStartupEcosystemMegaHub
               compactInline
               exercises={s.exercises}
