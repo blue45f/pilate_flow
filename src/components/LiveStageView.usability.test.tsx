@@ -171,6 +171,10 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
     expect(screen.queryByTestId('live-stage-next-action-bar')).not.toBeInTheDocument();
     expect(screen.queryByTestId('live-stage-undo-banner')).not.toBeInTheDocument();
 
+    const nextGlance = screen.getByTestId('live-stage-timer-next-glance');
+    expect(nextGlance).toHaveTextContent(mainEx.nameKo);
+    expect(nextGlance).toHaveTextContent('리포머 · 2R · 숏박스');
+
     // Opt in to device voice to verify 1-tap next-step start preserves voice contract
     fireEvent.click(screen.getByRole('button', { name: '음성 안내 켜기' }));
     fireEvent.click(screen.getByRole('button', { name: '수업 시작' }));
@@ -231,6 +235,7 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
     fireEvent.click(screen.getByRole('button', { name: '다음 동작' }));
     expect(screen.getByRole('heading', { level: 2, name: cooldownEx.nameKo })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '다음 동작' })).toBeDisabled();
+    expect(nextGlance).toHaveTextContent('수업 종료 및 기록');
 
     advanceWallClockSec(10);
     const finishCta = screen.getByTestId('live-stage-finish-cta-btn');

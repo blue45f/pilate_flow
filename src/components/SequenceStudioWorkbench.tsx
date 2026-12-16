@@ -1493,22 +1493,12 @@ export function SequenceStudioWorkbench(props: Props) {
   return (
     <section className="flow-studio" data-testid="sequence-studio" data-mobile-pane={mobilePane}>
       <TodayStudioHomeCard
-        apparatus={criteria.apparatus}
+        apparatus={exerciseCount > 0 ? s.activeApparatus : criteria.apparatus}
         activeTitle={s.activeTitle}
         plannedMinutes={Math.round(total / 60)}
         targetMinutes={s.activeTargetMinutes}
         exerciseCount={exerciseCount}
         canStartNow={simulation.gate.canRehearse}
-        nextScheduled={
-          nextScheduledContext
-            ? {
-                title: nextScheduledContext.occurrence.title,
-                timeLabel: `${nextScheduledContext.occurrence.startTime}–${nextScheduledContext.occurrence.endTime}`,
-                locationLabel: nextScheduledContext.location?.alias,
-                inProgress: nextScheduledContext.inProgress,
-              }
-            : null
-        }
         recentSaved={
           s.savedSequences[0]
             ? {
@@ -1523,9 +1513,12 @@ export function SequenceStudioWorkbench(props: Props) {
             start();
             return;
           }
-          s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
-          setMobilePane('plan');
-          setNotice('50분 수업을 바로 구성했어요. 구성을 확인한 뒤 수업을 시작해 보세요.');
+          if (exerciseCount > 0) {
+            setNotice(simulation.gate.reasons.map((reason) => reason.message).join(' '));
+            showPlan();
+          } else {
+            showLibrary();
+          }
         }}
         onAutoGenerate50m={() => {
           s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
@@ -1543,6 +1536,66 @@ export function SequenceStudioWorkbench(props: Props) {
           }
         }}
       />
+
+      {nextScheduledContext && (
+        <section
+          className="flow-next-class-card"
+          aria-label="다음 예정 수업 준비"
+          data-testid="flow-next-scheduled-class-card"
+        >
+          <div className="flow-next-class-card__info">
+            <span className="flow-next-class-badge">
+              <CalendarDays size={13} strokeWidth={1.6} aria-hidden="true" /> {nextScheduledContext.inProgress ? '현재 시간대 수업' : '다음 수업'}
+            </span>
+            <strong>{nextScheduledContext.occurrence.title}</strong>
+            <span>
+              {formatScheduleDate(nextScheduledContext.occurrence.date)}{' '}
+              {nextScheduledContext.occurrence.startTime}–{nextScheduledContext.occurrence.endTime} (
+              {nextScheduledContext.slotMinutes}분)
+            </span>
+            {nextScheduledContext.location && (
+              <span>
+                <MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{' '}
+                {nextScheduledContext.location.alias} ·{' '}
+                {nextScheduledContext.location.equipmentIds
+                  .map((id) => EQUIPMENT_OPTIONS.find((opt) => opt.id === id)?.labelKo ?? id)
+                  .join(', ') || '기구 미지정'}
+              </span>
+            )}
+            <span
+              className={`flow-next-prep-pill is-${
+                nextScheduledContext.assignment?.state ??
+                (nextScheduledContext.occurrence.linkSavedSequenceId ? 'linked' : 'unassigned')
+              }`}
+              data-testid="flow-next-class-prep-status"
+            >
+              {nextScheduledContext.assignment
+                ? nextScheduledContext.assignment.state === 'prepared'
+                  ? '준비 완료 표시됨'
+                  : '회차 초안 작성 중'
+                : nextScheduledContext.occurrence.linkSavedSequenceId
+                  ? '기본 시퀀스 연결됨'
+                  : '회차 계획 미연결'}
+            </span>
+            {nextScheduledContext.warnings.length > 0 && (
+              <small className="flow-next-class-warning">
+                {nextScheduledContext.warnings[0]}
+              </small>
+            )}
+          </div>
+          <div className="flow-next-class-card__actions">
+            <button
+              type="button"
+              className="flow-button flow-button--primary"
+              data-testid="flow-continue-next-class-btn"
+              onClick={() => continueNextScheduledClass()}
+              disabled={isSaving || Boolean(activeTabConflict)}
+            >
+              예정 수업 준비
+            </button>
+          </div>
+        </section>
+      )}
 
       <MovementWorkspaceCover
         apparatus={criteria.apparatus}
@@ -1684,66 +1737,6 @@ export function SequenceStudioWorkbench(props: Props) {
             </button>
           </div>
         </div>
-      )}
-
-      {nextScheduledContext && (
-        <section
-          className="flow-next-class-card"
-          aria-label="다음 예정 수업 준비"
-          data-testid="flow-next-scheduled-class-card"
-        >
-          <div className="flow-next-class-card__info">
-            <span className="flow-next-class-badge">
-              <CalendarDays size={13} strokeWidth={1.6} aria-hidden="true" /> {nextScheduledContext.inProgress ? '현재 시간대 수업' : '다음 수업'}
-            </span>
-            <strong>{nextScheduledContext.occurrence.title}</strong>
-            <span>
-              {formatScheduleDate(nextScheduledContext.occurrence.date)}{' '}
-              {nextScheduledContext.occurrence.startTime}–{nextScheduledContext.occurrence.endTime} (
-              {nextScheduledContext.slotMinutes}분)
-            </span>
-            {nextScheduledContext.location && (
-              <span>
-                <MapPin size={13} strokeWidth={1.5} aria-hidden="true" />{' '}
-                {nextScheduledContext.location.alias} ·{' '}
-                {nextScheduledContext.location.equipmentIds
-                  .map((id) => EQUIPMENT_OPTIONS.find((opt) => opt.id === id)?.labelKo ?? id)
-                  .join(', ') || '기구 미지정'}
-              </span>
-            )}
-            <span
-              className={`flow-next-prep-pill is-${
-                nextScheduledContext.assignment?.state ??
-                (nextScheduledContext.occurrence.linkSavedSequenceId ? 'linked' : 'unassigned')
-              }`}
-              data-testid="flow-next-class-prep-status"
-            >
-              {nextScheduledContext.assignment
-                ? nextScheduledContext.assignment.state === 'prepared'
-                  ? '준비 완료 표시됨'
-                  : '회차 초안 작성 중'
-                : nextScheduledContext.occurrence.linkSavedSequenceId
-                  ? '기본 시퀀스 연결됨'
-                  : '회차 계획 미연결'}
-            </span>
-            {nextScheduledContext.warnings.length > 0 && (
-              <small className="flow-next-class-warning">
-                {nextScheduledContext.warnings[0]}
-              </small>
-            )}
-          </div>
-          <div className="flow-next-class-card__actions">
-            <button
-              type="button"
-              className="flow-button flow-button--primary"
-              data-testid="flow-continue-next-class-btn"
-              onClick={() => continueNextScheduledClass()}
-              disabled={isSaving || Boolean(activeTabConflict)}
-            >
-              이어서 준비
-            </button>
-          </div>
-        </section>
       )}
 
       {s.instructorSchedule.locations.length > 0 && s.activeSteps.length > 0 && (

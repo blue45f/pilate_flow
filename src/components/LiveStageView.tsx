@@ -2270,6 +2270,15 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
     exercise && !currentIsRest && exercise.box !== 'none' ? BOX_LABELS[exercise.box] : '';
   const currentSetupQuickSummary = [currentSpringRaw, currentBoxRaw].filter(Boolean).join(' · ');
 
+  const nextSpring = nextExercise ? (next?.customSpringOverride || nextExercise.springs || '').trim() : '';
+  const nextSetupGlance = nextExercise
+    ? [
+        APPARATUS_LABELS[nextExercise.apparatus].ko,
+        nextSpring === 'Bodyweight' ? '맨몸' : nextSpring,
+        nextExercise.box !== 'none' ? BOX_LABELS[nextExercise.box] : '',
+      ].filter(Boolean).join(' · ')
+    : '';
+
   const isStepCompleted = !clock.running && clock.remainingMs === 0;
   const isPausedMidStep = !clock.running && clock.elapsedMs > 0 && clock.remainingMs > 0;
   const isLastStep = clock.index === steps.length - 1;
@@ -2902,6 +2911,13 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                 ? ` · ${currentSpringRaw === 'Bodyweight' ? '맨몸' : currentSpringRaw}`
                 : ''}
             </p>
+            <div className="teaching-next-glance" data-testid="live-stage-timer-next-glance">
+              <span>{next ? '다음 순서' : '마지막 순서'}</span>
+              <strong>{next ? isRestStep(next) ? '중간 휴식' : (nextExercise?.nameKo ?? '동작 정보 확인 필요') : '수업 종료 및 기록'}</strong>
+              {next && isRestStep(next) ? (
+                <small>{formatSecondsToMMSS(getStepTiming(next).totalSec)}</small>
+              ) : nextSetupGlance ? <small>{nextSetupGlance}</small> : null}
+            </div>
             <details
               className="teaching-presentation-details teaching-secondary-timing"
               data-presentation-disclosure

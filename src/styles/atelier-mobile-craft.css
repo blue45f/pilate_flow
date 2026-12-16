@@ -763,6 +763,23 @@ html body #root .vnext-shell.flow-app .pf-today-home-card__meta {
   word-break: keep-all;
 }
 
+html body #root .vnext-shell.flow-app .pf-today-home-card__status {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #efe9df;
+  color: #47392c;
+  font-size: 0.75rem;
+  font-weight: 500;
+  word-break: keep-all;
+}
+
+html body #root .vnext-shell.flow-app .pf-today-home-card__status[data-ready="true"] {
+  background: #e9f0e7;
+  color: #2e4a3a;
+}
+
 html body #root .vnext-shell.flow-app .pf-today-home-card__media {
   width: 84px;
   aspect-ratio: 4 / 5;
@@ -774,7 +791,6 @@ html body #root .vnext-shell.flow-app .pf-today-home-card__media {
   flex-shrink: 0;
 }
 
-html body #root .vnext-shell.flow-app .pf-today-home-card__video,
 html body #root .vnext-shell.flow-app .pf-today-home-card__img {
   width: 100%;
   height: 100%;

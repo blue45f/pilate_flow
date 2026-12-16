@@ -196,6 +196,23 @@ describe('single-canvas sequence studio journeys', () => {
     expect(screen.queryByTestId('flow-next-scheduled-class-card')).not.toBeInTheDocument();
   });
 
+  it('현재 편집 중인 수업과 예정 회차를 분리하고 홈 영상을 자동 재생하지 않는다', () => {
+    schedulePreparation();
+    const store = usePilatesStore.getState();
+    store.loadSequenceIntoWorkbench(savedSource.id);
+    store.setActiveSequenceMeta({ title: '편집 중인 다른 수업' });
+    const before = usePilatesStore.getState().activeSteps;
+    showStudio();
+    const home = screen.getByTestId('today-studio-home-card');
+    expect(home).toHaveTextContent('편집 중인 다른 수업');
+    expect(home).not.toHaveTextContent('예약된 매트 수업');
+    expect(home.querySelector('video')).toBeNull();
+    expect(screen.getByTestId('today-home-visual-frame').querySelector('img')).not.toBeNull();
+    expect(screen.getByTestId('flow-next-scheduled-class-card')).toHaveTextContent('예약된 매트 수업');
+    expect(screen.getByTestId('flow-continue-next-class-btn')).toHaveTextContent('예정 수업 준비');
+    expect(usePilatesStore.getState().activeSteps).toEqual(before);
+  });
+
   it('미연결 회차는 원본과 다른 초안을 열고 재진입과 되돌리기에서 편집 내용을 지킨다', () => {
     schedulePreparation();
     const store = usePilatesStore.getState();
