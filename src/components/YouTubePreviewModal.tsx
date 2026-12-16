@@ -888,7 +888,7 @@ const MovementDetails: React.FC<{
   const { scheduleRaf } = useManagedRaf();
   const step1Ref = useRef<HTMLDivElement>(null);
   const step2Ref = useRef<HTMLDetailsElement>(null);
-  const videoSectionRef = useRef<HTMLDivElement>(null);
+  const videoSectionRef = useRef<HTMLElement>(null);
   const videoSectionId = React.useId();
   const unsavedDescriptionId = React.useId();
   const currentRevision = exerciseRevision(exercise);
@@ -1092,11 +1092,10 @@ const MovementDetails: React.FC<{
           }}
         />
       </details>
-      <div
+      <section
         ref={videoSectionRef}
         id={videoSectionId}
         tabIndex={-1}
-        role="region"
         aria-label="영상 자료 모음"
         className="pf-preview-video-jump-target"
       >
@@ -1131,7 +1130,7 @@ const MovementDetails: React.FC<{
             navigatePreviewStep(2);
           }}
         />
-      </div>
+      </section>
       <div className="pf-preview-secondary-group" aria-label="보조 학습 및 출처 자료">
         <p className="pf-preview-secondary-group__heading pf-shift-left-audit-only">
           상세 가이드 · 내 검토 기록 (필요할 때 펼쳐보기)
