@@ -5,6 +5,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -886,6 +887,7 @@ export function SequenceStudioWorkbench(props: Props) {
   const savingLockRef = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const planHeadingRef = useRef<HTMLHeadingElement>(null);
+  const mobilePreflightRef = useRef<HTMLDivElement>(null);
   const toolsSummaryRef = useRef<HTMLElement>(null);
   const advancedReturnRef = useRef<HTMLButtonElement>(null);
   const dragStep = useRef<string | null>(null);
@@ -1000,12 +1002,23 @@ export function SequenceStudioWorkbench(props: Props) {
   const target = s.activeTargetMinutes * 60;
   const difference = target - total;
   const exerciseCount = s.activeSteps.filter((step) => !isRestStep(step)).length;
+  const startBlockersId = useId();
+  const timeProgress = target > 0 ? Math.max(0, Math.min(total / target, 1)) : 0;
+  const timeRelation = Math.round(difference) === 0
+    ? '목표에 맞아요'
+    : difference > 0
+      ? `${minutesTweened(difference)} 남음`
+      : `${minutesTweened(-difference)} 초과`;
   const startBlockers =
     s.activeSteps.length && !simulation.gate.canRehearse
       ? simulation.gate.reasons.filter(
           (reason) => reason.code !== 'target-mismatch' && reason.code !== 'duplicate-movement',
         )
       : [];
+
+  const startBlockerDescription = startBlockers
+    .map(({ code }) => `${startBlockersId}-${code}`)
+    .join(' ');
 
   const gapFill = useMemo(() => planSequenceGapFill(s), [s]);
   const gapFillHarmony = useMemo(() => summarizeGapFillHarmony(s, gapFill), [s, gapFill]);
@@ -1104,6 +1117,7 @@ export function SequenceStudioWorkbench(props: Props) {
   });
 
   const saveStatus = getActiveSequenceSaveState(s, isSaving);
+  const showSaveWarning = saveStatus === 'save-failed' || saveStatus === 'cross-tab-conflict';
   const transitionOptimization = useMemo(
     () => buildSafeTransitionOptimization(s.activeSteps, byId),
     [s.activeSteps, byId],
@@ -1395,6 +1409,73 @@ export function SequenceStudioWorkbench(props: Props) {
     scheduleRaf(() => {
       planHeadingRef.current?.scrollIntoView?.({ behavior: 'instant', block: 'center' });
       planHeadingRef.current?.focus({ preventScroll: true });
+    });
+  };
+  const renderTimeMeter = (label: string) => target > 0 ? (
+    <div
+      className="flow-actionbar__time-meter"
+      data-over={difference < 0 || undefined}
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={target}
+      aria-valuenow={Math.round(timeProgress * target)}
+      aria-valuetext={`현재 ${minutesTweened(total)}, 목표 ${minutesTweened(target)}, ${timeRelation}`}
+    >
+      <span style={{ width: `${timeProgress * 100}%` }} />
+    </div>
+  ) : null;
+  const renderStartBlockers = (prefix: string, label: string) => startBlockers.length > 0 ? (
+    <ul className="flow-start-blockers" aria-label={label}>
+      {startBlockers.map((reason) => {
+        const affected = reason.stepIndices.flatMap((index) => {
+          const step = s.activeSteps[index];
+          return step ? [{ step, index }] : [];
+        });
+        return (
+          <li key={reason.code}>
+            <span id={`${prefix}-${reason.code}`}>
+              {affected.length > 0 && (
+                <span>{affected.map(({ index }) => index + 1).join(', ')}번 항목 · </span>
+              )}
+              {reason.message}
+            </span>
+            {(affected.length > 0 || reason.code === 'invalid-target' || reason.code === 'no-exercises') && (
+              <div className="flow-start-blockers__actions">
+                {affected.map(({ step, index }) => (
+                  <button
+                    key={step.stepId}
+                    type="button"
+                    className="flow-start-blockers__action"
+                    aria-describedby={`${prefix}-${reason.code}`}
+                    onClick={() => revealStep(step.stepId)}
+                  >
+                    {index + 1}번 항목으로 이동
+                  </button>
+                ))}
+                {reason.code === 'invalid-target' && (
+                  <button type="button" className="flow-start-blockers__action" onClick={() => setConditionsOpen(true)}>
+                    수업 조건 열기
+                  </button>
+                )}
+                {reason.code === 'no-exercises' && (
+                  <button type="button" className="flow-start-blockers__action" onClick={showLibrary}>
+                    동작 찾기 열기
+                  </button>
+                )}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  ) : null;
+  const showMobilePreflight = () => {
+    setMobilePane('plan');
+    scheduleRaf(() => {
+      const panel = mobilePreflightRef.current;
+      panel?.scrollIntoView?.({ behavior: 'instant', block: 'center' });
+      panel?.focus({ preventScroll: true });
     });
   };
   const save = async (overwriteExternal = false) => {
@@ -3218,29 +3299,32 @@ export function SequenceStudioWorkbench(props: Props) {
             </div>
           </div>
 
+          {startBlockers.length > 0 && (
+            <div
+              ref={mobilePreflightRef}
+              id={`${startBlockersId}-mobile-panel`}
+              className="flow-mobile-preflight"
+              role="region"
+              aria-label="모바일 시작 전 확인"
+              tabIndex={-1}
+            >
+              <h3>수업 시작 전 확인</h3>
+              {renderStartBlockers(`${startBlockersId}-mobile`, '모바일 점검 목록')}
+            </div>
+          )}
           <div className="flow-actionbar">
-            <div>
-              <strong>
-                {exerciseCount}개 동작 · {minutes(total)}
-              </strong>
-              {startBlockers.length ? (
-                <ul
-                  id="sequence-studio-start-blockers"
-                  className="flow-start-blockers"
-                  aria-label="수업 시작 전 확인"
-                >
-                  {startBlockers.map((reason) => (
-                    <li key={reason.code}>
-                      {reason.stepIndices.length > 0 && (
-                        <span>
-                          {reason.stepIndices.map((index) => index + 1).join(', ')}번 항목 ·{' '}
-                        </span>
-                      )}
-                      {reason.message}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
+            <div className="flow-actionbar__summary">
+              <div className="flow-actionbar__time">
+                <strong>{exerciseCount}개 동작 · {minutesTweened(total)}</strong>
+                {target > 0 && (
+                  <span className="flow-actionbar__time-goal">
+                    목표 {minutesTweened(target)} · {timeRelation}
+                  </span>
+                )}
+              </div>
+              {renderTimeMeter('수업 목표 시간 대비 현재 구성')}
+              {renderStartBlockers(startBlockersId, '수업 시작 전 확인')}
+              {(startBlockers.length === 0 || showSaveWarning) && (
                 <small
                   data-testid="flow-actionbar-save-hint"
                   data-save-status={saveStatus}
@@ -3280,7 +3364,7 @@ export function SequenceStudioWorkbench(props: Props) {
             <button
               className="flow-button flow-button--primary"
               disabled={!simulation.gate.canRehearse}
-              aria-describedby={startBlockers.length ? 'sequence-studio-start-blockers' : undefined}
+              aria-describedby={startBlockerDescription || undefined}
               onClick={start}
             >
               <Play size={16} strokeWidth={1.5} fill="currentColor" /> 수업 시작
@@ -4383,6 +4467,13 @@ export function SequenceStudioWorkbench(props: Props) {
             void save();
           }}
           onStartClass={start}
+          onStartBlocked={startBlockers.length > 0 ? showMobilePreflight : undefined}
+          preflightPanelId={startBlockers.length > 0 ? `${startBlockersId}-mobile-panel` : undefined}
+          timeMeter={renderTimeMeter('모바일 수업 목표 시간 대비 현재 구성')}
+          timeRelation={target > 0 ? timeRelation : undefined}
+          saveWarning={showSaveWarning ? (
+            saveStatus === 'cross-tab-conflict' ? '다른 탭의 수정이 있어 자동 덮어쓰기를 멈췄어요.' : '이 기기에 저장하지 못했어요. 닫기 전에 백업해 주세요.'
+          ) : undefined}
           sequenceTitle={s.activeTitle || '수업 시퀀스'}
           steps={s.activeSteps}
           exercises={s.exercises}

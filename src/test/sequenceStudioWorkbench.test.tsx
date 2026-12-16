@@ -379,7 +379,7 @@ describe('single-canvas sequence studio journeys', () => {
     expect(screen.queryByRole('button', { name: '시퀀스에서 보기' })).not.toBeInTheDocument();
   });
 
-  it('explains a blocked start beside the action and clears the explanation when missing exercise data is restored', () => {
+  it('explains a blocked start, focuses the affected row without editing it, then clears when restored', async () => {
     seedReformer([first, second]);
     usePilatesStore.setState((state) => ({
       exercises: state.exercises.filter((exercise) => exercise.id !== second.id),
@@ -393,6 +393,18 @@ describe('single-canvas sequence studio journeys', () => {
       '2번 항목 · 삭제되었거나 찾을 수 없는 동작이 있습니다.',
     );
     expect(explanation).not.toHaveTextContent('목표보다');
+    const mobileBar = screen.getByRole('region', { name: '모바일 시퀀스 빠른 실행 바' });
+    fireEvent.click(within(mobileBar).getByRole('button', { name: '모바일 시작 전 확인 열기' }));
+    const mobilePreflight = screen.getByRole('region', { name: '모바일 시작 전 확인' });
+    await waitFor(() => expect(mobilePreflight).toHaveFocus());
+    expect(within(mobilePreflight).getByRole('button', { name: '2번 항목으로 이동' })).toBeEnabled();
+
+    const beforeJump = usePilatesStore.getState().activeSteps;
+    fireEvent.click(within(explanation).getByRole('button', { name: '2번 항목으로 이동' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '동작을 찾을 수 없음' })).toHaveFocus());
+    expect(usePilatesStore.getState().activeSteps).toBe(beforeJump);
+    expect(start).toBeDisabled();
+
 
     act(() => usePilatesStore.setState((state) => ({ exercises: [...state.exercises, second] })));
     expect(screen.queryByRole('list', { name: '수업 시작 전 확인' })).not.toBeInTheDocument();
@@ -400,6 +412,25 @@ describe('single-canvas sequence studio journeys', () => {
     expect(start).toBeEnabled();
     fireEvent.click(start);
     expect(handlers.onStartClass).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the goal-time meter honest and does not treat a time mismatch as a start blocker', () => {
+    seedReformer([first]);
+    showStudio();
+    const meter = screen.getByRole('meter', { name: '수업 목표 시간 대비 현재 구성' });
+    expect(meter).toHaveAttribute('aria-valuemax', '3000');
+    expect(meter).toHaveAttribute('aria-valuenow', '240');
+    expect(meter.getAttribute('aria-valuetext')).toContain('목표 50분');
+    expect(meter.getAttribute('aria-valuetext')).toContain('46분 남음');
+    const mobileMeter = screen.getByRole('meter', { name: '모바일 수업 목표 시간 대비 현재 구성' });
+    expect(mobileMeter.getAttribute('aria-valuetext')).toBe(meter.getAttribute('aria-valuetext'));
+
+    expect(screen.getByRole('button', { name: '수업 시작' })).toBeEnabled();
+    act(() => usePilatesStore.setState({ activeTargetMinutes: 2 }));
+    expect(meter).toHaveAttribute('aria-valuemax', '120');
+    expect(meter).toHaveAttribute('aria-valuenow', '120');
+    expect(meter.getAttribute('aria-valuetext')).toContain('2분 초과');
+    expect(screen.getByRole('button', { name: '수업 시작' })).toBeEnabled();
   });
 
   it('marks an infeasible target invalid, restores the applied value on blur, and still lets a longer target be typed', () => {
