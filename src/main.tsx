@@ -25,6 +25,7 @@ import { bootstrapCloudSession } from './lib/cloudSync';
 import { initAllStudioTrackAdapters } from './utils/registerAllStudioAdapters';
 
 import { startPwa } from './lib/pwa';
+import { initVisualViewportInsets } from './lib/visualViewport';
 
 initAllStudioTrackAdapters();
 
@@ -32,6 +33,7 @@ initAllStudioTrackAdapters();
 // PwaInstallPanel and activate naturally once all app tabs/windows are closed.
 // Forcing activation or reloading here would discard a live class clock.
 startPwa({ registerServiceWorker: import.meta.env.PROD });
+initVisualViewportInsets();
 void bootstrapCloudSession();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

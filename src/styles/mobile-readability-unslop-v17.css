@@ -1268,3 +1268,147 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
     backdrop-filter: blur(14px);
   }
 }
+
+/* ==========================================================================
+   Mobile follow-up (2026-12-16) — timer first, one dock, no overlaps.
+   ========================================================================== */
+@media (max-width: 767px) {
+  :root {
+    --pf-topbar-h: 52px;
+    --pf-mode-strip-h: 44px;
+    --pf-bottom-nav-h: 64px;
+    --pf-keyboard-inset: 0px;
+  }
+
+  html {
+    scroll-padding-top: calc(var(--pf-topbar-h) + var(--pf-mode-strip-h) + env(safe-area-inset-top, 0px) + 8px);
+    scroll-padding-bottom: calc(var(--pf-bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--pf-keyboard-inset) + 12px);
+  }
+
+  /* Top safe-area: topbar owns the notch, mode strip sticks right below it */
+  html body #root .flow-app header.topbar {
+    position: sticky !important;
+    top: 0 !important;
+    padding-top: env(safe-area-inset-top, 0px) !important;
+    min-height: calc(var(--pf-topbar-h) + env(safe-area-inset-top, 0px)) !important;
+    z-index: 40 !important;
+  }
+  html body #root .flow-app .pf-mobile-mode-strip {
+    position: sticky !important;
+    top: calc(var(--pf-topbar-h) + env(safe-area-inset-top, 0px)) !important;
+    z-index: 39 !important;
+  }
+  html body #root .flow-app .flow-atlas__search-panel {
+    top: calc(var(--pf-topbar-h) + var(--pf-mode-strip-h) + env(safe-area-inset-top, 0px)) !important;
+  }
+
+  /* Live: header + 11 mode buttons collapse behind one toggle, timer rises */
+  html body #root .flow-app .teaching-stage .pf-live-chrome-toggle {
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+    margin: 4px 0 8px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+  html body #root .flow-app .teaching-stage.is-chrome-collapsed .pf-live-chrome {
+    display: none !important;
+  }
+  html body #root .flow-app .teaching-stage .teaching-stage-header h1 {
+    font-size: 1.25rem !important;
+    line-height: 1.25 !important;
+  }
+
+  /* One set of controls: body play row duplicates the thumb dock */
+  html body #root .flow-app .teaching-stage .teaching-play-controls {
+    display: none !important;
+  }
+
+  /* Fixed bottom pieces sit above bottom nav and the iOS keyboard */
+  html body #root .flow-app .spa-toast-feedback,
+  html body #root .flow-app .modal-loading,
+  html body #root .flow-app [class*='toast'] {
+    bottom: calc(var(--pf-bottom-nav-h) + env(safe-area-inset-bottom, 0px) + var(--pf-keyboard-inset) + 12px) !important;
+  }
+  html body #root .flow-app nav.bottom-nav {
+    bottom: var(--pf-keyboard-inset) !important;
+  }
+  html body #root .flow-app .pf-live-thumb-dock {
+    bottom: calc(var(--pf-bottom-nav-h) + var(--pf-keyboard-inset)) !important;
+  }
+
+  /* Touch floor for the remaining small controls */
+  html body #root .flow-app .flow-layer-pill,
+  html body #root .flow-app .flow-section-copy-btn,
+  html body #root .flow-app summary,
+  html body #root .flow-app .pf-live-tv-companion-board__controls button,
+  html body #root .flow-app [class*='preset-chip'],
+  html body #root .flow-app [class*='bundle'] input,
+  html body #root .flow-app .teaching-phase-jump-chip,
+  html body #root .flow-app .atlas-compare-toggle {
+    min-height: 44px !important;
+  }
+  html body #root .flow-app .flow-drag-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  html body #root .flow-app article.flow-sequence-row.is-touch-dragging {
+    opacity: 0.72;
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+  }
+  html body #root .flow-app article.flow-sequence-row.is-touch-drop-target {
+    outline: 2px dashed currentColor;
+    outline-offset: -2px;
+  }
+
+  /* Atlas card: name, target, add button. The rest waits in detail. */
+  html body #root .flow-app .movement-card .movement-english,
+  html body #root .flow-app .movement-card .movement-provenance,
+  html body #root .flow-app .movement-card .ml-card-patterns {
+    display: none !important;
+  }
+  html body #root .flow-app .movement-card .movement-target {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  html body #root .flow-app .movement-card .movement-card-tags,
+  html body #root .flow-app .movement-card .movement-card-focus-tags {
+    flex-wrap: nowrap !important;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, #000 88%, transparent);
+  }
+  html body #root .flow-app .movement-card .movement-add,
+  html body #root .flow-app .movement-card .atlas-card-secondary-actions button {
+    min-height: 44px !important;
+  }
+
+  /* Tables scroll inside their box, never the page */
+  html body #root .flow-app main table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* One bottom reserve, not two stacked */
+  html body #root .flow-app main#main-content {
+    padding-bottom: calc(var(--pf-bottom-nav-h) + env(safe-area-inset-bottom, 0px) + 16px) !important;
+  }
+}
+
+@media (min-width: 768px) {
+  html body #root .flow-app .teaching-stage .pf-live-chrome-toggle {
+    display: none !important;
+  }
+}
