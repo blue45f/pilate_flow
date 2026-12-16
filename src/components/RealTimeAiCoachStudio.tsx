@@ -403,7 +403,9 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
     }
   }, [isRunning, snapshot.phase]);
 
+  const cameraRequestEpochRef = useRef(0);
   const stopCameraTracks = useCallback(() => {
+    cameraRequestEpochRef.current += 1;
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       try {
         mediaRecorderRef.current.stop();
@@ -464,8 +466,9 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
       setCoachMode('simulator');
       return false;
     }
+    stopCameraTracks();
+    const requestEpoch = cameraRequestEpochRef.current;
     try {
-      stopCameraTracks();
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
@@ -474,14 +477,20 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
         },
         audio: false,
       });
+      if (requestEpoch !== cameraRequestEpochRef.current) {
+        for (const track of stream.getTracks()) track.stop();
+        return false;
+      }
       mediaStreamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => undefined);
       }
+      if (requestEpoch !== cameraRequestEpochRef.current) return false;
       normalizerRef.current.reset();
       return true;
     } catch {
+      if (requestEpoch !== cameraRequestEpochRef.current) return false;
       setCameraError(
         '카메라 권한이 꺼져 있거나 연결된 카메라가 없습니다. 카메라 없이도 3D 모범 동작과 녹화 영상 분석을 바로 쓸 수 있습니다.',
       );
@@ -1036,6 +1045,9 @@ export const RealTimeAiCoachStudio: React.FC<RealTimeAiCoachStudioProps> = ({
   const handleUploadVideoFile = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    stopCameraTracks();
+    setIsRecordingCameraClip(false);
+    recordClipStartMsRef.current = 0;
     setIsRunning(false);
     const nextUrl = URL.createObjectURL(file);
     setRecordedVideoUrl((prev) => {

@@ -123,6 +123,7 @@ jobs:
           src/components/LiveStageView.presentation.test.tsx
           src/components/LiveStageView.usability.test.tsx
           src/components/LiveStageView.voice.test.tsx
+          src/components/RealTimeAiCoachStudio.cameraOwnership.test.tsx
           src/test/globalBenchmarkMotionAndRepertoire.test.tsx
           src/features/settingsPageCandidate/settingsPurposeFlowUx.test.tsx
           src/test/sequenceStudioWorkbench.test.tsx
