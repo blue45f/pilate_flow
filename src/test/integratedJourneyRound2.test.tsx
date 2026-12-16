@@ -333,7 +333,7 @@ describe('Round 2 Integrated User Journey (Home -> Search -> Block/Drag -> Save 
       fireEvent.click(nextStepBtn);
 
       // Finish class -> open review dialog -> open LogSessionModal
-      fireEvent.click(screen.getByRole('button', { name: /종료 \/ 기록/ }));
+      fireEvent.click(screen.getByRole('button', { name: '종료 / 기록' }));
       const reviewConfirmBtn = await screen.findByRole(
         'button',
         { name: /검토하고 기록하기/ },

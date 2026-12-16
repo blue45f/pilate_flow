@@ -1566,7 +1566,7 @@ dialog .pf-smart-tools-rail .pf-smart-tool-pill {
 }
 .flow-actionbar__time-goal {
   color: #4d5d52;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
 }
 .flow-actionbar__time-meter {
   height: 5px;
@@ -1612,7 +1612,7 @@ dialog .pf-smart-tools-rail .pf-smart-tool-pill {
 @media (max-width: 800px) {
   .flow-actionbar small.is-persistence-warning {
     display: block;
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     overflow-wrap: anywhere;
   }
 }
@@ -1621,7 +1621,7 @@ dialog .pf-smart-tools-rail .pf-smart-tool-pill {
 .pf-mobile-bar-save-warning {
   margin: 0;
   color: #74442f;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.4;
   word-break: keep-all;
 }
