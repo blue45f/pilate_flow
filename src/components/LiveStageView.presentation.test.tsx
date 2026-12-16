@@ -1,3 +1,4 @@
+import { formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -103,7 +104,9 @@ describe('LiveStage presentation without session changes', () => {
     expect(screen.getByTestId('live-stage-3d-companion')).not.toBeVisible();
     expect(screen.getByTestId('live-stage-brand-spring-equiv')).toBeVisible();
     expect(screen.getByTestId('live-stage-brand-spring-equiv')).toHaveTextContent('Balanced Body');
-    expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent('1R 1B');
+    expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent(
+      formatBrandSpringEquivalent('1R 1B', 'balanced-body', 'reformer').equivalentLabelKo,
+    );
     expect(screen.getByRole('region', { name: '현재 동작 핵심 티칭 큐' })).toBeVisible();
     expect(screen.getByRole('region', { name: '다음 순서 준비 요약' })).toHaveTextContent(
       '집중 본운동',
