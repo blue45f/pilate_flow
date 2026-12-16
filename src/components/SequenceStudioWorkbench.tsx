@@ -837,6 +837,15 @@ export function SequenceStudioWorkbench(props: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [quickSheetStepId, setQuickSheetStepId] = useState<string | null>(null);
   const rowSwipeRef = useRef<{ stepId: string; startX: number; startY: number } | null>(null);
+  const [touchDragStepId, setTouchDragStepId] = useState<string | null>(null);
+  const [touchDropStepId, setTouchDropStepId] = useState<string | null>(null);
+  const longPressRef = useRef<{
+    stepId: string;
+    startX: number;
+    startY: number;
+    timer: number;
+    active: boolean;
+  } | null>(null);
   const [presetsOpen, setPresetsOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [briefExpanded, setBriefExpanded] = useState(false);
@@ -2557,7 +2566,7 @@ export function SequenceStudioWorkbench(props: Props) {
                         </div>
                       )}
                       <article
-                        className={`flow-sequence-row ${step.locked ? 'is-locked' : ''} ${recentStep?.stepId === step.stepId ? 'is-recently-added' : ''}`}
+                        className={`flow-sequence-row ${step.locked ? 'is-locked' : ''} ${recentStep?.stepId === step.stepId ? 'is-recently-added' : ''} ${touchDragStepId === step.stepId ? 'is-touch-dragging' : ''} ${touchDropStepId === step.stepId ? 'is-touch-drop-target' : ''}`}
                         data-testid="sequence-studio-row"
                         data-step-id={step.stepId}
                         draggable={!step.locked}
@@ -2593,7 +2602,77 @@ export function SequenceStudioWorkbench(props: Props) {
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={(e) => drop(e, step.stepId)}
                       >
-                        <span className="flow-drag-handle" aria-hidden="true">
+                        <span
+                          className="flow-drag-handle"
+                          role="button"
+                          aria-label={`${title} 길게 눌러 순서 바꾸기`}
+                          aria-disabled={step.locked || undefined}
+                          data-testid="sequence-long-press-handle"
+                          onPointerDown={(event) => {
+                            if (step.locked || event.pointerType === 'mouse') return;
+                            const stepId = step.stepId;
+                            const timer = window.setTimeout(() => {
+                              if (longPressRef.current?.stepId !== stepId) return;
+                              longPressRef.current.active = true;
+                              setTouchDragStepId(stepId);
+                              navigator.vibrate?.(15);
+                            }, 350);
+                            longPressRef.current = {
+                              stepId,
+                              startX: event.clientX,
+                              startY: event.clientY,
+                              timer,
+                              active: false,
+                            };
+                            event.currentTarget.setPointerCapture?.(event.pointerId);
+                          }}
+                          onPointerMove={(event) => {
+                            const press = longPressRef.current;
+                            if (!press || press.stepId !== step.stepId) return;
+                            if (!press.active) {
+                              if (
+                                Math.abs(event.clientX - press.startX) > 10 ||
+                                Math.abs(event.clientY - press.startY) > 10
+                              ) {
+                                window.clearTimeout(press.timer);
+                                longPressRef.current = null;
+                              }
+                              return;
+                            }
+                            event.preventDefault();
+                            const target = document
+                              .elementFromPoint(event.clientX, event.clientY)
+                              ?.closest<HTMLElement>('[data-step-id]');
+                            setTouchDropStepId(target?.dataset.stepId ?? null);
+                          }}
+                          onPointerUp={() => {
+                            const press = longPressRef.current;
+                            longPressRef.current = null;
+                            if (!press) return;
+                            window.clearTimeout(press.timer);
+                            if (press.active && touchDropStepId && touchDropStepId !== step.stepId) {
+                              const moved = usePilatesStore
+                                .getState()
+                                .reorderStep(step.stepId, touchDropStepId);
+                              setNotice(
+                                moved
+                                  ? '동작 순서를 변경했습니다.'
+                                  : '잠긴 동작의 위치는 바꿀 수 없습니다.',
+                              );
+                            }
+                            setTouchDragStepId(null);
+                            setTouchDropStepId(null);
+                          }}
+                          onPointerCancel={() => {
+                            if (longPressRef.current) {
+                              window.clearTimeout(longPressRef.current.timer);
+                              longPressRef.current = null;
+                            }
+                            setTouchDragStepId(null);
+                            setTouchDropStepId(null);
+                          }}
+                          onContextMenu={(event) => event.preventDefault()}
+                        >
                           <GripVertical size={15} strokeWidth={1.5} />
                         </span>
                         <span className="flow-row-number">{index + 1}</span>

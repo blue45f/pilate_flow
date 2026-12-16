@@ -437,6 +437,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   );
   const [autoAdvance, setAutoAdvance] = useState(false);
   const [presentationMode, setPresentationMode] = useState<'focused' | 'reference'>('focused');
+  const [liveChromeOpen, setLiveChromeOpen] = useState(false);
   const [highContrast, setHighContrast] = useState(false);
   const [screenOn, setScreenOn] = useState(true);
   const screenLock = useScreenWakeLock(screenOn && clock.running);
@@ -2278,7 +2279,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   return (
     <div
       ref={boardRef}
-      className={`teaching-stage live-stage live-stage-shell ${tvWidescreenMode ? 'is-tv-widescreen' : ''} ${standMode ? 'is-stand-mode' : ''} ${highContrast ? 'teaching-high-contrast' : ''} ${clock.running ? 'is-stage-running' : ''}`.trim()}
+      className={`teaching-stage live-stage live-stage-shell ${tvWidescreenMode ? 'is-tv-widescreen' : ''} ${standMode ? 'is-stand-mode' : ''} ${highContrast ? 'teaching-high-contrast' : ''} ${clock.running ? 'is-stage-running' : ''} ${liveChromeOpen ? 'is-chrome-open' : 'is-chrome-collapsed'}`.trim()}
       data-presentation={presentationMode}
       data-tv-widescreen={tvWidescreenMode ? 'true' : undefined}
       data-stand-mode={standMode ? 'true' : undefined}
@@ -2358,6 +2359,17 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           {recoveryStatus}
         </p>
       )}
+      <button
+        type="button"
+        className="pf-live-chrome-toggle"
+        data-testid="live-stage-chrome-toggle"
+        aria-expanded={liveChromeOpen}
+        aria-controls="live-stage-chrome"
+        onClick={() => setLiveChromeOpen((value) => !value)}
+      >
+        {liveChromeOpen ? '수업 도구 접기' : '수업 도구 열기'}
+      </button>
+      <div id="live-stage-chrome" className="pf-live-chrome">
       <header className="teaching-stage-header">
         <div>
           <button type="button" className="teaching-back" onClick={pauseForExit}>
@@ -2619,6 +2631,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           {plannedStageAnalytics.anteriorRatioPct}:{plannedStageAnalytics.posteriorRatioPct} · 전환
           효율 {plannedStageAnalytics.transitionEfficiencyScore}점
         </span>
+      </div>
       </div>
       <div
         className="teaching-step-progress-banner"
