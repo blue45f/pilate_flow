@@ -207,61 +207,6 @@ function createCompactArtworkManifestPlugin(): Plugin {
   };
 }
 
-function createSplitApparatusEvidencePlugin(): Plugin {
-  const VIRTUAL_PART_A = '\0virtual:track-d-apparatus-evidence-part-a';
-  const VIRTUAL_PART_B = '\0virtual:track-d-apparatus-evidence-part-b';
-  let partACode = 'export const PART_A = [];';
-  let partBCode = 'export const PART_B = [];';
-
-  return {
-    name: 'pilates-flow-split-apparatus-evidence',
-    enforce: 'pre',
-    apply: 'build',
-    resolveId(id) {
-      if (id === VIRTUAL_PART_A || id === VIRTUAL_PART_B) {
-        return id;
-      }
-      return null;
-    },
-    load(id) {
-      if (id === VIRTUAL_PART_A) return partACode;
-      if (id === VIRTUAL_PART_B) return partBCode;
-      return null;
-    },
-    transform(code, id) {
-      if (
-        !id
-          .replace(/\\/g, '/')
-          .endsWith('/src/features/motionEvidenceReview/trackDExtendedApparatusEvidence.ts')
-      ) {
-        return null;
-      }
-      const arrStart = code.indexOf('[\n');
-      const arrEnd = code.lastIndexOf('\n]');
-      if (arrStart < 0 || arrEnd < 0) return null;
-      const body = code.slice(arrStart + 2, arrEnd);
-      const records = body
-        .split(/(?=^ {2}\{\n {4}"exerciseId":)/m)
-        .filter((item) => item.trim().length > 0)
-        .map((item) => item.trimEnd().replace(/,\s*$/, ''));
-      if (records.length < 4) return null;
-      const mid = Math.ceil(records.length / 2);
-      const preamble =
-        "import { HONEST_DEFAULT_TRUTHFULNESS_FLAGS } from '/src/features/motionEvidenceReview/trackAMatEvidence';\n";
-      partACode = `${preamble}export const PART_A = [\n${records.slice(0, mid).join(',\n')}\n];\n`;
-      partBCode = `${preamble}export const PART_B = [\n${records.slice(mid).join(',\n')}\n];\n`;
-      return {
-        code: [
-          `import { PART_A } from ${JSON.stringify(VIRTUAL_PART_A)};`,
-          `import { PART_B } from ${JSON.stringify(VIRTUAL_PART_B)};`,
-          `export const TRACK_D_EXTENDED_APPARATUS_EVIDENCE_RECORDS = [...PART_A, ...PART_B];`,
-        ].join('\n'),
-        map: null,
-      };
-    },
-  };
-}
-
 export default defineConfig(({ mode }) => ({
   base: './',
   esbuild: {
@@ -269,7 +214,6 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     createCompactArtworkManifestPlugin(),
-    createSplitApparatusEvidencePlugin(),
     react(),
     pwaBuild(),
     createStudioAiServerPlugin(mode),
@@ -291,10 +235,10 @@ export default defineConfig(({ mode }) => ({
       output: {
         manualChunks(id) {
           const norm = id.replace(/\\/g, '/');
-          if (id === '\0virtual:track-d-apparatus-evidence-part-a') {
+          if (norm.endsWith('/src/features/motionEvidenceReview/trackDAuthoredApparatusEvidenceA.ts')) {
             return 'data-evidence-apparatus-a';
           }
-          if (id === '\0virtual:track-d-apparatus-evidence-part-b') {
+          if (norm.endsWith('/src/features/motionEvidenceReview/trackDAuthoredApparatusEvidenceB.ts')) {
             return 'data-evidence-apparatus-b';
           }
           if (norm.includes('/node_modules/@firebase/') || norm.includes('/node_modules/firebase/')) {
