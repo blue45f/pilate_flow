@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { transformRepoFileForBrowser } from '../shared/ts-loader-hooks.mjs';
+import { createBrowserSourceSnapshot } from '../shared/ts-loader-hooks.mjs';
 
 const { puppeteer } = await import(
   '/usr/local/lib/node_modules/chrome-devtools-mcp/build/src/third_party/index.js'
@@ -122,6 +122,12 @@ window.__harnessReady = true;
 `;
 
 function startLocalHarnessServer() {
+  const modules = createBrowserSourceSnapshot(REPO_ROOT, [
+    'models/ClassVoiceController.ts',
+    'utils/koreanVoiceNarration.ts',
+    'schemas/movementMediaGuidanceSchema.ts',
+    'data/pilatesCatalog.ts',
+  ]);
   const server = http.createServer((req, res) => {
     const reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
     const pathname = reqUrl.pathname;
@@ -139,8 +145,6 @@ function startLocalHarnessServer() {
     }
 
     if (pathname === '/__zod_shim.js') {
-      const zodFile =
-        '/usr/local/lib/node_modules/chrome-devtools-mcp/build/src/third_party/index.js';
       res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
       res.end(`
         export const z = {
@@ -154,22 +158,11 @@ function startLocalHarnessServer() {
       return;
     }
 
-    if (pathname.startsWith('/src/')) {
-      const absPath = path.resolve(REPO_ROOT, '.' + pathname);
-      if (!absPath.startsWith(path.join(REPO_ROOT, 'src')) || !fs.existsSync(absPath)) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      try {
-        let js = transformRepoFileForBrowser(absPath, REPO_ROOT);
-        js = js.replace(/from\s+['"]zod['"]/g, 'from "/__zod_shim.js"');
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
-        res.end(js);
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end(String(err?.stack ?? err));
-      }
+    const source = modules.get(pathname);
+    if (source !== undefined) {
+      const javascript = source.replace(/from\s+['"]zod['"]/g, 'from "/__zod_shim.js"');
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(javascript);
       return;
     }
 
