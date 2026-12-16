@@ -275,13 +275,13 @@ describe('LiveStageView instructor teaching flow & mistake recovery usability', 
       expect(view).not.toHaveTextContent('숏박스');
     }
     expect(glance.querySelector('img')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '다음 동작', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^다음 동작$/ }));
     expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent('박스 없음');
     for (const view of [glance, detail()]) {
       expect(view).toHaveTextContent('스프링 미확인');
       expect(view).toHaveTextContent('롱박스');
     }
-    fireEvent.click(screen.getByRole('button', { name: '다음 동작', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^다음 동작$/ }));
     expect(screen.getByTestId('live-stage-current-setup-summary')).toHaveTextContent('스프링 미확인 · 롱박스');
     expect(glance).toHaveTextContent('수업 종료 및 기록');
   });
