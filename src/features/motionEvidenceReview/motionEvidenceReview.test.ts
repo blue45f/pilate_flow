@@ -352,6 +352,22 @@ describe('motionEvidenceReview — historical evidence and current target valida
     }
   });
 
+  it('preserves the default and movement-specific breathing cues in both active phases', () => {
+    const cases = [
+      ['original-reformer-supine-breath', '편안한 호흡을 이어가며 힘을 쓰는 구간의 호흡은 강사와 조정합니다.'],
+      ['ex-warmup-01', '코로 깊게 들쉬며 갈비뼈 양옆 확장 → 입으로 가늘게 내쉬며 아랫배 납작하게 닫기'],
+    ] as const;
+    for (const [exerciseId, cue] of cases) {
+      const record = TRACK_D_EXTENDED_APPARATUS_EVIDENCE_RECORDS.find((entry) => entry.exerciseId === exerciseId);
+      expect(record).toBeDefined();
+      expect(record?.phases.start.breathingKo).toMatch(/^코로 들쉬며/u);
+      expect(record?.phases.middle.breathingKo).toMatch(/^힘을 쓰는 가동 정점/u);
+      expect(record?.phases.start.breathingKo.endsWith(` (${cue}).`)).toBe(true);
+      expect(record?.phases.middle.breathingKo.endsWith(` (${cue}).`)).toBe(true);
+      expect(record?.phases.end.breathingKo).not.toContain(cue);
+    }
+  });
+
   it('preserves the 98 historical reviews while exposing 12 changed targets and 60 unreviewed additions', () => {
     expect(FULL_CATALOG_MOTION_EVIDENCE_REVIEW_RECORDS).toHaveLength(98);
     expect(historicalExercises).toHaveLength(98);
@@ -413,4 +429,23 @@ describe('motionEvidenceReview — historical evidence and current target valida
     expect(resolveMotionEvidenceReviewRecord('unknown-id-404')).toBeUndefined();
     expect(JSON.stringify(FULL_CATALOG_MOTION_EVIDENCE_REVIEW_RECORDS)).toBe(before);
   });
+});
+
+it('장치 근거는 공통 지지점을 유지하면서 브리지 정점의 별도 지지점을 보존한다', () => {
+  const peakSupportOverrides: string[] = [];
+  for (const record of TRACK_D_EXTENDED_APPARATUS_EVIDENCE_RECORDS) {
+    expect(record.exercise?.id).toBe(record.exerciseId);
+    expect(record.exercise?.spinalPlanes).toEqual(record.spinalPlanes);
+    const { start, middle, end } = record.phases;
+    expect([start.phaseId, middle.phaseId, end.phaseId]).toEqual(['start', 'middle', 'end']);
+    expect(end.supportPointsKo).toEqual(start.supportPointsKo);
+    const changesAtPeak = middle.supportPointsKo.some(
+      (point, index) => point !== start.supportPointsKo[index],
+    ) || middle.supportPointsKo.length !== start.supportPointsKo.length;
+    if (changesAtPeak) {
+      peakSupportOverrides.push(record.exerciseId);
+      expect(middle.supportPointsKo).toContain('상부 흉추·견갑대 및 풋바 위 양발 지지점(골반 거상)');
+    }
+  }
+  expect(peakSupportOverrides).toEqual(['original-reformer-supported-bridge', 'ex-bridging-01']);
 });

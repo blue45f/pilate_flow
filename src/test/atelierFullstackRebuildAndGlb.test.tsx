@@ -8516,7 +8516,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
       // 5. LiveStageView finish summary dialog
       const stageView = render(<LiveStageView onOpenLogModal={() => {}} />);
-      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      fireEvent.click(screen.getByRole('button', { name: '종료 / 기록' }));
       const stageFinishMat = await screen.findByTestId('live-stage-finish-homecare-5min-mat');
       expect(stageFinishMat).toHaveAttribute('data-chain-focus', 'posterior');
       expect(stageFinishMat).toHaveTextContent('귀가 전 5분 매트 복습 안내');
@@ -9272,7 +9272,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       const stageView = render(<LiveStageView onOpenLogModal={vi.fn()} />);
 
       // 1) At 0:00 (no executed or checked steps yet), finish summary shows planned 4-movement fallback (20:80 posterior)
-      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      fireEvent.click(screen.getByRole('button', { name: '종료 / 기록' }));
       const finishCard0 = await screen.findByTestId('live-stage-finish-homecare-5min-mat');
       expect(finishCard0).toHaveAttribute('data-basis', 'planned-fallback');
       expect(finishCard0).toHaveAttribute('data-executed-movement-count', '0');
@@ -9291,7 +9291,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       fireEvent.click(screen.getByTestId('live-thumb-play-toggle'));
 
       // 2) Reopen Finish Summary -> dynamically flips to actual executed Step 1 (100:0 anterior -> posterior complement routine!)
-      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      fireEvent.click(screen.getByRole('button', { name: '종료 / 기록' }));
       const finishCardExec = await screen.findByTestId('live-stage-finish-homecare-5min-mat');
       expect(finishCardExec).toHaveAttribute('data-basis', 'executed-steps');
       expect(finishCardExec).toHaveAttribute('data-executed-movement-count', '1');
@@ -9340,7 +9340,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       }
 
       fireEvent.click(screen.getByRole('button', { name: '계속 확인하기' }));
-      fireEvent.click(screen.getByRole('button', { name: /종료\s*\/\s*기록/ }));
+      fireEvent.click(screen.getByRole('button', { name: '종료 / 기록' }));
       expect(screen.getByTestId('live-stage-finish-copy-homecare-btn')).toHaveAttribute(
         'data-copied',
         'false',
