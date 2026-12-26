@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FileText, Pause, Play, Square, Volume2 } from 'lucide-react';
 import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { buildNaturalExerciseScript } from '../utils/naturalVoiceScriptBuilder';
@@ -73,7 +73,8 @@ export function NaturalVoiceSpeakButton({
   );
 
   const controllerRef = useRef<NaturalVoiceController | null>(null);
-  const [showFallbackScript, setShowFallbackScript] = useState(false);
+  const [showScript, setShowScript] = useState(false);
+  const scriptId = useId();
   const [scopedLiveState, setScopedLiveState] = useState<{
     readonly key: string;
     readonly state: NaturalVoiceControllerState;
@@ -244,17 +245,17 @@ export function NaturalVoiceSpeakButton({
           </span>
         )}
 
-        {isUnsupported && (
-          <button
-            type="button"
-            className="pf-voice-btn pf-voice-btn--compact"
-            onClick={() => setShowFallbackScript((prev) => !prev)}
-            aria-expanded={showFallbackScript}
-          >
-            <FileText size={15} aria-hidden="true" />
-            <span>{showFallbackScript ? '대본 닫기' : '대본 보기'}</span>
-          </button>
-        )}
+        <button
+          type="button"
+          className="pf-voice-btn pf-voice-btn--compact"
+          onClick={() => setShowScript((prev) => !prev)}
+          aria-expanded={showScript}
+          aria-controls={scriptId}
+          aria-label={`${exercise.nameKo} ${showScript ? '대본 닫기' : '대본 보기'}`}
+        >
+          <FileText size={15} aria-hidden="true" />
+          <span>{showScript ? '대본 닫기' : '대본 보기'}</span>
+        </button>
       </div>
 
       {showProgressBar && (variant === 'card' || isActive) && (
@@ -279,11 +280,15 @@ export function NaturalVoiceSpeakButton({
         </p>
       )}
 
-      {isUnsupported && showFallbackScript && (
-        <div className="pf-voice-script-fallback" role="region" aria-label="강사 음성 대본">
-          {script.fullTextKo}
-        </div>
-      )}
+      <div
+        id={scriptId}
+        hidden={!showScript}
+        className="pf-voice-script-fallback"
+        role="region"
+        aria-label="강사 음성 대본"
+      >
+        {showScript && script.fullTextKo}
+      </div>
     </div>
   );
 }
