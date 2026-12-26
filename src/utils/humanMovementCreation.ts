@@ -434,6 +434,31 @@ export function addPhotoReferenceToDraft(
   return updated;
 }
 
+/** Clear only current photo references. Earlier immutable revisions and exported snapshots remain intact. */
+export function clearCurrentDraftPhotoReferences(draft: HumanMovementDraft, now: string): HumanMovementDraft {
+  if (!draft.photoReferences.length) return draft;
+  const nextRevision = draft.revision + 1;
+  const nextContent = extractContentSnapshot({ ...draft, photoReferences: [] });
+  const revisionEntry: DraftRevisionEntry = deepFreeze({
+    revision: nextRevision,
+    parentRevision: draft.revision,
+    savedAt: now,
+    changeType: 'metadata-refined',
+    summaryKo: '현재 동작 사진 참조 지움 · 이전 버전은 보존',
+    contentSnapshot: extractContentSnapshot(nextContent),
+  });
+  const updated = humanMovementDraftSchema.parse(stripUndefined({
+    ...draft,
+    ...nextContent,
+    revision: nextRevision,
+    revisionHistory: [...draft.revisionHistory, revisionEntry],
+    updatedAt: now,
+  }));
+  deepFreeze(updated.revisionHistory);
+  deepFreeze(updated.safetyBoundary);
+  return updated;
+}
+
 /**
  * Progressively refines optional metadata on a human movement draft.
  */

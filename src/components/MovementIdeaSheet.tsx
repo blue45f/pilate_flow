@@ -125,10 +125,12 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
       ? initialBuffer.adjustmentNote
       : (targetMeta?.adjustmentNote ?? ''),
   );
-  const [photoDataUrl, setPhotoDataUrl] = useState<string>(
-    shouldRestoreBuffer && initialBuffer.photoDataUrl
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | undefined>(
+    shouldRestoreBuffer && initialBuffer.updatedAt
       ? initialBuffer.photoDataUrl
-      : (targetMeta?.photoDataUrl ?? ''),
+      : targetMeta
+        ? targetMeta.photoDataUrl
+        : '',
   );
   const [triedByInstructor, setTriedByInstructor] = useState<boolean>(
     shouldRestoreBuffer && initialBuffer.triedByInstructor
@@ -333,7 +335,7 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
         workingTitle,
         subjectiveFeeling,
         adjustmentNote,
-        photoDataUrl,
+        photoDataUrl: photoDataUrl ?? (hydratedPhotoUrl || undefined),
         triedByInstructor,
         apparatus,
         durationMin: Number.isFinite(parsedDuration) ? parsedDuration : 3,
@@ -912,7 +914,7 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
                   >
                     예시 자세 스케치 넣기
                   </PfButton>
-                  {photoDataUrl && (
+                  {(photoDataUrl || hydratedPhotoUrl) && (
                     <PfButton
                       type="button"
                       variant="ghost"

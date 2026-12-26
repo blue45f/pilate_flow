@@ -31,17 +31,18 @@ export function useStudioRealtimeSync(
 }
 
 /**
- * Resolves `local-photo://<id>` URIs or missing DataURLs from IndexedDB
+ * Resolves `local-photo://<id>` URIs or an absent legacy reference from IndexedDB
  * (`pilates-flow-local-media-v1`) while keeping inline `data:image/` URLs immediate.
  */
 export function useHydratedLocalPhoto(
   exerciseId: string | null | undefined,
-  photoDataUrl: string,
+  photoDataUrl: string | undefined,
 ): string {
   const inlineUrl = photoDataUrl && !photoDataUrl.startsWith(LOCAL_PHOTO_URI_PREFIX)
     ? photoDataUrl
     : '';
-  const lookupTarget = inlineUrl ? '' : photoDataUrl || exerciseId || '';
+  // Empty is an explicit current photo removal, not permission to resurrect a cached image.
+  const lookupTarget = inlineUrl ? '' : photoDataUrl ?? exerciseId ?? '';
   const [resolved, setResolved] = useState<{ target: string; url: string } | null>(null);
 
   useEffect(() => {

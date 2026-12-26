@@ -47,10 +47,10 @@ it('hides the prior image during a new lookup and ignores an obsolete async resp
   expect(result.current).toBe('third-image');
 });
 
-it('falls back to the exercise identifier and safely handles absent or rejected assets', async () => {
+it('falls back to the exercise identifier only for an absent legacy reference and handles failures', async () => {
   vi.mocked(loadLocalPhotoAsset).mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('unavailable'));
   const { result, rerender } = renderHook(
-    ({ id }) => useHydratedLocalPhoto(id, ''),
+    ({ id }) => useHydratedLocalPhoto(id, undefined),
     { initialProps: { id: 'missing-exercise' } },
   );
   await waitFor(() => expect(loadLocalPhotoAsset).toHaveBeenCalledWith('missing-exercise'));
@@ -58,4 +58,30 @@ it('falls back to the exercise identifier and safely handles absent or rejected 
   rerender({ id: 'failed-exercise' });
   await waitFor(() => expect(loadLocalPhotoAsset).toHaveBeenCalledWith('failed-exercise'));
   expect(result.current).toBe('');
+});
+
+it('does not hydrate an explicitly removed photo from the exercise cache', async () => {
+  vi.mocked(loadLocalPhotoAsset).mockResolvedValue('cached-old-photo');
+  const { result, rerender } = renderHook(
+    ({ photo }) => useHydratedLocalPhoto('exercise-with-history', photo),
+    { initialProps: { photo: 'data:image/png;base64,current' } },
+  );
+  expect(result.current).toBe('data:image/png;base64,current');
+  rerender({ photo: '' });
+  expect(result.current).toBe('');
+  await act(async () => Promise.resolve());
+  expect(loadLocalPhotoAsset).not.toHaveBeenCalled();
+  expect(result.current).toBe('');
+});
+
+it('can still load a genuinely absent legacy reference and hide it when explicitly cleared', async () => {
+  vi.mocked(loadLocalPhotoAsset).mockResolvedValueOnce('data:image/png;base64,legacy');
+  const { result, rerender } = renderHook(
+    ({ photo }: { photo?: string }) => useHydratedLocalPhoto('legacy-exercise', photo),
+    { initialProps: {} },
+  );
+  await waitFor(() => expect(result.current).toBe('data:image/png;base64,legacy'));
+  rerender({ photo: '' });
+  expect(result.current).toBe('');
+  expect(loadLocalPhotoAsset).toHaveBeenCalledExactlyOnceWith('legacy-exercise');
 });

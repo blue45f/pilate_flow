@@ -42,6 +42,7 @@ import {
   addPhotoReferenceToDraft,
   addSubjectiveFeelToDraft,
   createHumanMovementIdeaDraft,
+  clearCurrentDraftPhotoReferences,
   forkHumanDraftVariant,
   refineHumanDraftMetadata,
   restoreHumanDraftRevision,
@@ -597,7 +598,7 @@ export function getMovementIdeaMeta(exercise: PilatesExercise): MovementIdeaMeta
     '';
   const subjectiveFeeling =
     draft?.feelLogs.at(-1)?.feelNoteKo || snapshotFeeling || fallbackFeeling;
-  const photoDataUrl = draft?.photoReferences.at(-1)?.localRefUri || snapshotPhoto || '';
+  const photoDataUrl = draft ? (draft.photoReferences.at(-1)?.localRefUri ?? '') : snapshotPhoto;
   return {
     exerciseId: exercise.id,
     ideaLine,
@@ -868,7 +869,10 @@ function syncHumanDraftOnSave(
     updatedOnce = true;
   }
 
-  if (
+  if (input.photoDataUrl === '' && draft.photoReferences.length) {
+    draft = clearCurrentDraftPhotoReferences(draft, input.now);
+    updatedOnce = true;
+  } else if (
     input.photoDataUrl &&
     input.photoDataUrl !== prevPhoto &&
     isSupportedLocalPhotoUri(input.photoDataUrl)
@@ -1045,7 +1049,9 @@ export function saveMovementIdeaDraft(input: SaveMovementIdeaInput): {
     const nameKo = buildDisplayTitle(trimmedIdea, input.workingTitle, variantLabelKo);
     const subjectiveFeeling = (input.subjectiveFeeling ?? '').trim();
     const adjustmentNote = (input.adjustmentNote ?? '').trim();
-    const photoDataUrl = (input.photoDataUrl ?? '').trim();
+    const photoDataUrl = (input.photoDataUrl ??
+      (existing ? draftMap[existing.id]?.photoReferences.at(-1)?.localRefUri : undefined) ??
+      existingMeta?.photoDataUrl ?? '').trim();
     const easyVariation =
       input.easyVariation !== undefined
         ? input.easyVariation.trim()
