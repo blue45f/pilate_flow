@@ -1,5 +1,5 @@
 import { openAdvancedWorkbench } from './workbenchControls';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
@@ -142,6 +142,21 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     expect(within(mobileNav).getByRole('button', { name: '동작' })).toBeVisible();
     expect(within(mobileNav).getByRole('button', { name: '일정' })).toBeVisible();
     expect(within(mobileNav).getAllByRole('button')).toHaveLength(4);
+  });
+
+  it('takes the user directly to the reflection disclosure when reopening a saved idea from the sheet', async () => {
+    const result = saveMovementIdeaToStore({ ideaLine: '합성 QA 초안 · 실제 수업용 아님' });
+    expect(result.ok).toBe(true);
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
+    const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
+    const reopen = within(dialog).getByRole('button', { name: '다시 열기 · 느낌/수정 추가' });
+    reopen.focus();
+    fireEvent.click(reopen);
+    const summary = within(dialog).getByText('직접 해본 느낌 · 수정할 점 · 사진').closest('summary');
+    expect(summary?.parentElement).toHaveAttribute('open');
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(within(dialog).getByLabelText('한 줄 아이디어')).toHaveValue('합성 QA 초안 · 실제 수업용 아님');
   });
 
   it('provides one save action pair and four optional sections without a duplicate action card', () => {

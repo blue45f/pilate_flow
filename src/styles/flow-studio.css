@@ -357,9 +357,6 @@ html #root .flow-app .mobile-sub-page-bar {
   html #root .flow-app .topbar-actions .pf-role-switcher {
     display: none;
   }
-  html #root .flow-app .app-create-movement {
-    display: none;
-  }
   html #root .flow-app .app-footer {
     padding: 12px 20px;
   }
