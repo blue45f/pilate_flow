@@ -1231,10 +1231,6 @@ html body #root .flow-app .bottom-nav button > :not(.pf-bottom-nav-pill) {
 }
 
 @media (max-width: 479px) {
-  html body #root .flow-app .topbar .app-create-movement {
-    display: none !important;
-  }
-
   html body #root .flow-app .topbar .vnext-wordmark {
     font-size: 0 !important;
     gap: 0 !important;

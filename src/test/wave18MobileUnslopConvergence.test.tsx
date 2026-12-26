@@ -86,6 +86,19 @@ describe('Wave 18 — Repo-Wide Mobile Readability & Unslop CSS Convergence', ()
     expect(violations).toEqual([]);
   });
 
+  it('never CSS-hides the existing new-movement topbar control at mobile widths', () => {
+    const hidden: string[] = [];
+    for (const file of allCssFiles) {
+      const css = stripCommentsAndPrintMedia(readFileSync(file, 'utf8'));
+      for (const rule of css.matchAll(/([^{}]+)\{([^{}]+)\}/g)) {
+        if (/\.app-create-movement(?:\s*,|\s*$)/m.test(rule[1]) && /display\s*:\s*none\b/.test(rule[2])) {
+          hidden.push(path.relative(SRC_ROOT, file));
+        }
+      }
+    }
+    expect(hidden).toEqual([]);
+  });
+
   it('keeps full-surface mobile dialog fit, nested radii, and focus-visible rings in the final mobile readability layer', () => {
     const v17 = readFileSync(path.join(SRC_ROOT, 'styles/mobile-readability-unslop-v17.css'), 'utf8');
     expect(v17).toContain("html #root dialog[open]");

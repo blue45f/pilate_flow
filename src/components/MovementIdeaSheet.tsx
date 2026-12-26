@@ -1414,7 +1414,17 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
                         type="button"
                         variant="secondary"
                         size="sm"
-                        onClick={() => loadExistingIdeaIntoForm(item)}
+                        onClick={() => {
+                          loadExistingIdeaIntoForm(item);
+                          scheduleRaf(() => {
+                            const summary = reflectionDetailsRef.current?.querySelector('summary');
+                            summary?.focus({ preventScroll: true });
+                            summary?.scrollIntoView?.({
+                              behavior: getAccessibleScrollBehavior(),
+                              block: 'start',
+                            });
+                          });
+                        }}
                       >
                         다시 열기 · 느낌/수정 추가
                       </PfButton>

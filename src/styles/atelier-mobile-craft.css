@@ -168,7 +168,6 @@ html #root .topbar {
   html body #root .vnext-shell.flow-app .topbar .topbar-actions .pf-role-switcher,
   html body #root .vnext-shell.flow-app .topbar .pf-role-switcher,
   html body #root .vnext-shell.flow-app .topbar .app-quick-guide-btn,
-  html body #root .vnext-shell.flow-app .topbar .app-create-movement,
   html body #root .vnext-shell.flow-app .topbar .breadcrumb {
     display: none !important;
   }
@@ -202,6 +201,28 @@ html #root .topbar {
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+  }
+
+  /* Keep the existing movement editor directly reachable from the mobile workspace. */
+  html body #root .vnext-shell.flow-app .topbar .app-create-movement {
+    display: inline-flex !important;
+    flex: 0 0 52px;
+    flex-direction: column;
+    width: 52px !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    gap: 1px !important;
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+  }
+
+  html body #root .vnext-shell.flow-app .topbar .app-create-movement > span {
+    display: inline !important;
+    font-size: 13px !important;
+    line-height: 1.2;
+    white-space: nowrap;
   }
 
   html body #root .vnext-shell.flow-app .topbar .pf-topbar-cmdk-btn span,
