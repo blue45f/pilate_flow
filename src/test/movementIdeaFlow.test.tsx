@@ -12,6 +12,7 @@ import {
   captureCurrentClassHierarchySnapshot,
   clearIdeaWorkingBuffer,
   getMovementIdeaMeta,
+  getHumanDraftForIdeaExercise,
   getMovementIdeaMetaMap,
   getSavedReusableBlocks,
   inferApparatusFromIdeaLine,
@@ -157,6 +158,49 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     expect(summary?.parentElement).toHaveAttribute('open');
     await waitFor(() => expect(summary).toHaveFocus());
     expect(within(dialog).getByLabelText('한 줄 아이디어')).toHaveValue('합성 QA 초안 · 실제 수업용 아님');
+  });
+
+  it('keeps current photo references when a caller omits the photo field', () => {
+    const ideaLine = '합성 QA 기존 사진 유지';
+    const original = saveMovementIdeaToStore({ ideaLine, photoDataUrl: 'data:image/png;base64,c3ludGhldGlj' });
+    expect(original.draft?.photoReferences).toHaveLength(1);
+    const changed = saveMovementIdeaToStore({ existingExerciseId: original.exercise?.id, ideaLine });
+    expect(changed.draft?.photoReferences).toEqual(original.draft?.photoReferences);
+    expect(changed.meta?.photoDataUrl).toBe(original.meta?.photoDataUrl);
+  });
+
+  it('removes only the current photo references, retaining previous revisions and linked class notes', async () => {
+    const ideaLine = '합성 QA 사진 삭제 · 실제 수업용 아님';
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
+    const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
+    fireEvent.change(within(dialog).getByLabelText('한 줄 아이디어'), { target: { value: ideaLine } });
+    fireEvent.click(within(dialog).getByText('직접 해본 느낌 · 수정할 점 · 사진'));
+    fireEvent.change(within(dialog).getByLabelText('직접 해본 느낌'), { target: { value: '합성 QA 느낌' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: '예시 자세 스케치 넣기' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '초안 저장' }));
+    const exercise = usePilatesStore.getState().exercises.find(isMovementIdeaExercise)!;
+    const original = getHumanDraftForIdeaExercise(exercise.id)!;
+    expect(original.photoReferences).toHaveLength(1);
+    act(() => { addMovementIdeaToCurrentClass(exercise.id); });
+    const linked = usePilatesStore.getState().activeSteps[0];
+    fireEvent.click(within(dialog).getByRole('button', { name: '사진 지우기' }));
+    await waitFor(() => expect(within(dialog).queryByAltText('내 동작 참고 스케치 미리보기')).toBeNull());
+    fireEvent.click(within(dialog).getByRole('button', { name: '수정 내용 저장' }));
+    const saved = getHumanDraftForIdeaExercise(exercise.id)!;
+    expect(saved.photoReferences).toEqual([]);
+    expect(saved.feelLogs).toEqual(original.feelLogs);
+    expect(saved.revisionHistory.slice(0, original.revisionHistory.length)).toEqual(original.revisionHistory);
+    expect(original.photoReferences).toHaveLength(1);
+    const after = usePilatesStore.getState().activeSteps[0];
+    expect(after.stepId).toBe(linked.stepId);
+    expect(after.exerciseId).toBe(exercise.id);
+    expect(after.instructorNote).toBe(linked.instructorNote);
+    expect(after.exerciseSnapshot?.photoReferencesSnapshot).toEqual([]);
+    const backup = JSON.parse(usePilatesStore.getState().exportBackup()).data;
+    expect(backup.humanMovementDrafts.find((entry: {id: string}) => entry.id === exercise.id).photoReferences).toEqual([]);
+    expect(backup.exercises.find((entry: {id: string}) => entry.id === exercise.id).photoReferencesSnapshot).toEqual([]);
+    expect(saveMovementIdeaToStore({ existingExerciseId: exercise.id, ideaLine }).draft?.photoReferences).toEqual([]);
   });
 
   it('provides one save action pair and four optional sections without a duplicate action card', () => {

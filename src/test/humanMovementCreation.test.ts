@@ -7,6 +7,7 @@ import {
   convertHumanDraftToPilatesExercise,
   createHumanDraftRepository,
   createHumanMovementIdeaDraft,
+  clearCurrentDraftPhotoReferences,
   createMovementSnapshotFromHumanDraft,
   evaluateDraftStageReadiness,
   forkHumanDraftVariant,
@@ -16,6 +17,20 @@ import {
 } from '../utils/humanMovementCreation';
 
 describe('humanMovementCreation — Progressive Human-Created Movement Drafts & Safety Boundaries', () => {
+  it('clears current photo references without modifying older revision snapshots and permits intentional restoration', () => {
+    const before = createHumanMovementIdeaDraft({ id: 'synthetic-photo', ideaLine: '합성 QA 초안' });
+    const withPhoto = addPhotoReferenceToDraft(before, { localRefUri: 'data:image/png;base64,c3ludGhldGlj' });
+    const cleared = clearCurrentDraftPhotoReferences(withPhoto, '2026-12-26T12:00:00.000Z');
+    expect(cleared.photoReferences).toEqual([]);
+    expect(cleared.revision).toBe(withPhoto.revision + 1);
+    expect(cleared.revisionHistory.slice(0, withPhoto.revisionHistory.length)).toEqual(withPhoto.revisionHistory);
+    expect(withPhoto.photoReferences).toHaveLength(1);
+    expect(clearCurrentDraftPhotoReferences(cleared, cleared.updatedAt)).toBe(cleared);
+    const restored = restoreHumanDraftRevision(cleared, withPhoto.revision, cleared.updatedAt);
+    expect(restored.photoReferences).toEqual(withPhoto.photoReferences);
+    expect(restored.revisionHistory.at(-2)?.contentSnapshot.photoReferences).toEqual([]);
+  });
+
   it('1. saves a minimal 1-line idea draft with zero classification, anatomy, equipment, duration, or L/R fields and roundtrips via backup', () => {
     const draft = createHumanMovementIdeaDraft({
       id: 'draft-idea-minimal-1',
