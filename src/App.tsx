@@ -5,6 +5,10 @@ import { useManagedTimeouts } from './hooks/useManagedTimeouts';
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowDownToLine,
+  ArrowUpRight,
+  ChevronDown,
+  PanelsTopLeft,
+  UserRound,
   Bookmark,
   BookOpen,
   CalendarDays,
@@ -47,7 +51,7 @@ import {
   PF_SEQUENCE_SHARE_HASH_PREFIX,
   parseSequenceShareFromHashOrToken,
 } from './utils/localQrSequenceShare';
-import { WORLD_REPERTOIRE_STATS } from './data/worldPilatesRepertoire1000';
+
 import { type ActiveWorkspaceTab, usePilatesStore } from './store/usePilatesStore';
 import type { PilatesExercise, PropType } from './types/pilates';
 import type { MotionDraftId } from './models/types';
@@ -153,35 +157,21 @@ const MemberGroupFeedSenderView = lazy(() =>
 );
 
 const navigation = [
-  { id: 'workbench', label: '작성', detail: '수업 만들기', icon: CalendarDays },
+  { id: 'workbench', label: '작성', detail: '수업 만들기', icon: PanelsTopLeft },
   { id: 'atlas', label: '동작', detail: '동작 라이브러리', icon: Library },
   { id: 'binder', label: '저장', detail: '저장한 수업', icon: Bookmark },
   { id: 'schedule', label: '일정', detail: '수업 일정', icon: CalendarRange },
 ] as const;
-
 const desktopNavigationGroups = [
-  {
-    groupLabel: '수업 설계',
-    items: [
-      { id: 'workbench' as const, detail: '수업 만들기', icon: CalendarDays },
-      { id: 'atlas' as const, detail: '동작 라이브러리', icon: Library },
-    ],
-  },
+  { groupLabel: '수업 설계', items: navigation.slice(0, 2) },
   {
     groupLabel: '일정과 기록',
-    items: [
-      { id: 'schedule' as const, detail: '수업 일정', icon: CalendarRange },
-      { id: 'binder' as const, detail: '저장한 수업', icon: Bookmark },
-      { id: 'history' as const, detail: '진행 기록', icon: Clock3 },
-    ],
+    items: [...navigation.slice(2), { id: 'history' as const, detail: '진행 기록', icon: Clock3 }],
   },
-] as const;
+];
 
 const WORKSPACE_ORDER: readonly ActiveWorkspaceTab[] = [
-  'workbench',
-  'atlas',
-  'schedule',
-  'binder',
+  ...navigation.map(({ id }) => id),
   'history',
   'stage',
 ];
@@ -457,6 +447,21 @@ function StudioFullWorkspaceApp() {
     initialLaunch.memberSection,
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => {
+    const closeOutside = (event: Event) => {
+      if (!(event.target instanceof Node)) return;
+      const active = document.querySelectorAll<HTMLDetailsElement>(
+        'details.atelier-switch[open], details.flow-tools[open], details.atlas-resource-menu[open]',
+      );
+      for (const menu of active) if (!menu.contains(event.target)) menu.open = false;
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('focusin', closeOutside);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('focusin', closeOutside);
+    };
+  }, []);
   const [workspaceFocusRequest, setWorkspaceFocusRequest] = useState(0);
   const prefersReduced = useReducedMotion();
   const nonRestStepCount = useMemo(
@@ -688,7 +693,7 @@ function StudioFullWorkspaceApp() {
   }
   return (
     <div
-      className={`app-shell vnext-shell flow-app ${state.activeTab === 'stage' ? 'is-teaching' : ''}`}
+      className={`app-shell vnext-shell flow-app atelier-shell ${state.activeTab === 'stage' ? 'is-teaching' : ''}`}
       data-active-page={portalRole === 'member' ? 'member' : state.activeTab}
     >
       <MotionDirector />
@@ -804,31 +809,7 @@ function StudioFullWorkspaceApp() {
         ) : (
           <>
             <nav className="desktop-nav" aria-label="주 메뉴">
-              <div className="pf-nav-group">
-                <p className="sidebar-label">통합 운영 OS</p>
-                <button
-                  type="button"
-                  data-testid="sidebar-studio-os-hub-btn"
-                  onClick={openStudioHub}
-                  aria-current={studioHubOpen ? 'page' : undefined}
-                  className={studioHubOpen ? 'active' : ''}
-                >
-                  {studioHubOpen && (
-                    <motion.span
-                      layoutId={prefersReduced ? undefined : 'pf-instructor-sidebar-pill'}
-                      className="pf-nav-active-pill"
-                      aria-hidden="true"
-                      transition={
-                        prefersReduced
-                          ? { duration: 0 }
-                          : { type: 'spring', duration: 0.28, bounce: 0 }
-                      }
-                    />
-                  )}
-                  <LayoutGrid size={16} strokeWidth={1.5} aria-hidden="true" />
-                  <span className="pf-nav-item-label">플로어 · 운영 허브</span>
-                </button>
-              </div>
+
               {desktopNavigationGroups.map((group) => (
                 <div key={group.groupLabel} className="pf-nav-group">
                   <p className="sidebar-label">{group.groupLabel}</p>
@@ -866,44 +847,59 @@ function StudioFullWorkspaceApp() {
                         )}
                         <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                         <span className="pf-nav-item-label">{detail}</span>
-                        {id === 'atlas' ? (
-                          <small>
-                            {(state.exercises.length >= 100
-                              ? Math.max(state.exercises.length, WORLD_REPERTOIRE_STATS.totalCount)
-                              : state.exercises.length
-                            ).toLocaleString('ko-KR')}
-                          </small>
-                        ) : quietBadge !== null ? (
-                          <small aria-hidden="true">{quietBadge}</small>
-                        ) : null}
+                        {quietBadge !== null && <small aria-hidden="true">{quietBadge}</small>}
                       </button>
                     );
                   })}
                 </div>
               ))}
+              <div className="pf-nav-group">
+                <p className="sidebar-label">관리</p>
+                <button
+                  type="button"
+                  data-testid="sidebar-studio-os-hub-btn"
+                  onClick={openStudioHub}
+                  aria-current={studioHubOpen ? 'page' : undefined}
+                  className={studioHubOpen ? 'active' : ''}
+                >
+                  {studioHubOpen && (
+                    <motion.span
+                      layoutId={prefersReduced ? undefined : 'pf-instructor-sidebar-pill'}
+                      className="pf-nav-active-pill"
+                      aria-hidden="true"
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { type: 'spring', duration: 0.28, bounce: 0 }
+                      }
+                    />
+                  )}
+                  <LayoutGrid size={16} strokeWidth={1.5} aria-hidden="true" />
+                  <span className="pf-nav-item-label">스튜디오 관리</span>
+                </button>
+                <a className="atelier-research-link" href="?view=research" target="_blank" rel="noopener noreferrer">
+                  <BookOpen size={17} strokeWidth={1.6} aria-hidden />
+                  <span>자료실</span>
+                  <ArrowUpRight size={15} aria-hidden />
+                </a>
+              </div>
             </nav>
-            <button
+            {canStartLiveStage && (state.activeTab !== 'workbench' || studioHubOpen) && <button
               type="button"
-              className={`pf-sidebar-quick-stage ${
-                state.activeTab === 'stage' ? 'is-active' : ''
-              } ${canStartLiveStage ? 'is-ready' : ''}`.trim()}
+              className={`pf-sidebar-quick-stage is-ready${state.activeTab === 'stage' ? ' is-active' : ''}`}
               data-testid="sidebar-quick-stage-btn"
               aria-current={state.activeTab === 'stage' ? 'page' : undefined}
-              onClick={() => changeTab(canStartLiveStage ? 'stage' : 'workbench')}
+              onClick={() => changeTab('stage')}
             >
               <span className="pf-sidebar-quick-stage__row">
                 <Play size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>{canStartLiveStage ? '수업 진행하기' : '수업 준비하기'}</span>
-                <small>
-                  {canStartLiveStage
-                    ? `${plannedClassMinutes}분 · ${nonRestStepCount}동작`
-                    : '동작 추가'}
-                </small>
+                <span>수업 진행하기</span>
+                <small>{plannedClassMinutes}분 · 동작 {nonRestStepCount}개</small>
               </span>
               <span className="pf-sidebar-quick-stage__track" aria-hidden="true">
                 <i style={{ transform: `scaleX(${stageReadinessRatio})` }} />
               </span>
-            </button>
+            </button>}
             {upcoming[0] && (
               <button
                 type="button"
@@ -922,43 +918,9 @@ function StudioFullWorkspaceApp() {
               </button>
             )}
             <details className="pf-sidebar-more-drawer">
-              <summary>기록 · 도구 더보기</summary>
+              <summary>사용법과 설정</summary>
               <div className="pf-sidebar-more-drawer__body">
-                <button
-                  type="button"
-                  className="sidebar-study-link"
-                  onClick={() => changeTab('history')}
-                >
-                  <Clock3 size={16} strokeWidth={1.5} aria-hidden="true" /> 수업 기록
-                </button>
-                <section className="v2-sidebar-upcoming" aria-label="다가오는 수업">
-                  <h2>다가오는 수업</h2>
-                  {upcoming.length ? (
-                    upcoming.map((item) => (
-                      <button
-                        key={item.id}
-                        className="v2-upcoming-link"
-                        onClick={() => changeTab('schedule')}
-                      >
-                        <strong>{formatScheduleTime(item.startTime)}</strong>
-                        <span>
-                          {item.title}
-                          <small>
-                            {state.instructorSchedule.locations.find(
-                              (location) => location.id === item.locationId,
-                            )?.alias || '장소 확인 필요'}{' '}
-                            · {item.date === today ? '오늘' : item.date.slice(5).replace('-', '/')}
-                          </small>
-                        </span>
-                      </button>
-                    ))
-                  ) : (
-                    <p>등록된 가까운 수업이 없습니다.</p>
-                  )}
-                  <button className="text-button" onClick={() => changeTab('schedule')}>
-                    일정 전체 보기 <CalendarRange size={16} strokeWidth={1.5} aria-hidden="true" />
-                  </button>
-                </section>
+
                 <button
                   type="button"
                   className="sidebar-study-link"
@@ -1045,26 +1007,22 @@ function StudioFullWorkspaceApp() {
             </span>
           </div>
           <div className="breadcrumb">
-            <span className="pf-breadcrumb-root">나의 스튜디오</span> <span>/</span>{' '}
+            <span className="pf-breadcrumb-root">Pilates Flow</span> <span aria-hidden> / </span>{' '}
             <strong>
               {portalRole === 'member'
                 ? '회원 수업 예약·수강권'
                 : studioHubOpen
-                  ? '스튜디오 통합 허브'
+                  ? '스튜디오 관리'
                   : state.activeTab === 'stage'
                     ? '수업 진행'
                     : state.activeTab === 'history'
                       ? '진행 기록'
                       : navigation.find((item) => item.id === state.activeTab)?.detail}
             </strong>
-            {portalRole === 'instructor' && !studioHubOpen && state.activeTab === 'workbench' && (
-              <span className="pf-breadcrumb-meta" aria-hidden="true">
-                {plannedClassMinutes} / {state.activeTargetMinutes}분
-              </span>
-            )}
+
           </div>
           <div className="topbar-actions">
-            {portalRole === 'instructor' && state.activeTab !== 'stage' && canStartLiveStage && (
+            {portalRole === 'instructor' && state.activeTab !== 'stage' && (state.activeTab !== 'workbench' || studioHubOpen) && canStartLiveStage && (
               <button
                 type="button"
                 className="pf-mobile-topbar-stage-btn"
@@ -1088,17 +1046,32 @@ function StudioFullWorkspaceApp() {
                 <kbd className="pf-topbar-cmdk-kbd" aria-hidden="true" />
               </button>
             )}
-            {portalRole === 'instructor' && state.activeTab !== 'stage' && (
-              <button
-                type="button"
-                className="app-create-movement"
-                aria-label="새 동작 메모"
-                onClick={() => setIdeaSheetState({ open: true, exercise: null })}
-              >
-                <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>새 동작</span>
-              </button>
-            )}
+            <details className="atelier-switch"
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.currentTarget.open = false;
+                  e.currentTarget.querySelector('summary')?.focus();
+                }
+              }}
+              onBlur={(e) => {
+                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false;
+              }}
+>
+              <summary aria-label="화면 전환과 설정">
+                <UserRound size={17} aria-hidden />
+                <span>{portalRole === 'member' ? '회원' : studioHubOpen ? '운영' : '강사'}</span>
+                <ChevronDown size={15} aria-hidden />
+              </summary>
+              <div className="atelier-switch__content" onClick={(e) => {
+                if ((e.target as HTMLElement).closest('button,a')) {
+                  const details = e.currentTarget.closest('details');
+                  if (details) {
+                    details.open = false;
+                    details.querySelector('summary')?.focus({ preventScroll: true });
+                  }
+                }
+              }}>
             {state.activeTab !== 'stage' && (
               <div
                 className="pf-role-switcher"
@@ -1179,27 +1152,6 @@ function StudioFullWorkspaceApp() {
                 </button>
               </div>
             )}
-            {state.activeTab !== 'stage' && (
-              <button
-                type="button"
-                className="app-quick-guide-btn"
-                aria-label="처음 사용 안내 열기"
-                onClick={() => setStudyOpen({ mode: 'guide' })}
-              >
-                <CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" />
-                <span>사용법</span>
-              </button>
-            )}
-            <button
-              className="icon-btn"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="데이터 백업과 사용 안내"
-              title="내 보유 장비 · 데이터 백업"
-            >
-              <Settings2 size={18} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        </header>
         {state.activeTab !== 'stage' && (
           <div
             className="pf-mobile-mode-strip"
@@ -1246,6 +1198,44 @@ function StudioFullWorkspaceApp() {
             </button>
           </div>
         )}
+            {portalRole === 'instructor' && state.activeTab !== 'stage' && (
+              <button
+                type="button"
+                className="app-create-movement"
+                aria-label="새 동작 메모"
+                onClick={() => setIdeaSheetState({ open: true, exercise: null })}
+              >
+                <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+                <span>새 동작</span>
+              </button>
+            )}
+            {state.activeTab !== 'stage' && (
+              <button
+                type="button"
+                className="app-quick-guide-btn"
+                aria-label="처음 사용 안내 열기"
+                onClick={() => setStudyOpen({ mode: 'guide' })}
+              >
+                <CircleHelp size={16} strokeWidth={1.5} aria-hidden="true" />
+                <span>사용법</span>
+              </button>
+            )}
+            <button
+              className="atelier-switch__settings"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="데이터 백업과 사용 안내"
+              title="내 보유 장비 · 데이터 백업"
+            >
+              <Settings2 size={18} strokeWidth={1.5} aria-hidden="true" /> 기구 · 백업 · 설정
+            </button>
+                <a href="?view=research" target="_blank" rel="noopener noreferrer">
+                  <BookOpen size={16} aria-hidden /> 영상 · 논문 · 앱 비교
+                  <ArrowUpRight size={14} aria-hidden />
+                </a>
+              </div>
+            </details>
+          </div>
+        </header>
         <main id="main-content" className="main-content" tabIndex={-1}>
           {state.persistenceError && (
             <p className="status error" role="alert" data-testid="global-persistence-alert">
@@ -1267,7 +1257,7 @@ function StudioFullWorkspaceApp() {
             <Suspense
               fallback={
                 <p className="status" role="status">
-                  스튜디오 통합 허브를 열고 있어요…
+                  스튜디오 관리 화면을 여는 중…
                 </p>
               }
             >
@@ -1275,6 +1265,14 @@ function StudioFullWorkspaceApp() {
                 onOpenWorkbench={() => {
                   setStudioHubOpen(false);
                   changeTab('workbench');
+                }}
+                onOpenSchedule={() => {
+                  setStudioHubOpen(false);
+                  changeTab('schedule');
+                }}
+                onOpenHistory={() => {
+                  setStudioHubOpen(false);
+                  changeTab('history');
                 }}
                 onStartLiveStage={() => {
                   setStudioHubOpen(false);
@@ -1295,7 +1293,7 @@ function StudioFullWorkspaceApp() {
                     activeId={state.activeTab}
                     options={[
                       { id: 'binder', label: '저장한 수업', badge: state.savedSequences.length },
-                      { id: 'history', label: '수업 기록', badge: state.historyLogs.length },
+                      { id: 'history', label: '진행 기록', badge: state.historyLogs.length },
                     ]}
                     onSelect={changeTab}
                   />

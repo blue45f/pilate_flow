@@ -1,0 +1,135 @@
+.pose-review {
+  container: replay / inline-size;
+}
+.pose-readings:has(.pose-review[open]) .pose-chart > :is(.pose-chart__trace, .pose-hint) {
+  display: none;
+}
+.pose-review .pose-detail-body {
+  gap: 8px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.pose-review .pose-detail-body > .pose-select select {
+  width: 100%;
+}
+.pose-review__chart,
+.pose-studio .pose-detail-body > p.pose-review__pause {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 310 / 126;
+  color: var(--muted);
+}
+.pose-studio .pose-detail-body > p.pose-review__pause {
+  text-align: center;
+  padding: 12px;
+  background: var(--linen);
+  box-sizing: border-box;
+}
+.pose-review__chart text {
+  font:
+    14px 'Pretendard Variable',
+    Pretendard,
+    sans-serif;
+  fill: currentColor;
+}
+.pose-review [data-trace='first'] {
+  color: #2b5260;
+}
+.pose-review [data-trace='second'] {
+  color: #874e1e;
+}
+.pose-review__values {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(4.9em, auto);
+  gap: 4px;
+  font-size: 0.875rem;
+  align-items: center;
+  text-align: right;
+  font-weight: 600;
+}
+.pose-review__values > :first-child {
+  text-align: left;
+}
+.pose-review__head {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 0.8125rem;
+  margin-top: 2px;
+}
+.pose-review__row {
+  display: grid;
+  gap: 4px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 6px;
+  min-width: 0;
+}
+.pose-review__key {
+  width: 18px;
+  flex-shrink: 0;
+  border-top: 3px solid currentColor;
+}
+.pose-review [data-trace='second'] .pose-review__key {
+  height: 3px;
+  border: 0;
+  background: repeating-linear-gradient(90deg, currentColor 0 5px, transparent 5px 8px);
+}
+.pose-review__values strong {
+  font-size: 1rem;
+}
+.pose-review__values .pose-select {
+  gap: 5px;
+}
+.pose-review__values .pose-select select {
+  min-width: 0;
+  padding-left: 5px;
+}
+.pose-studio .pose-row.pose-review__seek {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(90px, 1.55fr) minmax(44px, 1fr);
+  gap: 4px;
+}
+.pose-studio .pose-row.pose-review__seek button {
+  padding-inline: 3px;
+}
+.pose-studio .pose-row.pose-review__seek button:nth-child(2) {
+  background: var(--linen);
+  border-color: #a9bcaa;
+}
+.pose-studio .pose-review .pose-row.pose-review__seek button[aria-current='true'] {
+  background: var(--leaf);
+  color: var(--paper);
+  border-color: var(--leaf);
+}
+.pose-review__gap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  justify-content: space-between;
+  border-top: 1px solid var(--hairline);
+  padding-top: 8px;
+  font-size: 0.875rem;
+}
+.pose-review__gap strong {
+  color: var(--leaf);
+}
+@container replay (max-width: 299px) {
+  .pose-review__values {
+    grid-template-columns: minmax(0, 1fr) 44px 58px;
+    font-size: 0.8125rem;
+  }
+  .pose-review__key {
+    width: 13px;
+  }
+  .pose-studio .pose-review__values .pose-select {
+    gap: 4px;
+  }
+  #root .pose-studio .pose-review__values .pose-select > select {
+    width: 100%;
+    background-position: right 4px center;
+    padding-inline: 4px 19px;
+  }
+  .pose-review__chart text {
+    font-size: 15px;
+  }
+}

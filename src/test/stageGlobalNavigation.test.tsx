@@ -186,7 +186,9 @@ const destinations = [
     tab: 'history',
     click: () =>
       fireEvent.click(
-        openAppTools().getByRole('button', { name: '수업 기록' }),
+        within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('button', {
+          name: '진행 기록',
+        }),
       ),
   },
   {
@@ -198,12 +200,9 @@ const destinations = [
     label: 'upcoming schedule',
     tab: 'schedule',
     click: () => {
-      openAppTools();
-      return fireEvent.click(
-        within(screen.getByRole('region', { name: '다가오는 수업' })).getByRole('button', {
-          name: /V12 합성 다음 회차/,
-        }),
-      );
+      const next = screen.getByRole('button', { name: '다가오는 예정 수업 바로가기' });
+      expect(next).toHaveTextContent('V12 합성 다음 회차');
+      return fireEvent.click(next);
     },
   },
 ] as const;
@@ -291,8 +290,12 @@ describe('actual app navigation preserves an unrecorded teaching session', () =>
       // Intentionally deliver no storage event, so both checks have to read disk.
       try {
         if (when === '수업 이탈 확인 중') {
-          fireEvent.click(within(screen.getByRole('dialog', { name: '수업 화면을 나갈까요?' }))
-            .getByRole('button', { name: '기록 없이 나가기' }));
+          fireEvent.click(
+            within(screen.getByRole('dialog', { name: '수업 화면을 나갈까요?' })).getByRole(
+              'button',
+              { name: '기록 없이 나가기' },
+            ),
+          );
         } else {
           fireEvent.click(screen.getByTestId('confirm-qr-sequence-import-btn'));
         }

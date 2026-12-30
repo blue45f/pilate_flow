@@ -20,6 +20,7 @@
  *   in SSR / jsdom / offline environments.
  */
 
+import { studioHingeSurfaceFrame } from '../features/studioSurfaces/studioSurfaceFrame';
 import type { ApparatusType, FootbarState } from '../types/pilates';
 import type {
   Rgb,
@@ -118,6 +119,9 @@ export interface DynamicApparatusRenderOptions {
   readonly apparatus: ApparatusType;
   readonly carriageX?: number;
   readonly footbar?: FootbarState;
+  /** Fit our adjustable supports to authored contact points. Raw glTF pivot previews retain their rigid arc. */
+  readonly studioFootbar?: boolean;
+  readonly raiseHeadrest?: boolean;
   readonly box?: ApparatusBoxOption;
   readonly pedalDeg?: number;
   /** Optional independent left pedal angle (deg) for split-pedal Chair exercises. */
@@ -126,6 +130,7 @@ export interface DynamicApparatusRenderOptions {
   readonly rPedalDeg?: number;
   /** Cadillac Push-Through Bar angle (deg). `undefined`/`null` hides PTB unless `showPtb: true`. */
   readonly ptbDeg?: number | null;
+  readonly ptbPivot?: readonly [number, number];
   /** Explicit override to render/hide Cadillac PTB (defaults to `typeof ptbDeg === 'number'`). */
   readonly showPtb?: boolean;
   readonly useSpineCorrector?: boolean;
@@ -1108,10 +1113,12 @@ function emitTranslatedNodeQuads(
   tz: number,
   shader: StudioWebGLShaderMode,
   out: StudioQuadFace[],
+  raiseHeadrest = false,
 ): void {
   const dx = tx + node.translationZup[0];
   const dy = ty + node.translationZup[1];
   const dz = tz + node.translationZup[2];
+  const surfaceFrame = tx || tz ? { cos: 1, sin: 0, dx: -tx, dz: -tz } : undefined;
 
   for (const prim of node.primitives) {
     const vc = prim.vertexCount;
@@ -1127,7 +1134,11 @@ function emitTranslatedNodeQuads(
     const normsVec: Vec3[] = new Array(vc);
     for (let vi = 0; vi < vc; vi++) {
       const o = vi * 3;
-      vertsVec[vi] = [pos[o]! + dx, pos[o + 1]! + dy, pos[o + 2]! + dz];
+      const x = pos[o]!;
+      const y = pos[o + 1]!;
+      const z = pos[o + 2]!;
+      const lift = raiseHeadrest && x < -0.303 && Math.abs(y) < 0.124 && z > 0.367 ? 0.034 : 0;
+      vertsVec[vi] = [x + dx, y + dy, z + dz + lift];
       normsVec[vi] = [norm[o]!, norm[o + 1]!, norm[o + 2]!];
     }
 
@@ -1151,6 +1162,7 @@ function emitTranslatedNodeQuads(
         spec,
         shininess,
         materialRole: role,
+        surfaceFrame: role === 'wood' || role === 'leather' ? surfaceFrame : undefined,
       });
     }
   }
@@ -1162,15 +1174,27 @@ function emitRotatedYNodeQuads(
   angleDeg: number,
   shader: StudioWebGLShaderMode,
   out: StudioQuadFace[],
+  footbarTarget?: readonly [number, number],
+  hinge?: readonly [number, number],
 ): void {
   const [pivX, pivY, pivZ] = pivotMeta.pivot;
   const subX = pivotMeta.localOrigin === 'world' ? pivX : 0;
   const subY = pivotMeta.localOrigin === 'world' ? pivY : 0;
   const subZ = pivotMeta.localOrigin === 'world' ? pivZ : 0;
   const axisSign = pivotMeta.axis === '-Y' ? -1 : 1;
-  const thetaRad = (axisSign * (angleDeg - pivotMeta.restAngleDeg) * Math.PI) / 180;
+  const originalX = 0.825 - pivX;
+  const originalZ = 0.575 - pivZ;
+  const length = Math.hypot(originalX, originalZ);
+  const goalX = footbarTarget ? footbarTarget[0] - pivX : 0;
+  const goalZ = footbarTarget ? footbarTarget[1] - pivZ : 0;
+  const goalLength = Math.hypot(goalX, goalZ);
+  const thetaRad = footbarTarget
+    ? Math.atan2(goalX, goalZ) - Math.atan2(originalX, originalZ)
+    : (axisSign * (angleDeg - pivotMeta.restAngleDeg) * Math.PI) / 180;
   const cosT = Math.cos(thetaRad);
   const sinT = Math.sin(thetaRad);
+  const [x, z] = hinge ?? [pivX, pivZ];
+  const surfaceFrame = studioHingeSurfaceFrame(x, z, cosT, sinT);
 
   for (const prim of node.primitives) {
     const vc = prim.vertexCount;
@@ -1189,10 +1213,17 @@ function emitRotatedYNodeQuads(
       const lx = pos[o]! - subX;
       const ly = pos[o + 1]! - subY;
       const lz = pos[o + 2]! - subZ;
+      // Only shorten the shaft. Both the hinge and the grip retain their
+      // radii, so a hand on the near surface stays on that same surface.
+      const offset = footbarTarget
+        ? (goalLength - length) * Math.max(0, Math.min(1,
+            ((lx * originalX + lz * originalZ) / length - 0.03) / (length - 0.07),
+          )) / goalLength
+        : 0;
       vertsVec[vi] = [
-        pivX + lx * cosT + lz * sinT,
+        x + lx * cosT + lz * sinT + offset * goalX,
         pivY + ly,
-        pivZ - lx * sinT + lz * cosT,
+        z - lx * sinT + lz * cosT + offset * goalZ,
       ];
       const nx = norm[o]!;
       const ny = norm[o + 1]!;
@@ -1224,6 +1255,7 @@ function emitRotatedYNodeQuads(
         spec,
         shininess,
         materialRole: role,
+        surfaceFrame: role === 'wood' || role === 'leather' ? surfaceFrame : undefined,
       });
     }
   }
@@ -1254,6 +1286,8 @@ function emitSplitChairPedalQuads(
   const lSin = Math.sin(lRad);
   const rCos = Math.cos(rRad);
   const rSin = Math.sin(rRad);
+  const leftSurface = studioHingeSurfaceFrame(pivX, pivZ, lCos, lSin);
+  const rightSurface = studioHingeSurfaceFrame(pivX, pivZ, rCos, rSin);
 
   for (const prim of node.primitives) {
     const vc = prim.vertexCount;
@@ -1311,6 +1345,9 @@ function emitSplitChairPedalQuads(
         spec,
         shininess,
         materialRole: role,
+        surfaceFrame: role === 'wood' || role === 'leather'
+          ? (yc < 0 ? leftSurface : rightSurface)
+          : undefined,
       });
     }
   }
@@ -1343,6 +1380,10 @@ function appendStaticNodeQuads(
   for (let i = 0; i < cached.length; i++) {
     out.push(cached[i]!);
   }
+}
+
+export function studioFootbarCenter(footbar: FootbarState): readonly [number, number] {
+  return footbar === 'mid' ? [0.85, 0.53] : footbar === 'low' ? [0.88, 0.48] : [0.825, 0.575];
 }
 
 function resolveFootbarAngleDeg(
@@ -1381,7 +1422,7 @@ export function buildDynamicApparatusQuads(
 
       const carriage = asset.nodes.get('reformer_carriage');
       if (carriage) {
-        emitTranslatedNodeQuads(carriage, cx, 0, 0, shader, quads);
+        emitTranslatedNodeQuads(carriage, cx, 0, 0, shader, quads, options.raiseHeadrest);
       }
 
       if (box === 'short' || box === 'short-box') {
@@ -1404,7 +1445,9 @@ export function buildDynamicApparatusQuads(
           DEFAULT_APPARATUS_PIVOTS.reformer_footbar!;
         const fbAngle = resolveFootbarAngleDeg(footbar, fbPivot);
         if (fbAngle !== null) {
-          emitRotatedYNodeQuads(footbarNode, fbPivot, fbAngle, shader, quads);
+          const target = options.studioFootbar && (footbar === 'mid' || footbar === 'low')
+            ? studioFootbarCenter(footbar) : undefined;
+          emitRotatedYNodeQuads(footbarNode, fbPivot, fbAngle, shader, quads, target);
         }
       }
       break;
@@ -1442,7 +1485,7 @@ export function buildDynamicApparatusQuads(
             ptbNode.pivotMeta ??
             asset.pivots.get('cadillac_ptb') ??
             DEFAULT_APPARATUS_PIVOTS.cadillac_ptb!;
-          emitRotatedYNodeQuads(ptbNode, ptbPivot, options.ptbDeg ?? 0, shader, quads);
+          emitRotatedYNodeQuads(ptbNode, ptbPivot, options.ptbDeg ?? 0, shader, quads, undefined, options.ptbPivot);
         }
       }
       break;

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Crosshair, Eye, Gauge, Orbit, Pause, Play, RotateCcw, Sparkles } from 'lucide-react';
+import { collectStudioSurfaceSpans } from '../features/studioSurfaces/studioSurfaceFrame';
 import type { ApparatusType, PilatesExercise } from '../types/pilates';
 import {
   ATELIER_CAMERA_ANGLE_PRESETS,
@@ -985,6 +986,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
         packedTessellatedQuads: prefetched.packedQuadsOut,
         packedTessellatedQuadCount: prefetched.outQuadCount,
         packedSourceQuadMeta: packQuadMaterialMetaForSimd(quads),
+        packedSurfaceSpans: collectStudioSurfaceSpans(quads),
         computeBaseQuadsIn: undefined,
         computeBaseQuadMatIn: undefined,
         computeBaseQuadCount: 0,
@@ -993,10 +995,12 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
     }
     const packedIn = packQuadsForSimdTessellation(quads);
     const quadMatIn = packQuadMaterialMetaForSimd(quads);
+    const surfaceSpans = collectStudioSurfaceSpans(quads);
     void prefetchSimdTessellatedMeshOffThread({
       cacheKey: meshCacheKey,
       packedQuadsIn: packedIn,
       quadMatIn,
+      surfaceSpans,
       quadCount: quads.length,
       curvatureStrength: 0.76,
       aoIntensity: 0.52,
@@ -1034,6 +1038,7 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
       packedTessellatedQuads: packedQuadsOut,
       packedTessellatedQuadCount: outQuadCount,
       packedSourceQuadMeta: quadMatIn,
+      packedSurfaceSpans: surfaceSpans,
       computeBaseQuadsIn: undefined,
       computeBaseQuadMatIn: undefined,
       computeBaseQuadCount: 0,
@@ -1230,6 +1235,9 @@ export const AtelierGlbApparatusViewport: React.FC<AtelierGlbApparatusViewportPr
             ? tessellatedMeshState.packedTessellatedQuadCount
             : undefined,
         packedSourceQuadMeta: tessellatedMeshState.packedSourceQuadMeta,
+        packedSurfaceSpans: tessellatedMeshState.uploadPath === 'zero-copy-packed-f32'
+          ? tessellatedMeshState.packedSurfaceSpans
+          : undefined,
         camera,
         keyDir: [0.44, -0.38, 0.81],
         fillDir: [-0.52, 0.42, 0.74],

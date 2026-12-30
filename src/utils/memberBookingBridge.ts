@@ -1,3 +1,4 @@
+import { lessonContext } from '../features/classJourney/lessonContext';
 import type {
   ApparatusType,
   DifficultyLevel,
@@ -15,10 +16,7 @@ import {
   scheduleDateRange,
   scheduleWeekStart,
 } from './instructorSchedule';
-import {
-  EQUIPMENT_OPTION_BY_ID,
-  getEquipmentFamilies,
-} from '../data/equipmentCatalog';
+import { EQUIPMENT_OPTION_BY_ID, getEquipmentFamilies } from '../data/equipmentCatalog';
 import { CANONICAL_BLOCKS, INITIAL_EXERCISES, PROP_LABELS } from '../data/pilatesCatalog';
 import { GLOBAL_CRAWLED_REPERTOIRE_EXERCISES } from '../data/globalCrawledRepertoirePack';
 import { isRestStep } from './sequenceEngine';
@@ -29,17 +27,9 @@ import {
 } from './studio3dMotionCatalog';
 
 export type MemberSlotBookingStatus =
-  | 'AVAILABLE'
-  | 'ALMOST_FULL'
-  | 'WAITLIST'
-  | 'CLOSED'
-  | 'CANCELED';
+  'AVAILABLE' | 'ALMOST_FULL' | 'WAITLIST' | 'CLOSED' | 'CANCELED';
 
-export type MemberBookingActionIntent =
-  | 'BOOK'
-  | 'WAITLIST'
-  | 'CANCEL_BOOKING'
-  | 'CANCEL_WAITLIST';
+export type MemberBookingActionIntent = 'BOOK' | 'WAITLIST' | 'CANCEL_BOOKING' | 'CANCEL_WAITLIST';
 
 export interface StudioSpotMeta {
   readonly spotId: string;
@@ -145,15 +135,6 @@ export function getDefaultApparatusSpringsHint(apparatus: ApparatusType | 'mixed
   }
 }
 
-function inferLevelFromTitle(title: string | undefined): DifficultyLevel | null {
-  const hay = (title ?? '').toLowerCase();
-  if (!hay) return null;
-  if (/2\.0|심화|상급|중상급|advanced/.test(hay)) return '2.0';
-  if (/1\.5|초중급|중급|intermediate/.test(hay)) return '1.5';
-  if (/1\.0|입문|기초|릴리즈|호흡|정렬|beginner|foundation/.test(hay)) return '1.0';
-  return null;
-}
-
 function inferApparatusFromTitle(title: string | undefined): ApparatusType | null {
   const hay = (title ?? '').toLowerCase();
   if (!hay) return null;
@@ -192,9 +173,8 @@ export function buildMemberFriendlyChainBalanceGuide(params: {
       focusKind: 'anterior',
       anteriorPct: ant,
       posteriorPct: post,
-      badgeTagKo: `오늘의 밸런스 · 앞쪽 복부·속코어 집중 (${ant}:${post})`,
-      friendlyGuideKo:
-        '배를 감싸는 앞쪽 속코어 힘을 중심으로 몸통 흔들림을 잡아 주고, 등·엉덩이 지지 움직임을 함께 연결해요.',
+      badgeTagKo: `동작 구성 · 복부 위주 (${ant}:${post})`,
+      friendlyGuideKo: '복부로 몸통을 지지하는 동작이 많아요.',
     };
   }
   if (post >= 62) {
@@ -202,18 +182,16 @@ export function buildMemberFriendlyChainBalanceGuide(params: {
       focusKind: 'posterior',
       anteriorPct: ant,
       posteriorPct: post,
-      badgeTagKo: `오늘의 밸런스 · 뒤쪽 등·엉덩이 지지 집중 (${ant}:${post})`,
-      friendlyGuideKo:
-        '굽기 쉬운 등과 엉덩이·허벅지 뒤쪽 지지력을 깨워 몸을 길게 펴 주고, 앞쪽 복부 중심을 함께 받쳐 줘요.',
+      badgeTagKo: `동작 구성 · 등·엉덩이 위주 (${ant}:${post})`,
+      friendlyGuideKo: '등과 엉덩이를 쓰는 동작이 많아요.',
     };
   }
   return {
     focusKind: 'balanced',
     anteriorPct: ant,
     posteriorPct: post,
-    badgeTagKo: `오늘의 밸런스 · 앞·뒤 코어 고른 균형 (${ant}:${post})`,
-    friendlyGuideKo:
-      '배 앞쪽 속근육과 등·엉덩이 뒤쪽 근육을 고르게 깨워 앞뒤로 치우치지 않는 편안한 몸통 중심을 만들어요.',
+    badgeTagKo: `동작 구성 · 앞뒤 고르게 (${ant}:${post})`,
+    friendlyGuideKo: '복부를 쓰는 동작과 등·엉덩이를 쓰는 동작을 고르게 연습해요.',
   };
 }
 
@@ -362,7 +340,7 @@ export function resolveClassCardVisualMeta(params: {
         firstExercise = ex;
       }
       const candidateSpring = step.customSpringOverride?.trim() || ex?.springs?.trim();
-      if (!linkedSpring && candidateSpring) {
+      if (ex && !linkedSpring && candidateSpring) {
         linkedSpring = candidateSpring;
       }
       if (ex) {
@@ -408,15 +386,12 @@ export function resolveClassCardVisualMeta(params: {
   }
 
   const motionSpec = firstExercise ? resolveStudio3DMotionForExercise(firstExercise) : null;
-  const studio3dThumbUrl = motionSpec
-    ? motionSpec.peakImg
-    : getApparatusPrimary3DThumb(apparatus);
+  const studio3dThumbUrl = motionSpec ? motionSpec.peakImg : getApparatusPrimary3DThumb(apparatus);
   const studio3dTitleKo = motionSpec
     ? motionSpec.titleKo
     : `${getApparatusSpotLabelKo(apparatus)} 스튜디오 3D 프리뷰`;
 
-  const resolvedLevel: DifficultyLevel | null =
-    sequence?.level ?? inferLevelFromTitle(title) ?? fallbackLevel;
+  const resolvedLevel: DifficultyLevel | null = sequence?.level ?? fallbackLevel;
   const isSequenceLinked = Boolean(sequence && moveStepCount > 0);
   const springs = linkedSpring || getDefaultApparatusSpringsHint(apparatus);
 
@@ -446,23 +421,23 @@ export function resolveClassCardVisualMeta(params: {
         .join(' → ') || `연결 동작 ${moveStepCount}개 구성`
     : '준비 운동 호흡 → 기구 운동 → 가볍게 몸 풀기';
 
-  const propPrepNote =
+  const memberPrepTipKo =
     collectedProps.size > 0
-      ? `수업에 쓸 소도구(${[...collectedProps].slice(0, 2).join('·')})는 스튜디오에 있어요.`
-      : '개인 소도구는 챙기지 않아도 돼요.';
-  const memberPrepTipKo = `미끄럼 방지 양말을 신으면 좋아요. ${propPrepNote}`;
-  const memberChainBalance = isSequenceLinked && sequence?.steps
-    ? (() => {
-        const seqAnalytics = computeSessionChainAndTransitionAnalytics({
-          steps: sequence.steps,
-          exercisesById: byId,
-        });
-        return buildMemberFriendlyChainBalanceGuide({
-          anteriorPct: seqAnalytics.anteriorRatioPct,
-          posteriorPct: seqAnalytics.posteriorRatioPct,
-        });
-      })()
-    : inferFallbackMemberChainBalance(title ?? sequence?.title);
+      ? '필요한 소도구를 스튜디오에서 빌릴 수 있는지 확인하세요.'
+      : '미끄럼 방지 양말을 신으면 좋아요.';
+  const memberChainBalance =
+    isSequenceLinked && sequence?.steps
+      ? (() => {
+          const seqAnalytics = computeSessionChainAndTransitionAnalytics({
+            steps: sequence.steps,
+            exercisesById: byId,
+          });
+          return buildMemberFriendlyChainBalanceGuide({
+            anteriorPct: seqAnalytics.anteriorRatioPct,
+            posteriorPct: seqAnalytics.posteriorRatioPct,
+          });
+        })()
+      : inferFallbackMemberChainBalance(title ?? sequence?.title);
 
   return {
     apparatus,
@@ -573,11 +548,7 @@ export const BOOKING_MISTAKE_GRACE_MS = 5 * 60 * 1000;
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-function sanitizeNonNegativeInt(
-  value: unknown,
-  fallbackValue: number,
-  minValue = 0,
-): number {
+function sanitizeNonNegativeInt(value: unknown, fallbackValue: number, minValue = 0): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return fallbackValue;
   }
@@ -603,9 +574,7 @@ function sanitizeChainBalanceSnapshot(
   };
 }
 
-function sanitizeSlotDecisions(
-  raw: unknown,
-): Record<string, PersistedMemberSlotDecision> {
+function sanitizeSlotDecisions(raw: unknown): Record<string, PersistedMemberSlotDecision> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const clean: Record<string, PersistedMemberSlotDecision> = {};
   for (const [slotId, entry] of Object.entries(raw as Record<string, unknown>)) {
@@ -714,9 +683,7 @@ export function createDefaultMemberPass(todayIso: string): MemberPassSummary {
   };
 }
 
-export function readPersistedMemberBookingState(
-  todayIso: string,
-): PersistedMemberBookingState {
+export function readPersistedMemberBookingState(todayIso: string): PersistedMemberBookingState {
   const fallback: PersistedMemberBookingState = {
     pass: createDefaultMemberPass(todayIso),
     slotDecisions: {},
@@ -773,9 +740,7 @@ export function readPersistedMemberBookingState(
   }
 }
 
-export function writePersistedMemberBookingState(
-  state: PersistedMemberBookingState,
-): boolean {
+export function writePersistedMemberBookingState(state: PersistedMemberBookingState): boolean {
   if (typeof window === 'undefined') return false;
   try {
     window.localStorage.setItem(MEMBER_BOOKING_STORAGE_KEY, JSON.stringify(state));
@@ -790,10 +755,8 @@ export function deriveMemberSlotStatus(slot: MemberBookableSlot): MemberSlotBook
   if (slot.occurrenceStatus === 'closed' || slot.occurrenceStatus === 'moved') {
     return 'CLOSED';
   }
-  const effectiveEnrolled =
-    slot.baseEnrolled + (slot.myState === 'BOOKED' ? 1 : 0);
-  const effectiveWaitlist =
-    slot.baseWaitlist + (slot.myState === 'WAITLISTED' ? 1 : 0);
+  const effectiveEnrolled = slot.baseEnrolled + (slot.myState === 'BOOKED' ? 1 : 0);
+  const effectiveWaitlist = slot.baseWaitlist + (slot.myState === 'WAITLISTED' ? 1 : 0);
   if (effectiveEnrolled < slot.maxCapacity - 1) return 'AVAILABLE';
   if (effectiveEnrolled === slot.maxCapacity - 1) return 'ALMOST_FULL';
   if (effectiveWaitlist < slot.maxWaitlist) return 'WAITLIST';
@@ -805,7 +768,9 @@ export function memberSlotHasStarted(
   now: Date,
 ): boolean {
   const date = localScheduleDate(now);
-  return slot.date < date || (slot.date === date && slot.startTime <= now.toTimeString().slice(0, 5));
+  return (
+    slot.date < date || (slot.date === date && slot.startTime <= now.toTimeString().slice(0, 5))
+  );
 }
 
 export function resolveMemberActionIntent(
@@ -816,7 +781,10 @@ export function resolveMemberActionIntent(
   if (today && slot.date < today) return null;
   if (slot.myState === 'BOOKED') return 'CANCEL_BOOKING';
   if (slot.myState === 'WAITLISTED') return 'CANCEL_WAITLIST';
-  if (slot.occurrenceStatus !== 'scheduled' || (asOf instanceof Date && memberSlotHasStarted(slot, asOf))) {
+  if (
+    slot.occurrenceStatus !== 'scheduled' ||
+    (asOf instanceof Date && memberSlotHasStarted(slot, asOf))
+  ) {
     return null;
   }
   const status = deriveMemberSlotStatus(slot);
@@ -986,20 +954,7 @@ export function buildMemberSlotsForDate(params: {
   const dayRows = expandedWeek.filter((row) => row.date === selectedDate);
   const slots: MemberBookableSlot[] = dayRows.map((row) => {
     const location = schedule.locations.find((loc) => loc.id === row.locationId);
-    const datedMatch = datedAssignments.find(
-      (item) =>
-        item.classId === row.classId &&
-        item.originalDate === row.originalDate &&
-        item.occurrenceSnapshot.date === row.date &&
-        item.occurrenceSnapshot.startTime === row.startTime &&
-        item.occurrenceSnapshot.endTime === row.endTime &&
-        item.occurrenceSnapshot.locationId === row.locationId,
-    );
-    const linkedSeq = row.linkSavedSequenceId
-      ? savedSequences.find((seq) => seq.id === row.linkSavedSequenceId)
-      : undefined;
-    const activeSequence = datedMatch?.sequenceSnapshot ?? linkedSeq;
-
+    const { activeSequence } = lessonContext(row, datedAssignments, savedSequences);
     const eqLabels = (location?.equipmentIds ?? [])
       .slice(0, 3)
       .map((id) => EQUIPMENT_OPTION_BY_ID.get(id)?.labelKo ?? id);
@@ -1011,6 +966,7 @@ export function buildMemberSlotsForDate(params: {
       title: row.title,
       fallbackLevel: null,
     });
+    const hasPlan = visualMeta.isSequenceLinked && !!visualMeta.firstExerciseId;
     const decision = decisions[row.id];
     const deterministicEnrolled = stableSlotBaseEnrolled(row.classId, row.date);
 
@@ -1033,19 +989,26 @@ export function buildMemberSlotsForDate(params: {
       myState: decision?.state ?? 'NONE',
       mySpotId: decision?.spotId,
       myWaitlistOrder: decision?.waitlistOrder,
-      level: visualMeta.level ?? undefined,
-      levelBadgeKo: visualMeta.levelBadgeKo,
-      representativeSprings: visualMeta.springs,
-      springSourceLabelKo: visualMeta.springSourceLabelKo,
+      level: hasPlan ? (visualMeta.level ?? undefined) : undefined,
+      levelBadgeKo: hasPlan ? visualMeta.levelBadgeKo : undefined,
+      representativeSprings:
+        hasPlan && visualMeta.springSourceLabelKo === '연결 시퀀스'
+          ? visualMeta.springs
+          : undefined,
+      springSourceLabelKo: hasPlan ? visualMeta.springSourceLabelKo : undefined,
       studio3dThumbUrl: visualMeta.studio3dThumbUrl,
       studio3dTitleKo: visualMeta.studio3dTitleKo,
       ...(visualMeta.firstExerciseId ? { firstExerciseId: visualMeta.firstExerciseId } : {}),
       isSequenceLinked: visualMeta.isSequenceLinked,
-      focusTagsKo: visualMeta.focusTagsKo,
-      propBadgesKo: visualMeta.propBadgesKo,
-      flowPhaseSummaryKo: visualMeta.flowPhaseSummaryKo,
-      memberPrepTipKo: visualMeta.memberPrepTipKo,
-      memberChainBalance: visualMeta.memberChainBalance,
+      focusTagsKo: hasPlan ? visualMeta.focusTagsKo : [],
+      propBadgesKo: hasPlan
+        ? visualMeta.propBadgesKo.filter((prop) => !prop.includes('소도구 없음'))
+        : [],
+      flowPhaseSummaryKo: hasPlan ? visualMeta.flowPhaseSummaryKo : undefined,
+      memberPrepTipKo: hasPlan
+        ? visualMeta.memberPrepTipKo
+        : '필요한 준비물은 수업 전에 강사에게 확인하세요.',
+      memberChainBalance: hasPlan ? visualMeta.memberChainBalance : undefined,
     };
   });
 

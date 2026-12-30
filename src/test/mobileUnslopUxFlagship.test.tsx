@@ -197,7 +197,7 @@ describe('Mobile-First Unslop Flagship Instructor UX', () => {
     );
 
     expect(screen.getByTestId('today-home-visual-frame').querySelector('img')).toHaveAttribute(
-      'src', '/images/atelier-mobile-cards/reformer-portrait.webp',
+      'src', expect.stringContaining('class-intro-1280.webp'),
     );
     expect(screen.getByTestId('workbench-difficulty-filter-row')).toBeVisible();
     expect(screen.getByTestId('zero-transition-next-strip')).toBeVisible();
@@ -220,19 +220,21 @@ describe('Mobile-First Unslop Flagship Instructor UX', () => {
 
     unmount();
 
-    // ExerciseAtlasView everyday catalog has one-tap difficulty chips, editorial hero, and fundamentals drawer
+    // The filter panel keeps one-tap difficulty selection off the search surface.
     render(<ExerciseAtlasView onOpenYouTubePreview={vi.fn()} onOpenClipper={vi.fn()} />);
+    expect(screen.getByTestId('atlas-difficulty-filter-row')).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: /^필터/ }));
     expect(screen.getByTestId('atlas-difficulty-filter-row')).toBeVisible();
     expect(screen.getByTestId('pilates-fundamentals-drawer')).toBeInTheDocument();
 
     fireEvent.click(
       within(screen.getByTestId('atlas-difficulty-filter-row')).getByRole('button', {
-        name: '중급 ★★☆',
+        name: '중급',
       }),
     );
     expect(
       within(screen.getByTestId('atlas-difficulty-filter-row')).getByRole('button', {
-        name: '중급 ★★☆',
+        name: '중급',
       }),
     ).toHaveAttribute('aria-pressed', 'true');
   });

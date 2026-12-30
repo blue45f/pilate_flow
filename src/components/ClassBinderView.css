@@ -59,6 +59,43 @@
 #root .teaching-collection--history .teaching-history-layout {
   display: grid; grid-template-columns: minmax(0,1fr) 280px; gap: 28px; margin-top: 12px;
 }
+#root .teaching-collection--history .teaching-history-layout[data-empty='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.teaching-collection--history .teaching-date-chip {
+  position: relative;
+}
+.lesson-day-load {
+  position: absolute;
+  inset: auto 10px 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: left;
+}
+.lesson-quick-log {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.lesson-quick-log select {
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 205px;
+  min-height: 44px;
+  font-size: 16px;
+  color: #193f32;
+  border-radius: 10px;
+  border: 1px solid #b8c4bc;
+  padding-inline: 12px;
+  background: #fff;
+}
+.lesson-quick-log button {
+  flex: 1 0 auto;
+}
 #root .teaching-collection--history :is(.teaching-history-feed,.teaching-history-date-group) {
   display: grid; min-width: 0; gap: 16px;
 }
@@ -406,14 +443,31 @@ body:has(.teaching-collection--history) { min-width: 0; }
   min-width: 0;
 }
 .teaching-saved-preview-summary {
-  padding: 16px;
+  padding: 0 12px;
   border: 1px solid #dce5df;
   border-radius: 12px;
   background: #f5f8f5;
 }
+.lesson-history-report > summary,
+.teaching-saved-preview-summary summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding-block: 12px;
+  color: #193f32;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.lesson-history-report {
+  border-block-start: 1px solid #dedfd6;
+}
+.lesson-history-report[open] {
+  padding-bottom: 16px;
+}
 .teaching-saved-preview-summary dl {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: 1fr 2fr;
   gap: 12px 20px;
   margin: 0;
 }
@@ -436,7 +490,7 @@ body:has(.teaching-collection--history) { min-width: 0; }
   font-size: 0.8125rem;
   font-weight: 400;
 }
-.teaching-saved-preview-summary > p,
+.teaching-saved-preview-summary details > p,
 .teaching-saved-preview-actions > p {
   margin: 12px 0 0;
   font-size: 0.875rem;
@@ -541,4 +595,319 @@ body:has(.teaching-collection--history) { min-width: 0; }
   flex: 1 1 132px;
   font-size: 13px;
   color: #465d53;
+}
+
+/* Keep search, duration and setup next to the classes they affect. */
+html body #root .flow-binder .flow-binder-browser .teaching-collection-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 10px;
+}
+html body #root .flow-binder .flow-binder-browser .teaching-search-row {
+  max-width: 100%;
+  min-width: 0;
+}
+html body #root .flow-binder .flow-binder-browser .teaching-search input {
+  min-width: 0;
+  font-size: 16px;
+}
+html body #root .flow-binder .flow-binder-browser .lesson-search-tools {
+  display: contents;
+}
+html body #root .flow-binder .lesson-search-tools > summary,
+html body #root .flow-binder .lesson-search-body :is(select,button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  font-weight: 500;
+  padding: 8px 14px;
+  background: #fff;
+  color: #254536;
+  border: 1px solid #d6ddd4;
+  border-radius: 8px;
+  list-style: none;
+  font-size: 14px;
+  cursor: pointer;
+}
+html body #root .flow-binder .lesson-search-body select {
+  padding-right: 32px;
+}
+html body #root .flow-binder .lesson-search-body button[aria-pressed='true'],
+html body #root .flow-binder .lesson-search-tools:is([open],:has(summary[data-active='true'])) > summary {
+  color: white;
+  background: #193f32;
+  border-color: #193f32;
+}
+html body #root .flow-binder .lesson-search-body,
+html body #root .flow-binder .lesson-search-body > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+html body #root .flow-binder .lesson-search-body {
+  grid-column: 1 / -1;
+  padding: 12px 0;
+  border-bottom: 1px solid #e2e3db;
+}
+html body #root .flow-binder .lesson-search-tools:not([open]) .lesson-search-body {
+  display: none;
+}
+html body #root .flow-binder .teaching-saved-quick-filters {
+  margin-bottom: 12px;
+}
+html body #root .flow-binder .teaching-saved-quick-filters button {
+  min-width: 44px;
+  min-height: 44px;
+}
+#root .flow-binder .lesson-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.lesson-metrics > span {
+  padding: 8px 10px;
+  color: #355441;
+  background: #eef2eb;
+  border-radius: 6px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding-bottom: 10px;
+  overflow: hidden;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-card .pf-binder-card-3d-strip {
+  margin-bottom: 4px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-card .pf-class-badges-strip {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-card h2 {
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 1.35;
+  margin: 0;
+  word-break: keep-all;
+  text-wrap: pretty;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-card-header {
+  margin-bottom: 6px;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-sample-label {
+  font-size: 13px;
+  color: #76531d;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-glance {
+  margin: 0;
+  gap: 4px 12px;
+  font-size: 14px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-recency {
+  flex-basis: auto;
+  margin-left: auto;
+  align-self: center;
+  color: #54645b;
+  font-size: 13px;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-preview-action {
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
+  border-radius: 6px;
+  border: 0;
+  color: #355441;
+  background: transparent;
+  font-size: 13px;
+}
+.teaching-saved-preview-action .lesson-strip {
+  margin-right: 8px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-secondary-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 2px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-secondary-actions button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 4px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+}
+html body #root .teaching-collection.flow-binder .flow-binder-secondary-actions button:hover {
+  background: #edf3eb;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-more[hidden] {
+  display: none;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-more:not([hidden]) .teaching-sequence-subtitle {
+  display: block;
+  overflow: visible;
+}
+html body #root .teaching-collection.flow-binder .teaching-filter-status button {
+  min-height: 44px;
+}
+html body #root .teaching-collection.flow-binder .teaching-separation-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 0;
+  margin-bottom: 8px;
+  background: transparent;
+  border: 0;
+}
+html body #root .teaching-collection.flow-binder .teaching-separation-banner .teaching-contract-status {
+  font-size: 13px;
+}
+html body #root .teaching-collection.flow-binder .teaching-record-kind-badge {
+  font-size: 13px;
+  background: transparent;
+  color: #355441;
+  padding-inline: 0;
+}
+@media (min-width: 760px) {
+  #root .teaching-collection.flow-binder .flow-binder-card .teaching-saved-card-title-row {
+    min-height: 2.8em;
+  }
+}
+@media (max-width: 759px) {
+  html body #root .teaching-collection.flow-binder .flow-binder-browser .teaching-collection-toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-browser [data-testid="binder-browser-save-caption"] {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card {
+    padding: 12px 14px 8px;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card .pf-binder-card-3d-strip {
+    display: grid;
+    align-items: center;
+    grid-template-columns: clamp(70px, 24vw, 106px) minmax(0,1fr);
+    gap: 12px;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card .pf-binder-card-3d-thumb {
+    grid-area: 1 / 1;
+    margin: 0;
+    padding: 2px;
+    width: 100%;
+    height: 84px;
+    object-fit: contain;
+    border-radius: 8px;
+    border: 0;
+    overflow: hidden;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card .pf-binder-card-3d-meta {
+    grid-area: 1 / 2;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card h2 {
+    font-size: 16px;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card .teaching-saved-card-header {
+    margin-bottom: 4px;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card .pf-class-badges-strip {
+    gap: 4px;
+  }
+  html body #root .teaching-collection.flow-binder .flow-binder-card .pf-class-badges-strip > * {
+    font-size: 13px;
+  }
+}
+
+
+html body #root .teaching-collection.flow-binder .teaching-saved-preview-action .lesson-strip {
+  height: 44px;
+  align-items: center;
+  border-radius: 0;
+}
+html body #root .teaching-collection.flow-binder .teaching-saved-preview-action .lesson-strip > span {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  box-shadow: none;
+  background: transparent;
+}
+.teaching-saved-preview-action .lesson-strip > span::after {
+  content: '';
+  width: 100%;
+  height: 9px;
+  background: #547762;
+  box-shadow: inset -1px 0 #fff;
+}
+.teaching-saved-preview-action .lesson-strip > span:is([data-section='opening'], [data-section='ending'])::after {
+  background: #809b84;
+}
+.teaching-saved-preview-action .lesson-strip > span[data-kind='rest']::after {
+  background: #bc9861;
+}
+.teaching-saved-preview-action .lesson-strip > span:hover::after {
+  background: #193f32;
+  transform: scaleY(1.6);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .teaching-saved-preview-action .lesson-strip > span::after {
+    transition: transform 160ms var(--journey-ease);
+  }
+}
+
+
+.lesson-history-meta > summary,
+.lesson-history-tools > summary {
+  cursor: pointer;
+  padding-block: 12px;
+  min-height: 44px;
+  color: #355441;
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.lesson-history-meta > summary {
+  padding-inline: 12px;
+  background: #eef2eb;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.lesson-history-meta[open] > summary {
+  margin-block-end: 8px;
+}
+.lesson-history-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lesson-history-dialog-actions button {
+  flex: 1 1 122px;
+  min-height: 44px;
+  justify-content: center;
+  font-size: 14px;
+}
+.lesson-history-dialog-actions button:last-child {
+  flex-basis: 180px;
+}
+.lesson-history-meta summary:focus-visible,
+.lesson-history-tools summary:focus-visible {
+  outline: 2px solid #193f32;
+  outline-offset: 2px;
 }

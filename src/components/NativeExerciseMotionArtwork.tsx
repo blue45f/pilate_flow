@@ -22,10 +22,14 @@ export default function NativeExerciseMotionArtwork({
   const { exercise, label, decorative = true } = props;
   const dedicated = hasDedicated3DExerciseRig(exercise);
   const rawT = PHASE_3D_RAW_T[phase];
-  const rigSample = useMemo(() => sampleUniversal3DExerciseRig(exercise, rawT), [exercise, rawT]);
+  const returning = phase === 'end';
+  const rigSample = useMemo(
+    () => sampleUniversal3DExerciseRig(exercise, rawT, returning),
+    [exercise, rawT, returning],
+  );
   const projected = useMemo(
-    () => projectStudio3DSceneForSvg(exercise, rawT, 640, 400),
-    [exercise, rawT],
+    () => projectStudio3DSceneForSvg(exercise, rawT, 640, 400, returning),
+    [exercise, rawT, returning],
   );
 
   const phaseLabel =

@@ -126,7 +126,7 @@ export const STUDIO_PRACTITIONER_GLB_META: StudioApparatusGlbMeta = {
     '한 발로 서서 반대쪽 다리를 뒤로 든 모습이에요. 앞과 옆에서 지지하는 다리와 몸통의 관계를 살펴볼 수 있어요.',
 };
 
-export const STUDIO_SKINNED_INSTRUCTOR_GLB_META: StudioApparatusGlbMeta = {
+export const LEGACY_STUDIO_INSTRUCTOR_GLB_META: StudioApparatusGlbMeta = {
   apparatus: 'skinned-instructor',
   labelKo: '움직이는 강사 모델 (.glb)',
   url: '/models/pilates-studio/instructor-skinned-v5.glb',
@@ -144,6 +144,52 @@ export const STUDIO_SKINNED_INSTRUCTOR_GLB_META: StudioApparatusGlbMeta = {
   summaryKo:
     '어깨, 팔꿈치, 골반, 무릎을 비롯한 21개 관절로 동작을 보여 주는 연습용 인체 모델이에요.',
 };
+
+export const STUDIO_SKINNED_INSTRUCTOR_GLB_META: StudioApparatusGlbMeta = {
+  apparatus: 'skinned-instructor',
+  labelKo: '연우 · 올림머리',
+  url: '/models/pilates-studio/atelier-guide-v6.glb',
+  fileName: 'atelier-guide-v6.glb',
+  fileBytes: 1143484,
+  triangles: 32314,
+  vertices: 17940,
+  drawCalls: 1,
+  boneCount: 21,
+  glbForgeScore: 100,
+  mobileHeroScore: 100,
+  arkitCompatible: false,
+  sha256: '5530f92da97e7c52d3feef1f0dfd7e6fe3962353a8c88cdde37a50569b0ac6fb',
+  generator: 'Blender 5.3.0',
+  summaryKo: '살구색 랩 상의와 짙은 녹색 레깅스를 입은 시범 강사예요.',
+};
+
+export const STUDIO_INSTRUCTORS = {
+  rose: STUDIO_SKINNED_INSTRUCTOR_GLB_META,
+  mint: {
+    ...STUDIO_SKINNED_INSTRUCTOR_GLB_META,
+    labelKo: '소이 · 단발',
+    url: '/models/pilates-studio/atelier-mint-v6.glb',
+    fileName: 'atelier-mint-v6.glb',
+    fileBytes: 917352,
+    triangles: 25774,
+    vertices: 14346,
+    sha256: '8caee9307bfacfccd97ae706ce0cafbcab83adcd8ba63f0df8263b691bd2df45',
+    summaryKo: '민트색 긴소매 상의와 먹색 레깅스를 입은 시범 강사예요.',
+  },
+  oat: {
+    ...STUDIO_SKINNED_INSTRUCTOR_GLB_META,
+    labelKo: '유진 · 땋은 머리',
+    url: '/models/pilates-studio/atelier-oat-v6.glb',
+    fileName: 'atelier-oat-v6.glb',
+    fileBytes: 1160688,
+    triangles: 32850,
+    vertices: 18209,
+    sha256: '1380261aad91f94587cc4879270be2ee2ef16485cfe2b2ec367484cf60d75cd1',
+    summaryKo: '크림색 랩 상의와 와인색 레깅스를 입은 시범 강사예요.',
+  },
+} as const satisfies Record<string, StudioApparatusGlbMeta>;
+
+export type StudioInstructorId = keyof typeof STUDIO_INSTRUCTORS;
 
 export const STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META: StudioApparatusGlbMeta = {
   apparatus: 'apparatus-dynamic-parts',

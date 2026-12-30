@@ -23,12 +23,14 @@ import {
 import { LightDismissDialog } from './LightDismissDialog';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
 import {
+  CATALOG_SOURCE_TITLES,
   inferMovementCareTags,
   MOVEMENT_CARE_TAG_LABELS,
   resolveFullUnifiedExercisePool,
 } from '../data/completePilatesSpecialtyRepertoire';
 import { BRAND_SPRING_OPTIONS, formatBrandSpringEquivalent } from '../utils/brandSpringConverter';
 import { isImeComposing } from '../utils/imeGuard';
+import { teachingView } from '../features/exerciseTheory/presentation';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
 import { analyzeExerciseKinesiology } from '../utils/pilatesKinesiologyIntelligence';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
@@ -82,6 +84,7 @@ function getCmdkExerciseSearchFields(ex: PilatesExercise): readonly string[] {
   const fields: readonly string[] = [
     ex.nameKo,
     ex.nameEn,
+    CATALOG_SOURCE_TITLES.get(ex.id) ?? '',
     APPARATUS_LABELS[ex.apparatus].ko,
     ex.springs ?? '',
     ex.isUnilateral ? '단측 편측 좌우대칭' : '양측 동시',
@@ -645,6 +648,8 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
           {matchedExercises.length > 0 ? (
             <ul className="pf-cmdk-exercise-list">
               {matchedExercises.map((ex) => {
+                const { observe, illustrate, setup } = teachingView(ex);
+                const canAnalyze = !observe && !illustrate && !setup;
                 const inSeq = activeExerciseIds.has(ex.id) || justAddedId === ex.id;
                 const brandSpring = formatBrandSpringEquivalent(
                   ex.springs,
@@ -668,27 +673,29 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
                       </small>
                     </div>
                     <div className="pf-cmdk-exercise-actions">
+                      {canAnalyze && (
+                        <button
+                          type="button"
+                          className="pf-cmdk-btn-ghost"
+                          data-testid={`cmdk-ai-coach-${ex.id}`}
+                          aria-label={`${ex.nameKo} 카메라로 내 동작 보기`}
+                          onClick={() => setAiCoachTarget(ex)}
+                        >
+                          <Activity size={14} strokeWidth={1.5} aria-hidden="true" />
+                          <span>카메라 분석</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="pf-cmdk-btn-ghost"
-                        data-testid={`cmdk-ai-coach-${ex.id}`}
-                        aria-label={`${ex.nameKo} 실시간 AI 코치 열기`}
-                        onClick={() => setAiCoachTarget(ex)}
-                      >
-                        <Activity size={14} strokeWidth={1.5} aria-hidden="true" />
-                        <span>AI 코치</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="pf-cmdk-btn-ghost"
-                        aria-label={`${ex.nameKo} 3D 및 360도 상세 열기`}
+                        aria-label={`${ex.nameKo} ${illustrate ? '원리 그림' : '시범'} 보기`}
                         onClick={() => {
                           onClose();
                           onInspectExercise3D(ex);
                         }}
                       >
                         <Compass size={14} strokeWidth={1.5} aria-hidden="true" />
-                        <span>3D·360°</span>
+                        <span>{illustrate ? '원리 그림' : '시범 보기'}</span>
                       </button>
                       <button
                         type="button"
@@ -710,7 +717,7 @@ export const StudioCommandPalette: React.FC<StudioCommandPaletteProps> = ({
             </ul>
           ) : (
             <p className="pf-cmdk-empty">
-              일치하는 동작이 없어요. 기구명이나 타겟 근육으로 검색해 보세요.
+              일치하는 동작이 없어요. 기구 이름이나 운동할 부위로 찾아보세요.
             </p>
           )}
         </section>

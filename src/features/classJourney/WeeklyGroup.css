@@ -1,0 +1,168 @@
+#root .class-group-week {
+  --ink: #202f2b;
+  --leaf: #285245;
+  --line: #eadfd8;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  padding: 0 4px 14px;
+  overflow-wrap: anywhere;
+}
+#root .class-group-week :is(button, summary) {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  color: var(--leaf);
+  word-break: keep-all;
+  white-space: normal;
+}
+#root .class-group-week button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+#root .class-group-week button:disabled {
+  color: #6a706e;
+  cursor: default;
+}
+#root .class-group-week button[aria-selected='true'] {
+  background: var(--leaf);
+  color: white;
+  border-color: var(--leaf);
+}
+#root .class-group-week :is(button, summary, textarea):focus-visible {
+  outline: 3px solid #a54b43;
+  outline-offset: 3px;
+}
+#root
+  .class-group-week
+  :is(
+    .group-week-head,
+    .group-week-results,
+    .group-week-footer,
+    .group-week-tabs,
+    .group-week-times,
+    .group-week-actions
+  ) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px;
+}
+#root .class-group-week .group-week-head {
+  justify-content: space-between;
+}
+#root .class-group-week .group-week-tabs button {
+  flex-direction: column;
+  gap: 0;
+}
+#root .class-group-week .group-week-tabs span {
+  font-size: .8125rem;
+  font-weight: 500;
+}
+#root .class-group-week .group-week-results {
+  justify-content: space-between;
+  background: #fffbf7;
+  padding: 12px;
+  border-radius: 12px;
+}
+#root .group-week-results > div {
+  display: grid;
+  gap: 4px;
+}
+#root .class-group-week p {
+  font-size: 0.82rem;
+  line-height: 1.55;
+  margin: 8px 0;
+  color: #56635e;
+}
+#root .class-group-week details {
+  border-top: 1px solid var(--line);
+  padding-block: 2px;
+}
+#root .class-group-week summary {
+  padding-block: 11px;
+}
+#root .class-group-week summary::marker {
+  color: #a54b43;
+}
+#root .group-week-chart {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+#root .group-week-chart li {
+  display: grid;
+  grid-template-columns: 54px minmax(24px, 1fr) 58px 52px;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+}
+#root .group-week-chart li > div {
+  height: 8px;
+  background: #d99481;
+  overflow: hidden;
+  border-radius: 8px;
+}
+#root .group-week-chart i {
+  display: block;
+  height: 100%;
+  background: #285245;
+  transform-origin: left;
+}
+#root .group-week-chart small {
+  grid-column: 2/-1;
+  color: #655957;
+}
+#root .group-week-chart :is(strong, span:last-child) {
+  text-align: right;
+}
+#root .class-group-week textarea {
+  display: block;
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+  border: 1px solid var(--line);
+  padding: 12px;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+}
+#root .class-group-week .group-week-actions button:first-child:not(:disabled) {
+  background: #285245;
+  color: #fff;
+}
+@media (max-width: 520px) {
+  #root .class-group-week .group-week-actions button {
+    flex: 1 1 120px;
+  }
+  #root .class-group-week .group-week-tabs button {
+    flex: 1 1 auto;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #root .group-week-chart i {
+    animation: weekly-ratio-in 320ms ease-out;
+  }
+}
+@keyframes weekly-ratio-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}

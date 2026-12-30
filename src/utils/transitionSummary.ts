@@ -1,3 +1,5 @@
+import { reformerHeadrest } from './reformerHeadrest';
+import { describePositionChange } from './positionLanguage';
 import { APPARATUS_LABELS, POSITION_LABELS, PROP_LABELS, REFORMER_BRAND_META } from '../data/pilatesCatalog';
 import { getExerciseEquipment } from '../data/equipmentCatalog';
 import type {
@@ -96,7 +98,7 @@ export function resolveStepSetup(
 
   const box = step.boxOverride ?? exercise.box;
   const footbar = step.footbarOverride ?? exercise.footbar;
-  const headrest = step.headrestOverride ?? exercise.headrest;
+  const headrest = reformerHeadrest(exercise, step.headrestOverride);
   const activeProps =
     step.propOverride !== undefined
       ? step.propOverride === 'none'
@@ -127,7 +129,7 @@ export function resolveStepSetup(
     headrestLabelKo: HEADREST_LABELS_KO[headrest],
     props: activeProps,
     propsLabelKo,
-    bodyPositionLabelKo: POSITION_LABELS[exercise.bodyPosition].ko.split(' ')[0] ?? exercise.bodyPosition,
+    bodyPositionLabelKo: POSITION_LABELS[exercise.bodyPosition].ko,
     unknownItemsKo,
   };
 }
@@ -204,7 +206,7 @@ export function describeStepTransitionFromPrevious(
     changes.push(`${previous.headrestLabelKo} → ${current.headrestLabelKo}`);
   }
   if (prevExercise.bodyPosition !== exercise.bodyPosition) {
-    changes.push(`자세 ${previous.bodyPositionLabelKo} → ${current.bodyPositionLabelKo}`);
+    changes.push(describePositionChange(prevExercise.bodyPosition, exercise.bodyPosition));
   }
   if (previous.propsLabelKo !== current.propsLabelKo) {
     changes.push(`소도구 ${previous.propsLabelKo} → ${current.propsLabelKo}`);

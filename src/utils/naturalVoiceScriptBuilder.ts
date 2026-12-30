@@ -1,3 +1,4 @@
+import { reformerHeadrest } from './reformerHeadrest';
 import { APPARATUS_LABELS, PROP_LABELS } from '../data/pilatesCatalog';
 import type {
   ApparatusType,
@@ -452,7 +453,7 @@ function buildWarmSetupSentence(exercise: PilatesExercise, step?: SequenceStep):
   const springCode = step?.customSpringOverride?.trim() || exercise.springs?.trim() || '';
   const springSpoken = formatSpringsSpokenKo(springCode, exercise.apparatus);
   const footbar = step?.footbarOverride ?? exercise.footbar;
-  const headrest = step?.headrestOverride ?? exercise.headrest;
+  const headrest = reformerHeadrest(exercise, step?.headrestOverride);
   const box = step?.boxOverride ?? exercise.box;
   const props = resolveActivePropLabels(exercise, step);
   const positionAction =

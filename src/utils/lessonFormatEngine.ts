@@ -1,6 +1,6 @@
+import { describePositionChange } from './positionLanguage';
 import {
   APPARATUS_LABELS,
-  POSITION_LABELS,
   PROP_LABELS,
 } from '../data/pilatesCatalog';
 import type {
@@ -1434,8 +1434,7 @@ export function analyzeGroupFlowTransitions(
       changedItemsKo.push('풋바 각도 조절');
     }
     if (positionChanged) {
-      const nextPos = POSITION_LABELS[curr.exercise.bodyPosition].ko.split(' ')[0] ?? curr.exercise.bodyPosition;
-      changedItemsKo.push(`자세 전환 (${nextPos})`);
+      changedItemsKo.push(describePositionChange(prev.exercise.bodyPosition, curr.exercise.bodyPosition));
     }
     if (propChanged && curr.propSig) {
       changedItemsKo.push(`소도구 (${curr.propSig})`);

@@ -162,7 +162,7 @@ describe('instructor schedule workflow', () => {
     addPlace();
     const form = openClass('QA 첫 수업');
     fireEvent.change(form.getByLabelText('종료 시각'), { target: { value: '09:45' } });
-    fireEvent.change(form.getByLabelText('연결 시퀀스'), { target: { value: sequence.id } });
+    fireEvent.change(form.getByLabelText('연결할 수업안'), { target: { value: sequence.id } });
     fireEvent.click(form.getByRole('button', { name: '일정 저장' }));
     expect(
       screen.getByText(/계획 50분 \(쉬는 시간 포함\) · 일정 45분: 5분 초과/),

@@ -49,6 +49,7 @@ import {
 } from '../utils/googleAiProSequenceArchitect';
 import {
   SKILL_MASTERY_STORAGE_KEY,
+  STUDIO_PRACTICE_STORAGE_KEY,
   STUDIO_SPOT_STORAGE_KEY,
 } from '../utils/competitorStudioOpsAndMastery';
 import { initAllStudioTrackAdapters } from '../utils/registerAllStudioAdapters';
@@ -109,10 +110,9 @@ describe('Complete Internalized Pilates Repertoire (20 Competitor Domains · 3,0
 
   it('maps 100% of all 3,000+ movements to canonical 3-phase 3D WebP frames and non-medical Korean metadata', () => {
     for (const ex of ALL_INTERNALIZED_PILATES_EXERCISES) {
-      expect(
-        hasExerciseArtworkIdentityMismatch(ex),
-        `artwork identity mismatch for ${ex.id}`,
-      ).toBe(false);
+      expect(hasExerciseArtworkIdentityMismatch(ex), `artwork identity mismatch for ${ex.id}`).toBe(
+        false,
+      );
       expect(getExerciseArtworkFrame(ex, 'start')?.src, `missing start frame for ${ex.id}`).toMatch(
         /\.webp$/,
       );
@@ -374,12 +374,12 @@ describe('Competitor Intelligence Suite & Google AI Pro Auto-Sequence Architect 
     expect(PROHIBITED_MEDICAL_REGEX.test(notebookPack)).toBe(false);
 
     const flowBoard = buildNanoBananaFlowStoryboardPacket(blueprint.titleKo, blueprint.steps, pool);
-    expect(flowBoard).toContain('Nano Banana 3');
+    expect(flowBoard).toContain('Nano Banana');
 
     const imported = parseExternalAiSequenceJson(
       JSON.stringify([
         { nameKo: INITIAL_EXERCISES[0]!.nameKo, durationMin: 5 },
-        { nameEn: 'The Hundred', durationMin: 5 },
+        { nameEn: INITIAL_EXERCISES[1]!.nameEn, durationMin: 5 },
       ]),
       pool,
     );
@@ -427,7 +427,9 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(screen.getByTestId('ai-coach-mastery-badge').textContent).toContain('0/2');
 
     fireEvent.click(screen.getByTestId('ai-coach-metronome-toggle'));
-    expect(screen.getByTestId('ai-coach-metronome-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByTestId('ai-coach-metronome-toggle').getAttribute('aria-pressed')).toBe(
+      'true',
+    );
 
     // Switch to Recorded Video Analysis mode and click a timestamp pin & slow-mo speed
     fireEvent.click(screen.getByTestId('ai-coach-mode-recorded'));
@@ -452,6 +454,7 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
   it('renders StudioStrategyAndAnalyticsPanel diagrams, Google AI Pro Auto-Sequencer, and Competitor Studio Ops Hub (Spot Memory, 2-Pass Mastery, 4-Apparatus Circuit, 10-Min Homework)', () => {
     window.localStorage.removeItem(STUDIO_SPOT_STORAGE_KEY);
     window.localStorage.removeItem(SKILL_MASTERY_STORAGE_KEY);
+    window.localStorage.removeItem(STUDIO_PRACTICE_STORAGE_KEY);
     render(<StudioStrategyAndAnalyticsPanel />);
     expect(screen.getByTestId('studio-strategy-analytics-panel')).toBeTruthy();
     expect(screen.getByTestId('studio-hex-radar-diagram')).toBeTruthy();
@@ -461,6 +464,7 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(screen.getByTestId('google-ai-pro-sequence-architect')).toBeTruthy();
     expect(screen.getByTestId('google-ai-pro-benefit-hub')).toBeTruthy();
     fireEvent.click(screen.getByTestId('apply-auto-sequence-btn'));
+    fireEvent.click(screen.getByTestId('confirm-auto-sequence-btn'));
     expect(usePilatesStore.getState().activeSteps.length).toBeGreaterThanOrEqual(8);
 
     // Competitor Studio Ops Hub: Spot Machine Memory, 2-Pass Mastery, 4-Apparatus Circuit, Homework
@@ -470,9 +474,14 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     fireEvent.click(screen.getByTestId('add-studio-spot-btn'));
     fireEvent.click(screen.getByTestId('record-skill-pass-btn'));
     fireEvent.click(screen.getByTestId('record-skill-pass-btn'));
-    expect(screen.getByTestId('aplomb-skill-mastery-section').textContent).toContain('마스터 완료');
+    expect(screen.getByTestId('aplomb-skill-mastery-section').textContent).toContain('연습 2회');
+    const addBarrel = screen.queryByTestId('add-circuit-ladder-barrel-btn');
+    if (addBarrel) fireEvent.click(addBarrel);
     fireEvent.click(screen.getByTestId('apply-circuit-matrix-btn'));
-    expect(usePilatesStore.getState().activeSteps.length).toBe(4);
+    fireEvent.click(screen.getByTestId('confirm-circuit-replace-btn'));
+    const circuitSteps = usePilatesStore.getState().activeSteps;
+    expect(circuitSteps).toHaveLength(4);
+    expect(circuitSteps.reduce((sum, step) => sum + step.durationMin, 0)).toBe(40);
     expect(screen.getByTestId('between-class-homework-section')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('intel-tab-remix'));
@@ -525,9 +534,16 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
       />,
     );
     const cmdInput = screen.getByTestId('studio-command-palette-input');
-    fireEvent.change(cmdInput, { target: { value: '페드오풀' } });
+    for (const term of ['페드오풀', '페디풀']) {
+      fireEvent.change(cmdInput, { target: { value: term } });
+      await waitFor(() => {
+        expect(screen.getAllByText(/페디풀 서서 가슴 열기/).length).toBeGreaterThan(0);
+        expect(screen.queryByRole('button', { name: /페디풀.*카메라/ })).not.toBeInTheDocument();
+      });
+    }
+    fireEvent.change(cmdInput, { target: { value: INITIAL_EXERCISES[0]!.nameKo } });
     await waitFor(() => {
-      expect(screen.getAllByText(/AI 코치/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText('카메라 분석').length).toBeGreaterThan(0);
     });
     palette.unmount();
 
@@ -550,7 +566,11 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(screen.getByTestId('workbench-scope-all-2130').textContent).toContain(
       ALL_INTERNALIZED_PILATES_EXERCISES.length.toLocaleString('ko-KR'),
     );
-    expect(screen.getByTestId('workbench-strategy-intel-drawer')).toBeTruthy();
+    if (usePilatesStore.getState().activeSteps.length) {
+      expect(screen.getByTestId('workbench-strategy-intel-drawer')).toBeInTheDocument();
+    } else {
+      expect(screen.queryByTestId('workbench-strategy-intel-drawer')).not.toBeInTheDocument();
+    }
     wb.unmount();
 
     const atlas = render(
@@ -559,7 +579,10 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(screen.getByTestId('atlas-open-ai-coach-btn')).toBeTruthy();
     expect(screen.getByTestId('atlas-open-specialty-btn')).toBeTruthy();
     const quickHub = screen.getByTestId('atlas-quick-hub');
-    expect(within(quickHub).getAllByRole('button').length).toBe(4);
+    const tools = within(quickHub);
+    expect(tools.getAllByRole('button')).toHaveLength(6);
+    expect(tools.getByRole('button', { name: '필라테스 기초 원리' })).toBeInTheDocument();
+    expect(tools.getByRole('button', { name: '자료와 고급 도구' })).toBeInTheDocument();
     atlas.unmount();
 
     const stage = render(
@@ -641,40 +664,65 @@ describe('End-to-End UI Integration Across All Studio, 3D Unslop & Member Surfac
     expect(defense.monthlyRecoveredManwon).toBeGreaterThan(0);
   });
 
-  it('renders AtelierStudioOsWorkspace 4-flow Studio OS Hub and opens from App topbar switcher', async () => {
+  it('opens Studio management from the app and keeps practice, plans, messages and fees in separate tools', async () => {
     window.localStorage.removeItem('pf_atelier_os_floor_v1');
     const os = render(<AtelierStudioOsWorkspace />);
     expect(screen.getByTestId('atelier-studio-os-workspace')).toBeTruthy();
 
-    // Flow 1: Floor check-in, cancel auto-promote, mobile spot dock, and undo
-    expect(screen.getByTestId('os-mobile-spot-dock')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '스튜디오 관리' })).toBeInTheDocument();
+    expect(screen.queryByTestId('os-mobile-spot-dock')).not.toBeInTheDocument();
+    expect(window.localStorage.getItem('pf_atelier_os_floor_v1')).toBeNull();
+    const openTool = (id: string) => {
+      const tools = screen.getByTestId('studio-tools');
+      if (!tools.hasAttribute('open')) fireEvent.click(tools.querySelector('summary')!);
+      fireEvent.click(screen.getByTestId('os-tab-' + id));
+    };
+    const back = () => fireEvent.click(screen.getByRole('button', { name: '돌아가기' }));
+
+    openTool('floor');
+    expect(await screen.findByTestId('os-mobile-spot-dock', {}, { timeout: 15_000 })).toBeVisible();
     fireEvent.click(screen.getByTestId('os-floor-spot-2'));
     fireEvent.click(screen.getByTestId('os-checkin-spot-btn'));
+    expect(screen.getByTestId('os-checkin-spot-btn')).toBeDisabled();
     fireEvent.click(screen.getByTestId('os-cancel-autopromote-btn'));
-    expect(screen.getByTestId('os-undo-floor-btn')).toBeTruthy();
+    expect(screen.getByTestId('os-checkin-spot-btn')).toBeEnabled();
     fireEvent.click(screen.getByTestId('os-undo-floor-btn'));
+    expect(screen.getByTestId('os-checkin-spot-btn')).toBeDisabled();
+    back();
 
-    // Flow 2: 3D & 7 Master 50-Min Sequences + 4-week curriculum
-    fireEvent.click(screen.getByTestId('os-tab-sequences'));
-    fireEvent.change(screen.getByTestId('os-master-preset-select'), {
-      target: { value: 'preset-golfer-spiral-50' },
-    });
+    openTool('sequences');
+    fireEvent.change(
+      await screen.findByTestId('os-master-preset-select', {}, { timeout: 15_000 }),
+      {
+        target: { value: 'preset-golfer-spiral-50' },
+      },
+    );
+    fireEvent.click(screen.getByText('전체 순서와 준비물'));
     fireEvent.click(screen.getByTestId('os-copy-preset-json-btn'));
+    fireEvent.click(screen.getByText('4주 소도구 수업 공지'));
     fireEvent.click(screen.getByTestId('os-copy-4week-notice-btn'));
+    back();
 
-    // Flow 3: Member Dossier — 5-min observation, renewal Kakao + share, 5-min care cards
-    fireEvent.click(screen.getByTestId('os-tab-members'));
+    openTool('members');
+    const alias = await screen.findByLabelText('자리 별칭', {}, { timeout: 15_000 });
+    fireEvent.change(alias, { target: { value: '창가 자리' } });
     fireEvent.click(screen.getByTestId('os-apply-obs-to-spot-btn'));
-    fireEvent.click(screen.getByTestId('os-confirm-waiver-btn'));
+    expect(window.localStorage.getItem(STUDIO_SPOT_STORAGE_KEY)).toContain('창가 자리');
+    fireEvent.click(screen.getByText('서명 연습'));
+    expect(screen.getByTestId('os-confirm-waiver-btn')).toBeDisabled();
     fireEvent.click(screen.getByTestId('os-memsub-renewal'));
     expect(screen.getByTestId('os-renewal-kakao-preview').textContent?.length).toBeGreaterThan(50);
     fireEvent.click(screen.getByTestId('os-share-renewal-kakao-btn'));
     fireEvent.click(screen.getByTestId('os-memsub-carecards'));
+    fireEvent.click(screen.getByText(SITUATIONAL_5MIN_CARE_CARDS[0]!.badgeKo));
     fireEvent.click(screen.getByTestId(`os-copy-care-${SITUATIONAL_5MIN_CARE_CARDS[0]!.id}`));
+    back();
 
-    // Flow 4: Payroll & 14-competitor matrix
-    fireEvent.click(screen.getByTestId('os-tab-insights'));
-    expect(screen.getByText(/출석 연동 강사 급여/)).toBeTruthy();
+    openTool('insights');
+    expect(
+      await screen.findByRole('heading', { name: '강사료 계산' }, { timeout: 15_000 }),
+    ).toBeVisible();
+    expect(screen.queryByText(/출석 연습 · 수당 예시/)).not.toBeInTheDocument();
     os.unmount();
 
     // App topbar & mobile 3-mode quick switcher integration

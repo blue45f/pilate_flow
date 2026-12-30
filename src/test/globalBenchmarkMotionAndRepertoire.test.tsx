@@ -390,6 +390,8 @@ describe('Global Benchmark Mobile-First Redesign, 48-Render Studio 3D Motion Sys
     expect(screen.getByTestId('detail-voice-media-drawer')).not.toHaveAttribute('open');
     expect(screen.getByTestId('detail-posture-anatomy-drawer')).not.toHaveAttribute('open');
 
+    expect(screen.queryByTestId('exercise-video-gallery')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '참고 영상' }));
     const gallery = screen.getByTestId('exercise-video-gallery');
     expect(gallery).toBeVisible();
     expect(gallery.querySelectorAll('img').length).toBeGreaterThan(0);
@@ -399,6 +401,9 @@ describe('Global Benchmark Mobile-First Redesign, 48-Render Studio 3D Motion Sys
     expect(iframe).not.toBeNull();
     expect(iframe?.getAttribute('src')).toContain('youtube-nocookie.com/embed/');
     expect(iframe?.getAttribute('src')).toContain('autoplay=0');
+    fireEvent.click(screen.getByRole('button', { name: '동작 따라 하기' }));
+    expect(screen.queryByTestId('exercise-video-gallery')).not.toBeInTheDocument();
+    expect(iframe).not.toBeInTheDocument();
   });
 
   it('provides 60 crawled movements + unique YouTube references in ExerciseAtlasView with 1-click library import and direct sequence add', () => {
@@ -661,7 +666,7 @@ describe('Global Benchmark Mobile-First Redesign, 48-Render Studio 3D Motion Sys
       'Lv 2.0 · 중상급',
     );
     expect(within(linkedCard).getByTestId('schedule-card-spring-pills')).toHaveTextContent(
-      '연결 시퀀스',
+      '연결한 수업안',
     );
     expect(within(linkedCard).getByTestId('schedule-card-spring-pills')).toHaveTextContent(
       '빨강×2',
@@ -678,6 +683,7 @@ describe('Global Benchmark Mobile-First Redesign, 48-Render Studio 3D Motion Sys
     expect(within(unlinkedBarrelCard).getByTestId('schedule-card-level-badge')).toHaveTextContent(
       '난이도 미지정',
     );
+    expect(within(unlinkedBarrelCard).queryByTestId('schedule-card-spring-pills')).toBeNull();
     schedRender.unmount();
 
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -697,8 +703,10 @@ describe('Global Benchmark Mobile-First Redesign, 48-Render Studio 3D Motion Sys
 
     fireEvent.click(bookReformerBtn);
     const spotBanner = screen.getByTestId('member-spot-dialog-3d-banner');
+    expect(spotBanner).not.toBeVisible();
+    fireEvent.click(screen.getByText('수업 준비물과 복습'));
     expect(spotBanner).toBeVisible();
-    expect(spotBanner).toHaveTextContent('리포머 기구·스프링 안내');
+    expect(spotBanner).toHaveTextContent('리포머 · 스프링');
     expect(screen.getByTestId('member-dialog-focus-props-bridge')).toHaveTextContent(
       '미끄럼 방지 양말을 신으면 좋아요',
     );

@@ -1,9 +1,19 @@
+import { shortBoxStrap } from './shortBoxStrap';
+import { reformerHeadrest } from './reformerHeadrest';
+import { headFrame } from '../features/motionEvidenceReview/kinematics/pose';
 import type { ApparatusType, FootbarState, HeadrestState, PilatesExercise } from '../types/pilates';
 import {
+  hasSeparateReturnPath,
   type ActiveMuscleZone3D,
   type Universal3DPoseRig,
 } from '../data/universal3dExerciseRigs';
 import { sampleStudio3DMotionRig } from './studio3dMotionTrack';
+import { handGrip } from './studioGuideHands';
+import { alignCircle, kneeBall, legCircle, thighBand } from './studioPropFrame';
+import { archLoop, reformerRopes, verticalHandle } from './reformerRopeContacts';
+import type { PushThroughSpring } from './pushThroughAttachment';
+import { cadillacPushThroughBarPos } from '../features/motionEvidenceReview/kinematics/pose';
+import { springLines, springLength, springText } from './studioSpringDirection';
 import { MOTION_STUDIO_MATERIALS, MOTION_STUDIO_RGB } from './motionStudioMaterials';
 import {
   resolveStudio3DMotionForExercise,
@@ -24,6 +34,7 @@ import {
 } from './skinnedHumanoidRetargeter';
 import {
   buildDynamicApparatusQuads,
+  studioFootbarCenter,
   getCachedApparatusDynamicAsset,
 } from './apparatusDynamicGlbLoader';
 
@@ -174,12 +185,18 @@ function solve2BoneIK(
   l1: number,
   l2: number,
   pole: Vec3,
+  foldLimit = Math.abs(l1 - l2) + 0.03,
 ): [Vec3, Vec3, Vec3] {
   let tgt = target;
   let dVec = sub3(tgt, root);
   let dist = len3(dVec);
   const maxR = (l1 + l2) * 0.992;
-  const minR = Math.abs(l1 - l2) + 0.03;
+  // Within 12 mm of the limit, ease into the cap with a continuous first derivative.
+  // Beyond this range the equipment target is preserved exactly.
+  const shoulder = 0.012;
+  const minR = dist >= foldLimit + shoulder
+    ? foldLimit
+    : foldLimit + Math.max(0, dist - foldLimit + shoulder) ** 2 / (4 * shoulder);
   if (dist > maxR) {
     tgt = add3(root, mul3(norm3(dVec), maxR));
     dVec = sub3(tgt, root);
@@ -217,6 +234,12 @@ interface PoseRigKeyframe {
   readonly rHand: Vec3;
   readonly lElbowPole: Vec3;
   readonly rElbowPole: Vec3;
+  readonly lHandForward?: Vec3;
+  readonly rHandForward?: Vec3;
+  readonly lGrip?: Universal3DPoseRig['lGrip'];
+  readonly rGrip?: Universal3DPoseRig['rGrip'];
+  readonly lFootForward?: Vec3;
+  readonly rFootForward?: Vec3;
   readonly carriageX?: number;
   readonly pedalDeg?: number;
   readonly lPedalDeg?: number;
@@ -224,21 +247,51 @@ interface PoseRigKeyframe {
   readonly rolldownBar?: readonly [number, number];
   readonly rolldownBarAnchorX?: number;
   readonly pushthroughDeg?: number;
+  /** Studio coordinates of this bar's sliding hinge (x, z). */
+  readonly pushthroughPivot?: readonly [number, number];
+  readonly pushthroughLoad?: 'upper' | 'lower';
+  readonly pushthroughSprings?: readonly PushThroughSpring[];
+  readonly pushthroughSafety?: readonly [Vec3, Vec3, Vec3];
   readonly armSpringsFrom?: readonly [number, number];
   readonly withLongbox?: boolean;
   readonly withShortbox?: boolean;
+  readonly shortBoxStrapFoot?: Universal3DPoseRig['shortBoxStrapFoot'];
+  /** Base of the balance dome, in the same Z-up coordinates as the rig. */
+  readonly bosuCenter?: Vec3;
+  readonly miniBallCenter?: Vec3;
+  /** Independent centres of the two 48 mm-radius toning balls, in hand order. */
+  readonly toningBallCenters?: readonly [Vec3, Vec3];
+  readonly yogaBlockCenter?: Vec3;
+  readonly rollerCenter?: Vec3;
+  readonly fitnessBallCenter?: Vec3;
+  readonly sliderCenters?: readonly [Vec3, Vec3];
+  readonly balanceRail?: readonly [Vec3, Vec3];
   readonly withJumpboard?: boolean;
   readonly withChairHandles?: boolean;
   readonly isSpineCorrector?: boolean;
   readonly ropeToFeet?: boolean;
+  readonly ropeToFoot?: 'left' | 'right';
+  readonly ropeFootAnchor?: Vec3;
+  readonly ropeHandAnchor?: Vec3;
   readonly ropeToHands?: boolean;
+  readonly ropeToHand?: 'left' | 'right';
+  readonly propPlacement?: 'hands' | 'knees' | 'head' | 'ankles' | 'thighs';
   readonly legSprings?: boolean;
   readonly sideLegSpring?: 'right' | 'left';
   readonly trapezeStrap?: boolean;
+  /** Separate fleece ankle loops, distinct from the single bar sling. */
+  readonly ankleLoops?: boolean;
+  readonly supportZ?: number;
+  /** An independent contact plane for palms resting on a ball or dome, in metres. */
+  readonly palmSupportZ?: number;
+  readonly surfaceAligned?: boolean;
+  readonly flatHeadrest?: boolean;
   readonly withDumbbells?: boolean;
   readonly withTheraband?: boolean;
   readonly withFoamRollerUnderSpine?: boolean;
+  readonly withFoamRollerUnderShins?: boolean;
   readonly trajectoryFocus?: Universal3DPoseRig['trajectoryFocus'];
+  readonly traceJoint?: Universal3DPoseRig['traceJoint'];
   readonly poseFeatureKo?: string;
   readonly rigScope?: Universal3DPoseRig['rigScope'];
   readonly activeZones: readonly ActiveMuscleZone3D[];
@@ -2895,11 +2948,14 @@ function makeSphereQuads(
   emissive = 0,
   shininess = 26,
   materialRole?: StudioMaterialRole,
+  upperHemisphere = false,
 ): QuadFace[] {
   const rings: Vec3[][] = [];
   const ringNormals: Vec3[][] = [];
   for (let r = 0; r <= ringsCount; r++) {
-    const phi = -Math.PI * 0.5 + (Math.PI * r) / ringsCount;
+    const phi = upperHemisphere
+      ? (Math.PI * r) / (2 * ringsCount)
+      : -Math.PI * 0.5 + (Math.PI * r) / ringsCount;
     const cp = Math.cos(phi);
     const sp = Math.sin(phi);
     const row: Vec3[] = [];
@@ -2948,15 +3004,19 @@ function makeTorusQuads(
   alpha = 1,
   segs = 24,
   tubeSegs = 8,
-  axis: 'X' | 'Y' | 'Z' = 'X',
+  axis: 'X' | 'Y' | 'Z' | Vec3 = 'X',
   materialRole?: StudioMaterialRole,
 ): QuadFace[] {
   const rings: Vec3[][] = [];
   const ringNormals: Vec3[][] = [];
+  const direction = typeof axis === 'string' ? undefined : norm3(axis);
+  const basisX = direction && norm3(cross3(Math.abs(direction[2]) < .99 ? [0, 0, 1] : [0, 1, 0], direction));
+  const basisY = direction && basisX && cross3(basisX, direction);
   for (let i = 0; i <= segs; i++) {
     const u = (2 * Math.PI * i) / segs;
     const cu = Math.cos(u);
     const su = Math.sin(u);
+    const radial = basisX && basisY && add3(mul3(basisX, cu), mul3(basisY, su));
     const row: Vec3[] = [];
     const nRow: Vec3[] = [];
     for (let j = 0; j < tubeSegs; j++) {
@@ -2964,7 +3024,10 @@ function makeTorusQuads(
       const cv = Math.cos(v);
       const sv = Math.sin(v);
       const rad = majorR + cv * minorR;
-      if (axis === 'Y') {
+      if (direction && radial) {
+        row.push(add3(center, add3(mul3(radial, rad), mul3(direction, sv * minorR))));
+        nRow.push(add3(mul3(radial, cv), mul3(direction, sv)));
+      } else if (axis === 'Y') {
         row.push([center[0] + rad * cu, center[1] + sv * minorR, center[2] + rad * su]);
         nRow.push(norm3([cv * cu, sv, cv * su]));
       } else if (axis === 'Z') {
@@ -3186,7 +3249,8 @@ function parseSpringColors(rawSprings: string | undefined): string[] {
   if (blueMatch) pushCount(Number(blueMatch[1]), '#2A6EC4');
   if (yellowMatch) pushCount(Number(yellowMatch[1]), '#D49A24');
   if (colors.length === 0) {
-    return ['#C9382B', '#C9382B', '#2A6EC4', '#D49A24'];
+    // An unspecified or manufacturer-specific setting is drawn schematically.
+    return ['#8D8270'];
   }
   return colors.slice(0, 5);
 }
@@ -3199,6 +3263,7 @@ export interface Render3DFrameOptions {
   readonly gpuRenderer?: Studio3DGpuRenderer | null;
   readonly exercise: PilatesExercise;
   readonly phaseT: number;
+  readonly returning?: boolean;
   readonly yawDeg: number;
   readonly pitchDeg: number;
   readonly zoom: number;
@@ -3258,8 +3323,8 @@ export function resolveStudio3DBody(rig: PoseRigKeyframe) {
 
   const [lKnee, lAnkle, lKneeBend] = solve2BoneIK(lHip, rig.lFoot, 0.4, 0.39, rig.lKneePole);
   const [rKnee, rAnkle, rKneeBend] = solve2BoneIK(rHip, rig.rFoot, 0.4, 0.39, rig.rKneePole);
-  const [lElb, lWr, lElbowBend] = solve2BoneIK(lSh, rig.lHand, 0.28, 0.26, rig.lElbowPole);
-  const [rElb, rWr, rElbowBend] = solve2BoneIK(rSh, rig.rHand, 0.28, 0.26, rig.rElbowPole);
+  const [lElb, lWr, lElbowBend] = solve2BoneIK(lSh, rig.lHand, 0.28, 0.26, rig.lElbowPole, 0.143);
+  const [rElb, rWr, rElbowBend] = solve2BoneIK(rSh, rig.rHand, 0.28, 0.26, rig.rElbowPole, 0.143);
 
   return {
     spUp,
@@ -3284,6 +3349,51 @@ export function resolveStudio3DBody(rig: PoseRigKeyframe) {
   };
 }
 
+/** One set of landmarks for the live character and the Blender stills. */
+export function resolveStudio3DGuide(
+  rig: PoseRigKeyframe,
+  body = resolveStudio3DBody(rig),
+  breathScale = 1,
+  apparatus?: ApparatusType,
+  headrest?: HeadrestState,
+) {
+  const { antN, spUp, bodyRight } = body;
+  const box = rig.withShortbox || rig.withLongbox;
+  const seatZ = rig.yogaBlockCenter ? rig.yogaBlockCenter[2] + .0525 : undefined;
+  const floor = seatZ !== undefined ? .046 : rig.supportZ;
+  const padHeight = floor ?? (apparatus === 'mat' ? 0.046
+    : apparatus === 'reformer' ? box ? 0.638 : 0.418
+    : apparatus === 'cadillac' && Math.abs(rig.pelvis[0]) < 1.03 ? 0.578 : undefined);
+  const pad = padHeight === undefined || rig.surfaceAligned || rig.withFoamRollerUnderSpine
+    ? undefined
+    : {
+        bed: padHeight, box, seatZ,
+        carriage: apparatus === 'reformer' && !box ? rig.carriageX ?? 0.12 : undefined,
+        raisedHeadrest: apparatus === 'reformer' && !box && !rig.flatHeadrest && headrest === 'up',
+      };
+  const { headPos, headAnt, neckUp } = headFrame(rig, spUp, antN, bodyRight);
+  return {
+    ...body,
+    supportZ: floor ?? (apparatus === 'mat' ? 0.046 : 0),
+    palmSupportZ: rig.palmSupportZ,
+    pad,
+    pelvis: rig.pelvis,
+    spineMid: rig.spineMid,
+    chest: rig.chest,
+    pelvisRight: rig.pelvisRight ?? bodyRight,
+    headPos,
+    headAnt,
+    neckUp,
+    lHandForward: rig.lHandForward,
+    rHandForward: rig.rHandForward,
+    lGrip: handGrip(rig, 'left', bodyRight),
+    rGrip: handGrip(rig, 'right', bodyRight),
+    lFootForward: rig.lFootForward,
+    rFootForward: rig.rFootForward,
+    breathScale,
+  };
+}
+
 interface MotionRoute {
   readonly points: Vec3[];
   readonly mirrorPoints: Vec3[];
@@ -3298,6 +3408,7 @@ const APPARATUS_EXTENT: Record<ApparatusType, readonly [number, number, number, 
   barrel: [-0.68, 0.58, 0.32, 1.06],
   chair: [-0.44, 0.38, 0.32, 0.74],
 };
+const ROUTE_SAMPLES = 64;
 const motionRoutes = new WeakMap<PilatesExercise, MotionRoute>();
 
 // The orbit target and route belong to the entire repetition. A camera threshold
@@ -3317,19 +3428,24 @@ function studioMotionRoute(exercise: PilatesExercise, signature: Studio3DSignatu
     halfWidth = Math.max(halfWidth, Math.abs(p[1]) + radius);
     maxZ = Math.max(maxZ, p[2] + radius);
   }
-  for (let index = 0; index <= 64; index++) {
+  const steps = hasSeparateReturnPath(exercise) ? ROUTE_SAMPLES * 2 : ROUTE_SAMPLES;
+  for (let index = 0; index <= steps; index++) {
+    const returning = index > ROUTE_SAMPLES;
+    const time = (returning ? steps - index : index) / ROUTE_SAMPLES;
     const pose =
       exercise.id === '__legacy_signature__'
-        ? samplePoseRig(signature, index / 64)
-        : sampleStudio3DMotionRig(exercise, index / 64);
+        ? samplePoseRig(signature, time)
+        : sampleStudio3DMotionRig(exercise, time, returning);
     const focus = pose.trajectoryFocus ?? 'chest';
-    const point = pose[focus];
+    const body = resolveStudio3DBody(pose);
+    const joint = pose.traceJoint;
+    const point = joint === 'lElbow' ? body.lElb : joint === 'rElbow' ? body.rElb
+      : joint ? body[joint] : pose[focus];
     points.push([
       point[0],
       point[1],
-      point[2] + (focus === 'pelvis' || focus === 'chest' ? 0.14 : 0.04),
+      point[2] + (joint ? 0 : focus === 'pelvis' || focus === 'chest' ? 0.14 : 0.04),
     ]);
-    const body = resolveStudio3DBody(pose);
     include(pose.chest, 0.35); // Neck, head and bun may extend past the last spine landmark.
     include(pose.pelvis, 0.16);
     for (const p of [body.lElb, body.rElb, body.lKnee, body.rKnee]) include(p, 0.08);
@@ -3349,6 +3465,7 @@ function studioMotionRoute(exercise: PilatesExercise, signature: Studio3DSignatu
 function buildStudio3DScene(options: {
   exercise: PilatesExercise;
   phaseT: number;
+  returning?: boolean;
   shader: Studio3DShaderPreset;
   mirrored: boolean;
   showBiomechOverlay: boolean;
@@ -3381,7 +3498,7 @@ function buildStudio3DScene(options: {
   const rawRig: PoseRigKeyframe =
     exercise.id === '__legacy_signature__'
       ? samplePoseRig(spec.signatureId, phaseT)
-      : sampleStudio3DMotionRig(exercise, phaseT);
+      : sampleStudio3DMotionRig(exercise, phaseT, options.returning);
   const mirrorVec = (v: Vec3): Vec3 => (mirrored ? [v[0], -v[1], v[2]] : v);
   const rig: PoseRigKeyframe = mirrored
     ? {
@@ -3395,12 +3512,32 @@ function buildStudio3DScene(options: {
         rFoot: mirrorVec(rawRig.lFoot),
         lKneePole: mirrorVec(rawRig.rKneePole),
         rKneePole: mirrorVec(rawRig.lKneePole),
+        lHandForward: rawRig.rHandForward && mirrorVec(rawRig.rHandForward),
+        rHandForward: rawRig.lHandForward && mirrorVec(rawRig.lHandForward),
+        lFootForward: rawRig.rFootForward && mirrorVec(rawRig.rFootForward),
+        rFootForward: rawRig.lFootForward && mirrorVec(rawRig.lFootForward),
+        lGrip: rawRig.rGrip,
+        rGrip: rawRig.lGrip,
         lHand: mirrorVec(rawRig.rHand),
         rHand: mirrorVec(rawRig.lHand),
         lElbowPole: mirrorVec(rawRig.rElbowPole),
         rElbowPole: mirrorVec(rawRig.lElbowPole),
         lPedalDeg: rawRig.rPedalDeg,
         rPedalDeg: rawRig.lPedalDeg,
+        bosuCenter: rawRig.bosuCenter && mirrorVec(rawRig.bosuCenter),
+        miniBallCenter: rawRig.miniBallCenter && mirrorVec(rawRig.miniBallCenter),
+        toningBallCenters: rawRig.toningBallCenters && [mirrorVec(rawRig.toningBallCenters[1]), mirrorVec(rawRig.toningBallCenters[0])],
+        yogaBlockCenter: rawRig.yogaBlockCenter && mirrorVec(rawRig.yogaBlockCenter),
+        rollerCenter: rawRig.rollerCenter && mirrorVec(rawRig.rollerCenter),
+        fitnessBallCenter: rawRig.fitnessBallCenter && mirrorVec(rawRig.fitnessBallCenter),
+        sliderCenters: rawRig.sliderCenters && [mirrorVec(rawRig.sliderCenters[0]), mirrorVec(rawRig.sliderCenters[1])],
+        balanceRail: rawRig.balanceRail && [mirrorVec(rawRig.balanceRail[0]), mirrorVec(rawRig.balanceRail[1])],
+        shortBoxStrapFoot: rawRig.shortBoxStrapFoot === 'left' ? 'right'
+          : rawRig.shortBoxStrapFoot === 'right' ? 'left' : rawRig.shortBoxStrapFoot,
+        ropeFootAnchor: rawRig.ropeFootAnchor && mirrorVec(rawRig.ropeFootAnchor),
+        ropeHandAnchor: rawRig.ropeHandAnchor && mirrorVec(rawRig.ropeHandAnchor),
+        ropeToFoot: rawRig.ropeToFoot === 'left' ? 'right' : rawRig.ropeToFoot === 'right' ? 'left' : undefined,
+        ropeToHand: rawRig.ropeToHand === 'left' ? 'right' : rawRig.ropeToHand === 'right' ? 'left' : undefined,
         sideLegSpring:
           rawRig.sideLegSpring === 'right'
             ? 'left'
@@ -3484,14 +3621,28 @@ function buildStudio3DScene(options: {
   const effectiveSprings =
     springOverride && springOverride !== 'default' ? springOverride : exercise.springs;
   const activeSpringColors = parseSpringColors(effectiveSprings);
-  const activeSpringLabel =
-    !effectiveSprings || /bodyweight/i.test(effectiveSprings) ? '맨몸' : effectiveSprings;
+  const linkedSprings = activeSpringColors.length ? springLines(apparatus, rig) : [];
+  const activeSpringLabel = linkedSprings.length ? effectiveSprings : '스프링 연결 없음';
+  const sampleConnections = (p: number) => springLines(apparatus,
+    exercise.id === '__legacy_signature__'
+      ? samplePoseRig(spec.signatureId, p)
+      : sampleStudio3DMotionRig(exercise, p, options.returning));
+  // Determine shortening or lengthening from the two adjacent poses. Neither
+  // the colour code nor the body position tells us which way the spring acts.
+  const sense = options.returning ? -1 : 1;
+  const action = linkedSprings.length && (showBiomechOverlay || !projectedOnly)
+    ? springText(
+        sampleConnections(Math.max(0, Math.min(1, phaseT - sense * 0.012))),
+        sampleConnections(Math.max(0, Math.min(1, phaseT + sense * 0.012))),
+      )
+    : undefined;
 
   const effectiveFootbar: FootbarState =
     footbarOverride !== 'default' ? footbarOverride : exercise.footbar;
   const effectiveHeadrest: HeadrestState =
-    headrestOverride !== 'default' ? headrestOverride : exercise.headrest;
+    rig.flatHeadrest ? 'flat' : reformerHeadrest(exercise, headrestOverride);
 
+  const body = resolveStudio3DBody(rig);
   const useShortBox =
     propOverride === 'short-box' ||
     (propOverride === 'default' && (Boolean(rig.withShortbox) || exercise.box === 'short-box'));
@@ -3505,10 +3656,10 @@ function buildStudio3DScene(options: {
     (propOverride === 'default' && exercise.props.includes('magic-circle'));
   const useRoller =
     propOverride === 'foam-roller' ||
-    (propOverride === 'default' && exercise.props.includes('foam-roller'));
+    (propOverride === 'default' && (Boolean(rig.rollerCenter) || exercise.props.includes('foam-roller')));
   const useMiniBall =
     propOverride === 'mini-ball' ||
-    (propOverride === 'default' && exercise.props.includes('mini-ball'));
+    (propOverride === 'default' && !rig.fitnessBallCenter && exercise.props.includes('mini-ball'));
 
   const boxMountedOnReformer =
     apparatus === 'reformer' &&
@@ -3516,7 +3667,11 @@ function buildStudio3DScene(options: {
   const boxMountedOnCadillac =
     apparatus === 'cadillac' && rig.pelvis[2] >= 0.76 && Math.abs(rig.pelvis[0]) < 0.55;
 
-  let springStretchPct = Math.round(smoothstep(phaseT) * 100);
+  // Compatibility telemetry only. This is the model's length change from
+  // setup, not spring force or a percentage of a manufacturer's rated load.
+  const initial = linkedSprings.length ? sampleConnections(0)[0] : undefined;
+  const springStretchPct = initial && springLength(initial) > 1e-5
+    ? Math.round(100 * (springLength(linkedSprings[0]!) / springLength(initial) - 1)) : 0;
 
   // 1. Flagship Industrial Studio Apparatus Geometry (High-Density Dynamic GLB Parts when loaded, seamless procedural fallback otherwise)
   const dynamicApparatusAsset = !projectedOnly ? getCachedApparatusDynamicAsset() : null;
@@ -3528,6 +3683,8 @@ function buildStudio3DScene(options: {
       apparatus,
       carriageX: rig.carriageX ?? 0.12,
       footbar: apparatus === 'reformer' && useJumpboard ? 'none' : effectiveFootbar,
+      studioFootbar: true,
+      raiseHeadrest: effectiveHeadrest === 'up',
       box:
         apparatus === 'reformer' && boxMountedOnReformer
           ? useLongBox
@@ -3540,6 +3697,7 @@ function buildStudio3DScene(options: {
       lPedalDeg: rig.lPedalDeg,
       rPedalDeg: rig.rPedalDeg,
       ptbDeg: rig.pushthroughDeg,
+      ptbPivot: rig.pushthroughPivot,
       showPtb: rig.pushthroughDeg !== undefined,
       useSpineCorrector: Boolean(rig.isSpineCorrector),
       shader,
@@ -3551,10 +3709,7 @@ function buildStudio3DScene(options: {
 
   if (apparatus === 'reformer') {
     const cx = rig.carriageX ?? 0.12;
-    springStretchPct =
-      activeSpringColors.length === 0
-        ? 0
-        : Math.round(Math.max(8, Math.min(100, ((0.35 - cx) / 0.62) * 100)));
+
 
     shadowAnchors.push({ pos: [0, 0, 0.004], rx: 1.18, ry: 0.36 });
 
@@ -3889,7 +4044,8 @@ function buildStudio3DScene(options: {
       );
       quads.push(...box.quads);
       lines.push(box.piping);
-      if (useShortBox && !useLongBox && (rig.lFoot[0] > 0.72 || rig.rFoot[0] > 0.72)) {
+      if (!rig.shortBoxStrapFoot && useShortBox && !useLongBox &&
+        (rig.lFoot[0] > 0.72 || rig.rFoot[0] > 0.72)) {
         quads.push(
           ...makeTorusQuads(
             [0.88, 0, 0.4],
@@ -3946,8 +4102,7 @@ function buildStudio3DScene(options: {
       quads.push(...jb.quads);
       lines.push(jb.piping);
     } else if (!dynamicApparatusAsset && effectiveFootbar !== 'down' && effectiveFootbar !== 'none') {
-      const fbZ = effectiveFootbar === 'low' ? 0.48 : effectiveFootbar === 'mid' ? 0.53 : 0.575;
-      const fbX = effectiveFootbar === 'low' ? 0.88 : effectiveFootbar === 'mid' ? 0.85 : 0.825;
+      const [fbX, fbZ] = studioFootbarCenter(effectiveFootbar);
       for (const sy of [-0.282, 0.282]) {
         quads.push(
           ...makeSubdividedBoxQuads(
@@ -4076,81 +4231,32 @@ function buildStudio3DScene(options: {
       );
     }
     }
-    if (rig.ropeToFeet) {
-      const [negFoot, posFoot] =
-        rig.lFoot[1] <= rig.rFoot[1] ? [rig.lFoot, rig.rFoot] : [rig.rFoot, rig.lFoot];
-      lines.push({ pts: [[-1.095, -0.275, 0.64], negFoot], stroke: '#4A5852', width: 2.0 });
-      lines.push({ pts: [[-1.095, 0.275, 0.64], posFoot], stroke: '#4A5852', width: 2.0 });
-      quads.push(
-        ...makeTorusQuads(
-          negFoot,
-          0.036,
-          0.0055,
-          charcoalRgb,
-          appAlpha,
-          segTorus,
-          tubeSegTorus,
-          'Y',
-          'fabric',
-        ),
-        ...makeTorusQuads(
-          posFoot,
-          0.036,
-          0.0055,
-          charcoalRgb,
-          appAlpha,
-          segTorus,
-          tubeSegTorus,
-          'Y',
-          'fabric',
-        ),
-      );
-    } else if (rig.ropeToHands) {
-      const [negHand, posHand] =
-        rig.lHand[1] <= rig.rHand[1] ? [rig.lHand, rig.rHand] : [rig.rHand, rig.lHand];
-      lines.push({ pts: [[-1.095, -0.275, 0.64], negHand], stroke: '#4A5852', width: 2.0 });
-      lines.push({ pts: [[-1.095, 0.275, 0.64], posHand], stroke: '#4A5852', width: 2.0 });
-      quads.push(
-        ...makeTorusQuads(
-          negHand,
-          0.032,
-          0.0055,
-          charcoalRgb,
-          appAlpha,
-          segTorus,
-          tubeSegTorus,
-          'Y',
-          'fabric',
-        ),
-        ...makeTorusQuads(
-          posHand,
-          0.032,
-          0.0055,
-          charcoalRgb,
-          appAlpha,
-          segTorus,
-          tubeSegTorus,
-          'Y',
-          'fabric',
-        ),
-      );
-    } else {
-      lines.push({
-        pts: [
-          [-1.095, -0.275, 0.64],
-          [cx - 0.14, -0.23, 0.425],
-        ],
-        stroke: '#5C6B64',
-        width: 1.6,
-      });
-      lines.push({
-        pts: [
-          [-1.095, 0.275, 0.64],
-          [cx - 0.14, 0.23, 0.425],
-        ],
-        stroke: '#5C6B64',
-        width: 1.6,
-      });
+    for (const { pulley, end, inHand, onFoot } of reformerRopes(rig, cx)) {
+      const active = inHand || onFoot;
+      const handle = inHand && verticalHandle(rig, pulley);
+      if (handle) {
+        const { bottom, top, radius, eye, shared } = handle;
+        lines.push({ pts: [pulley, eye], stroke: '#4A5852', width: 2 });
+        quads.push(...makeCylinder3D(bottom, top, radius, charcoalRgb, segCyl, appAlpha, .16, 22, 'leather'));
+        for (const point of [bottom, top]) {
+          if (!shared) {
+            quads.push(...makeCylinder3D(point, eye, .0055, charcoalRgb, segCyl, appAlpha, .12, 14, 'fabric'));
+          }
+          quads.push(...makeCylinder3D(add3(point, [0, 0, -.004]), add3(point, [0, 0, .004]), .0195,
+            brassRgb, segCyl, appAlpha, .42, 48, 'brass'));
+        }
+        continue;
+      }
+      const forward = rig.ropeToFoot === 'left' ? rig.lFootForward : rig.rFootForward;
+      const loop = onFoot && rig.ropeToFoot && rig.ropeFootAnchor && forward
+        ? archLoop(end, pulley, forward) : undefined;
+      lines.push({ pts: [pulley, loop?.eye ?? end], stroke: active ? '#4A5852' : '#5C6B64', width: active ? 2 : 1.6 });
+      if (active) {
+        quads.push(...makeTorusQuads(
+          end, loop?.radius ?? (onFoot ? .036 : .032), .0055, charcoalRgb, appAlpha,
+          segTorus, tubeSegTorus, loop?.normal ?? 'Y', 'fabric',
+        ));
+      }
     }
   } else if (apparatus === 'cadillac') {
     shadowAnchors.push({ pos: [0, 0, 0.004], rx: 1.12, ry: 0.38 });
@@ -4376,40 +4482,73 @@ function buildStudio3DScene(options: {
       lines.push(jbCad.piping);
     }
 
-    // Plush Ivory Sheepskin Fuzzy Hanging Loops
-    for (const sy of [-0.19, 0.19]) {
-      lines.push({
-        pts: [
-          [0.18, sy, 1.95],
-          [0.18, sy, 1.6],
-        ],
-        stroke: '#3C4842',
-        width: 2.0,
-      });
+    if (rig.ankleLoops) {
+      const x = rig.rFoot[0];
+      quads.push(...makeCylinder3D([x, -.31, 1.95], [x, .31, 1.95], .014, steelRgb,
+        segCyl, appAlpha, .36, 26, 'chrome'));
+      for (const [ax, ay, az] of [body.lAnkle, body.rAnkle]) {
+        const cuff: Vec3 = [ax, ay, az];
+        quads.push(
+          ...makeCylinder3D([x, ay, 1.945], [ax, ay, az + .058], .009, charcoalRgb,
+            segCyl, appAlpha, .11, 17, 'fabric'),
+          ...makeTorusQuads(cuff, .059, .021, [238, 226, 209], appAlpha, segTorus,
+            tubeSegTorus, 'X', 'fabric'),
+          ...makeTorusQuads(cuff, .079, .005, leatherRgb, appAlpha, segTorus,
+            tubeSegTorus, 'X', 'leather'),
+        );
+      }
+    } else if (rig.pushthroughDeg === undefined) {
+      // The swing of a push-through bar crosses the unused ankle loops.
+      for (const sy of [-0.19, 0.19]) {
+        lines.push({
+          pts: [
+            [0.18, sy, 1.95],
+            [0.18, sy, 1.6],
+          ],
+          stroke: '#3C4842',
+          width: 2.0,
+        });
+        quads.push(
+          ...makeCylinder3D(
+            [0.18, sy, 1.44],
+            [0.18, sy, 1.6],
+            0.027,
+            [238, 234, 224],
+            segCyl,
+            appAlpha,
+            0.05,
+            16,
+            'fabric',
+          ),
+          ...makeTorusQuads(
+            [0.18, sy, 1.42],
+            0.032,
+            0.007,
+            charcoalRgb,
+            appAlpha,
+            segTorus,
+            tubeSegTorus,
+            'X',
+            'fabric',
+          ),
+        );
+      }
+    }
+
+    if (rig.trapezeStrap) {
+      const x = (rig.rFoot[0] + rig.lFoot[0]) / 2;
+      const z = (rig.rFoot[2] + rig.lFoot[2]) / 2 - 0.059;
+      const top = 0.666;
       quads.push(
-        ...makeCylinder3D(
-          [0.18, sy, 1.44],
-          [0.18, sy, 1.6],
-          0.027,
-          [238, 234, 224],
-          segCyl,
-          appAlpha,
-          0.05,
-          16,
-          'fabric',
-        ),
-        ...makeTorusQuads(
-          [0.18, sy, 1.42],
-          0.032,
-          0.007,
-          charcoalRgb,
-          appAlpha,
-          segTorus,
-          tubeSegTorus,
-          'X',
-          'fabric',
-        ),
+        ...makeCylinder3D([top, -0.314, 1.95], [top, 0.314, 1.95], 0.013, steelRgb, segCyl, appAlpha, 0.5, 32, 'chrome'),
+        ...makeCylinder3D([x, -0.235, 1.314], [x, 0.235, 1.314], 0.017, walnutRgb, segCyl, appAlpha, 0.28, 24, 'wood'),
+        ...makeSubdividedBoxQuads([x, 0, z], [0.103, 0.305, 0.024], leatherRgb, appAlpha, 0.24, 20, 'leather'),
       );
+      for (const side of [-1, 1]) {
+        const y = side * 0.212;
+        lines.push({ pts: makeSpringPolyline([top, y, 1.945], [x, y, 1.314], 15), stroke: '#347889', width: 2.1 });
+        quads.push(...makeCylinder3D([x, side * 0.148, z], [x, y, 1.314], 0.011, leatherRgb, segCyl, appAlpha, 0.18, 22, 'leather'));
+      }
     }
 
     if (rig.rolldownBar) {
@@ -4451,15 +4590,14 @@ function buildStudio3DScene(options: {
     }
 
     if (rig.pushthroughDeg !== undefined) {
-      const rad = (rig.pushthroughDeg * Math.PI) / 180;
-      const ex = 0.62 - Math.sin(rad) * 0.66;
-      const ez = 1.94 - Math.cos(rad) * 0.66;
-      const mx = (0.62 + ex) * 0.5;
-      const mz = (1.94 + ez) * 0.5;
+      const [pivotX, pivotZ] = rig.pushthroughPivot ?? [.62, 1.94];
+      const [ex, ez] = cadillacPushThroughBarPos(rig.pushthroughDeg, rig.pushthroughPivot);
+      const mx = (pivotX + ex) * .5;
+      const mz = (pivotZ + ez) * .5;
       if (!dynamicApparatusAsset) {
       quads.push(
         ...makeCylinder3D(
-          [0.62, -0.27, 1.94],
+            [pivotX, -0.27, pivotZ],
           [ex, -0.27, ez],
           0.013,
           steelRgb,
@@ -4470,7 +4608,7 @@ function buildStudio3DScene(options: {
           'chrome',
         ),
         ...makeCylinder3D(
-          [0.62, 0.27, 1.94],
+            [pivotX, 0.27, pivotZ],
           [ex, 0.27, ez],
           0.013,
           steelRgb,
@@ -4515,38 +4653,56 @@ function buildStudio3DScene(options: {
         ),
       );
       }
-      quads.push(
-        // Authentic Overhead Safety Strap on Push-Through Bar
-        ...makeCylinder3D(
-          [1.05, -0.26, 1.94],
-          [ex, -0.26, ez],
-          0.005,
-          [64, 72, 68],
-          compactGeometry ? 6 : 10,
-          appAlpha,
-          0.05,
-          16,
-          'fabric',
-        ),
-      );
-      lines.push(
-        {
-          pts: [
-            [1.05, -0.26, 1.94],
-            [ex, -0.26, ez],
-          ],
-          stroke: '#3C4842',
-          width: 2.0,
-        },
-        {
-          pts: makeSpringPolyline([1.05, 0, 1.94], [mx, 0, mz], 13),
-          stroke: activeSpringColors[0] ?? '#2A6EC4',
-          width: 2.3,
-        },
-      );
+      if (rig.pushthroughPivot) {
+        for (const y of [-.27, .27]) {
+          quads.push(...makeCylinder3D(
+            [pivotX, y, pivotZ], [pivotX, Math.sign(y)*.323, pivotZ], .025, brassRgb,
+            segCyl, appAlpha, .52, 52, 'brass',
+          ));
+        }
+      }
+      if (rig.pushthroughSafety) {
+        const [a, b, c] = rig.pushthroughSafety;
+        for (const end of [a, c]) {
+          quads.push(...makeCylinder3D(b, end, .007, [70, 64, 55], 8, appAlpha, .05, 16, 'fabric'));
+        }
+        quads.push(...makeCylinder3D([b[0], b[1]-.013, b[2]], [b[0], b[1]+.013, b[2]], .016,
+          brassRgb, segCyl, appAlpha, .6, 52, 'brass'));
+      }
+      if (rig.pushthroughLoad === 'lower' && rig.pushthroughSprings?.length) {
+        springBar(1.05, .69, rig.pushthroughSprings.map((spring) => spring.anchor[1]));
+      }
+      if (activeSpringColors.length) {
+        for (const [i, mount] of (rig.pushthroughSprings ?? []).entries()) {
+          const { anchor, from, finish } = mount;
+          const neutral = finish === 'steel' && effectiveSprings === exercise.springs;
+          lines.push({
+            pts: makeSpringPolyline(anchor, from, 16),
+            stroke: neutral ? '#8D8270' : activeSpringColors[i] ?? activeSpringColors[0],
+            width: 2.3,
+          });
+        }
+      }
     }
 
+    // The adjustable spring bar sits between the uprights only when an eye is in use.
+    function springBar(x: number, z: number, eyes: number[]) {
+      quads.push(
+        ...makeCylinder3D([x, -.31, z], [x, .31, z], .014, steelRgb, segCyl, appAlpha, .52, 52, 'chrome'),
+      );
+      for (const y of [-.31, .31]) {
+        quads.push(
+          ...makeCylinder3D([x, y, z-.025], [x, y, z+.025], .022, brassRgb, segCyl, appAlpha, .6, 52, 'brass'),
+        );
+      }
+      for (const y of eyes) {
+        quads.push(
+          ...makeTorusQuads([x, y, z], .017, .004, brassRgb, appAlpha, segTorus, tubeSegTorus, 'Y', 'brass'),
+        );
+      }
+    }
     if (rig.legSprings) {
+      springBar(-1.05, 1.54, [-.24, .24]);
       const [negFoot, posFoot] =
         rig.lFoot[1] <= rig.rFoot[1] ? [rig.lFoot, rig.rFoot] : [rig.rFoot, rig.lFoot];
       for (const [sy, ft] of [
@@ -4575,6 +4731,7 @@ function buildStudio3DScene(options: {
     } else if (rig.sideLegSpring) {
       const targetFoot = rig.sideLegSpring === 'right' ? rig.rFoot : rig.lFoot;
       const anchorY = rig.sideLegSpring === 'right' ? -0.14 : 0.14;
+      springBar(-1.05, 1.48, [anchorY]);
       lines.push({
         pts: makeSpringPolyline([-1.05, anchorY, 1.48], targetFoot, 15),
         stroke: '#D49A24',
@@ -4597,6 +4754,7 @@ function buildStudio3DScene(options: {
 
     if (rig.armSpringsFrom) {
       const [ax, az] = rig.armSpringsFrom;
+      springBar(ax, az, [-.26, .26]);
       const [negHand, posHand] =
         rig.lHand[1] <= rig.rHand[1] ? [rig.lHand, rig.rHand] : [rig.rHand, rig.lHand];
       for (const [sy, hd] of [
@@ -4963,7 +5121,7 @@ function buildStudio3DScene(options: {
           ),
         );
       }
-      // Lower Oak Cross-Stretchers + 5 Turned Oak Ladder Rungs
+      // Lower Oak Cross-Stretchers + 6 Turned Oak Ladder Rungs
       for (const sx of [-0.42, 0.5]) {
         quads.push(
           ...makeCylinder3D(
@@ -4979,8 +5137,8 @@ function buildStudio3DScene(options: {
           ),
         );
       }
-      for (const rz of [0.22, 0.4, 0.58, 0.76, 0.94]) {
-        const rx = 0.52 - (rz - 0.04) * 0.04;
+      for (const rz of [0.19, 0.38, 0.58, 0.76, 0.91, 1.01]) {
+        const rx = 0.52 - (rz - 0.035) * 0.039;
         quads.push(
           ...makeCylinder3D(
             [rx, -0.28, rz],
@@ -5064,7 +5222,6 @@ function buildStudio3DScene(options: {
     }
   }
 
-  // Orthonormal Spine & Cranial Basis + 2-Bone Analytical Limb IK (solved ahead of props for exact contact alignment)
   const {
     spUp,
     antN,
@@ -5085,7 +5242,7 @@ function buildStudio3DScene(options: {
     rElb,
     rWr,
     rElbowBend,
-  } = resolveStudio3DBody(rig);
+  } = body;
 
   // Optional High-Craft 3D Studio Props Across All 5 Apparatuses (Zero-Float, Zero-Clip Grounding)
   if ((useLongBox || useShortBox) && !boxMountedOnReformer && !boxMountedOnCadillac) {
@@ -5179,37 +5336,63 @@ function buildStudio3DScene(options: {
   const kneeSpan = len3(sub3(lKnee, rKnee));
   const kneeMid = vlerp(lKnee, rKnee, 0.5);
 
+  if (useShortBox && !useLongBox && boxMountedOnReformer && rig.shortBoxStrapFoot) {
+    const strap = shortBoxStrap(rig.shortBoxStrapFoot, lAnkle, rAnkle);
+    quads.push(...makeTaperedTubeQuads(strap, [[.006, .018]], charcoalRgb, 10,
+      appAlpha, .16, 0, 14, [1, 0, 0], .002, .002, 'leather'));
+  }
+
+  if (rig.bosuCenter && apparatus === 'mat' && propOverride === 'default') {
+    const base = rig.bosuCenter;
+    const rim = add3(base, [0, 0, .026]);
+    const sage: Rgb = isClay ? [188, 185, 178] : [103, 154, 133];
+    const segments = compactGeometry ? 24 : 40;
+    quads.push(
+      ...makeCylinder3D(base, rim, .3, charcoalRgb, segments, appAlpha, .18, 18, 'leather'),
+      ...makeTorusQuads(rim, .293, .007, charcoalRgb, appAlpha, segments, 8, 'Z', 'leather'),
+      ...makeSphereQuads(rim, .29, .29, .179, sage, segments, 12, appAlpha, .18, 0, 18, 'leather', true),
+    );
+    for (const a of [.31, .54, .78, 1.02]) {
+      const ridge = add3(rim, [0, 0, .179 * Math.sin(a)]);
+      quads.push(...makeTorusQuads(ridge, .29 * Math.cos(a), .0015, sage,
+        appAlpha, segments, 5, 'Z', 'leather'));
+    }
+    shadowAnchors.push({ pos: base, rx: .31, ry: .31 });
+  }
+
   if (useRing) {
     const surfaceZ =
       apparatus === 'reformer' ? 0.425 : apparatus === 'cadillac' ? 0.585 : 0.055;
-    if (
-      !rig.ropeToHands &&
+    if (rig.propPlacement === 'thighs' || rig.propPlacement === 'knees') {
+      const leg = legCircle(lHip, rHip, lKnee, rKnee, rig.propPlacement === 'thighs');
+      const rim = makeMagicCircle3D(
+        leg.center, leg.radius, 'X', steelRgb, charcoalRgb, brassRgb, appAlpha, compactGeometry,
+      );
+      quads.push(...alignCircle(rim, leg.left, leg.right, leg.normal));
+    } else if (rig.propPlacement === 'ankles') {
+      const radius = Math.min(.165, Math.max(.105, .5 * len3(sub3(lAnkle, rAnkle)) - .054));
+      const rim = makeMagicCircle3D(
+        vlerp(lAnkle, rAnkle, .5), radius, 'X', steelRgb, charcoalRgb, brassRgb, appAlpha, compactGeometry,
+      );
+      quads.push(...alignCircle(rim, lAnkle, rAnkle));
+    } else if (
+      !rig.ropeToHands && !rig.ropeToHand &&
       !rig.rolldownBar &&
-      handSpan >= 0.22 &&
-      handSpan <= 0.44 &&
-      Math.abs(rig.lHand[0] - rig.rHand[0]) < 0.12 &&
-      Math.abs(rig.lHand[2] - rig.rHand[2]) < 0.12 &&
+      handSpan >= 0.22 && handSpan <= 0.44 &&
+      (rig.propPlacement === 'hands' || Math.abs(rig.lHand[2] - rig.rHand[2]) < 0.12) &&
       handMid[2] >= 0.34
     ) {
-      const majorR = Math.max(0.135, Math.min(0.17, handSpan * 0.5));
-      quads.push(
-        ...makeMagicCircle3D(
-          handMid,
-          majorR,
-          'X',
-          steelRgb,
-          charcoalRgb,
-          brassRgb,
-          appAlpha,
-          compactGeometry,
-        ),
+      const majorR = Math.max(0.115, Math.min(0.17, handSpan * 0.5 - 0.016));
+      const circle = makeMagicCircle3D(
+        handMid, majorR, 'X', steelRgb, charcoalRgb, brassRgb, appAlpha, compactGeometry,
       );
+      quads.push(...alignCircle(circle, rig.lHand, rig.rHand));
     } else if (
-      !rig.ropeToFeet &&
+      !rig.ropeToFeet && !rig.ropeToFoot &&
       footSpan >= 0.18 &&
       footSpan <= 0.44 &&
       Math.abs(rig.lFoot[0] - rig.rFoot[0]) < 0.12 &&
-      footMid[2] >= surfaceZ + 0.22
+      footMid[2] >= surfaceZ + .22
     ) {
       const ankleMid = vlerp(lAnkle, rAnkle, 0.5);
       const majorR = Math.max(0.13, Math.min(0.165, footSpan * 0.5));
@@ -5270,17 +5453,17 @@ function buildStudio3DScene(options: {
     const rollerRgb: Rgb = isClay ? [184, 180, 174] : [74, 114, 96];
     const rollerRadius = 0.068;
     const onSpine = apparatus === 'mat' && Boolean(rig.withFoamRollerUnderSpine);
-    const rX0 = onSpine ? -0.62 : -0.44;
-    const rX1 = onSpine ? 0.28 : 0.44;
-    const rY = onSpine ? 0 : (apparatus === 'mat' ? -0.54 : -0.58) * mirrorSign;
-    const rZ = onSpine ? 0.113 : rollerRadius;
+    const onShins = apparatus === 'mat' && Boolean(rig.withFoamRollerUnderShins || rig.rollerCenter);
+    const [centerX, centerY, z] = rig.rollerCenter ?? [
+      onSpine ? -0.17 : onShins ? 0.664 : 0,
+      onSpine || onShins ? 0 : (apparatus === 'mat' ? -0.54 : -0.58) * mirrorSign,
+      onSpine || onShins ? 0.113 : rollerRadius,
+    ];
+    const along = (depth: number): Vec3 =>
+      onShins ? [centerX, centerY + depth, z] : [centerX + depth, centerY, z];
     quads.push(
       ...makeTaperedTubeQuads(
-        [
-          [rX0, rY, rZ],
-          [(rX0 + rX1) * 0.5, rY, rZ],
-          [rX1, rY, rZ],
-        ],
+        [along(-0.45), along(0), along(0.45)],
         [
           [rollerRadius, rollerRadius],
           [rollerRadius, rollerRadius],
@@ -5297,24 +5480,10 @@ function buildStudio3DScene(options: {
         0.008,
         'leather',
       ),
-      ...makeSphereQuads(
-        [rX0 - 0.003, rY, rZ],
-        0.006,
-        0.054,
-        0.054,
-        [235, 230, 220],
-        compactGeometry ? 10 : 16,
-        6,
-        appAlpha,
-        0.18,
-        0,
-        24,
-        'leather',
-      ),
-      ...makeSphereQuads(
-        [rX1 + 0.003, rY, rZ],
-        0.006,
-        0.054,
+      ...[-1, 1].flatMap((side) => makeSphereQuads(
+        along(0.453 * side),
+        onShins ? 0.054 : 0.006,
+        onShins ? 0.006 : 0.054,
         0.054,
         [235, 230, 220],
         compactGeometry ? 10 : 16,
@@ -5324,11 +5493,56 @@ function buildStudio3DScene(options: {
         0,
         24,
         'leather',
-      ),
+      )),
     );
-    if (!onSpine) {
-      shadowAnchors.push({ pos: [(rX0 + rX1) * 0.5, rY, 0.004], rx: 0.48, ry: 0.085 });
+    if (!onSpine && !onShins) {
+      shadowAnchors.push({ pos: [centerX, centerY, 0.004], rx: 0.48, ry: 0.085 });
     }
+  }
+
+  if (propOverride === 'default' && apparatus === 'mat') {
+    const sage: Rgb = isClay ? [188, 185, 178] : [103, 154, 133];
+    const segments = compactGeometry ? 24 : 44;
+    if (rig.fitnessBallCenter) {
+      const center = rig.fitnessBallCenter;
+      const raised: Rgb = isClay ? [196, 194, 187] : [126, 172, 150];
+      quads.push(...makeSphereQuads(center, .265, .265, .255, sage,
+        segments, compactGeometry ? 16 : 26, appAlpha, .22, 0, 18, 'leather'));
+      for (const a of [-.46, -.34, -.22, .22, .34, .46]) {
+        const ridge = add3(center, [0, 0, .255 * Math.sin(a)]);
+        quads.push(...makeTorusQuads(ridge, .265 * Math.cos(a), .0016, raised,
+          appAlpha, segments, 5, 'Z', 'leather'));
+      }
+      shadowAnchors.push({ pos: add3(center, [0, 0, -.253]), rx: .19, ry: .18 });
+    }
+    if (rig.sliderCenters) {
+      for (const [x, y, z] of rig.sliderCenters) {
+        quads.push(
+          ...makeCylinder3D([x, y, z - .006], [x, y, z + .006], .092,
+            charcoalRgb, segments, appAlpha, .18, 16, 'leather'),
+          ...makeCylinder3D([x, y, z + .002], [x, y, z + .0065], .085,
+            sage, segments, appAlpha, .16, 14, 'leather'),
+        );
+      }
+    }
+    if (rig.balanceRail) {
+      const [a, b] = rig.balanceRail;
+      quads.push(...makeCylinder3D(a, b, .016, oakRgb, segCyl, appAlpha, .28, 24, 'wood'));
+      for (const [x, y, z] of rig.balanceRail) {
+        quads.push(
+          ...makeCylinder3D([x, y, .008], [x, y, z], .016, steelRgb, segCyl, appAlpha, .52, 52, 'chrome'),
+          ...makeCylinder3D([x, y, 0], [x, y, .013], .056, charcoalRgb, segCyl, appAlpha, .32, 24, 'leather'),
+          ...makeCylinder3D([x, y, z - .029], [x, y, z + .012], .02, brassRgb, segCyl, appAlpha, .42, 48, 'brass'),
+        );
+      }
+    }
+  }
+
+  if (rig.yogaBlockCenter) {
+    const cork: Rgb = isClay ? [188, 185, 178] : [194, 153, 111];
+    quads.push(...makeSubdividedBoxQuads(
+      rig.yogaBlockCenter, [.23, .304, .105], cork, appAlpha, .12, 12, 'leather', .26, 4,
+    ));
   }
 
   if (useMiniBall) {
@@ -5341,8 +5555,22 @@ function buildStudio3DScene(options: {
       apparatus === 'reformer' ? 0.425 : apparatus === 'cadillac' ? 0.585 : 0.055;
     let ballPos: Vec3;
     let ballR = 0.095;
-    if (
-      !rig.ropeToHands &&
+    let ballY: number | undefined;
+    if (rig.miniBallCenter) {
+      ballPos = rig.miniBallCenter;
+    } else if (rig.propPlacement === 'knees') {
+      const fit = kneeBall(lHip, rHip, lKnee, rKnee);
+      ballR = fit.radius;
+      ballY = fit.radiusY;
+      ballPos = fit.center;
+    } else if (rig.propPlacement === 'ankles') {
+      ballPos = vlerp(lAnkle, rAnkle, 0.5);
+      ballR = Math.max(0.056, Math.min(0.102, 0.5 * len3(sub3(lAnkle, rAnkle)) - 0.028));
+    } else if (rig.propPlacement === 'head') {
+      ballR = 0.074;
+      ballPos = [rig.chest[0] - 0.218, rig.chest[1], 0.461];
+    } else if (
+      !rig.ropeToHands && !rig.ropeToHand &&
       !rig.rolldownBar &&
       handSpan >= 0.14 &&
       handSpan <= 0.34 &&
@@ -5367,8 +5595,8 @@ function buildStudio3DScene(options: {
       ...makeSphereQuads(
         ballPos,
         ballR,
-        ballR,
-        ballR,
+        ballY ?? ballR,
+        rig.miniBallCenter ? .067 : rig.propPlacement === 'head' ? .041 : ballR,
         miniBallRgb,
         segSphere,
         ringsSphere,
@@ -5381,7 +5609,14 @@ function buildStudio3DScene(options: {
     );
   }
 
-  if (propOverride !== 'none' && (rig.withDumbbells || exercise.props.includes('dumbbell'))) {
+  if (propOverride !== 'none' && exercise.props.includes('toning-ball')) {
+    for (const center of rig.toningBallCenters ?? [rig.lHand, rig.rHand]) {
+      quads.push(...makeSphereQuads(
+        center, 0.048, 0.048, 0.048, [112, 151, 136], segBolt * 2, ringsBolt * 2, appAlpha,
+        0.27, 0, 22, 'fabric',
+      ));
+    }
+  } else if (propOverride !== 'none' && (rig.withDumbbells || exercise.props.includes('dumbbell'))) {
     for (const handPt of [rig.lHand, rig.rHand]) {
       quads.push(
         ...makeCylinder3D(
@@ -5416,17 +5651,18 @@ function buildStudio3DScene(options: {
       );
     }
   }
-  if (propOverride !== 'none' && (rig.withTheraband || exercise.props.includes('theraband'))) {
-    lines.push({
-      pts: [rig.lHand, [rig.lFoot[0] + 0.03, rig.lFoot[1], rig.lFoot[2]], footMid],
-      stroke: isClay ? '#8F9690' : '#2F855A',
-      width: 3.4,
-    });
-    lines.push({
-      pts: [footMid, [rig.rFoot[0] + 0.03, rig.rFoot[1], rig.rFoot[2]], rig.rHand],
-      stroke: isClay ? '#8F9690' : '#2F855A',
-      width: 3.4,
-    });
+  const loopAtKnees = rig.propPlacement === 'thighs' ||
+    (rig.propPlacement === 'hands' && exercise.props.includes('magic-circle'));
+  if (propOverride === 'default' && loopAtKnees && exercise.props.includes('loop-band')) {
+    quads.push(...thighBand(lHip, rHip, lKnee, rKnee, appAlpha, isClay));
+  } else if (propOverride !== 'none' && (rig.withTheraband || exercise.props.includes('theraband'))) {
+    const points: Vec3[] = rig.propPlacement === 'hands'
+      ? [lWr, rWr]
+      : [lWr, add3(lAnkle, [.03, 0, 0]), add3(rAnkle, [.03, 0, 0]), rWr];
+    quads.push(...makeTaperedTubeQuads(
+      points, [[.002, .016]], isClay ? [143, 150, 144] : [59, 124, 96], 10,
+      appAlpha, .18, 0, 17, [0, 0, 1], .002, .002, 'fabric',
+    ));
   }
 
   // 2. Editorial 7.5-Head Korean Pilates Instructor (Hourglass Wrap Set + Clavicle Yoke + Swan Neck + High-Res Continuous Limbs)
@@ -5527,23 +5763,8 @@ function buildStudio3DScene(options: {
     return { pt, rAx, fAx, tan };
   };
 
-  // Compute cervical neck & head frame first so the unified 28-station torso+neck loft flows seamlessly into the skull base
-  const spTan = bezier3Tan(rig.pelvis, rig.spineMid, rig.chest, 1.0);
-  let neckUp: Vec3 =
-    antN[2] > 0.35 && spTan[2] < 0.02
-      ? norm3([spTan[0], spTan[1], Math.max(-0.02, spTan[2] * 0.15)])
-      : norm3(add3(mul3(spUp, 0.35), mul3(spTan, 0.65)));
-  let headAntProj = sub3(antN, mul3(neckUp, dot3(antN, neckUp)));
-  let headAnt: Vec3 =
-    len3(headAntProj) > 1e-4 ? norm3(headAntProj) : norm3(cross3(bodyRight, neckUp));
-  const rawHeadPos = add3(rig.chest, add3(mul3(neckUp, 0.158), mul3(headAnt, 0.012)));
-  const headPos: Vec3 =
-    rawHeadPos[2] < 0.115 ? [rawHeadPos[0], rawHeadPos[1], 0.115] : rawHeadPos;
-  if (rawHeadPos[2] < 0.115) {
-    neckUp = norm3(sub3(sub3(headPos, mul3(headAnt, 0.012)), rig.chest));
-    headAntProj = sub3(antN, mul3(neckUp, dot3(antN, neckUp)));
-    if (len3(headAntProj) > 1e-4) headAnt = norm3(headAntProj);
-  }
+  const guide = resolveStudio3DGuide(rig, body, breathScale, apparatus, effectiveHeadrest);
+  const { neckUp, headPos, headAnt } = guide;
   const yokeTopFrame = spineFrame(1.032);
   const neckEnd = sub3(headPos, add3(mul3(neckUp, 0.016), mul3(headAnt, 0.01)));
 
@@ -5557,33 +5778,7 @@ function buildStudio3DScene(options: {
   if (skinnedHumanoidAsset) {
     const skinnedQuads = skinHumanoidToStudioQuads(
       skinnedHumanoidAsset,
-      {
-        pelvis: rig.pelvis,
-        spineMid: rig.spineMid,
-        chest: rig.chest,
-        headPos,
-        headAnt,
-        neckUp,
-        bodyRight,
-        pelvisRight: rig.pelvisRight ?? bodyRight,
-        lSh,
-        lElb,
-        lWr,
-        rSh,
-        rElb,
-        rWr,
-        lHip,
-        lKnee,
-        lAnkle,
-        rHip,
-        rKnee,
-        rAnkle,
-        lKneeBend,
-        rKneeBend,
-        lElbowBend,
-        rElbowBend,
-        breathScale,
-      },
+      guide,
       {
         shader,
         activeZones: rig.activeZones,
@@ -6200,74 +6395,21 @@ function buildStudio3DScene(options: {
       });
     }
 
-    if (apparatus === 'reformer' && activeSpringColors.length > 0) {
-      const cxVec = rig.carriageX ?? 0.12;
-      const isAssistReformer =
-        exercise.blockCategory === 'plank' ||
-        exercise.bodyPosition === 'standing' ||
-        exercise.bodyPosition === 'kneeling' ||
-        /1B|1Y/i.test(effectiveSprings);
-      const forceColor = isAssistReformer ? '#1B7A5E' : '#C94A29';
-      const arrowStart: Vec3 = [cxVec + 0.44, -0.18, 0.34];
-      const arrowEnd: Vec3 = [Math.min(0.92, cxVec + 0.74), -0.18, 0.34];
-      lines.push({
-        pts: [arrowStart, arrowEnd],
-        stroke: forceColor,
-        width: 2.8,
-        overlay: true,
-        arrowEnd: true,
-      });
+    const first = linkedSprings[0];
+    if (first && action) {
+      for (const { from, anchor } of linkedSprings) {
+        lines.push({
+          pts: [from, vlerp(from, anchor, 0.74)],
+          stroke: '#1B7A5E',
+          width: 2.65,
+          overlay: true,
+          arrowEnd: true,
+        });
+      }
       callouts.push({
-        pos: [(arrowStart[0] + arrowEnd[0]) * 0.5, -0.22, 0.25],
-        text: isAssistReformer
-          ? `스프링 보조 → (+${springStretchPct}%)`
-          : `스프링 저항 ← (+${springStretchPct}%)`,
-        bg: isAssistReformer ? 'rgba(24, 102, 78, 0.92)' : 'rgba(186, 62, 38, 0.92)',
-        fg: '#FFFDF8',
-      });
-    } else if (apparatus === 'chair') {
-      const pdegVec = rig.pedalDeg ?? 22;
-      const radVec = (pdegVec * Math.PI) / 180;
-      const pxVec = -0.2 + Math.cos(radVec) * 0.54;
-      const pzVec = 0.088 + Math.sin(radVec) * 0.54;
-      const isAssistChair =
-        exercise.bodyPosition === 'standing' ||
-        exercise.blockCategory === 'plank' ||
-        /going|pike|pull/i.test(exercise.id);
-      const forceColor = isAssistChair ? '#1B7A5E' : '#C94A29';
-      const arrowStart: Vec3 = [pxVec + 0.04, 0, pzVec + 0.04];
-      const arrowEnd: Vec3 = [pxVec - 0.06, 0, pzVec + 0.24];
-      lines.push({
-        pts: [arrowStart, arrowEnd],
-        stroke: forceColor,
-        width: 2.8,
-        overlay: true,
-        arrowEnd: true,
-      });
-      callouts.push({
-        pos: [pxVec + 0.08, 0, pzVec + 0.24],
-        text: isAssistChair ? '페달 스프링 보조 ↑' : '페달 스프링 저항 ↑',
-        bg: isAssistChair ? 'rgba(24, 102, 78, 0.92)' : 'rgba(186, 62, 38, 0.92)',
-        fg: '#FFFDF8',
-      });
-    } else if (apparatus === 'cadillac') {
-      const isAssistCad = Boolean(rig.rolldownBar) || Boolean(rig.pushthroughDeg !== undefined);
-      const forceColor = isAssistCad ? '#1B7A5E' : '#C94A29';
-      const fStart: Vec3 = rig.rolldownBar
-        ? [rig.rolldownBar[0], 0, rig.rolldownBar[1]]
-        : [0.22, 0, 1.32];
-      const fEnd: Vec3 = rig.rolldownBar ? [0.96, 0, 1.72] : [-0.42, 0, 1.56];
-      lines.push({
-        pts: [fStart, fEnd],
-        stroke: forceColor,
-        width: 2.6,
-        overlay: true,
-        arrowEnd: true,
-      });
-      callouts.push({
-        pos: vlerp(fStart, fEnd, 0.52),
-        text: isAssistCad ? '타워 스프링 보조 ↗' : '스프링 저항 ↖',
-        bg: isAssistCad ? 'rgba(24, 102, 78, 0.92)' : 'rgba(186, 62, 38, 0.92)',
+        pos: vlerp(first.from, first.anchor, 0.54),
+        text: action.label,
+        bg: 'rgba(23, 79, 65, 0.94)',
         fg: '#FFFDF8',
       });
     }
@@ -6314,31 +6456,34 @@ function buildStudio3DScene(options: {
         dash: [4, 4],
         overlay: true,
       });
-      const activeEndIdx = Math.max(
-        2,
-        Math.min(fullPts.length, Math.round(Math.max(0.28, phaseT) * fullPts.length)),
-      );
-      const activeArc = fullPts.slice(0, activeEndIdx);
-      lines.push(
-        {
-          pts: activeArc,
-          stroke: 'rgba(200, 157, 84, 0.36)',
-          width: 6.2,
-          overlay: true,
-        },
-        {
-          pts: activeArc,
-          stroke: '#C89D54',
-          width: 2.7,
-          overlay: true,
-        },
-        {
-          pts: activeArc.map((pt): Vec3 => [pt[0], pt[1], pt[2] - 0.022]),
-          stroke: '#355441',
-          width: 1.75,
-          overlay: true,
-        },
-      );
+      const at = Math.round(Math.max(0, Math.min(1, phaseT)) * ROUTE_SAMPLES);
+      const end = options.returning && fullPts.length > ROUTE_SAMPLES + 1
+        ? 2 * ROUTE_SAMPLES - at
+        : at;
+      const activeArc = options.returning && fullPts.length === ROUTE_SAMPLES + 1
+        ? fullPts.slice(at).reverse()
+        : fullPts.slice(0, end + 1);
+      if (activeArc.length > 1)
+        lines.push(
+          {
+            pts: activeArc,
+            stroke: 'rgba(200, 157, 84, 0.36)',
+            width: 6.2,
+            overlay: true,
+          },
+          {
+            pts: activeArc,
+            stroke: '#C89D54',
+            width: 2.7,
+            overlay: true,
+          },
+          {
+            pts: activeArc.map((pt): Vec3 => [pt[0], pt[1], pt[2] - 0.022]),
+            stroke: '#355441',
+            width: 1.75,
+            overlay: true,
+          },
+        );
     }
     const pushCompassRing = (center: Vec3, radius: number, stroke: string) => {
       const ringPts: Vec3[] = [];
@@ -6404,16 +6549,10 @@ function buildStudio3DScene(options: {
     },
     {
       id: 'apparatus',
-      labelKo: apparatus === 'mat' ? '매트·지지면 중심' : '기구·스프링 장력',
-      metricKo:
-        springStretchPct > 0
-          ? `${activeSpringLabel} · 신장 +${springStretchPct}%`
-          : activeSpringLabel,
-      cueKo:
-        apparatus === 'mat'
-          ? '매트 중심선 위에서 좌우 체중을 고르게 분산해 흔들림 없이 지지하세요.'
-          : '스프링이 돌아오는 복귀 구간에서도 저항을 끝까지 느끼며 부드럽게 제어하세요.',
-      pos3d: apparatusAnchor,
+      labelKo: action ? '스프링이 당기는 방향' : '몸을 받치는 곳',
+      metricKo: action?.label ?? (apparatus === 'mat' ? '매트' : '고정된 지지면'),
+      cueKo: action?.detail ?? '몸을 받치는 곳이 움직임을 시작할 때와 끝날 때 어떻게 달라지는지 살펴보세요.',
+      pos3d: linkedSprings[0]?.from ?? apparatusAnchor,
     },
   ];
 
@@ -7261,6 +7400,7 @@ export function renderRealtimeStudio3DFrame({
   gpuRenderer,
   exercise,
   phaseT,
+  returning,
   yawDeg,
   pitchDeg,
   zoom,
@@ -7297,6 +7437,7 @@ export function renderRealtimeStudio3DFrame({
   const scene = buildStudio3DScene({
     exercise,
     phaseT,
+    returning,
     shader,
     mirrored,
     showBiomechOverlay,
@@ -7425,6 +7566,7 @@ export function projectStudio3DSceneForSvg(
   phaseT: number,
   width = 640,
   height = 400,
+  returning = false,
 ): Projected3DSvgResult {
   // A custom exercise's name selects its representative movement; footbar, headrest
   // and springs can also change without changing its library id.
@@ -7432,7 +7574,7 @@ export function projectStudio3DSceneForSvg(
     exercise.id, exercise.nameKo, exercise.nameEn, exercise.movementFamily, exercise.apparatus,
     exercise.bodyPosition, exercise.blockCategory, exercise.box, exercise.props, exercise.footbar,
     exercise.headrest, exercise.springs, 'parentArchetypeId' in exercise ? exercise.parentArchetypeId : null,
-    phaseT, width, height,
+    phaseT, width, height, returning,
   ]);
   const cached = PROJECTED_SVG_LRU.get(cacheKey);
   if (cached) {
@@ -7442,6 +7584,7 @@ export function projectStudio3DSceneForSvg(
   const scene = buildStudio3DScene({
     exercise,
     phaseT,
+    returning,
     shader: 'studio-pbr',
     mirrored: false,
     showBiomechOverlay: false,

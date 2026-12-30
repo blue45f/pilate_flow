@@ -208,7 +208,7 @@ describe('DailyCommuteBriefingPanel & Multi-Persona AI Studio Voice', () => {
       'briefing-homecare-copy-preview',
     ) as HTMLTextAreaElement | null;
     if (preview) {
-      expect(preview.value).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내]');
+      expect(preview.value).toContain('[수업 후 5분 매트 복습]');
       expect(preview.value).not.toMatch(/진단|치료|완치|처방|교정|환자/);
     }
   });

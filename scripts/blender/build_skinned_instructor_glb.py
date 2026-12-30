@@ -295,13 +295,13 @@ def build_neutral_micro_atlas(size: int = 256) -> bpy.types.Image:
     return img
 
 
-def build_instructor_roughness_atlas(size: int = 64) -> bpy.types.Image:
+def build_instructor_roughness_atlas(size: int = 64, *, hair_roughness: float = 0.42) -> bpy.types.Image:
     """64x64 Non-Color roughness atlas matching the 16 4x4 bands (G channel -> glTF roughness)."""
     roughness = (
         0.30, 0.30, 0.30, 0.30,
         0.30, 0.48, 0.78, 0.80,
         0.65, 0.45, 0.45, 0.45,
-        0.16, 0.42, 0.56, 0.72,
+        0.16, hair_roughness, 0.56, 0.72,
     )
     img = bpy.data.images.new("InstructorSurfaceAtlas", width=size, height=size, alpha=False)
     img.colorspace_settings.name = "Non-Color"
@@ -2000,7 +2000,8 @@ def verify_skinned_hygiene(mesh_obj: bpy.types.Object, arm_obj: bpy.types.Object
     }
 
 
-def export_skinned_glb(arm_obj: bpy.types.Object, mesh_obj: bpy.types.Object, out_path: str) -> int:
+def export_skinned_glb(arm_obj: bpy.types.Object, mesh_obj: bpy.types.Object, out_path: str,
+                       *, add_normal_map: bool = True) -> int:
     bpy.ops.object.select_all(action="DESELECT")
     arm_obj.select_set(True)
     mesh_obj.select_set(True)
@@ -2031,7 +2032,8 @@ def export_skinned_glb(arm_obj: bpy.types.Object, mesh_obj: bpy.types.Object, ou
         export_kwargs["export_colors"] = True
 
     bpy.ops.export_scene.gltf(**export_kwargs)
-    finish_studio_glb(out_path)
+    if add_normal_map:
+        finish_studio_glb(out_path)
     return os.path.getsize(out_path)
 
 

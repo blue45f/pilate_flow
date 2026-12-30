@@ -195,12 +195,12 @@ describe('MemberBookingView usability improvements (discovery, quick-spot, chang
     );
 
     const confirmChangeBtn = screen.getByTestId('confirm-member-booking-btn');
-    expect(confirmChangeBtn).toHaveTextContent('선택한 자리로 변경 확정');
+    expect(confirmChangeBtn).toHaveTextContent('선택한 자리로 변경');
     fireEvent.click(confirmChangeBtn);
 
     await waitFor(() => {
       expect(screen.getByTestId('member-booking-feedback')).toHaveTextContent(
-        'R2번 → R5(중앙 뒷열)번으로 변경했습니다',
+        'R2번 → R5번 (중앙 뒷열) 자리 변경 완료',
       );
     });
     expect(screen.getByTestId('member-pass-metrics')).toHaveTextContent('6 / 20회');

@@ -1,0 +1,8 @@
+body { margin: 0; background: #fffbf7; }
+*, *::before, *::after { box-sizing: border-box; }
+button, summary, select { cursor: pointer; }
+button:disabled { cursor: default; }
+a:focus-visible, button:focus-visible, summary:focus-visible, video:focus-visible {
+  outline: 3px solid #8b4828;
+  outline-offset: 3px;
+}

@@ -15,6 +15,7 @@ export interface AiQuickSequenceBarProps {
   onApplied: (result: ComposedAiSequenceResult) => void;
   onError: (message: string) => void;
   compact?: boolean;
+  expanded?: boolean;
 }
 
 const CAUTION_KEYS: readonly BodyCautionArea[] = ['lower-back', 'knee', 'wrist', 'neck'];
@@ -23,6 +24,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
   onApplied,
   onError,
   compact = false,
+  expanded = false,
 }) => {
   const [startsOnPhone] = useState(
     () => typeof window !== 'undefined' && window.matchMedia?.('(max-width: 767px)').matches === true,
@@ -65,7 +67,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
       closeCautionDisclosure();
       onApplied(composed);
     } catch (err) {
-      onError(err instanceof Error ? err.message : '수업 자동 구성을 완료하지 못했습니다.');
+      onError(err instanceof Error ? err.message : '수업을 만들지 못했어요. 기구와 시간을 확인해 주세요.');
     }
   };
 
@@ -115,7 +117,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
                   event.preventDefault();
                 }
               }}
-              placeholder="예: 매트 50분 코어"
+              placeholder="매트에서 복부 위주로 30분"
               maxLength={180}
             />
           </div>
@@ -174,7 +176,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
         </details>
       </div>
 
-      <div className="pf-ai-quick-bar__recipes" role="group" aria-label="원클릭 수업 테마 추천">
+      <div className="pf-ai-quick-bar__recipes" role="group" aria-label="수업 주제 고르기">
         {STUDIO_AI_QUICK_RECIPES.map((recipe) => (
           <button
             key={recipe.id}
@@ -196,7 +198,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
           <div
             className="pf-ai-quick-bar__refinements"
             role="group"
-            aria-label="AI 시퀀스 원탭 미세 조정"
+            aria-label="수업 내용 바꾸기"
           >
             <button
               type="button"
@@ -208,7 +210,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
                 runCompose(nextPrompt, 0, cautions);
               }}
             >
-              초급 완화로 조정
+              강도 낮추기
             </button>
             <button
               type="button"
@@ -232,7 +234,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
                 runCompose(nextPrompt, 0, cautions);
               }}
             >
-              이완·가동성 중심
+              스트레칭 늘리기
             </button>
           </div>
         </div>
@@ -240,16 +242,16 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
     </>
   );
 
-  if ((compact || startsOnPhone) && !lastSummary) {
+  if (!expanded && (compact || startsOnPhone) && !lastSummary) {
     return (
       <details
         className="pf-ai-quick-bar pf-ai-quick-bar--collapsed"
         data-testid="ai-quick-sequence-bar"
-        aria-label="AI 맞춤 수업 자동 구성"
+        aria-label="글로 수업 만들기"
       >
         <summary className="pf-ai-quick-bar__collapsed-summary">
           <Wand2 size={15} strokeWidth={1.5} aria-hidden="true" />
-          <span>수업 자동 구성</span>
+          <span>원하는 수업을 글로 적기</span>
           <ChevronDown className="pf-ai-quick-bar__disclosure-icon" size={16} aria-hidden="true" />
         </summary>
         <div className="pf-ai-quick-bar__collapsed-body">{bodyContent}</div>
@@ -261,7 +263,7 @@ export const AiQuickSequenceBar: React.FC<AiQuickSequenceBarProps> = ({
     <section
       className={`pf-ai-quick-bar ${compact ? 'is-compact' : ''}`.trim()}
       data-testid="ai-quick-sequence-bar"
-      aria-label="AI 맞춤 수업 자동 구성"
+      aria-label="글로 수업 만들기"
     >
       {bodyContent}
     </section>

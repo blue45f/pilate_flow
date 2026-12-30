@@ -176,7 +176,8 @@ const savePersonalNote = async (dialog: ReturnType<typeof within>, name: string)
   fillPersonalNote(dialog, name);
   fireEvent.click(dialog.getByRole('button', { name: '검토 전 노트 저장하고 검토하기' }));
   const detail = within(await screen.findByRole('dialog', { name }));
-  fireEvent.click(detail.getByText('내 검토 기록 (선택)'));
+  fireEvent.click(detail.getByRole('button', { name: '수업 메모 편집' }));
+  fireEvent.click(detail.getByText('내 검토 기록', { selector: 'summary' }));
   fireEvent.click(detail.getByText('출처·검토 상태 자세히 보기'));
   const note = usePilatesStore.getState().exercises.find((item) => item.nameKo === name)!;
   return { detail, note };
@@ -336,9 +337,7 @@ describe('teacher preparation and pending source-note handoff', { timeout: 60000
     expect(note.review).toBeUndefined();
     expect(getExerciseReviewState(note)).toBe('pending');
     expect(detail.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
-    expect(
-      detail.getByRole('button', { name: '수정 내용을 저장하고 내 강사 검토로 승인' }),
-    ).toBeDisabled();
+    expect(detail.getByRole('button', { name: '메모와 검토 기록 저장' })).toBeDisabled();
     expect(
       within(
         detail.getByRole('heading', { name: '자료의 출처와 검토 상태' }).closest('section')!,
@@ -471,7 +470,8 @@ describe('teacher preparation and pending source-note handoff', { timeout: 60000
     });
     fireEvent.click(form.getByRole('button', { name: '검토 전 노트 저장하고 검토하기' }));
     const detail = within(await screen.findByRole('dialog', { name }));
-    fireEvent.click(detail.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(detail.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(detail.getByText('내 검토 기록', { selector: 'summary' }));
     fireEvent.click(detail.getByText('출처·검토 상태 자세히 보기'));
     const pending = usePilatesStore.getState().exercises.find((item) => item.nameKo === name)!;
     expect(pending.id).toMatch(/^ex-custom-own-/);
@@ -487,18 +487,18 @@ describe('teacher preparation and pending source-note handoff', { timeout: 60000
     expect(pending.defaultDurationMin).toBe(3.5);
     expect(pending.review).toBeUndefined();
     expect(detail.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
-    fireEvent.click(detail.getByText('검토 전 메모 수정 · 근거 미확인 입력값'));
-    fireEvent.change(detail.getByLabelText('스프링·기구 설정 메모 · 직접 확인'), {
+    fireEvent.click(detail.getByText('기구와 소도구'));
+    fireEvent.change(detail.getByLabelText('스프링과 기구 설정'), {
       target: { value: '합성 QA 메모 · 실제 동작 설정 아님' },
     });
-    fireEvent.change(detail.getByLabelText('검토한 강사 별칭'), {
+    fireEvent.change(detail.getByLabelText('강사 별칭'), {
       target: { value: 'Synthetic QA reviewer · test only' },
     });
     const approve = detail.getByRole('button', {
-      name: '수정 내용을 저장하고 내 강사 검토로 승인',
+      name: '메모와 검토 기록 저장',
     });
     expect(approve).toBeDisabled();
-    fireEvent.click(detail.getByRole('checkbox', { name: /이 동작의 위 모든 조건/ }));
+    fireEvent.click(detail.getByRole('checkbox', { name: /동작과 수업 조건을 모두/ }));
     fireEvent.click(approve);
     const reviewed = usePilatesStore.getState().exercises.find((item) => item.id === pending.id)!;
     expect(isExerciseAutoEligible(reviewed)).toBe(true);
@@ -557,7 +557,7 @@ describe('teacher preparation and pending source-note handoff', { timeout: 60000
       order: taughtLog.exerciseIds.indexOf(pending.id) + 1,
     });
     expect(usePilatesStore.getState().activeSteps).toEqual(plan);
-    await screen.findByRole('heading', { level: 1, name: /수업 기록/ }, { timeout: 10_000 });
+    await screen.findByRole('heading', { level: 1, name: /진행 기록/ }, { timeout: 10_000 });
     expect(screen.getByText('합성 QA 직접 등록에서 기록까지 · 실제 수업 아님')).toBeInTheDocument();
     const backup = usePilatesStore.getState().exportBackup();
     act(() => {
@@ -610,17 +610,18 @@ describe('teacher preparation and pending source-note handoff', { timeout: 60000
       screen.getByRole('button', { name: new RegExp(`^${stale.nameKo} (상세 보기|미리보기)$`) }),
     );
     const detail = within(await screen.findByRole('dialog', { name: stale.nameKo }));
-    fireEvent.click(detail.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(detail.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(detail.getByText('내 검토 기록', { selector: 'summary' }));
     fireEvent.click(detail.getByText('출처·검토 상태 자세히 보기'));
     expect(detail.getByRole('button', { name: '수업안에 추가됨' })).toBeDisabled();
     expect(
       detail.getByText('이미 수업안에 담았어요. 필요하면 수업 메모를 남겨 두세요.'),
     ).toBeVisible();
-    fireEvent.click(detail.getByText('검토 전 메모 수정 · 근거 미확인 입력값'));
-    fireEvent.change(detail.getByLabelText('티칭 큐 · 줄마다 하나 · 직접 작성'), {
+
+    fireEvent.change(detail.getByLabelText('수업에서 건넬 말'), {
       target: { value: '합성 QA 수정 메모 · 실제 수업용 아님' },
     });
-    fireEvent.click(detail.getByRole('button', { name: '수정 메모만 저장' }));
+    fireEvent.click(detail.getByRole('button', { name: '메모 저장' }));
     const edited = usePilatesStore.getState().exercises.find((item) => item.id === stale.id)!;
     expect(edited.sourceReference).toEqual(sourceReference);
     expect(edited.review).toEqual(stale.review);

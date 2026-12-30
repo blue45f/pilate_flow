@@ -1,6 +1,7 @@
 /** Cache 3D rendered poses as self-contained WebP images; preserves SVG/atlas helpers for unit tests. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,7 @@ const PHASES = ['start', 'middle', 'end'];
 const LABELS = { start: '시작 자세', middle: '정점 자세', end: '종료 자세' };
 export const PRACTITIONER_ATLAS_URL = '/images/motion-atlas-v3/practitioner.webp';
 export const RASTER_SETTINGS = Object.freeze({
-  pipeline: 'blender-cycles-3d-flagship-v5',
+  pipeline: 'blender-cycles-atelier-v6',
   width: 960,
   height: 600,
   density: 144,
@@ -98,12 +99,23 @@ export async function rasterizeArtwork(svg, sourceAssets, settings = RASTER_SETT
     .toBuffer();
 }
 
+// The same joint data can produce different pixels when the weighted mesh, grip
+// solver, lighting or studio geometry changes. Hash these inputs once per command.
+const renderSources = [
+  'public/models/pilates-studio/atelier-guide-v6.glb',
+  'scripts/blender/pilates_3d_modeling_kernel.py',
+  'scripts/blender/render_all_218_3d_artworks.py',
+  'scripts/blender/export-guide-frames.mjs',
+  'src/utils/studioGuideHands.ts',
+  'src/utils/studioGuideSupport.ts',
+  'src/utils/skinnedHumanoidRetargeter.ts',
+];
+export const renderSourceHash = sha256(renderSources.map(source => sha256(readFileSync(path.join(ROOT, source)))).join(':'));
+
 export function getBlenderFrameFingerprint(pose, phase) {
   // Blender frames the camera around the whole sequence of three poses.
   const svgSha256 = sha256(JSON.stringify({ pose, phase }));
-  const renderer = pose.phases[phase].rolldownBar
-    ? 'BlenderCycles3DStudio-v5-rollbar-960x600'
-    : 'BlenderCycles3DStudio-v5-atelier-960x600';
+  const renderer = { version: 'BlenderCycles3DStudio-v6', renderSourceHash };
   const inputSha256 = sha256(
     JSON.stringify({ renderer, svgSha256, settings: RASTER_SETTINGS, encoder: ENCODER_VERSIONS }),
   );
@@ -198,6 +210,7 @@ export async function generateExerciseArtwork({
     const { FEATURED_VARIATION_3D_IDS, PHASE_3D_RAW_T, sampleUniversal3DExerciseRig } =
       await server.ssrLoadModule('/src/data/universal3dExerciseRigs.ts');
 
+    const { demonstrationFor } = await server.ssrLoadModule('/src/features/exerciseTheory/demonstration.ts');
     const coreExercises = [...INITIAL_EXERCISES, ...GLOBAL_CRAWLED_REPERTOIRE_EXERCISES];
     const coreIdSet = new Set(coreExercises.map((item) => item.id));
     const worldAtomics = WORLD_PILATES_EXERCISES.filter(
@@ -230,7 +243,7 @@ export async function generateExerciseArtwork({
         exercise.id.startsWith('crawled-') ||
         exercise.id.startsWith('world-');
       const motion = isExpandedOrCrawled ? null : getCatalogContinuousMotionAsset(exercise);
-      const pose = sampleBlenderExercisePose(exercise, PHASE_3D_RAW_T, sampleUniversal3DExerciseRig);
+      const pose = sampleBlenderExercisePose(exercise, PHASE_3D_RAW_T, sampleUniversal3DExerciseRig, demonstrationFor);
       assert.deepEqual(pose, poseById.get(exercise.id), 'Stale Blender pose export: ' + exercise.id);
       const phases = Object.fromEntries(PHASES.map((phase) => [phase, null]));
 

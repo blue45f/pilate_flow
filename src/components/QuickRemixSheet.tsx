@@ -53,8 +53,8 @@ export const QuickRemixSheet: React.FC<QuickRemixSheetProps> = ({
     <LightDismissDialog
       open={open}
       onClose={onClose}
-      title="10초 원탭 변형 (리믹스)"
-      subtitle="소도구와 난이도 변주만 골라 나만의 동작으로 바로 담아보세요"
+      title="동작 바꿔 보기"
+      subtitle="원래 동작은 그대로 두고 새 동작을 추가해요."
       maxWidth="560px"
       variant="sheet"
     >
@@ -74,7 +74,7 @@ export const QuickRemixSheet: React.FC<QuickRemixSheetProps> = ({
         </div>
 
         <fieldset className="pf-remix-group">
-          <legend>1. 소도구 얹기</legend>
+          <legend>소도구</legend>
           <div className="pf-remix-chip-row" role="group" aria-label="변형 소도구 선택">
             {REMIX_PROP_OPTIONS.map((opt) => {
               const active = selectedProp === opt.id;
@@ -96,8 +96,8 @@ export const QuickRemixSheet: React.FC<QuickRemixSheetProps> = ({
         </fieldset>
 
         <fieldset className="pf-remix-group">
-          <legend>2. 동작 변주 선택</legend>
-          <div className="pf-remix-chip-row" role="group" aria-label="동작 변주 선택">
+          <legend>어떻게 바꿀까요?</legend>
+          <div className="pf-remix-chip-row" role="group" aria-label="동작 바꾸기">
             {REMIX_MODIFIER_OPTIONS.map((opt) => {
               const active = selectedModifier === opt.id;
               return (
@@ -120,7 +120,7 @@ export const QuickRemixSheet: React.FC<QuickRemixSheetProps> = ({
         <div className="pf-remix-preview-box" data-testid="quick-remix-preview">
           <div className="pf-remix-preview-box__head">
             <span className="pf-remix-preview-box__label">
-              <Shuffle size={14} strokeWidth={1.5} aria-hidden="true" /> 만들어질 변형 동작
+              <Shuffle size={14} strokeWidth={1.5} aria-hidden="true" /> 추가할 동작
             </span>
             <span className={`pf-difficulty-badge is-${nextDiff.tone}`}>{nextDiff.fullLabel}</span>
           </div>
@@ -139,7 +139,7 @@ export const QuickRemixSheet: React.FC<QuickRemixSheetProps> = ({
             onClick={handleConfirm}
           >
             <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-            <span>변형 동작 만들어 바로 담기</span>
+            <span>수업에 추가</span>
           </button>
         </div>
       </div>

@@ -1,8 +1,9 @@
+import { newCatalogEntry } from './reviewedStudioLanguage';
 import rawVerifiedCatalog from './verifiedPilatesYouTubeCatalog.json';
 import expandedVideoCatalog from './expandedPilatesVideoCatalog.json';
 import additionalVideoCatalog from './additionalPilatesVideoCatalog.json';
 import creatorVideoCatalog from './creatorPilatesVideoCatalog.json';
-import { INITIAL_EXERCISES } from './pilatesCatalog';
+import { INITIAL_MOVEMENT_SEEDS } from './pilatesCatalog';
 import {
   hasVideoSetupConflict,
   normalizeVideoSearchText,
@@ -12,7 +13,7 @@ import {
 } from '../utils/videoSemanticMatching';
 import {
   CRAWLED_YOUTUBE_DISCOVERY_POOL,
-  GLOBAL_CRAWLED_REPERTOIRE_EXERCISES,
+  CRAWLED_MOVEMENT_SEEDS,
 } from './globalCrawledRepertoirePack';
 import {
   WORLD_NEW_ATOMIC_SEEDS,
@@ -889,12 +890,13 @@ const VARIATION_RULES: readonly VariationRule[] = [
         (b.bodyPosition === 'seated' && ['core', 'warmup'].includes(b.blockCategory)) ||
         (b.bodyPosition === 'side-lying' && b.blockCategory === 'lower-body')),
     transform: (base) => {
+      const pairLift = base.id === 'original-mat-side-leg-lift';
       const placementKo =
         base.bodyPosition === 'seated'
-          ? '양무릎 사이나 천골 뒤에 미니볼을 끼워'
+          ? '양무릎 사이나 골반 뒤에 공을 대고'
           : base.bodyPosition === 'side-lying'
-            ? '양발목 사이에 미니볼을 가볍게 감싸'
-            : '양무릎 안쪽에 미니볼을 30% 탄력으로 안아';
+            ? '두 발목 사이에 공을 끼우고'
+            : '두 무릎 사이에 공을 끼우고';
       const props = mergeProps(base.props, 'mini-ball');
       const next: WorldPilatesExercise = {
         ...base,
@@ -903,31 +905,36 @@ const VARIATION_RULES: readonly VariationRule[] = [
         nameEn: `${base.nameEn} with Mini-Ball`,
         props,
         targetMuscles: [...new Set(['내전근', '골반저근', ...base.targetMuscles])].slice(0, 4),
-        cues: [
-          `${placementKo} 허벅지 안쪽과 골반저근 중심선을 먼저 깨워주세요.`,
-          base.cues[0] ?? '호흡을 내쉬며 코어 지지력을 일정하게 유지해요.',
-          '볼을 쥐어짜지 말고 30% 일정한 탄력을 끝까지 유지하며 정렬을 지켜요.',
+        cues: pairLift ? [
+          '옆으로 누워 머리를 받친 뒤 두 발목 사이에 미니볼을 끼워요.',
+          '공을 가볍게 감싸고 두 다리를 함께 조금 들어요.',
+          '골반이 뒤로 구르지 않게 두 다리를 같이 내려요.',
+        ] : [
+          `${placementKo} 편안하게 숨을 쉬어요.`,
+          base.cues[0] ?? '숨을 내쉬며 골반의 방향을 살펴요.',
+          '공이 빠지지 않을 정도로만 눌러요. 어깨와 목에는 힘을 빼요.',
         ],
         layers: {
-          easy: '미니볼 공기압을 60%로 부드럽게 조절해 가볍게 안는 감각부터 익혀요.',
-          standard: `${placementKo} 8~10회 일정한 내전 압력을 유지하며 진행해요.`,
-          hard: '각 반복 정점에서 미니볼을 3회 미세하게 조이는 내전 펄스를 추가해요.',
+          easy: '공에 닿는 느낌을 확인하고 움직이는 범위를 줄여요.',
+          standard: pairLift ? '발목 사이에 공을 끼우고 두 다리를 함께 들었다 천천히 내려요.' :
+            `${placementKo} 공에 닿는 힘을 고르게 유지해요.`,
+          hard: '공의 모양을 그대로 유지하면서 돌아오는 속도를 조금 늦춰요.',
         },
         anatomyInsight: {
           ...base.anatomyInsight,
           agonistsKo: [...new Set(['내전근', ...base.anatomyInsight.agonistsKo])].slice(0, 4),
           stabilizersKo: [...new Set(['골반저근·복횡근', ...base.anatomyInsight.stabilizersKo])].slice(0, 3),
           benefitsKo: [
-            '미니볼 탄성 피드백으로 허벅지 안쪽 내전근·골반저근 동시 활성화',
-            base.anatomyInsight.benefitsKo[0] ?? '중심축 정렬 감각 강화',
-            '무릎 안쪽·바깥쪽 흔들림 방지에 도움',
+            '공을 누르는 힘이 양쪽에서 비슷한지 확인하기',
+            base.anatomyInsight.benefitsKo[0] ?? '골반의 방향을 확인하며 움직이기',
+            pairLift ? '다리를 함께 들고 내릴 때 몸통이 돌아가는지 확인하기' : '공이 움직일 때 다리의 위치 확인하기',
           ],
-          springMechanicsKo: `${base.anatomyInsight.springMechanicsKo} 여기에 미니볼 등척성 압박이 내전근-복부 중심선 연결을 배가합니다.`,
+          springMechanicsKo: `${base.anatomyInsight.springMechanicsKo} 공은 누르면 다시 펴져요. 양쪽에서 누르는 힘을 비슷하게 맞춰요.`,
           commonFaultsKo: [
             base.anatomyInsight.commonFaultsKo[0],
             {
               fault: '미니볼을 지나치게 세게 눌러 고관절 앞쪽이나 어깨까지 긴장이 번짐',
-              fixCue: '공이 계란처럼 터지지 않을 30% 부드러운 압력만 유지하며 길게 호흡하세요.',
+              fixCue: '공에 닿는 힘을 조금 줄이고 편하게 숨을 쉬어요.',
             },
           ],
         },
@@ -1623,8 +1630,8 @@ const VARIATION_RULES: readonly VariationRule[] = [
 
 function buildAllWorldExercises(): readonly WorldPilatesExercise[] {
   const existingCore: WorldPilatesExercise[] = [
-    ...INITIAL_EXERCISES.map(enrichExistingAtomicExercise),
-    ...GLOBAL_CRAWLED_REPERTOIRE_EXERCISES.map(enrichExistingAtomicExercise),
+    ...INITIAL_MOVEMENT_SEEDS.map(enrichExistingAtomicExercise),
+    ...CRAWLED_MOVEMENT_SEEDS.map(enrichExistingAtomicExercise),
   ];
 
   const newAtomics: WorldPilatesExercise[] = [
@@ -1705,7 +1712,10 @@ function buildAllWorldExercises(): readonly WorldPilatesExercise[] {
   return [...allAtomics, ...variations];
 }
 
-export const WORLD_PILATES_EXERCISES: readonly WorldPilatesExercise[] = buildAllWorldExercises();
+export const WORLD_MOVEMENT_SEEDS = buildAllWorldExercises();
+// Keep long names searchable and keep specialty de-duplication independent of display copy.
+export const WORLD_SOURCE_TITLES = new Map(WORLD_MOVEMENT_SEEDS.map((row) => [row.id, row.nameKo]));
+export const WORLD_PILATES_EXERCISES: readonly WorldPilatesExercise[] = WORLD_MOVEMENT_SEEDS.map(newCatalogEntry);
 
 export const WORLD_PILATES_BY_ID: ReadonlyMap<string, WorldPilatesExercise> = new Map(
   WORLD_PILATES_EXERCISES.map((ex) => [ex.id, ex]),
@@ -1780,7 +1790,7 @@ export const WORLD_REPERTOIRE_STATS: WorldRepertoireStats = (() => {
     totalCount: WORLD_PILATES_EXERCISES.length,
     atomicCount: byTier.atomic,
     variationCount: byTier.variation,
-    existingCoreCount: INITIAL_EXERCISES.length + GLOBAL_CRAWLED_REPERTOIRE_EXERCISES.length,
+    existingCoreCount: INITIAL_MOVEMENT_SEEDS.length + CRAWLED_MOVEMENT_SEEDS.length,
     verifiedVideoCount,
     byApparatus,
     bySchool,

@@ -39,7 +39,7 @@ describe('Unslop v7 UI/UX, reorganized studio IA & page-specific motion choreogr
     fireEvent.click(historyNavBtn);
     expect(usePilatesStore.getState().activeTab).toBe('history');
     expect(
-      await screen.findByRole('heading', { level: 1, name: /수업 기록/ }, { timeout: 10000 }),
+      await screen.findByRole('heading', { level: 1, name: /진행 기록/ }, { timeout: 10000 }),
     ).toBeInTheDocument();
   }, 15000);
 
@@ -58,13 +58,14 @@ describe('Unslop v7 UI/UX, reorganized studio IA & page-specific motion choreogr
       usePilatesStore.getState().appendExerciseToSequence(firstEx.id, firstEx.blockCategory);
     });
 
-    const quickStageBtn = screen.getByTestId('sidebar-quick-stage-btn');
-    expect(quickStageBtn).toHaveClass('is-ready');
-    expect(quickStageBtn).toHaveTextContent('수업 진행하기');
+    expect(screen.queryByTestId('sidebar-quick-stage-btn')).not.toBeInTheDocument();
 
     const primaryNav = within(screen.getByRole('navigation', { name: '주 메뉴' }));
     fireEvent.click(primaryNav.getByRole('button', { name: /동작 라이브러리/ }));
 
+    const quickStageBtn = await screen.findByTestId('sidebar-quick-stage-btn');
+    expect(quickStageBtn).toHaveClass('is-ready');
+    expect(quickStageBtn).toHaveTextContent('수업 진행하기');
     const dock = await screen.findByTestId(
       'atlas-catalog-sequence-dock',
       {},
@@ -236,7 +237,12 @@ describe('Unslop v7 UI/UX, reorganized studio IA & page-specific motion choreogr
               `${ex.id} ${rig.rigId}`,
             )) &&
           !/hover|off|arabesque|up-stretch|long-stretch|elephant/i.test(rig.rigId);
-        if (isKneelingPose) {
+        if (ex.id === 'expanded-chair-kneeling-push-down') {
+          // Both knees rest on the 611 mm chair cushion, 55 mm above its surface.
+          for (const knee of [lKnee, rKnee]) {
+            expect(Math.abs(knee[2] - 0.666), `${ex.id}@${t} seat support`).toBeLessThanOrEqual(0.005);
+          }
+        } else if (isKneelingPose) {
           const expectedSurfaceZ =
             ex.apparatus === 'cadillac'
               ? 0.62

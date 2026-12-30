@@ -1,10 +1,220 @@
-/* Calm Wellness Atelier — Geometric Diagrams, Hexagonal Radar, Waveforms & Spring Schematics */
-
-.pf-viz-grid {
+/* Only source timings and explicit exercise settings are displayed here. */
+.pf-plan-charts {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 0.875rem;
-  margin-top: 0.75rem;
+  gap: 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  grid-auto-rows: min-content;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  color: #202f2b;
+}
+
+.pf-plan-charts section {
+  min-width: 0;
+}
+.pf-plan-charts header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.pf-plan-charts strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.pf-plan-charts header span,
+.pf-plan-position span,
+.pf-plan-ticks,
+.pf-plan-empty {
+  color: #51655e;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.pf-plan-timeline header strong {
+  font-size: 1.5rem;
+  color: #285245;
+}
+.pf-plan-track {
+  position: relative;
+  display: grid;
+  align-items: center;
+  min-height: 44px;
+}
+.pf-plan-track__segments {
+  position: absolute;
+  inset-inline: 11px;
+  display: flex;
+  height: 20px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.pf-plan-track__segments span {
+  flex-basis: 0;
+  background: #b8d1c5;
+  box-shadow: inset -1px 0 #fff;
+}
+.pf-plan-track__segments span[data-kind='rest'] {
+  background: #eadfd8;
+}
+.pf-plan-track__segments span[data-kind='missing'] {
+  background: #e9aca4;
+}
+.pf-plan-track__segments span[data-active='true'] {
+  background: #285245;
+}
+#root .pf-plan-track input[type='range'] {
+  position: relative;
+  cursor: pointer;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.pf-plan-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 32px;
+  border-radius: 7px;
+  background: #a54b43;
+  border: 3px solid #fff;
+}
+.pf-plan-track input::-moz-range-thumb {
+  width: 16px;
+  height: 26px;
+  border-radius: 7px;
+  background: #a54b43;
+  border: 3px solid #fff;
+}
+.pf-plan-track input:focus-visible,
+.pf-plan-position button:focus-visible {
+  outline: 2px solid #285245;
+  outline-offset: 1px;
+}
+.pf-plan-ticks {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -7px;
+}
+.pf-plan-position {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 10px;
+  margin-top: 10px;
+  text-align: center;
+}
+.pf-plan-position button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border: 1px solid #eadfd8;
+  border-radius: 12px;
+  background: #fff;
+  color: #285245;
+  cursor: pointer;
+  padding: 0;
+}
+.pf-plan-position button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.pf-plan-position div {
+  display: grid;
+  gap: 2px;
+}
+.pf-plan-position strong {
+  font-size: 0.93rem;
+}
+.pf-plan-zones__body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 12px;
+}
+.pf-plan-zones img {
+  width: min(23%, 116px);
+  height: auto;
+  border-radius: 8px;
+}
+.pf-plan-zones dl,
+.pf-plan-zones dd {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+}
+.pf-plan-zones dl {
+  display: grid;
+  gap: 9px;
+}
+.pf-plan-zones dl div,
+.pf-plan-zones dd {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.82rem;
+}
+.pf-plan-zones dt {
+  width: 4.5em;
+}
+.pf-plan-zones dd > span:last-child {
+  min-width: 3em;
+  text-align: right;
+}
+.pf-plan-zone-bar {
+  display: block;
+  background: #f1e9e2;
+  border-radius: 4px;
+  height: 7px;
+  flex: 1;
+  overflow: hidden;
+}
+.pf-plan-zone-bar i {
+  display: block;
+  background: #769788;
+  height: 100%;
+}
+.pf-plan-zones [data-active='true'] {
+  font-weight: 600;
+  color: #285245;
+}
+.pf-plan-zones [data-active='true'] i {
+  background: #285245;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pf-plan-position div {
+    animation: pf-plan-step-in 165ms ease-out;
+  }
+  .pf-plan-track__segments span,
+  .pf-plan-zone-bar i {
+    transition:
+      width 200ms ease,
+      background-color 160ms ease;
+  }
+}
+@keyframes pf-plan-step-in {
+  from {
+    opacity: 0.3;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .pf-viz-card {
@@ -17,11 +227,6 @@
   border: 1px solid rgba(53, 84, 65, 0.16);
   box-shadow: 0 6px 18px rgba(34, 48, 40, 0.045);
   min-width: 0;
-}
-
-.pf-viz-card--dark-stage {
-  background: linear-gradient(160deg, #f9f6ef 0%, #efe9dc 100%);
-  border-color: rgba(200, 157, 84, 0.34);
 }
 
 .pf-viz-card__head {
@@ -48,13 +253,6 @@
   word-break: keep-all;
 }
 
-.pf-viz-radar-layout {
-  display: grid;
-  grid-template-columns: minmax(170px, 1fr) minmax(136px, 0.88fr);
-  gap: 0.75rem;
-  align-items: center;
-}
-
 .pf-viz-svg {
   width: 100%;
   height: auto;
@@ -67,68 +265,6 @@
   font-weight: 500;
   fill: #2c3e34;
   font-variant-numeric: tabular-nums;
-}
-
-.pf-viz-anatomy-plate {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  padding: 0.55rem;
-  border-radius: 12px;
-  background: rgba(255, 253, 249, 0.86);
-  border: 1px solid rgba(156, 74, 50, 0.2);
-}
-
-.pf-viz-anatomy-plate__img {
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
-  border-radius: 8px;
-  background: #f2ede3;
-}
-
-.pf-viz-anatomy-plate__caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.375rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: #35473d;
-  font-variant-numeric: tabular-nums;
-  word-break: keep-all;
-}
-
-.pf-viz-anatomy-plate__badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.15rem 0.45rem;
-  border-radius: 999px;
-  background: rgba(156, 74, 50, 0.12);
-  color: #843923;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.pf-viz-legend-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 0.85rem;
-  align-items: center;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: #46574d;
-  font-variant-numeric: tabular-nums;
-}
-
-.pf-viz-legend-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  margin-right: 0.32rem;
-  vertical-align: middle;
 }
 
 .pf-viz-coach-strip {
@@ -211,9 +347,7 @@
 }
 
 @media (max-width: 860px) {
-  .pf-viz-grid,
-  .pf-viz-coach-strip,
-  .pf-viz-radar-layout {
+  .pf-viz-coach-strip {
     grid-template-columns: minmax(0, 1fr);
   }
 }

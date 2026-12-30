@@ -1,5 +1,8 @@
+import { usesFlatHeadrest } from '../utils/reformerHeadrest';
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import '../styles/studio-interactive-3d.css';
+import { MotionDownload } from '../features/motionExport/MotionDownload';
+import { InstructorPicker } from '../features/instructors/InstructorPicker';
 import { isImeComposing } from '../utils/imeGuard';
 import {
   Activity,
@@ -11,6 +14,7 @@ import {
   Eye,
   FileCode2,
   FlipHorizontal2,
+  Layers,
   Orbit,
   Pause,
   Play,
@@ -35,6 +39,8 @@ import {
 } from '../data/universal3dExerciseRigs';
 import {
   getStudioApparatusGlbAsset,
+  LEGACY_STUDIO_INSTRUCTOR_GLB_META,
+  STUDIO_INSTRUCTORS,
   STUDIO_PRACTITIONER_GLB_META,
 } from '../data/blenderStudioGlbManifest';
 import { useMotionPlaybackEnvironment } from '../hooks/useMotionPlaybackEnvironment';
@@ -61,7 +67,7 @@ import {
 } from '../utils/studio3dWebgpuRenderer';
 import {
   computeMuscleHeatmapTelemetry,
-  getCachedSkinnedHumanoidAsset,
+  studioInstructorStore,
   loadSharedSkinnedHumanoidAsset,
 } from '../utils/skinnedHumanoidRetargeter';
 import {
@@ -83,10 +89,21 @@ export interface Studio3DSetupDraftPatch {
   readonly propOverride?: PropType | null;
 }
 
+export interface PracticeStages {
+  readonly phases: readonly [string, string, string];
+  readonly jump: React.Ref<(stage: number) => void>;
+  readonly onChange: (stage: number | null) => void;
+}
+
 export interface StudioInteractive3DViewportProps {
   readonly exercise: PilatesExercise;
   readonly compact?: boolean;
   readonly practiceView?: boolean;
+  readonly practiceStages?: PracticeStages;
+  readonly onComparePoses?: () => void;
+  /** Start only on an explicit user request to play a class preview. */
+  readonly playOnOpen?: boolean;
+  readonly onCycleComplete?: () => void;
   readonly active?: boolean;
   readonly initialSpringOverride?: string;
   readonly initialFootbarOverride?: FootbarState;
@@ -116,7 +133,7 @@ const SPRING_EXPERIMENT_OPTIONS: readonly { readonly value: string; readonly lab
   { value: '1R 1B', labelKo: '빨강 1 + 파랑 1' },
   { value: '1R', labelKo: '빨강 1' },
   { value: '1B 1Y', labelKo: '파랑 1 + 노랑 1' },
-  { value: 'Bodyweight', labelKo: '무스프링 (맨몸 제어)' },
+  { value: 'Bodyweight', labelKo: '스프링 없음' },
 ];
 
 const FOOTBAR_EXPERIMENT_OPTIONS: readonly {
@@ -124,19 +141,20 @@ const FOOTBAR_EXPERIMENT_OPTIONS: readonly {
   readonly labelKo: string;
 }[] = [
   { value: 'default', labelKo: '기본 풋바 높이' },
-  { value: 'high', labelKo: '높게 (High)' },
-  { value: 'mid', labelKo: '중간 (Mid)' },
-  { value: 'low', labelKo: '낮게 (Low)' },
-  { value: 'down', labelKo: '내림 (Down)' },
+  { value: 'high', labelKo: '높게' },
+  { value: 'mid', labelKo: '중간' },
+  { value: 'low', labelKo: '낮게' },
+  { value: 'down', labelKo: '내림' },
 ];
 
 const HEADREST_EXPERIMENT_OPTIONS: readonly {
   readonly value: 'default' | HeadrestState;
   readonly labelKo: string;
 }[] = [
-  { value: 'default', labelKo: '기본 헤드레스트' },
-  { value: 'flat', labelKo: '평평하게 (Flat · 브릿지 안전)' },
-  { value: 'up', labelKo: '올림 (Up · 경추 지지)' },
+  { value: 'default', labelKo: '기본 높이' },
+  { value: 'flat', labelKo: '평평하게' },
+  { value: 'up', labelKo: '올림' },
+  { value: 'down', labelKo: '내림' },
 ];
 
 const PROP_EXPERIMENT_OPTIONS: readonly {
@@ -148,7 +166,7 @@ const PROP_EXPERIMENT_OPTIONS: readonly {
   { value: 'short-box', labelKo: '숏박스 장착' },
   { value: 'long-box', labelKo: '롱박스 장착' },
   { value: 'jumpboard', labelKo: '점프보드 장착' },
-  { value: 'ring', labelKo: '써클링 (매직써클)' },
+  { value: 'ring', labelKo: '매직 서클' },
   { value: 'foam-roller', labelKo: '폼롤러' },
   { value: 'mini-ball', labelKo: '미니볼' },
 ];
@@ -157,27 +175,20 @@ const POSE_SNAP_STAGES: readonly {
   readonly id: 'start' | 'peak' | 'finish';
   readonly stepKo: string;
   readonly labelKo: string;
-  readonly progress: number;
 }[] = [
-  { id: 'start', stepKo: '01', labelKo: '시작 자세', progress: 0 },
-  { id: 'peak', stepKo: '02', labelKo: '정점 유지', progress: 0.5 },
-  { id: 'finish', stepKo: '03', labelKo: '마무리', progress: 0.85 },
+  { id: 'start', stepKo: '01', labelKo: '준비' },
+  { id: 'peak', stepKo: '02', labelKo: '움직임' },
+  { id: 'finish', stepKo: '03', labelKo: '마무리' },
 ];
-
-function resolveActivePoseSnapId(progress: number): 'start' | 'peak' | 'finish' {
-  if (progress < 0.25) return 'start';
-  if (progress < 0.72) return 'peak';
-  return 'finish';
-}
 
 const PHASE_JUMP_PRESETS: readonly {
   readonly id: string;
   readonly labelKo: string;
   readonly progress: number;
 }[] = [
-  { id: 'setup', labelKo: '시작 준비', progress: 0 },
-  { id: 'peak', labelKo: '최대 정점', progress: 0.5 },
-  { id: 'return', labelKo: '제어 복귀', progress: 0.85 },
+  { id: 'setup', labelKo: '준비 자세', progress: 0 },
+  { id: 'peak', labelKo: '중간 자세', progress: 0.5 },
+  { id: 'return', labelKo: '돌아오기', progress: 0.85 },
 ];
 
 const HOTSPOT_QUICK_TABS: readonly {
@@ -239,6 +250,10 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   exercise,
   compact = false,
   practiceView = false,
+  practiceStages,
+  onComparePoses,
+  playOnOpen = false,
+  onCycleComplete,
   initialSpringOverride,
   initialFootbarOverride,
   initialHeadrestOverride,
@@ -312,7 +327,8 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   const [activePresetId, setActivePresetId] = useState<string>('quarter');
   const [turntable, setTurntable] = useState<boolean>(false);
   const [shader, setShader] = useState<Studio3DShaderPreset>('studio-pbr');
-  const [playing, setPlaying] = useState<boolean>(false);
+  const [playing, setPlaying] = useState(() => playOnOpen &&
+    (typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
   const [progress, setProgress] = useState<number>(0);
   const [speed, setSpeed] = useState<0.5 | 1>(1);
 
@@ -334,10 +350,8 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   const [footbarOverride, setFootbarOverride] = useState<'default' | FootbarState>(() =>
     initialFootbarOverride && initialFootbarOverride !== 'none' ? initialFootbarOverride : 'default',
   );
-  const [headrestOverride, setHeadrestOverride] = useState<'default' | HeadrestState>(() =>
-    initialHeadrestOverride && initialHeadrestOverride !== 'down'
-      ? initialHeadrestOverride
-      : 'default',
+  const [requestedHeadrest, setHeadrestOverride] = useState<'default' | HeadrestState>(
+    initialHeadrestOverride ?? 'default',
   );
   const [propOverride, setPropOverride] = useState<Studio3DPropOverride>(() => {
     if (initialBoxOverride === 'short-box' || initialBoxOverride === 'long-box') {
@@ -370,10 +384,11 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   const visualProgressRef = useRef<number>(0);
   const timing = getStudioMotionTiming(exercise.id);
   const cycleDuration = getStudioMotionDuration(timing);
-  const peakProgress = timing.pulses
-    ? (timing.settleMs + timing.travelMs + timing.peakMs / timing.pulses) / cycleDuration
-    : 0.5;
+  const peakProgress = (timing.settleMs + timing.travelMs +
+    timing.peakMs / (timing.pulses || 2)) / cycleDuration;
+  const finishProgress = 1 - 0.5 * timing.settleMs / cycleDuration;
   const phase = sampleStudioMotionCycle(progress, timing);
+  const stageIndex = phase.id === 'setup' ? 0 : phase.id === 'move' || phase.id === 'turn' ? 1 : 2;
   const visualPhase = sampleStudioMotionCycle(playing ? progress : visualProgress, timing);
   const frameBudget = useMemo(
     () => resolveAdaptive3dFrameBudget(readAmbientDevice3dSignals()),
@@ -381,9 +396,10 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   );
   const gpuRendererRef = useRef<Studio3DGpuRenderer | null>(null);
   const [renderBackend, setRenderBackend] = useState<Studio3DRenderBackend>('canvas2d');
-  const [skinnedCharacterReady, setSkinnedCharacterReady] = useState<boolean>(
-    () => getCachedSkinnedHumanoidAsset() !== null,
+  const { active: instructor } = React.useSyncExternalStore(
+    studioInstructorStore.subscribe, studioInstructorStore.state, studioInstructorStore.state,
   );
+  const skinnedCharacterReady = instructor !== null;
   const [apparatusGlbReady, setApparatusGlbReady] = useState<boolean>(
     () => getCachedApparatusDynamicAsset() !== null,
   );
@@ -403,9 +419,14 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     resourceGuardRef.current = createStudio3dResourceGuard();
   }
   const glbAsset = getStudioApparatusGlbAsset(exercise.apparatus);
+  const actorAsset = instructor === 'legacy'
+    ? LEGACY_STUDIO_INSTRUCTOR_GLB_META
+    : instructor ? STUDIO_INSTRUCTORS[instructor] : STUDIO_PRACTITIONER_GLB_META;
   const binding = getExpandedMovementVisualBinding(exercise);
   const dedicated3d = hasDedicated3DExerciseRig(exercise);
   const rigMeta = useMemo(() => sampleUniversal3DExerciseRig(exercise, 0), [exercise]);
+  const flatHeadrest = Boolean(rigMeta.flatHeadrest) || usesFlatHeadrest(exercise.id);
+  const headrestOverride = flatHeadrest ? 'flat' : requestedHeadrest;
   const selectedHotspotId = selectedHotspot?.id ?? null;
 
   useEffect(() => {
@@ -504,14 +525,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         invalidateViewport();
       }
     });
-    if (getCachedSkinnedHumanoidAsset() === null) {
-      void loadSharedSkinnedHumanoidAsset().then((asset) => {
-        if (cancelled || !asset) return;
-        setSkinnedCharacterReady(true);
-        lastDrawSigRef.current = '';
-        invalidateViewport();
-      });
-    }
+    void loadSharedSkinnedHumanoidAsset();
     if (getCachedApparatusDynamicAsset() === null) {
       void preloadApparatusDynamicGlb().then((asset) => {
         if (cancelled || !asset) return;
@@ -526,7 +540,13 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   }, []);
 
   const paintFrame = useCallback(
-    (overridePoseT?: number, overrideYawDeg?: number, force = false, overridePitchDeg?: number) => {
+    (
+      overridePoseT?: number,
+      overrideYawDeg?: number,
+      force = false,
+      overridePitchDeg?: number,
+      overrideReturning?: boolean,
+    ) => {
       const canvas = canvasRef.current;
       if (!canvas || typeof canvas.getContext !== 'function') return;
       if (
@@ -552,6 +572,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       const cssW = canvas.clientWidth || 640;
       const cssH = canvas.clientHeight || 416;
       const targetPoseT = overridePoseT ?? visualPhase.pose;
+      const returning = overrideReturning ?? (visualPhase.id === 'return');
       const targetYawDeg = overrideYawDeg ?? yawDeg;
       const targetPitchDeg = overridePitchDeg ?? pitchDeg;
       const activeGpu =
@@ -561,6 +582,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       const drawSig = [
         exercise.id,
         targetPoseT.toFixed(5),
+        returning ? 'return' : 'out',
         targetYawDeg.toFixed(2),
         targetPitchDeg.toFixed(2),
         zoom.toFixed(3),
@@ -581,7 +603,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         cssH,
         dpr.toFixed(2),
         activeGpu?.backend ?? 'canvas2d',
-        skinnedCharacterReady ? 'skinned-glb' : 'procedural',
+        instructor ?? 'procedural',
         apparatusGlbReady ? 'dynamic-glb' : 'procedural',
         viewportVersion,
       ].join('|');
@@ -605,6 +627,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         gpuRenderer: activeGpu,
         exercise,
         phaseT: targetPoseT,
+        returning,
         yawDeg: targetYawDeg,
         pitchDeg: targetPitchDeg,
         zoom,
@@ -652,10 +675,11 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       showBiomechOverlay,
       showMotionTrail,
       showMuscleHeatmap,
-      skinnedCharacterReady,
+      instructor,
       springOverride,
       viewportVersion,
       visualPhase.pose,
+      visualPhase.id,
       yawDeg,
       zoom,
     ],
@@ -685,8 +709,17 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       lastTs = now;
       lastCommitTs = now;
       if (playing) {
-        progressRef.current =
-          (progressRef.current + (elapsedMs * speed) / cycleDuration) % 1;
+        const nextProgress = progressRef.current + (elapsedMs * speed) / cycleDuration;
+        if (nextProgress >= 1 && onCycleComplete) {
+          progressRef.current = 0;
+          visualProgressRef.current = 0;
+          setProgress(0);
+          setVisualProgress(0);
+          setPlaying(false);
+          onCycleComplete();
+          return;
+        }
+        progressRef.current = nextProgress % 1;
         visualProgressRef.current = progressRef.current;
       }
       if (turntable && !dragRef.current.active) {
@@ -695,7 +728,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
 
       // Draw directly onto GPU/canvas at locked 60fps without waiting for React tree reconciliation
       const liveCycle = sampleStudioMotionCycle(progressRef.current, timing);
-      paintFrameRef.current(liveCycle.pose, yawRef.current);
+      paintFrameRef.current(liveCycle.pose, yawRef.current, false, undefined, liveCycle.id === 'return');
 
       // Sync React HUD & slider state whenever displayed percentage/phase/degree changes
       if (playing) {
@@ -718,7 +751,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     };
     rafId = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(rafId);
-  }, [playing, turntable, speed, canAnimate, frameBudget.frameIntervalMs, cycleDuration, timing]);
+  }, [playing, turntable, speed, canAnimate, frameBudget.frameIntervalMs, cycleDuration, timing, onCycleComplete]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -848,6 +881,14 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     tweenRafRef.current = window.requestAnimationFrame(step);
   };
 
+  const notifyStage = practiceStages?.onChange;
+  useEffect(() => { notifyStage?.(stageIndex); }, [stageIndex, notifyStage]);
+  useEffect(() => () => notifyStage?.(null), [notifyStage]);
+  React.useImperativeHandle(practiceStages?.jump, () => (stage) => {
+    const progressForStage = [0, peakProgress, finishProgress][stage];
+    if (progressForStage !== undefined) jumpToProgress(progressForStage);
+  });
+
   const selectHotspotById = (id: Studio3DHotspotId) => {
     if (selectedHotspot?.id === id) {
       setSelectedHotspot(null);
@@ -937,9 +978,9 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       anchor.href = dataUrl;
       anchor.download = `pilates-3d-${exercise.id}-${phase.id}.png`;
       anchor.click();
-      setExportNotice('현재 3D 모델러 시점 스냅샷(PNG)을 저장했습니다.');
+      setExportNotice('보고 있는 장면을 이미지로 저장했어요.');
     } catch {
-      setExportNotice('브라우저 보안 정책으로 스냅샷을 저장하지 못했습니다.');
+      setExportNotice('이 화면을 저장하지 못했어요. 다시 시도해 주세요.');
     }
   };
 
@@ -947,7 +988,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     Number(shader !== 'studio-pbr') +
     Number(springOverride !== 'default') +
     Number(footbarOverride !== 'default') +
-    Number(headrestOverride !== 'default') +
+    Number(!flatHeadrest && headrestOverride !== 'default') +
     Number(propOverride !== 'default');
 
   const hasCustomSetup = activeLabCount > 0 || mirrored;
@@ -959,7 +1000,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     setHeadrestOverride('default');
     setPropOverride('default');
     setMirrored(false);
-    setExportNotice('화면 스타일과 기구·소도구 세팅을 기본값으로 되돌렸습니다.');
+    setExportNotice('화면과 기구를 처음 설정으로 되돌렸어요.');
   };
 
   const primaryPresets = STUDIO_3D_CAMERA_PRESETS.filter((p) => p.id !== 'top' && p.id !== 'rear');
@@ -967,12 +1008,30 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
     (p) => p.id === 'top' || p.id === 'rear',
   );
 
+  const playbackButton = (
+    <button
+      type="button"
+      className="pf-orbit3d-play-btn"
+      aria-label={playing ? '3D 모션 일시정지' : '3D 모션 재생'}
+      disabled={!canAnimate}
+      onClick={() => canAnimate && setPlaying((p) => !p)}
+    >
+      {playing ? (
+        <Pause size={practiceView ? 19 : 14} aria-hidden="true" />
+      ) : (
+        <Play size={practiceView ? 19 : 14} aria-hidden="true" />
+      )}
+      {!practiceView && <span>{playing ? '일시정지' : '동작 재생'}</span>}
+    </button>
+  );
   const ViewOptions = practiceView ? 'details' : React.Fragment;
   return (
     <div
       ref={viewportRef}
       className={`pf-orbit3d-viewport ${compact ? 'is-compact' : ''} ${dualView ? 'is-dual-view' : ''}`.trim()}
       data-testid="studio-interactive-3d-viewport"
+      data-practice={practiceView}
+      data-linked-stages={Boolean(practiceStages)}
       data-exercise-id={exercise.id}
       data-shader-mode={shader}
       data-dual-view={String(dualView)}
@@ -987,6 +1046,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       data-frame-budget-tier={frameBudget.tier}
       data-target-fps={String(frameBudget.targetFps)}
       data-render-backend={renderBackend}
+      data-instructor={instructor ?? 'basic'}
       data-character-pipeline={skinnedCharacterReady ? 'skinned-glb' : 'procedural'}
       data-apparatus-pipeline={apparatusGlbReady ? 'dynamic-glb' : 'procedural'}
       data-muscle-heatmap={showMuscleHeatmap ? 'on' : 'off'}
@@ -1250,17 +1310,18 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             }
           }}
         />
+        {practiceView && playbackButton}
       </div>
 
       {/* 1-tap 3-stage pose snap strip directly beneath the 3D canvas */}
       <div
         className="pf-orbit3d-pose-snap-strip"
         role="group"
-        aria-label="3단계 자세 스냅"
+        aria-label="세 단계로 나눠 보기"
         data-testid="studio-3d-pose-snap-strip"
       >
-        {POSE_SNAP_STAGES.map((stage) => {
-          const isActive = resolveActivePoseSnapId(progress) === stage.id;
+        {POSE_SNAP_STAGES.map((stage, index) => {
+          const isActive = index === stageIndex;
           return (
             <button
               key={stage.id}
@@ -1268,7 +1329,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
               className={`pf-orbit3d-pose-snap-btn ${isActive ? 'is-active' : ''}`.trim()}
               aria-pressed={isActive}
               data-pose-snap={stage.id}
-              onClick={() => jumpToProgress(stage.id === 'peak' ? peakProgress : stage.progress)}
+              onClick={() => jumpToProgress([0, peakProgress, finishProgress][index])}
             >
               <span className="pf-orbit3d-pose-snap-btn__index" aria-hidden="true">
                 {stage.stepKo}
@@ -1279,7 +1340,11 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         })}
       </div>
 
-      {/* Unobstructed Visual Stage: HUD & hotspot info live cleanly outside the 3D canvas */}
+      {practiceStages && (
+        <p className="practice-phase-cue" aria-live={playing ? 'off' : 'polite'} aria-atomic="true">
+          <span key={stageIndex}>{practiceStages.phases[stageIndex]}</span>
+        </p>
+      )}
       <div className="pf-orbit3d-stage-bar">
         {!practiceView && <div className="pf-orbit3d-hud-top">
           <span className="pf-orbit3d-badge is-emerald">
@@ -1301,10 +1366,8 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
               }}
             >
               {skinnedCharacterReady && apparatusGlbReady
-                ? '스킨드 3D · 실측 기구'
-                : skinnedCharacterReady
-                  ? '스킨드 3D'
-                  : '실측 기구'}
+                ? '강사와 기구'
+                : skinnedCharacterReady ? '강사 시범' : '기구 보기'}
             </span>
           )}
           {showMuscleHeatmap &&
@@ -1361,20 +1424,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
 
       <div className="pf-orbit3d-toolbar">
         <div className="pf-orbit3d-scrubber-row">
-          <button
-            type="button"
-            className="pf-orbit3d-play-btn"
-            aria-label={playing ? '3D 모션 일시정지' : '3D 모션 재생'}
-            disabled={!canAnimate}
-            onClick={() => canAnimate && setPlaying((p) => !p)}
-          >
-            {playing ? (
-              <Pause size={14} aria-hidden="true" />
-            ) : (
-              <Play size={14} aria-hidden="true" />
-            )}
-            <span>{playing ? '일시정지' : '동작 재생'}</span>
-          </button>
+          {!practiceView && playbackButton}
           <input
             type="range"
             min={0}
@@ -1402,7 +1452,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
           <button
             type="button"
             className="pf-orbit3d-speed-btn"
-            aria-label="모션 재생 배속 전환"
+            aria-label="재생 속도 바꾸기"
             onClick={() => setSpeed((s) => (s === 1 ? 0.5 : 1))}
           >
             {speed === 1 ? '1배속' : '0.5배속'}
@@ -1410,7 +1460,14 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         </div>
 
         <ViewOptions>
-          {practiceView && <summary>화면 회전과 보기 설정</summary>}
+          {practiceView && <summary>강사와 화면 설정</summary>}
+          {onComparePoses && (
+            <button className="practice-show-poses" type="button" onClick={onComparePoses}>
+              <Layers size={17} aria-hidden /> 세 자세 나란히 보기
+            </button>
+          )}
+          <InstructorPicker />
+          {dedicated3d && <MotionDownload exercise={exercise} />}
         <details className="pf-orbit3d-camera-settings">
           <summary>
             <Camera size={16} aria-hidden="true" /> 시점·확대
@@ -1419,7 +1476,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             <div
               className="pf-orbit3d-shader-pills"
               role="group"
-              aria-label="3D 카메라 앵글 프리셋"
+              aria-label="시범을 볼 방향"
               data-testid="studio-3d-angle-presets"
             >
               {primaryPresets.map((preset) => (
@@ -1456,7 +1513,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
               <button
                 type="button"
                 className="pf-orbit3d-icon-btn"
-                aria-label="기본 스튜디오 35도 각도로 초기화"
+                aria-label="처음 각도로 돌아가기"
                 onClick={() => applyCameraPreset('quarter')}
               >
                 <RotateCcw size={15} aria-hidden="true" />
@@ -1476,7 +1533,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             className="pf-orbit3d-tool-chip"
             onClick={() => applyCameraPreset('quarter')}
           >
-            <RotateCcw size={13} aria-hidden="true" /> 시점 리셋
+            <RotateCcw size={13} aria-hidden="true" /> 처음 각도로
           </button>
           <button
             type="button"
@@ -1532,12 +1589,12 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
           <button
             type="button"
             className={`pf-orbit3d-tool-chip ${setupLabOpen || activeLabCount > 0 ? 'is-active' : ''}`}
-            aria-label="기구·소도구 세팅 실험"
+            aria-label="기구와 소도구"
             aria-expanded={setupLabOpen}
             onClick={() => setSetupLabOpen((v) => !v)}
           >
             <SlidersHorizontal size={13} aria-hidden="true" />
-            <span>기구·소도구 세팅 실험</span>
+            <span>기구와 소도구</span>
             {activeLabCount > 0 && (
               <span className="pf-orbit3d-active-pill" aria-hidden="true">
                 {activeLabCount}
@@ -1551,7 +1608,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             className="pf-orbit3d-setup-lab"
             data-testid="studio-3d-setup-lab"
             role="region"
-            aria-label="실시간 3D 기구·스프링·소도구 시뮬레이터"
+            aria-label="기구와 소도구 미리보기"
           >
             <div className="pf-orbit3d-lab-style-bar">
               <div
@@ -1646,9 +1703,10 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
                     </select>
                   </label>
                   <label className="pf-orbit3d-setup-field">
-                    <span>헤드레스트</span>
+                    <span>{flatHeadrest ? '머리 받침은 내리고 시작해요' : '머리 받침'}</span>
                     <select
-                      aria-label="3D 헤드레스트 각도 시뮬레이션"
+                      aria-label="머리 받침"
+                      disabled={flatHeadrest}
                       value={headrestOverride}
                       onChange={(e) =>
                         setHeadrestOverride(e.target.value as 'default' | HeadrestState)
@@ -1680,7 +1738,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
             </div>
             <div className="pf-orbit3d-export-row">
               <button type="button" className="pf-orbit3d-export-btn" onClick={handleCapturePng}>
-                <Camera size={13} aria-hidden="true" /> PNG 스냅샷 저장
+                <Camera size={13} aria-hidden="true" /> 화면 저장 (PNG)
               </button>
               <button
                 type="button"
@@ -1710,14 +1768,14 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
               </a>
               <a
                 className="pf-orbit3d-export-btn"
-                href={STUDIO_PRACTITIONER_GLB_META.url}
-                download={STUDIO_PRACTITIONER_GLB_META.fileName}
+                href={actorAsset.url}
+                download={actorAsset.fileName}
                 onClick={() =>
-                  setExportNotice(`${STUDIO_PRACTITIONER_GLB_META.labelKo} 파일을 내려받았습니다.`)
+                  setExportNotice(`${actorAsset.labelKo} 파일 다운로드를 시작했어요.`)
                 }
               >
-                <Download size={13} aria-hidden="true" /> {STUDIO_PRACTITIONER_GLB_META.labelKo} (
-                {Math.round(STUDIO_PRACTITIONER_GLB_META.fileBytes / 1024)}KB)
+                <Download size={13} aria-hidden="true" /> {actorAsset.labelKo} (
+                {Math.round(actorAsset.fileBytes / 1024)}KB)
               </a>
               {(onApplySpringToStep || onApplySetupToStep) && (
                 <button
@@ -1756,12 +1814,12 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
                     }
                     setExportNotice(
                       nextVal || hasCustomSetup
-                        ? '실험 세팅을 현재 편집 초안에 전달했습니다. 하단 ‘변경 적용’을 눌러야 수업에 저장됩니다.'
-                        : '편집 초안의 세팅을 기본 권장값으로 되돌렸습니다. ‘변경 적용’을 눌러 확정하세요.',
+                        ? '초안에 반영했어요. ‘변경 적용’을 누르면 수업에 저장돼요.'
+                        : '처음 설정으로 되돌렸어요. ‘변경 적용’을 누르면 수업에 저장돼요.',
                     );
                   }}
                 >
-                  <Check size={13} aria-hidden="true" /> 편집 초안에 세팅 전달
+                  <Check size={13} aria-hidden="true" /> 수업 초안에 반영
                 </button>
               )}
               {hasCustomSetup && (
@@ -1770,7 +1828,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
                   className="pf-orbit3d-export-btn is-reset"
                   onClick={resetCustomSetup}
                 >
-                  <RotateCcw size={13} aria-hidden="true" /> 기본 세팅 복원
+                  <RotateCcw size={13} aria-hidden="true" /> 처음 설정으로
                 </button>
               )}
             </div>
@@ -1789,15 +1847,17 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
           role="status"
           data-testid="studio-3d-unapplied-badge"
         >
-          미리보기 실험 중 (수업 원본 미적용) · 초안에 전달한 뒤 ‘변경 적용’을 눌러야 반영됩니다.
+          미리보기에만 적용했어요. 수업에도 쓰려면 초안으로 보낸 뒤 ‘변경 적용’을 눌러 주세요.
         </p>
       )}
-      <p className="pf-orbit3d-provenance-note" data-testid="studio-3d-provenance-note">
-        {practiceView ? (rigMeta.rigId === exercise.id ? '움직임의 방향을 살펴보는 3D 그림이에요.' : '비슷한 자세를 보여주는 3D 그림이에요. 실제 동작 순서는 설명을 함께 보세요.') : (
-          <>{dedicated3d ? '3D 동작 자세 가이드' : '대표 자세 3D 참고 가이드'} · 회원 체형과 컨디션에 맞게 가동범위와 스프링을 조절해 주세요. 수업 이해를 돕는 시각 안내이며 의학 목적의 판단을 대신하지 않습니다.</>
-        )}
-      </p>
-      {binding?.sourceUrl && (
+      {!practiceView && (
+        <p className="pf-orbit3d-provenance-note" data-testid="studio-3d-provenance-note">
+          {dedicated3d
+            ? '편하게 움직일 수 있는 범위와 스프링을 먼저 확인하세요.'
+            : '비슷한 자세를 보여 줘요. 실제 순서와 기구 설정은 동작 설명에서 확인하세요.'}
+        </p>
+      )}
+      {!practiceView && binding?.sourceUrl && (
         <div className="pf-orbit3d-source-row">
           <span className="pf-orbit3d-pose-summary">{rigMeta.poseFeatureKo}</span>
           <a

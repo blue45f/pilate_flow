@@ -122,6 +122,14 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
 
     fireEvent.click(screen.getByRole('button', { name: '빠른 이동 및 동작 검색 열기' }));
     palette = screen.getByTestId('studio-command-palette');
+    expect(within(palette).getByRole('button', { name: /수업 준비하기/ })).toBeEnabled();
+    // The inversion in this sequence needs a warm-up, regardless of review status.
+    act(() => {
+      const state = usePilatesStore.getState();
+      state.appendExerciseToSequence('original-reformer-supine-breath');
+      state.moveStep(1, 'up');
+    });
+    expect(usePilatesStore.getState().activeSteps[0]?.exerciseId).toBe('original-reformer-supine-breath');
     const startClass = within(palette).getByRole('button', { name: /수업 진행하기/ });
     expect(startClass).toBeEnabled();
     fireEvent.click(startClass);
@@ -134,6 +142,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
   it('exposes movement creation in the topbar and core destinations in mobile navigation', () => {
     render(<App />);
     const mobileNav = screen.getByRole('navigation', { name: '모바일 주 메뉴' });
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     expect(screen.getByRole('button', { name: '새 동작 메모' })).toBeVisible();
     expect(within(mobileNav).getByRole('button', { name: '작성' })).toHaveAttribute(
       'aria-current',
@@ -149,6 +158,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     const result = saveMovementIdeaToStore({ ideaLine: '합성 QA 초안 · 실제 수업용 아님' });
     expect(result.ok).toBe(true);
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
     const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
     const reopen = within(dialog).getByRole('button', { name: '다시 열기 · 느낌/수정 추가' });
@@ -172,6 +182,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
   it('removes only the current photo references, retaining previous revisions and linked class notes', async () => {
     const ideaLine = '합성 QA 사진 삭제 · 실제 수업용 아님';
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
     const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
     fireEvent.change(within(dialog).getByLabelText('한 줄 아이디어'), { target: { value: ideaLine } });
@@ -205,6 +216,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
 
   it('provides one save action pair and four optional sections without a duplicate action card', () => {
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
     const dialog = screen.getByRole('dialog', { name: '새 동작 메모' });
     expect(within(dialog).getAllByRole('button', { name: '초안 저장' })).toHaveLength(1);
@@ -224,6 +236,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     await openAdvancedWorkbench();
 
     // 1. Open the movement creator from the topbar
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
 
     const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
@@ -313,6 +326,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
 
   it('preserves unsaved draft text across Escape/back close, cancel, simulated save error, and prevents duplicate creation on rapid repeated clicks', () => {
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
 
     let dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
@@ -331,6 +345,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     expect(screen.queryByRole('dialog', { name: /새 동작 메모/ })).not.toBeInTheDocument();
 
     // Reopen -> unsaved text is still preserved!
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
     dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
     expect(within(dialog).getByLabelText('한 줄 아이디어')).toHaveValue(
@@ -386,6 +401,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
 
   it('supports progressive variant & version management: Easy/Hard variation notes, revision history rollback, and variant forking without altering original draft', () => {
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
 
     const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
@@ -466,6 +482,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
 
   it('supports progressive 4-tier hierarchy (동작 -> 재사용 블록 -> 시퀀스 -> 수업), sub-timing summation, order/reps/L-R, block copy isolation, and past class snapshot immutability', () => {
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
 
     const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
@@ -675,6 +692,7 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     });
 
     render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
     fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
     const dialog = screen.getByRole('dialog', { name: /새 동작 메모/ });
 

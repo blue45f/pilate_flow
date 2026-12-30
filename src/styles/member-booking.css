@@ -934,3 +934,638 @@ html body #root .pf-member-view .pf-member-steps li.is-active {
 .pf-member-filters-disclosure[open] > div {
   margin-block-end: 8px;
 }
+
+/* Keep the upcoming class and its booking action together across viewport sizes. */
+html body #root .flow-app .pf-member-view .pf-member-week-grid {
+  display: grid !important;
+  grid-template-columns: repeat(7, minmax(44px, 1fr)) !important;
+  gap: 3px !important;
+  min-width: 0;
+  width: 100%;
+  padding: 4px 0 !important;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+html body #root .pf-member-view .pf-member-week-grid .pf-member-day-btn {
+  min-width: 44px !important;
+  width: 100%;
+  border-radius: 8px;
+  border-color: transparent;
+  background: #f0f2eb;
+  color: #355441;
+}
+html body #root .pf-member-view .pf-member-week-grid .pf-member-day-btn[aria-pressed='true'] {
+  background: #193f32;
+  color: #fff;
+}
+html body #root .pf-member-view .pf-member-week-grid .pf-member-day-btn[aria-current='date']:not([aria-pressed='true']) {
+  border-color: #355441;
+}
+html body #root .pf-member-view .pf-member-week-grid .pf-member-day-btn:focus-visible {
+  outline-offset: -3px;
+}
+html body #root .pf-member-view .pf-member-week-grid .pf-member-day-btn strong {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+html body #root .pf-member-view .pf-member-week-grid .pf-member-day-btn__count {
+  font-size: 13px;
+}
+html body #root .pf-member-view .pf-member-quick-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.pf-member-quick-status-strip time {
+  margin-left: auto;
+}
+html body #root .pf-member-view :is(button,summary,select) {
+  min-height: 44px;
+}
+html body #root .pf-member-view .pf-member-filters-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  font-size: 14px;
+  cursor: pointer;
+}
+html body #root .pf-member-view .pf-member-filters-disclosure > summary span {
+  flex: 1;
+  margin: 0;
+  word-break: keep-all;
+}
+.pf-member-filters-disclosure[open] summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.class-member-filter-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.class-member-filter-tools select {
+  max-width: 100%;
+  min-height: 44px;
+  min-width: 180px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.class-member-rate {
+  font-size: 14px;
+  font-weight: 600;
+  color: #193f32;
+}
+html body #root .flow-app .pf-member-view .pf-member-slot-list .pf-member-slot-card {
+  display: grid !important;
+  grid-template-columns: 108px minmax(0, 1fr) auto !important;
+  grid-auto-flow: row;
+  align-items: start !important;
+  gap: 12px 16px !important;
+  padding: 16px !important;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-slot-main {
+  grid-area: 1 / 2 / 2 / 3;
+  gap: 6px;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-slot-art {
+  grid-area: 1 / 1;
+  width: 108px;
+  height: 90px;
+  object-fit: cover;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-slot-actions {
+  grid-area: 1 / 3;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .mb-card-details {
+  grid-column: 3;
+  grid-row: 2;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .mb-card-details[open] {
+  grid-column: 1 / -1;
+  grid-row: auto;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .mb-card-details > summary {
+  justify-content: center;
+  padding: 8px;
+  margin: 0;
+  font-size: 13px;
+  min-height: 44px;
+  border: 0;
+  background: #eef1eb;
+  color: #355441;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-homecare-card {
+  grid-column: 1 / -1;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-open-spots {
+  grid-row: 2;
+  grid-column: 1 / 3;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  flex-wrap: wrap !important;
+}
+.pf-member-open-spots__label {
+  flex: none;
+  white-space: nowrap;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-slot-time-row {
+  gap: 4px 8px;
+  align-items: center;
+  font-size: 13px;
+}
+.pf-member-slot-time-row strong {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-weight: 500;
+}
+.pf-member-slot-time-row time {
+  color: #193f32;
+  font-size: 21px;
+  line-height: 1.15;
+  font-weight: 600;
+}
+html body #root .pf-member-slot-list .pf-member-slot-card h3 {
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pf-member-seat-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.class-seat-rail {
+  display: inline-flex;
+  gap: 2px;
+  transform-origin: left;
+}
+.class-seat-rail span {
+  width: 6px;
+  height: 10px;
+  background: #d4e6d7;
+  border-radius: 2px;
+}
+.class-seat-rail span[data-taken='true'] {
+  background: #355441;
+}
+html body #root .flow-app .pf-member-view details.pf-member-pass-card {
+  border: 0 !important;
+  border-bottom: 1px solid #dce1d9 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 4px 6px;
+}
+html body #root .pf-member-view details.pf-member-pass-card > summary {
+  width: 100%;
+  gap: 12px;
+  justify-content: space-between;
+}
+.pf-member-view details.pf-member-pass-card > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.pf-member-view details.pf-member-pass-card[open] > summary::after {
+  transform: rotate(-135deg);
+}
+@media (max-width: 760px) {
+  html body #root .flow-app .pf-member-view .pf-member-slot-list .pf-member-slot-card {
+    grid-template-columns: 72px minmax(0,1fr) minmax(108px, 33%) !important;
+    align-items: center !important;
+    gap: 8px 10px !important;
+    padding: 12px !important;
+  }
+  html body #root .flow-app .pf-member-view .pf-member-slot-list .pf-member-slot-card .pf-member-slot-art {
+    width: 72px !important;
+    height: 76px !important;
+  }
+  html body #root .flow-app .pf-member-view .pf-member-slot-list .pf-member-slot-card .pf-member-slot-main {
+    grid-area: 1 / 2 / 2 / -1 !important;
+  }
+  html body #root .flow-app .pf-member-view .pf-member-slot-list .pf-member-slot-card .pf-member-slot-actions {
+    grid-area: 2 / 3 !important;
+  }
+  html body #root .pf-member-slot-list .pf-member-slot-card .mb-card-details {
+    grid-area: 2 / 1 / 3 / 3;
+  }
+  html body #root .pf-member-slot-list .pf-member-slot-card .mb-card-details[open] {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  html body #root .flow-app .pf-member-view .pf-member-slot-card:has(.mb-card-details[open]) .pf-member-slot-actions {
+    grid-column: 1 / -1 !important;
+  }
+  html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-open-spots {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+  html body #root .pf-member-slot-list .pf-member-slot-card .pf-member-quick-spot-btn {
+    min-width: 44px;
+    justify-content: center;
+    padding: 6px;
+    gap: 3px;
+  }
+  .class-seat-zone {
+    display: none;
+  }
+  html body #root .pf-member-view .pf-member-week-nav > button {
+    padding-inline: 6px;
+    min-width: 44px;
+  }
+  .pf-member-slot-list .pf-member-slot-card .pf-member-slot-cta {
+    min-width: 0 !important;
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 375px) {
+  html body #root .flow-app .pf-member-view .pf-member-week-grid {
+    gap: 2px !important;
+  }
+  .pf-member-quick-status-strip time {
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .class-seat-rail {
+    animation: class-seat-arrive 180ms var(--journey-ease);
+  }
+  @keyframes class-seat-arrive {
+    from { transform: scaleX(.82); opacity: .65; }
+    to { transform: scaleX(1); opacity: 1; }
+  }
+}
+
+
+html body #root .flow-app .pf-member-view .pf-member-slot-list .mb-card-details {
+  border: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+html body #root .flow-app .pf-member-view .pf-member-slot-list .mb-card-details > summary {
+  width: 100%;
+}
+html body #root .flow-app .pf-member-view .pf-member-week-toolbar {
+  display: flex;
+  flex-wrap: wrap !important;
+  justify-content: space-between;
+  gap: 6px;
+}
+html body #root .flow-app .pf-member-view .pf-member-week-nav > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-width: 345px) {
+  html body #root .flow-app .pf-member-view .pf-member-week-grid {
+    margin-inline: -10px;
+    width: calc(100% + 20px);
+    gap: 2px !important;
+  }
+}
+
+
+.class-booking-dialog {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+html body #root .class-booking-dialog .pf-studio-spot-map {
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+html body #root .class-booking-dialog .pf-studio-spot-grid {
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 6px;
+}
+html body #root .class-booking-dialog .pf-studio-spot-grid .pf-studio-spot-btn {
+  min-width: 0;
+  min-height: 78px;
+  padding: 6px 2px;
+  gap: 1px;
+  border-radius: 8px;
+  word-break: keep-all;
+}
+html body #root .class-booking-dialog .pf-studio-spot-grid .pf-studio-spot-btn small {
+  font-size: 13px;
+  line-height: 1.35;
+}
+html body #root .class-booking-dialog .pf-studio-spot-grid .pf-studio-spot-btn svg {
+  max-height: 34px;
+}
+html body #root .class-booking-dialog .pf-studio-spot-grid .pf-studio-spot-btn[aria-pressed=true] {
+  border-color: #193f32;
+  background: #193f32;
+  color: white;
+}
+html body #root .class-booking-dialog .pf-studio-room-architecture {
+  padding: 4px 8px;
+  margin: 0 0 8px;
+  border-radius: 6px;
+  background: #eef1eb;
+  border: 0;
+}
+html body #root .class-booking-dialog .pf-studio-room-mirror-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+.class-spot-preference {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: #355441;
+}
+html body #root .class-booking-dialog .pf-member-dialog-summary[data-testid="member-booking-summary"] {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  font-size: 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #eef1eb;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.class-spot-late {
+  color: #8f402a;
+  font-size: 13px;
+  font-weight: 500;
+}
+html body #root .class-booking-dialog :is(.class-spot-extras, .pf-member-360-drawer) {
+  padding: 0;
+  border: 0;
+  border-top: 1px solid #e1e6de;
+  border-radius: 0;
+  background: transparent;
+}
+.class-booking-dialog details > summary {
+  min-height: 44px;
+  font-weight: 600;
+  font-size: 14px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+@media (max-width: 640px) {
+  html body #root .class-booking-dialog .pf-member-dialog-actions {
+    display: grid !important;
+    grid-template-columns: minmax(66px, 1fr) minmax(0, 2fr);
+    bottom: -14px;
+    gap: 8px;
+    padding-block: 12px;
+  }
+  html body #root .class-booking-dialog .pf-member-dialog-actions button {
+    min-width: 0;
+    white-space: normal;
+    word-break: keep-all;
+  }
+  .class-booking-dialog .pf-studio-spot-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .class-booking-dialog .pf-studio-spot-btn[aria-pressed=true] svg {
+    animation: spot-booking-select 200ms cubic-bezier(.2,.75,.25,1);
+  }
+  @keyframes spot-booking-select {
+    from { transform: translateY(3px) scale(.9); }
+    to { transform: translateY(0) scale(1); }
+  }
+}
+
+
+/* Booking dates and pass information stay in reading order on narrow screens. */
+#root .pf-member-view .pf-member-my-bookings__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 0 12px;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #e0e1d8;
+  border-radius: 0;
+  min-width: 0;
+}
+.class-booking-date,
+.class-weekly-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  color: #485c51;
+}
+#root .class-booking-date button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 6px;
+  font-size: 14px;
+  color: #193f32;
+  border: 0;
+  background: transparent;
+  padding-inline: 0 10px;
+}
+.class-booking-date strong[data-state="warning"],
+.class-booking-date strong[data-state="danger"] {
+  color: #873a25;
+}
+#root .pf-member-view .pf-member-my-booking-lead {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.class-booking-clock,
+#root .pf-member-my-booking-lead > div {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.class-booking-clock time:first-child {
+  line-height: 1.2;
+  font-size: clamp(18px, 5vw, 24px);
+  font-weight: 600;
+  color: #193f32;
+}
+.class-booking-clock,
+.class-booking-spot,
+.class-booking-requirements {
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color: #355441;
+}
+.class-booking-spot {
+  font-weight: 600;
+}
+.class-booking-requirements:empty {
+  display: none;
+}
+#root .pf-member-my-bookings__actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(125px, 100%), 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+#root .pf-member-my-bookings__actions button {
+  min-height: 44px;
+  justify-content: center;
+  font-weight: 600;
+}
+#root .pf-member-my-bookings__actions [data-testid^="member-self-checkin-"] {
+  background: #193f32;
+  color: white;
+}
+#root .pf-member-my-bookings__actions [data-testid^="my-booking-cancel-"] {
+  color: #873a25;
+  background: transparent;
+}
+#root .pf-member-view .pf-member-homecare-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.class-weekly-header strong {
+  color: #193f32;
+  font-size: 16px;
+}
+.class-member-weekly-progress,
+.class-member-balance {
+  display: block;
+  height: 8px;
+  width: 100%;
+  accent-color: #355441;
+  color: #355441;
+  margin-block: 8px;
+  background: #eae5da;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.class-member-balance span {
+  display: block;
+  height: 100%;
+  background: #355441;
+}
+.class-balance-detail {
+  border-top: 1px solid #e0e1d8;
+  margin-block-start: 12px;
+  color: #355441;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.class-balance-detail summary {
+  min-height: 44px;
+  padding-block: 12px;
+  color: #193f32;
+  font-weight: 600;
+  cursor: pointer;
+}
+.class-balance-detail + div,
+.class-weekly-header + div {
+  margin-top: 8px;
+}
+@media (max-width: 359px) {
+  #root .pf-member-my-booking-lead .pf-member-my-booking-thumb {
+    display: none;
+  }
+  #root .pf-member-my-bookings__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pf-member-wallet-ring__progress {
+    animation: class-pass-ring 550ms cubic-bezier(.26,.7,.34,1) both;
+  }
+  @keyframes class-pass-ring {
+    from { stroke-dashoffset: 226.195; }
+  }
+}
+
+
+#root .pf-member-my-bookings .pf-motion-picture > source {
+  display: none;
+}
+#root .pf-member-my-bookings .pf-member-my-booking-submeta {
+  margin: 0;
+}
+#root .pf-member-view .pf-member-wallet-ring__progress {
+  stroke: #355441;
+}
+.class-member-weekly-progress::-webkit-progress-bar {
+  background: #eae5da;
+}
+.class-member-weekly-progress::-webkit-progress-value {
+  background: #355441;
+}
+
+
+#root .pf-member-view .pf-member-homecare-card summary {
+  min-height: 44px;
+  cursor: pointer;
+  color: #355441;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 12px 0;
+  line-height: 1.5;
+}
+#root .pf-member-view .pf-member-homecare-card summary:focus-visible {
+  outline: 2px solid #193f32;
+  outline-offset: 2px;
+}
+.class-review,
+.class-review-alternative {
+  color: #355441;
+  font-size: 14px;
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.class-review ol {
+  margin-block: 12px;
+  padding-inline-start: 24px;
+}
+.class-review-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.class-review-actions button {
+  flex: 1 1 auto;
+  min-height: 44px;
+}
+.class-review-alternative {
+  margin-top: 10px;
+  border-top: 1px solid #dedfd5;
+}

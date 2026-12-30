@@ -1,23 +1,16 @@
 import type {
-  ApparatusType,
-  ClassBlockCategory,
   ClassHistoryLog,
   DifficultyLevel,
   LayerMode,
   PilatesExercise,
   SequenceStep,
 } from '../types/pilates';
-import { getEquipmentFamilies } from '../data/equipmentCatalog';
-import { isExerciseAuthoringEligible } from './exerciseAuthoring';
-import { isRestStep } from './sequenceEngine';
+import { getExerciseAvailability } from '../data/equipmentCatalog';
+import { isAutomaticMovement } from './exerciseAuthoring';
+import { applyTransitionAllowances, fitSequenceDuration, isRestStep } from './sequenceEngine';
+import { isHighRpeExtensionOrInversionStep, isPreparationMovement } from './sequenceFlowAnalytics';
 
-export type AdaptiveCautionTag =
-  | 'wrist'
-  | 'neck'
-  | 'lumbar'
-  | 'knee'
-  | 'shoulder'
-  | 'hip';
+export type AdaptiveCautionTag = 'wrist' | 'neck' | 'lumbar' | 'knee' | 'shoulder' | 'hip';
 
 export interface AdaptiveSubstitutionRecord {
   fromExerciseId: string;
@@ -36,7 +29,8 @@ export interface AdaptiveHistorySignalSummary {
   dominantIntensity: 'relaxed' | 'moderate' | 'intense';
   cautionTags: AdaptiveCautionTag[];
   cautionLabelsKo: string[];
-  springLoadSignal: 'step-down' | 'keep' | 'step-up';
+  /** A note to review, never a spring setting or a direction of change. */
+  springLoadSignal: 'review' | 'keep';
   pacingSignal: 'trim-transitions' | 'keep' | 'expand-hold';
   recommendedLayer: LayerMode;
   recommendedLevel: DifficultyLevel;
@@ -56,14 +50,13 @@ export interface AdaptiveNextClassPrescription {
 }
 
 export const ADAPTIVE_BRIDGE_DISCLAIMER_KO =
-  '강사가 기록한 수업 체감·관찰 메모를 바탕으로 구성한 수업 계획 참고 보정안이며, 의학적 진단이나 재활 처방이 아닙니다.';
+  '지난 기록으로 만든 초안이에요. 수업 전에 동작과 기구 설정을 직접 확인해 주세요.';
 
 const CAUTION_RULES: readonly {
   tag: AdaptiveCautionTag;
   labelKo: string;
   reflectionPattern: RegExp;
   isExerciseFlagged: (ex: PilatesExercise) => boolean;
-  cueGuidanceKo: string;
 }[] = [
   {
     tag: 'wrist',
@@ -73,7 +66,6 @@ const CAUTION_RULES: readonly {
       ex.blockCategory === 'plank' ||
       ex.bodyPosition === 'quadruped' ||
       /손목/.test(ex.precautions),
-    cueGuidanceKo: '손목 과신전 대신 전완 지지·스트랩 루프 활용 확인',
   },
   {
     tag: 'neck',
@@ -84,7 +76,6 @@ const CAUTION_RULES: readonly {
         ex.spinalPlanes.includes('flexion') &&
         ex.blockCategory === 'core') ||
       /경추|목\s*긴장|목에\s*힘/.test(ex.precautions),
-    cueGuidanceKo: '경추 중립 유지 · 필요 시 헤드레스트 높이 조정 및 머리 내려놓고 진행',
   },
   {
     tag: 'lumbar',
@@ -94,7 +85,6 @@ const CAUTION_RULES: readonly {
       ex.blockCategory === 'extension' ||
       ex.spinalPlanes.includes('extension') ||
       /요추\s*과신전|허리\s*꺾임/.test(ex.precautions),
-    cueGuidanceKo: '늑골-골반 연결 유지 · 과신전 대신 중립 가동범위 안에서 진행',
   },
   {
     tag: 'knee',
@@ -102,7 +92,6 @@ const CAUTION_RULES: readonly {
     reflectionPattern: /무릎|슬개|무릎\s*꿇기|런지\s*부담/i,
     isExerciseFlagged: (ex) =>
       ex.bodyPosition === 'kneeling' || /무릎\s*통증|슬개/.test(ex.precautions),
-    cueGuidanceKo: '무릎 과굴곡 회피 · 패드 보강 또는 누운 자세 스트랩 동작으로 대체',
   },
   {
     tag: 'shoulder',
@@ -111,7 +100,6 @@ const CAUTION_RULES: readonly {
     isExerciseFlagged: (ex) =>
       (ex.blockCategory === 'upper-body' && ex.level === '2.0') ||
       /어깨\s*충돌|견갑\s*거상/.test(ex.precautions),
-    cueGuidanceKo: '귀-어깨 간격 확보 · 가벼운 스프링에서 견갑 하강 먼저 인지',
   },
   {
     tag: 'hip',
@@ -120,166 +108,55 @@ const CAUTION_RULES: readonly {
     isExerciseFlagged: (ex) =>
       (ex.blockCategory === 'core' && ex.level === '2.0' && ex.bodyPosition === 'supine') ||
       /고관절\s*집힘|서혜부/.test(ex.precautions),
-    cueGuidanceKo: '고관절 굴곡근 과긴장 시 가동범위 축소 · 외회전/스트랩 서클로 이완 병행',
   },
 ];
 
-function stepDownLevel(level: DifficultyLevel): DifficultyLevel {
-  if (level === '2.0') return '1.5';
-  return '1.0';
+/** Never use another group's notes to change a class. A record without a group
+ * is considered on its own, even if several records lack a group identifier. */
+function recentForGroup(logs: readonly ClassHistoryLog[], targetGroupId?: string) {
+  const sorted = logs
+    .filter((log) => !targetGroupId || targetGroupId === 'all' || log.groupId === targetGroupId)
+    .sort((a, b) => Date.parse(b.taughtAt) - Date.parse(a.taughtAt));
+  const latest = sorted[0];
+  if (!latest?.groupId || latest.groupId === 'all') return sorted.slice(0, 1);
+  return sorted.filter((row) => row.groupId === latest.groupId).slice(0, 4);
 }
 
-function stepUpLevel(level: DifficultyLevel): DifficultyLevel {
-  if (level === '1.0') return '1.5';
-  return '2.0';
-}
-
-function levelRank(level: DifficultyLevel): number {
-  if (level === '1.0') return 1;
-  if (level === '1.5') return 2;
-  return 3;
-}
-
-function lightenSpringText(rawSprings: string): string {
-  const trimmed = rawSprings.trim();
-  if (!trimmed || trimmed === '없음') return trimmed;
-  if (/2R\s*\+\s*1B/i.test(trimmed)) return '1R + 1B';
-  if (/3R/i.test(trimmed)) return '2R';
-  if (/2R/i.test(trimmed)) return '1R + 1B';
-  if (/1R\s*\+\s*1B/i.test(trimmed)) return '1R';
-  if (/1R/i.test(trimmed)) return '1B + 1Y';
-  return trimmed;
-}
-
-/**
- * Analyzes 1 or more ClassHistoryLog entries to extract structured adaptive signals.
- */
 export function analyzeHistoryLogsForNextClass(
   logs: readonly ClassHistoryLog[],
-  options?: {
-    targetGroupId?: string;
-    groupNameFallback?: string;
-  },
+  options?: { targetGroupId?: string; groupNameFallback?: string },
 ): AdaptiveHistorySignalSummary | null {
-  const groupFiltered =
-    options?.targetGroupId && options.targetGroupId !== 'all'
-      ? logs.filter((l) => l.groupId === options.targetGroupId)
-      : [];
-  const scoped = groupFiltered.length > 0 ? groupFiltered : [...logs];
-
-  if (scoped.length === 0) return null;
-
-  const sorted = [...scoped].sort(
-    (a, b) => new Date(b.taughtAt).getTime() - new Date(a.taughtAt).getTime(),
-  );
-  const recent = sorted.slice(0, 4);
+  const recent = recentForGroup(logs, options?.targetGroupId);
   const latest = recent[0];
-
+  if (!latest) return null;
   const avgRating =
-    Math.round(
-      (recent.reduce((acc, item) => acc + (item.rating || 3), 0) / recent.length) * 10,
-    ) / 10;
-
-  const intenseCount = recent.filter((l) => l.intensity === 'intense').length;
-  const relaxedCount = recent.filter((l) => l.intensity === 'relaxed').length;
-  const dominantIntensity: 'relaxed' | 'moderate' | 'intense' =
-    latest.intensity === 'intense' || intenseCount >= Math.ceil(recent.length / 2)
-      ? 'intense'
-      : latest.intensity === 'relaxed' && relaxedCount >= Math.ceil(recent.length / 2)
-        ? 'relaxed'
-        : 'moderate';
-
-  const combinedReflection = recent
-    .map((l) => l.instructorReflection || '')
-    .join(' \n ');
-
-  const matchedRules = CAUTION_RULES.filter((rule) =>
-    rule.reflectionPattern.test(combinedReflection),
-  );
-  const cautionTags = matchedRules.map((r) => r.tag);
-  const cautionLabelsKo = matchedRules.map((r) => r.labelKo);
-
-  const heavySpringMentioned =
-    /스프링\s*(무거|강함|강했|버거|낮출|줄일)|저항\s*(강함|버거)|무거웠/i.test(combinedReflection);
-  const lightSpringMentioned =
-    /스프링\s*(가벼|약함|올릴|추가)|여유\s*있|난이도\s*올려|한\s*단계\s*업/i.test(combinedReflection);
-
-  const springLoadSignal: 'step-down' | 'keep' | 'step-up' =
-    heavySpringMentioned || (dominantIntensity === 'intense' && avgRating <= 3.2)
-      ? 'step-down'
-      : lightSpringMentioned ||
-          (dominantIntensity === 'relaxed' && avgRating >= 4.2 && cautionTags.length === 0)
-        ? 'step-up'
-        : 'keep';
-
-  const timeTightMentioned =
-    /시간\s*(부족|촉박|초과|오버|모자람)|전환\s*길었|빠듯/i.test(combinedReflection);
-  const timeLooseMentioned = /시간\s*남음|여유롭게\s*끝|일찍\s*종료/i.test(combinedReflection);
-
-  const pacingSignal: 'trim-transitions' | 'keep' | 'expand-hold' = timeTightMentioned
+    Math.round((recent.reduce((sum, row) => sum + row.rating, 0) * 10) / recent.length) / 10;
+  const dominantIntensity = latest.intensity;
+  const notes = recent.map((row) => row.instructorReflection).join('\n');
+  const rules = CAUTION_RULES.filter((rule) => rule.reflectionPattern.test(notes));
+  const springLoadSignal = /스프링|장력|저항|\bsprings?\b/i.test(notes) ? 'review' : 'keep';
+  const pacingSignal = /시간\s*(부족|촉박|초과|오버|모자람)|전환\s*길었|빠듯/.test(notes)
     ? 'trim-transitions'
-    : timeLooseMentioned
+    : /시간\s*남음|여유롭게\s*끝|일찍\s*종료/.test(notes)
       ? 'expand-hold'
       : 'keep';
-
-  const baseLevel: DifficultyLevel = latest.level ?? '1.5';
-  const recommendedLevel: DifficultyLevel =
-    dominantIntensity === 'intense' || avgRating <= 2.5
-      ? stepDownLevel(baseLevel)
-      : dominantIntensity === 'relaxed' && avgRating >= 4.5 && cautionTags.length === 0
-        ? stepUpLevel(baseLevel)
-        : baseLevel;
-
-  const recommendedLayer: LayerMode =
-    springLoadSignal === 'step-down' || dominantIntensity === 'intense'
-      ? 'easy'
-      : springLoadSignal === 'step-up'
-        ? 'hard'
-        : 'standard';
-
+  const recommendedLevel = latest.level;
+  const sourceGroupLabelKo = latest.groupName || options?.groupNameFallback || '선택 반';
   const rationaleBulletsKo: string[] = [];
-  if (dominantIntensity === 'intense') {
+  if (springLoadSignal === 'review') {
     rationaleBulletsKo.push(
-      `최근 수업 체감 강도가 ‘높음(평점 ${avgRating}점)’으로 기록되어 기본 레이어를 ‘부담 완화(Easy)’와 Lv ${recommendedLevel} 기준으로 낮췄습니다.`,
-    );
-  } else if (dominantIntensity === 'relaxed' && springLoadSignal === 'step-up') {
-    rationaleBulletsKo.push(
-      `최근 수업이 ‘여유(평점 ${avgRating}점)’로 마무리되어 코어·본운동 구간에 점진적 챌린지 레이어를 반영했습니다.`,
-    );
-  } else {
-    rationaleBulletsKo.push(
-      `최근 ${recent.length}회 수업 흐름(평균 ${avgRating}점)의 뼈대는 유지하면서 중복 피로를 줄이도록 본운동 변형을 조합했습니다.`,
+      '메모에 스프링이나 저항이 나와요. 동작에 따라 스프링이 움직임을 돕기도, 저항을 주기도 해요. 설정은 그대로 뒀어요.',
     );
   }
-
-  if (cautionLabelsKo.length > 0) {
-    rationaleBulletsKo.push(
-      `강사 메모에서 감지된 관찰 포인트(${cautionLabelsKo.join(' · ')})를 고려해 부담 동작을 관절 친화 동작으로 자동 교체합니다.`,
-    );
+  if (rules.length) {
+    rationaleBulletsKo.push('지난 메모에 나온 부위가 지금도 불편한지 먼저 물어보세요.');
   }
-
-  if (springLoadSignal === 'step-down') {
-    rationaleBulletsKo.push(
-      '스프링 저항 부담 신호에 맞춰 고저항 구간의 권장 스프링을 한 단계 완화된 세팅으로 제안합니다.',
-    );
-  } else if (pacingSignal === 'trim-transitions') {
-    rationaleBulletsKo.push(
-      '시간 촉박 메모를 반영해 전환 시간을 10초로 정돈하고 전체 구성을 목표 시간 안에 여유 있게 맞췄습니다.',
-    );
+  if (pacingSignal === 'trim-transitions') {
+    rationaleBulletsKo.push('지난번에 시간이 빠듯했어요. 기구를 바꿀 시간을 따로 확인해 주세요.');
   }
-
-  const sourceGroupLabelKo =
-    latest.groupName || options?.groupNameFallback || '선택 반';
-
-  const headlineKo =
-    cautionLabelsKo.length > 0
-      ? `${sourceGroupLabelKo} 메모 반영 · ${cautionLabelsKo[0]} 맞춤 보정`
-      : dominantIntensity === 'intense'
-        ? `${sourceGroupLabelKo} 강도 완화 · 회복 밸런스 보정`
-        : springLoadSignal === 'step-up'
-          ? `${sourceGroupLabelKo} 점진적 강화(Progressive) 다음 수업`
-          : `${sourceGroupLabelKo} 피드백 연속성 다음 수업 보정`;
-
+  if (!rationaleBulletsKo.length) {
+    rationaleBulletsKo.push('지난 수업 순서와 설정을 바탕으로 다음 수업을 준비해 보세요.');
+  }
   return {
     analyzedLogCount: recent.length,
     sourceGroupLabelKo,
@@ -287,20 +164,50 @@ export function analyzeHistoryLogsForNextClass(
     latestTaughtAt: latest.taughtAt,
     avgRating,
     dominantIntensity,
-    cautionTags,
-    cautionLabelsKo,
+    cautionTags: rules.map((rule) => rule.tag),
+    cautionLabelsKo: rules.map((rule) => rule.labelKo),
     springLoadSignal,
     pacingSignal,
-    recommendedLayer,
+    recommendedLayer: dominantIntensity === 'intense' ? 'easy' : 'standard',
     recommendedLevel,
-    headlineKo,
+    headlineKo: sourceGroupLabelKo + ' · 다음 수업 초안',
     rationaleBulletsKo,
   };
 }
 
-/**
- * Builds a complete, ready-to-apply adaptive next-class sequence draft from history logs.
- */
+/** Any instructor-specific setup belongs to this particular exercise and slot.
+ * Do not silently transfer it to a different movement, even on the same machine. */
+function keepsOwnSetup(step: SequenceStep) {
+  return (
+    step.locked ||
+    step.customSpringOverride !== undefined ||
+    step.footbarOverride !== undefined ||
+    step.headrestOverride !== undefined ||
+    step.boxOverride !== undefined ||
+    step.propOverride !== undefined ||
+    Boolean(step.instructorNote || step.motionStudy || step.timeEstimate)
+  );
+}
+
+function sameSetup(from: PilatesExercise, to: PilatesExercise) {
+  return (
+    from.apparatus === to.apparatus &&
+    from.blockCategory === to.blockCategory &&
+    from.bodyPosition === to.bodyPosition &&
+    from.springs === to.springs &&
+    from.props.join('|') === to.props.join('|') &&
+    (from.requiredEquipment ?? [from.apparatus]).join('|') ===
+      (to.requiredEquipment ?? [to.apparatus]).join('|') &&
+    from.spinalPlanes.join('|') === to.spinalPlanes.join('|') &&
+    from.box === to.box &&
+    from.footbar === to.footbar &&
+    from.headrest === to.headrest &&
+    from.isUnilateral === to.isUnilateral &&
+    !to.id.startsWith('specialty-') &&
+    !to.id.includes('--')
+  );
+}
+
 export function buildAdaptiveNextClassDraft(input: {
   logs: readonly ClassHistoryLog[];
   exercises: readonly PilatesExercise[];
@@ -308,270 +215,154 @@ export function buildAdaptiveNextClassDraft(input: {
   targetGroupId?: string;
   fallbackTargetMinutes?: number;
 }): AdaptiveNextClassPrescription | null {
-  const signal = analyzeHistoryLogsForNextClass(input.logs, {
-    targetGroupId: input.targetGroupId,
-  });
-  if (!signal) return null;
+  const recent = recentForGroup(input.logs, input.targetGroupId);
+  const latest = recent[0];
+  const signal = analyzeHistoryLogsForNextClass(recent);
+  if (!signal || !latest) return null;
 
-  const groupFiltered =
-    input.targetGroupId && input.targetGroupId !== 'all'
-      ? input.logs.filter((l) => l.groupId === input.targetGroupId)
-      : [];
-  const scoped = groupFiltered.length > 0 ? groupFiltered : [...input.logs];
-  const sorted = [...scoped].sort(
-    (a, b) => new Date(b.taughtAt).getTime() - new Date(a.taughtAt).getTime(),
-  );
-  const latest = sorted[0];
-  if (!latest) return null;
-
-  const ownedFamilies =
-    input.ownedEquipment && input.ownedEquipment.length > 0
-      ? getEquipmentFamilies([...input.ownedEquipment])
-      : [];
-  const ownedSet =
-    ownedFamilies.length > 0
-      ? new Set<string>([...ownedFamilies, ...(input.ownedEquipment ?? [])])
-      : input.ownedEquipment && input.ownedEquipment.length > 0
-        ? new Set<string>(input.ownedEquipment)
-        : null;
-
-  const eligibleCatalog = input.exercises.filter((ex) => {
-    if (!isExerciseAuthoringEligible(ex)) return false;
-    if (ownedSet && !ownedSet.has(ex.apparatus)) return false;
-    return true;
-  });
-
-  if (eligibleCatalog.length === 0) return null;
-
-  const exerciseMap = new Map(eligibleCatalog.map((ex) => [ex.id, ex]));
-  const activeRules = CAUTION_RULES.filter((r) => signal.cautionTags.includes(r.tag));
-
-  const isFlaggedByCaution = (ex: PilatesExercise): { flagged: boolean; reasonKo: string } => {
-    for (const rule of activeRules) {
-      if (rule.isExerciseFlagged(ex)) {
-        return { flagged: true, reasonKo: rule.labelKo };
-      }
-    }
-    if (levelRank(ex.level) > levelRank(signal.recommendedLevel) && signal.dominantIntensity === 'intense') {
-      return { flagged: true, reasonKo: `강도 조절 (Lv ${signal.recommendedLevel} 이하 권장)` };
-    }
-    return { flagged: false, reasonKo: '' };
-  };
-
-  const targetApparatus: ApparatusType =
-    latest.apparatus !== 'mixed' &&
-    (!ownedSet || ownedSet.has(latest.apparatus))
-      ? latest.apparatus
-      : eligibleCatalog[0].apparatus;
-
-  const targetMinutes =
-    latest.criteriaSnapshot?.targetMinutes ??
-    (latest.actualDurationSec ? Math.max(30, Math.min(60, Math.round(latest.actualDurationSec / 60 / 5) * 5)) : undefined) ??
-    input.fallbackTargetMinutes ??
-    50;
-
-  // Reconstruct base exercise list from latest log snapshot or exerciseIds
-  const baseStepsFromSnapshot: SequenceStep[] =
-    latest.stepsSnapshot && latest.stepsSnapshot.length > 0
-      ? latest.stepsSnapshot.filter((st) => !isRestStep(st))
-      : latest.exerciseIds.map((exId, idx) => {
-          const found = exerciseMap.get(exId);
-          return {
-            kind: 'exercise',
-            stepId: `hist-seed-${idx + 1}`,
-            order: idx + 1,
-            exerciseId: exId,
-            blockCategory: found?.blockCategory ?? (idx === 0 ? 'warmup' : 'core'),
-            durationMin: found?.defaultDurationMin ?? 5,
-            selectedLayer: 'standard',
-          };
-        });
-
-  const usedIds = new Set<string>();
-  const substitutions: AdaptiveSubstitutionRecord[] = [];
-  let rotatedFreshCount = 0;
-
-  const pickReplacement = (
-    preferredBlock: ClassBlockCategory,
-    preferredApparatus: ApparatusType,
-    avoidIds: ReadonlySet<string>,
-  ): PilatesExercise | undefined => {
-    const candidates = eligibleCatalog.filter((cand) => {
-      if (usedIds.has(cand.id) || avoidIds.has(cand.id)) return false;
-      if (isFlaggedByCaution(cand).flagged) return false;
-      if (levelRank(cand.level) > levelRank(signal.recommendedLevel) + 1) return false;
-      return true;
-    });
-
-    return (
-      candidates.find(
-        (c) =>
-          c.apparatus === preferredApparatus &&
-          c.blockCategory === preferredBlock &&
-          levelRank(c.level) <= levelRank(signal.recommendedLevel),
-      ) ??
-      candidates.find(
-        (c) => c.apparatus === preferredApparatus && c.blockCategory === preferredBlock,
-      ) ??
-      candidates.find(
-        (c) =>
-          c.apparatus === preferredApparatus &&
-          levelRank(c.level) <= levelRank(signal.recommendedLevel),
-      ) ??
-      candidates.find((c) => c.blockCategory === preferredBlock) ??
-      candidates[0]
-    );
-  };
-
-  const recentTaughtIds = new Set(latest.exerciseIds);
-  const draftSteps: SequenceStep[] = [];
-  const seedList: SequenceStep[] =
-    baseStepsFromSnapshot.length >= 4
-      ? baseStepsFromSnapshot
-      : (['warmup', 'footwork', 'bridging', 'core', 'lower-body', 'cooldown'] as ClassBlockCategory[]).map(
-          (cat, idx) => {
-            const fallbackEx =
-              eligibleCatalog.find((e) => e.apparatus === targetApparatus && e.blockCategory === cat) ??
-              eligibleCatalog[idx % eligibleCatalog.length];
-            return {
-              kind: 'exercise' as const,
-              stepId: `adaptive-fallback-${idx + 1}`,
-              order: idx + 1,
-              exerciseId: fallbackEx.id,
-              blockCategory: fallbackEx.blockCategory,
-              durationMin: fallbackEx.defaultDurationMin || 6,
-              selectedLayer: signal.recommendedLayer,
-            };
-          },
-        );
-
-  seedList.forEach((origStep, idx) => {
-    const origEx = exerciseMap.get(origStep.exerciseId);
-    const desiredBlock = origEx?.blockCategory ?? origStep.blockCategory;
-    const desiredApparatus = origEx?.apparatus ?? targetApparatus;
-
-    let chosenEx = origEx;
-    let noteAddon = '';
-
-    if (!chosenEx) {
-      chosenEx = pickReplacement(desiredBlock, desiredApparatus, usedIds);
-    } else {
-      const check = isFlaggedByCaution(chosenEx);
-      if (check.flagged) {
-        const safeAlt = pickReplacement(desiredBlock, desiredApparatus, recentTaughtIds) ??
-          pickReplacement(desiredBlock, desiredApparatus, new Set([chosenEx.id]));
-        if (safeAlt && safeAlt.id !== chosenEx.id) {
-          substitutions.push({
-            fromExerciseId: chosenEx.id,
-            fromNameKo: chosenEx.nameKo,
-            toExerciseId: safeAlt.id,
-            toNameKo: safeAlt.nameKo,
-            reasonKo: check.reasonKo,
-          });
-          chosenEx = safeAlt;
-          noteAddon = `[피드백 보정: ${check.reasonKo}]`;
-        }
-      } else if (
-        // Rotate 1-2 middle main-block exercises for fresh variety even when no caution fired
-        rotatedFreshCount < 2 &&
-        idx > 0 &&
-        idx < seedList.length - 1 &&
-        desiredBlock !== 'warmup' &&
-        desiredBlock !== 'cooldown'
-      ) {
-        const freshAlt = pickReplacement(desiredBlock, desiredApparatus, recentTaughtIds);
-        if (freshAlt && freshAlt.id !== chosenEx.id) {
-          chosenEx = freshAlt;
-          rotatedFreshCount += 1;
-          noteAddon = '[지난 수업 변형 루틴]';
-        }
-      }
-    }
-
-    if (!chosenEx || usedIds.has(chosenEx.id)) {
-      chosenEx = pickReplacement(desiredBlock, desiredApparatus, new Set());
-    }
-    if (!chosenEx) return;
-
-    usedIds.add(chosenEx.id);
-
-    const stepLayer: LayerMode =
-      chosenEx.blockCategory === 'warmup' || chosenEx.blockCategory === 'cooldown'
-        ? signal.recommendedLayer === 'hard'
-          ? 'standard'
-          : signal.recommendedLayer
-        : signal.recommendedLayer;
-
-    const rawSprings = origStep.customSpringOverride || chosenEx.springs || '';
-    const adjustedSpring =
-      signal.springLoadSignal === 'step-down' ? lightenSpringText(rawSprings) : rawSprings;
-
-    const cautionGuidance = activeRules
-      .map((r) => r.cueGuidanceKo)
-      .slice(0, 1)
-      .join(' · ');
-
-    const combinedNote = [noteAddon, cautionGuidance]
-      .filter(Boolean)
-      .join(' ')
-      .slice(0, 140);
-
-    const baseDuration = Math.max(
-      2,
-      Math.min(
-        15,
-        signal.pacingSignal === 'trim-transitions'
-          ? Math.max(3, (origStep.durationMin || chosenEx.defaultDurationMin || 5) - 0.5)
-          : origStep.durationMin || chosenEx.defaultDurationMin || 5,
-      ),
-    );
-
-    draftSteps.push({
-      kind: 'exercise',
-      stepId: `adaptive-${Date.now()}-${idx + 1}`,
-      order: draftSteps.length + 1,
-      exerciseId: chosenEx.id,
-      blockCategory: chosenEx.blockCategory,
-      durationMin: baseDuration,
-      explanationSec: 25,
-      transitionSec: signal.pacingSignal === 'trim-transitions' ? 10 : 20,
-      repetitions: signal.recommendedLayer === 'easy' ? 8 : signal.recommendedLayer === 'hard' ? 12 : 10,
-      selectedLayer: stepLayer,
-      customSpringOverride:
-        adjustedSpring && adjustedSpring !== chosenEx.springs ? adjustedSpring : undefined,
-      instructorNote: combinedNote || undefined,
-    });
-  });
-
-  // Normalize total duration close to targetMinutes
-  if (draftSteps.length > 0) {
-    const currentSum = draftSteps.reduce((acc, st) => acc + st.durationMin, 0);
-    const diff = targetMinutes - currentSum;
-    if (Math.abs(diff) >= 1) {
-      const perStepDelta = Math.round((diff / draftSteps.length) * 2) / 2;
-      if (perStepDelta !== 0) {
-        for (let i = 0; i < draftSteps.length; i += 1) {
-          draftSteps[i] = {
-            ...draftSteps[i],
-            durationMin: Math.max(2, Math.min(18, Number((draftSteps[i].durationMin + perStepDelta).toFixed(1)))),
-          };
-        }
-      }
+  const equipment =
+    input.ownedEquipment ??
+    latest.criteriaSnapshot?.availableEquipment ??
+    (latest.apparatus === 'mixed' ? [] : [latest.apparatus]);
+  const props = latest.criteriaSnapshot?.preferredProps ?? [];
+  const exerciseMap = new Map(input.exercises.map((ex) => [ex.id, ex]));
+  const snapshot = latest.stepsSnapshot?.length ? latest.stepsSnapshot : null;
+  const seed: SequenceStep[] = [];
+  if (snapshot) {
+    seed.push(...snapshot);
+  } else {
+    for (const id of latest.exerciseIds) {
+      const move = exerciseMap.get(id);
+      if (!move) return null;
+      seed.push({
+        kind: 'exercise',
+        stepId: 'hist-seed-' + (seed.length + 1),
+        order: seed.length + 1,
+        exerciseId: move.id,
+        blockCategory: move.blockCategory,
+        durationMin: move.defaultDurationMin,
+        selectedLayer: 'standard',
+        explanationSec: 25,
+      });
     }
   }
 
-  const draftTitle = `${signal.sourceGroupLabelKo} · 피드백 보정 다음 시퀀스`;
-  const draftSubtitle =
-    signal.cautionLabelsKo.length > 0
-      ? `${signal.cautionLabelsKo.join('·')} 반영 · Lv ${signal.recommendedLevel}`
-      : `최근 수업(${signal.latestSequenceTitle}) 피드백 기반 맞춤 보정`;
+  const rules = CAUTION_RULES.filter((rule) => signal.cautionTags.includes(rule.tag));
+  const used = new Set(seed.filter((step) => !isRestStep(step)).map((step) => step.exerciseId));
+  if (!used.size) return null;
+  const substitutions: AdaptiveSubstitutionRecord[] = [];
+  let prepared = false;
+  let rotatedFreshCount = 0;
+  const draft: SequenceStep[] = [];
+  for (const step of seed) {
+    if (isRestStep(step)) {
+      draft.push({ ...step });
+      continue;
+    }
+    const source = exerciseMap.get(step.exerciseId);
+    if (
+      !source ||
+      (latest.apparatus !== 'mixed' && source.apparatus !== latest.apparatus) ||
+      Number(source.level) > Number(signal.recommendedLevel) ||
+      !isAutomaticMovement(source) ||
+      !getExerciseAvailability(source, equipment, props).possible
+    ) {
+      return null;
+    }
+    const caution = rules.find((rule) => rule.isExerciseFlagged(source));
+    const highDemand = isHighRpeExtensionOrInversionStep(step, source);
+    if (highDemand && !prepared) return null;
+    if (isPreparationMovement(step, source)) prepared = true;
 
+    // A one-line note cannot establish the spring's direction of action.
+    // Keep every slot when a spring needs review, including short snapshots.
+    const mayChange =
+      signal.springLoadSignal !== 'review' &&
+      !keepsOwnSetup(step) &&
+      !highDemand &&
+      source.blockCategory !== 'warmup' &&
+      source.blockCategory !== 'cooldown' &&
+      (caution || (rotatedFreshCount < 2 && draft.length > 0 && draft.length < seed.length - 1));
+    const replacement = mayChange
+      ? input.exercises.find(
+          (move) =>
+            !used.has(move.id) &&
+            sameSetup(source, move) &&
+            Number(move.level) <= Math.min(Number(signal.recommendedLevel), Number(source.level)) &&
+            !rules.some((rule) => rule.isExerciseFlagged(move)) &&
+            getExerciseAvailability(move, equipment, props).possible &&
+            isAutomaticMovement(move) &&
+            !isHighRpeExtensionOrInversionStep(step, move),
+        )
+      : undefined;
+    if (!replacement) {
+      draft.push({ ...step });
+      continue;
+    }
+    used.add(replacement.id);
+    if (!caution) rotatedFreshCount++;
+    substitutions.push({
+      fromExerciseId: source.id,
+      fromNameKo: source.nameKo,
+      toExerciseId: replacement.id,
+      toNameKo: replacement.nameKo,
+      reasonKo: caution?.labelKo ?? '같은 기구와 자세에서 하는 다른 동작',
+    });
+    draft.push({
+      kind: 'exercise',
+      stepId: step.stepId,
+      order: step.order,
+      exerciseId: replacement.id,
+      blockCategory: replacement.blockCategory,
+      durationMin: step.durationMin,
+      explanationSec: step.explanationSec,
+      transitionSec: step.transitionSec,
+      selectedLayer: signal.recommendedLayer,
+    });
+  }
+
+  // A log can stop mid-class. Never stretch the recorded warm-up to fill
+  // the original plan, or fabricate the steps which were never recorded.
+  const recordedSeconds = snapshot?.reduce(
+    (total, row) => total + Math.round(row.durationMin * 60),
+    0,
+  );
+  const originalMinutes = latest.criteriaSnapshot?.targetMinutes;
+  const partial =
+    recordedSeconds !== undefined &&
+    originalMinutes !== undefined &&
+    recordedSeconds < Math.round(originalMinutes * 60);
+  if (partial) {
+    signal.rationaleBulletsKo.unshift(
+      '기록에 남은 구간만 담았어요. 전체 수업 순서와 시간을 확인해 주세요.',
+    );
+  }
+  const targetMinutes =
+    recordedSeconds !== undefined
+      ? recordedSeconds / 60
+      : (originalMinutes ??
+        (latest.actualDurationSec
+          ? Math.min(120, Math.max(10, Math.round(latest.actualDurationSec / 60)))
+          : undefined) ??
+        input.fallbackTargetMinutes ??
+        50);
+  if (targetMinutes < 10 || targetMinutes > 120) return null;
+  const timed = snapshot ? draft : applyTransitionAllowances(draft, exerciseMap);
+  let steps = timed;
+  if (!snapshot) {
+    try {
+      steps = fitSequenceDuration(timed, targetMinutes);
+    } catch {
+      // The older log's exercise list may be too short to fit the target.
+      return null;
+    }
+  }
   return {
     signal,
-    draftTitle,
-    draftSubtitle,
+    draftTitle: signal.sourceGroupLabelKo + ' · 피드백 보정 초안',
+    draftSubtitle: signal.latestSequenceTitle + (partial ? ' · 기록된 구간만' : ' 수업 기록 참고'),
     targetMinutes,
-    steps: draftSteps,
+    steps,
     substitutions,
     rotatedFreshCount,
     honestDisclaimerKo: ADAPTIVE_BRIDGE_DISCLAIMER_KO,

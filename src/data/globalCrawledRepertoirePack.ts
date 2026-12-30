@@ -1,3 +1,4 @@
+import { newCatalogEntry } from './reviewedStudioLanguage';
 import type {
   ApparatusType,
   BodyPosition,
@@ -746,12 +747,12 @@ const SEEDS: readonly RawSeed[] = [
     springs: '1 Red + 1 Blue',
     footbar: 'mid',
     muscles: ['둔근', '장요근 신장', '햄스트링', '골반 정렬'],
-    breath: '들숨에 캐리지 밀어 스플릿 신장, 날숨에 앞다리 뒤꿈치·둔근 힘으로 복귀',
+    breath: '들이쉬며 뒤쪽 발로 판을 밀고 내쉬며 천천히 돌아와요.',
     cues: [
-      '양 골반(ASIS)이 정면 풋바를 나란히 바라보도록 스퀘어 정렬 유지',
-      '초보자는 양손을 풋바에 얹고 시작해 안정된 후 핸즈프리 진행',
+      '양손과 앞발을 풋바에 두고 뒷발은 어깨 받침에 대요.',
+      '골반 양쪽이 앞을 보도록 두고 뒤쪽 다리로 판을 밀어요.',
     ],
-    precautions: '균형 상실 방지를 위해 미끄럼 방지 그립 양말 착용 필수',
+    precautions: '기구에 오르기 전에 미끄럼 방지와 풋바 고정을 확인하세요. 강사가 곁에서 지지한 상태로 진행해요.',
     videoId: 'iNB8ZS9yj4I',
     videoTitle: 'Front Splits on the Reformer | Online Pilates Classes',
     channelName: 'Online Pilates Classes by Lesley Logan',
@@ -770,12 +771,12 @@ const SEEDS: readonly RawSeed[] = [
     springs: '1 Red (또는 1 Blue · 가벼운 장력 주의)',
     footbar: 'mid',
     muscles: ['대퇴사두근', '햄스트링', '심부 코어 밸런스'],
-    breath: '들숨에 뒷다리로 캐리지 밀기, 날숨에 앞무릎 굽히거나 펴며 중심 제어',
+    breath: '들이쉬며 앞발로 판을 밀고 내쉬며 앞무릎을 천천히 접어요.',
     cues: [
-      '캐리지 위에서 시작할 때 반드시 강사가 옆에서 기구를 잡아 스포팅',
-      '시선을 정면 한 점에 고정해 흔들림 방지',
+      '앞발은 움직이는 판에, 뒷발은 고정된 풋바에 둬요. 강사가 곁에서 판을 잡아 줘요.',
+      '시선을 앞에 두고 두 다리로 균형을 잡아요. 몸이 기울기 전까지만 판을 밀어요.',
     ],
-    precautions: '상급 스탠딩 동작 · 첫 시도 시 반드시 프론트 스플릿 숙련 후 진행',
+    precautions: '앞발을 풋바에 두는 프론트 스플릿을 먼저 익혀요. 강사와 함께 기구를 고정하고 올라가세요.',
     videoId: 'uaYgyWVdDMU',
     videoTitle: 'Russian Splits on the Reformer | Online Pilates Classes',
     channelName: 'Online Pilates Classes by Lesley Logan',
@@ -927,11 +928,11 @@ const SEEDS: readonly RawSeed[] = [
     nameEn: 'Half & Full Hanging on Cadillac',
     apparatus: 'cadillac',
     blockCategory: 'upper-body',
-    bodyPosition: 'standing',
+    bodyPosition: 'supine',
     level: '2.0',
     durationMin: 4,
     springs: '상단 캐노피 퍼지(Fuzzy) 루프 고정',
-    muscles: ['광배근', '하부 승모근', '복횡근', '척추 견인 감압'],
+    muscles: ['광배근', '하부 승모근', '복횡근'],
     breath: '들숨에 견갑 하강(Active Hang) 준비, 날숨에 흉골을 천장으로 끌어올리기',
     cues: [
       '퍼지 스트랩 길이가 좌우 동일한지, 벨크로가 완전히 잠겼는지 이중 점검',
@@ -1444,7 +1445,7 @@ const SEEDS: readonly RawSeed[] = [
   },
 ];
 
-export const GLOBAL_CRAWLED_REPERTOIRE_EXERCISES: readonly PilatesExercise[] = SEEDS.map((s) =>
+export const CRAWLED_MOVEMENT_SEEDS: readonly PilatesExercise[] = SEEDS.map((s) =>
   attachExistingVideoReference({
     id: s.id,
     nameKo: s.nameKo,
@@ -1487,6 +1488,8 @@ export const GLOBAL_CRAWLED_REPERTOIRE_EXERCISES: readonly PilatesExercise[] = S
     createdAt: '2026-11-12T00:00:00.000Z',
   }),
 );
+
+export const GLOBAL_CRAWLED_REPERTOIRE_EXERCISES = CRAWLED_MOVEMENT_SEEDS.map(newCatalogEntry);
 
 export const CRAWLED_YOUTUBE_DISCOVERY_POOL: readonly CrawledYouTubeDiscoveryItem[] = (() => {
   const extraVideos: ReadonlyArray<{

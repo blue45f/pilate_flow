@@ -102,6 +102,7 @@ function expectDraft(editor: HTMLElement) {
 async function openSource(editor: HTMLElement, timeout = 5000) {
   fireEvent.click(within(editor).getByRole('button', { name: '동작 원본·검토 정보' }));
   const detail = await screen.findByRole('dialog', { name: exercise.nameKo }, { timeout });
+  fireEvent.click(within(detail).getByRole('button', { name: '수업 메모 편집' }));
   expect(within(detail).getByRole('region', { name: '내 강사 검토' })).toBeInTheDocument();
   return detail;
 }

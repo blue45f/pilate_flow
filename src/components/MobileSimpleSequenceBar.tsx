@@ -59,11 +59,11 @@ export const MobileSimpleSequenceBar: React.FC<MobileSimpleSequenceBarProps> = (
       className="pf-mobile-simple-seq-bar"
       data-testid="mobile-simple-sequence-bar"
       role="region"
-      aria-label="모바일 시퀀스 빠른 실행 바"
+      aria-label="수업 편집과 진행"
     >
       <div className="pf-mobile-simple-seq-bar__summary">
         <strong>
-          {exerciseCount}동작 · {totalMinutesLabel}
+          동작 {exerciseCount}개 · {totalMinutesLabel}
         </strong>
         <span>목표 {targetMinutes}분{timeRelation ? ` · ${timeRelation}` : ''}</span>
       </div>
@@ -85,7 +85,7 @@ export const MobileSimpleSequenceBar: React.FC<MobileSimpleSequenceBarProps> = (
             className="pf-mobile-bar-btn"
             onClick={() => onSwitchPane('plan')}
           >
-            <span>내 시퀀스</span>
+            <span>수업 순서</span>
           </button>
         )}
         {voiceRehearsalTrigger}
@@ -94,7 +94,7 @@ export const MobileSimpleSequenceBar: React.FC<MobileSimpleSequenceBarProps> = (
           className="pf-mobile-bar-btn"
           disabled={exerciseCount === 0 || isSaving}
           onClick={onSave}
-          aria-label="모바일 시퀀스 저장"
+          aria-label="모바일 수업 저장"
         >
           <Bookmark size={15} strokeWidth={1.5} aria-hidden="true" />
           <span>{isSaving ? '저장 중' : '저장'}</span>

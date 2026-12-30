@@ -19,6 +19,8 @@ import type {
   PropType,
 } from '../types/pilates';
 import { getExercisePracticeGuide } from '../utils/exercisePracticeGuide';
+import { CATALOG_SOURCE_TITLES } from '../data/completePilatesSpecialtyRepertoire';
+import { studioSetup } from '../features/exerciseTheory/equipment';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
 import { getExerciseReviewState } from '../utils/exerciseReview';
 import { isMovementIdeaExercise, readMovementIdeaDraft } from '../utils/movementIdeaDraft';
@@ -313,6 +315,8 @@ function runAtlasSoaFilterPass(params: {
         ...equipmentMeta.requiredProps.map(propLabel),
         ...exercise.targetMuscles,
         practice.focus,
+        studioSetup(exercise.id)?.name ?? '',
+        CATALOG_SOURCE_TITLES.get(exercise.id) ?? '',
       ];
       const detailFields = [
         practice.benefit,
@@ -388,6 +392,20 @@ export function useAtlasFilterEngine({
       }),
     [exercises, filters, exerciseBrowseScope, ownedEquipment, ownedProps, recent],
   );
+
+  // Run the identical text matcher across the full catalog only if a filter hid all results.
+  const expandedSearchCount = useMemo(() => {
+    if (filterComputation.filtered.length || !filters.search.trim() ||
+      (exerciseBrowseScope !== 'owned' && !hasActiveDiscoveryState({ ...filters, search: '' }))) return 0;
+    return runAtlasSoaFilterPass({
+      exercises,
+      filters: { ...INITIAL_ATLAS_FILTERS, search: filters.search },
+      exerciseBrowseScope: 'all',
+      ownedEquipment,
+      ownedProps,
+      recent,
+    }).filtered.length;
+  }, [exercises, filters, exerciseBrowseScope, ownedEquipment, ownedProps, recent, filterComputation]);
 
   const activeFilterCount = Object.entries(filters).reduce(
     (total, [key, value]) =>
@@ -517,6 +535,7 @@ export function useAtlasFilterEngine({
     setFilters,
     update,
     recent,
+    expandedSearchCount,
     filtered: filterComputation.filtered,
     soaTelemetry: filterComputation.soaTelemetry,
     activeFilterCount,

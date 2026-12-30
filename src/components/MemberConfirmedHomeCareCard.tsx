@@ -11,14 +11,19 @@ import {
 export interface MemberConfirmedHomeCareCardProps {
   readonly slotId: string;
   readonly slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
-    Partial<Pick<MemberBookableSlot, 'memberChainBalance' | 'date'>>;
+    Partial<
+      Pick<
+        MemberBookableSlot,
+        'memberChainBalance' | 'date' | 'isSequenceLinked' | 'firstExerciseId'
+      >
+    >;
   readonly slotTitleOverrideKo?: string;
   readonly slotDateOverrideKo?: string;
   readonly exercises: readonly PilatesExercise[];
   readonly isCompleted: boolean;
   readonly testIdPrefix?: 'member-homecare' | 'member-slot-homecare';
   readonly onToggleComplete: (slotId: string, slotTitleKo: string) => void;
-  readonly onOpenAiCoach: (point: MemberCoreBalance5MinMatPoint) => void;
+  readonly onOpenAiCoach: (point: MemberCoreBalance5MinMatPoint, showBalance: boolean) => void;
   readonly onNotify?: (messageKo: string) => void;
 }
 
@@ -37,13 +42,15 @@ export const MemberConfirmedHomeCareCard: React.FC<MemberConfirmedHomeCareCardPr
   const [copied, setCopied] = useState<boolean>(false);
   const [copyFallbackText, setCopyFallbackText] = useState<string | null>(null);
 
-  const recap = useMemo(
-    () => buildMemberPostClassRecap(slot, { exercises }),
-    [slot, exercises],
-  );
+  const recap = useMemo(() => buildMemberPostClassRecap(slot, { exercises }), [slot, exercises]);
   const pt = recap.coreBalance5MinPoint;
   const resolvedTitleKo = slotTitleOverrideKo ?? slot.title;
   const resolvedDateKo = slotDateOverrideKo ?? slot.date;
+
+  const hasRecordedBalance = !!recap.hasRecordedBalance;
+  const matchedMat = exercises.find(
+    (exercise) => exercise.id === pt.matchedMatExerciseId && exercise.apparatus === 'mat',
+  );
 
   const handleCopy5MinNote = async () => {
     const copyText = formatMemberPostClassRecapCopyTextKo({
@@ -51,13 +58,12 @@ export const MemberConfirmedHomeCareCard: React.FC<MemberConfirmedHomeCareCardPr
       slotDateKo: resolvedDateKo,
       recap,
     });
-
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
       try {
         await navigator.clipboard.writeText(copyText);
         setCopied(true);
         setCopyFallbackText(null);
-        onNotify?.(`'${resolvedTitleKo}' 5분 매트 복습 노트를 복사했습니다.`);
+        onNotify?.(`‘${resolvedTitleKo}’ 복습 내용을 복사했어요.`);
         return;
       } catch {
         // Fall through to inline copy preview when clipboard permission is blocked
@@ -66,260 +72,75 @@ export const MemberConfirmedHomeCareCard: React.FC<MemberConfirmedHomeCareCardPr
 
     setCopied(false);
     setCopyFallbackText(copyText);
-    onNotify?.(
-      `'${resolvedTitleKo}' 5분 매트 복습 노트를 아래 미리보기 상자에 열었습니다. 길게 눌러 복사해 보세요.`,
-    );
+    onNotify?.(`‘${resolvedTitleKo}’ 복습 내용을 아래에서 선택해 복사하세요.`);
   };
 
-  const isBalanced = pt.focusKind === 'balanced';
-
+  if (!matchedMat) return <p className="muted">복습할 매트 동작을 찾을 수 없어요.</p>;
   return (
-    <details
-      className="pf-member-homecare-card"
-      data-testid={`${testIdPrefix}-recap-${slotId}`}
-    >
-      <summary
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px',
-          minHeight: '44px',
-          cursor: 'pointer',
-          fontWeight: 600,
-          fontSize: '0.84rem',
-          wordBreak: 'keep-all',
-        }}
-      >
-        <span>
-          {recap.headlineKo} ({recap.workedFocusKo})
-        </span>
-        <span
-          data-testid={`${testIdPrefix}-summary-pill-${slotId}`}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '3px 8px',
-            borderRadius: '6px',
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            fontVariantNumeric: 'tabular-nums',
-            background: isCompleted ? '#EEF3ED' : isBalanced ? '#F2EFE7' : '#FAF4EF',
-            color: isCompleted || isBalanced ? '#1E4636' : '#9C4A32',
-            border:
-              isCompleted || isBalanced
-                ? '1px solid rgba(30, 70, 54, 0.2)'
-                : '1px solid rgba(156, 74, 50, 0.22)',
-          }}
-        >
-          {isCompleted ? `✓ 5분 복습 완료 · ${pt.anteriorPct}:${pt.posteriorPct}` : pt.shortSummaryPillKo}
+    <details className="pf-member-homecare-card" data-testid={`${testIdPrefix}-recap-${slotId}`}>
+      <summary>
+        <span data-testid={`${testIdPrefix}-summary-pill-${slotId}`}>
+          {isCompleted
+            ? `✓ 5분 복습 완료${hasRecordedBalance ? ` · ${pt.anteriorPct}:${pt.posteriorPct}` : ''}`
+            : pt.durationKo}
         </span>
       </summary>
-
-      <p
-        style={{
-          margin: '4px 0',
-          fontSize: '0.78rem',
-          color: '#4c5f55',
-          wordBreak: 'keep-all',
-        }}
-      >
-        {recap.hydrationAndRecoveryNoteKo}
-      </p>
-
-      <div
+      <section
+        className="class-review"
         data-testid={`${testIdPrefix}-core-balance-5min-${slotId}`}
-        data-chain-focus={pt.focusKind}
-        data-anterior-pct={String(pt.anteriorPct)}
-        data-posterior-pct={String(pt.posteriorPct)}
-        style={{
-          margin: '6px 0 8px',
-          padding: '10px 12px',
-          borderRadius: '10px',
-          background: isBalanced ? '#EEF3ED' : '#FAF4EF',
-          border: isBalanced
-            ? '1px solid rgba(30, 70, 54, 0.2)'
-            : '1px solid rgba(156, 74, 50, 0.24)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '6px',
-          fontVariantNumeric: 'tabular-nums',
-          wordBreak: 'keep-all',
-        }}
+        data-chain-focus={hasRecordedBalance ? pt.focusKind : undefined}
+        data-anterior-pct={hasRecordedBalance ? pt.anteriorPct : undefined}
+        data-posterior-pct={hasRecordedBalance ? pt.posteriorPct : undefined}
       >
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '6px',
-          }}
-        >
-          <span
-            style={{
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              color: isBalanced ? '#1E4636' : '#9C4A32',
-            }}
-          >
-            {pt.badgeKo}
-          </span>
-          <small
-            style={{
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              color: '#1E4636',
-            }}
-          >
-            {pt.durationKo}
-          </small>
-        </div>
-
-        <div
-          aria-hidden="true"
-          style={{
-            display: 'flex',
-            width: '100%',
-            height: '6px',
-            borderRadius: '4px',
-            overflow: 'hidden',
-            background: '#E8E3D9',
-          }}
-        >
-          <span
-            style={{
-              width: `${pt.anteriorPct}%`,
-              background: '#9C4A32',
-            }}
-          />
-          <span
-            style={{
-              width: `${pt.posteriorPct}%`,
-              background: '#1E4636',
-            }}
-          />
-        </div>
-
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '6px',
-            fontSize: '0.75rem',
-            color: '#4F4940',
-          }}
-        >
-          <span>
-            앞쪽 속코어 {pt.anteriorPct}% · 뒤쪽 등·엉덩이 {pt.posteriorPct}%
-          </span>
-          <span style={{ fontWeight: 600, color: '#1E4636' }}>{pt.complementaryFocusKo}</span>
-        </div>
-
-        <strong style={{ fontSize: '0.82rem', color: '#1C1B18', fontWeight: 600 }}>
-          {pt.routineTitleKo}
-        </strong>
-        <small style={{ fontSize: '0.76rem', color: '#4F4940', lineHeight: 1.45 }}>
-          {pt.pointSummaryKo}
-        </small>
-
-        <ul
-          style={{
-            margin: '2px 0 0',
-            paddingLeft: '16px',
-            fontSize: '0.75rem',
-            color: '#3F3A32',
-            lineHeight: 1.45,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '3px',
-          }}
-        >
-          {pt.stepsKo.map((stepLine) => (
-            <li key={stepLine}>{stepLine}</li>
+        {hasRecordedBalance ? (
+          <>
+            <span>수업 구성 · {pt.badgeKo}</span>
+            <div className="class-member-balance" aria-hidden="true">
+              <span style={{ width: `${pt.anteriorPct}%` }} />
+            </div>
+            <strong>{pt.routineTitleKo}</strong>
+          </>
+        ) : (
+          <strong>매트에서 가볍게 복습하기</strong>
+        )}
+        <ol>
+          {pt.stepsKo.map((step) => (
+            <li key={step}>{step}</li>
           ))}
-        </ul>
-
-        <div
-          data-testid={`${testIdPrefix}-matched-mat-${slotId}`}
-          data-exercise-id={pt.matchedMatExerciseId}
-          style={{
-            marginTop: '2px',
-            padding: '7px 10px',
-            borderRadius: '8px',
-            background: '#FAF8F3',
-            border: '1px solid rgba(30, 70, 54, 0.16)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '2px',
-          }}
-        >
-          <span style={{ fontSize: '0.76rem', fontWeight: 600, color: '#1E4636' }}>
-            자동 연결 매트 동작 · {pt.matchedMatExerciseNameKo}
-          </span>
-          <small style={{ fontSize: '0.75rem', color: '#4F4940', lineHeight: 1.42 }}>
-            호흡 포인트: {pt.matchedMatBreathCueKo}
-          </small>
+        </ol>
+        <div data-testid={`${testIdPrefix}-matched-mat-${slotId}`} data-exercise-id={matchedMat.id}>
+          <strong>{pt.matchedMatExerciseNameKo}</strong>
+          <p>{pt.matchedMatBreathCueKo}</p>
+          <p>{pt.pointSummaryKo}</p>
         </div>
-      </div>
-
-      <div className="pf-member-homecare-list">
-        {recap.homeExercises.map((exItem) => (
-          <div key={exItem.titleKo} className="pf-member-homecare-item">
-            <strong>{exItem.titleKo}</strong>
-            <small style={{ color: '#1f4435', fontWeight: 600, fontSize: '0.75rem' }}>
-              {exItem.durationKo}
-            </small>
-            <span style={{ color: '#516359', fontSize: '0.76rem' }}>{exItem.cueKo}</span>
-          </div>
-        ))}
-      </div>
-
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          gap: '8px',
-          marginTop: '8px',
-        }}
-      >
-        <button
-          type="button"
-          className="pf-member-chip"
-          data-testid={`${testIdPrefix}-ai-coach-${slotId}`}
-          onClick={() => onOpenAiCoach(pt)}
-        >
-          <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치와 홈케어 복습하기
-        </button>
-
-        <button
-          type="button"
-          className="pf-member-chip"
-          data-testid={`${testIdPrefix}-copy-5min-${slotId}`}
-          onClick={() => {
-            void handleCopy5MinNote();
-          }}
-        >
-          <Copy size={14} strokeWidth={1.6} aria-hidden="true" />{' '}
-          {copied ? '✓ 5분 복습 노트 복사됨' : '5분 매트 복습 노트 복사'}
-        </button>
-
-        <button
-          type="button"
-          className="pf-member-chip"
-          data-testid={`${testIdPrefix}-complete-5min-${slotId}`}
-          aria-pressed={isCompleted}
-          onClick={() => onToggleComplete(slotId, resolvedTitleKo)}
-        >
-          <Check size={14} strokeWidth={1.6} aria-hidden="true" />{' '}
-          {isCompleted ? '✓ 5분 매트 복습 완료됨' : '5분 매트 복습 완료'}
-        </button>
-      </div>
+        <div className="class-review-actions">
+          <button
+            type="button"
+            className="pf-member-chip"
+            data-testid={`${testIdPrefix}-ai-coach-${slotId}`}
+            onClick={() => onOpenAiCoach(pt, Boolean(hasRecordedBalance))}
+          >
+            <Activity size={16} aria-hidden="true" /> 자세 연습
+          </button>
+          <button
+            type="button"
+            className="pf-member-chip"
+            data-testid={`${testIdPrefix}-copy-5min-${slotId}`}
+            onClick={() => void handleCopy5MinNote()}
+          >
+            <Copy size={16} aria-hidden="true" /> {copied ? '복사했어요' : '내용 복사'}
+          </button>
+          <button
+            type="button"
+            className="pf-member-chip"
+            data-testid={`${testIdPrefix}-complete-5min-${slotId}`}
+            aria-pressed={isCompleted}
+            onClick={() => onToggleComplete(slotId, resolvedTitleKo)}
+          >
+            <Check size={16} aria-hidden="true" /> {isCompleted ? '완료 취소' : '복습 완료'}
+          </button>
+        </div>
+      </section>
 
       {copyFallbackText && (
         <textarea
@@ -342,6 +163,18 @@ export const MemberConfirmedHomeCareCard: React.FC<MemberConfirmedHomeCareCardPr
           }}
         />
       )}
+      <details className="class-review-alternative">
+        <summary>짧게 하려면 · {recap.headlineKo}</summary>
+        {recap.homeExercises.map((exercise) => (
+          <div key={exercise.titleKo}>
+            <strong>
+              {exercise.titleKo} · {exercise.durationKo}
+            </strong>
+            <p>{exercise.cueKo}</p>
+          </div>
+        ))}
+        <p>{pt.pointSummaryKo}</p>
+      </details>
     </details>
   );
 };

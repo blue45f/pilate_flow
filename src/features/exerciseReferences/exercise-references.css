@@ -1,0 +1,151 @@
+.exercise-references {
+  --ref-forest: #214c3c;
+  --ref-muted: #53655e;
+  --ref-line: #d7ded3;
+  width: 100%;
+  min-width: 0;
+  container: exercise-refs / inline-size;
+  color: var(--ref-forest);
+  font:
+    400 15px/1.55 'Pretendard Variable',
+    Pretendard,
+    'Apple SD Gothic Neo',
+    sans-serif;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.exercise-references :is(button, a[href]) {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px;
+  color: var(--ref-forest);
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  font: inherit;
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  scroll-margin-block: 20px;
+}
+.exercise-references :is(button, a):focus-visible {
+  outline: 2px solid var(--ref-forest);
+  outline-offset: 2px;
+}
+.exercise-references :is(.exercise-ref-toggle, .exercise-ref-demo, .exercise-ref-paper button) {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px;
+}
+.exercise-references button.exercise-ref-toggle {
+  background: #edf3eb;
+  font-weight: 600;
+}
+.exercise-references a.exercise-ref-demo {
+  background: #fbe8df;
+}
+.exercise-ref-videos {
+  padding: 8px 0 12px;
+}
+.exercise-ref-videos .exercise-ref-demo + .exercise-ref-demo {
+  margin-top: 6px;
+}
+.exercise-ref-videos p,
+.exercise-ref-study > .exercise-ref-context {
+  color: var(--ref-muted);
+  font-size: 14px;
+  margin: 8px 0 0;
+}
+.exercise-references small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ref-muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.exercise-ref-paper {
+  border-top: 1px solid var(--ref-line);
+}
+.exercise-ref-relation {
+  color: var(--ref-muted);
+  font-size: 14px;
+}
+.exercise-ref-relation[data-relation='direct'] {
+  color: var(--ref-forest);
+  font-weight: 600;
+}
+.exercise-ref-study {
+  padding: 4px 12px 12px;
+  background: #fffbf7;
+}
+.exercise-ref-study > .exercise-ref-context {
+  margin: 4px 0 12px;
+}
+.exercise-ref-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--ref-line);
+  padding-top: 4px;
+}
+.exercise-ref-actions a[href] {
+  margin-left: auto;
+}
+.exercise-references [aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+@media (hover: hover) {
+  .exercise-references :is(button, a[href]):hover {
+    background: #e6efe5;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .exercise-references button > svg:last-child {
+    transition: transform 0.18s ease;
+  }
+  .exercise-ref-list,
+  .exercise-ref-study {
+    animation: exercise-ref-in 0.18s ease-out;
+  }
+  @keyframes exercise-ref-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .exercise-references button {
+    transition: none;
+  }
+}
+@container exercise-refs (max-width:440px) {
+  .exercise-references .exercise-ref-paper button {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    padding: 12px 4px;
+  }
+  .exercise-ref-paper button > svg {
+    grid-row: 1/3;
+    grid-column: 2;
+  }
+  .exercise-ref-actions {
+    gap: 0;
+  }
+  .exercise-ref-actions :is(button, a[href]) {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+}

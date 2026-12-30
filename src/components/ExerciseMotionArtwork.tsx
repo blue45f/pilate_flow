@@ -1,5 +1,5 @@
-import { memo, useEffect, useState, type ComponentType } from 'react';
-import { hasDedicated3DExerciseRig } from '../data/universal3dExerciseRigs';
+import { lazy, memo, Suspense, useEffect, useState, type ComponentType } from 'react';
+import { teachingView } from '../features/exerciseTheory/presentation';
 import { getCatalogContinuousMotionAsset } from '../data/catalogMotionAssets';
 import { getExpandedMovementVisualBinding } from '../data/expandedMovementVisualBindings';
 import { getExerciseArtworkFrame, hasDirectExerciseArtwork } from '../utils/exerciseArtworkCache';
@@ -16,6 +16,7 @@ import {
 import '../styles/exercise-motion-artwork.css';
 
 export type { ExerciseMotionArtworkProps } from './ExerciseMotionArtworkSurface';
+const ConceptPreview = lazy(() => import('../features/exerciseTheory/ConceptPreview'));
 
 function DeferredNativeArtwork(props: ExerciseMotionArtworkProps) {
   const [loaded, setLoaded] = useState<{
@@ -45,25 +46,19 @@ function DeferredNativeArtwork(props: ExerciseMotionArtworkProps) {
   );
 }
 
-/**
- * Renders True 3D posture artwork for every exercise:
- * - All 218 dedicated catalog & global repertoire exercises load cached 640x400 Blender 5.2 Cycles 3D WebP frames.
- * - Custom or user-edited exercises synthesize a procedural 3D posture matching their current apparatus & body position.
- * - With hoverPreview (atlas cards), a native catalog motion swaps the static
- *   WebP frame for the live continuous-motion thumbnail while the mouse hovers
- *   the card; at rest the static frame stays. All other mounts keep the stills
- *   above.
- */
+/** Use the same demonstration, illustration or reference as the full player. */
 export const ExerciseMotionArtwork = memo(function ExerciseMotionArtwork({
   phase = 'middle',
   decorative = true,
   ...props
 }: ExerciseMotionArtworkProps) {
-  const { exercise, label, hoverPreview } = props;
-  const cachedFrame = getExerciseArtworkFrame(exercise, phase);
+  const { label, hoverPreview } = props;
+  const { demo: exercise, illustrate, dedicated } = teachingView(props.exercise);
+  const basic = exercise !== props.exercise;
+  const cachedFrame = !illustrate && getExerciseArtworkFrame(exercise, phase);
   const [failedFrameSrc, setFailedFrameSrc] = useState<string | null>(null);
   const [hovered, setHovered] = useState(false);
-  const artworkProps = { ...props, phase, decorative };
+  const artworkProps = { ...props, exercise, phase, decorative };
 
   // Live hover preview (atlas cards only, via hoverPreview): the parent owns
   // the hover state. At rest the static WebP frame stays, preserving native
@@ -71,19 +66,36 @@ export const ExerciseMotionArtwork = memo(function ExerciseMotionArtwork({
   // thumbnail mounts with autoStart (it mounts under an already-hovering
   // pointer, so its own pointerenter may never fire). Expanded/crawled
   // motions (nativeMotionAvailable === false) keep the WebP frame.
-  const motionAsset = hoverPreview ? getCatalogContinuousMotionAsset(exercise.id) : undefined;
+  const motionAsset = dedicated && hoverPreview ? getCatalogContinuousMotionAsset(exercise.id) : undefined;
   const nativeUnavailable =
     getExpandedMovementVisualBinding(exercise.id)?.nativeMotionAvailable === false;
-  const canLivePreview = Boolean(hoverPreview && motionAsset && !nativeUnavailable);
+  const canLivePreview = Boolean(!basic && hoverPreview && motionAsset && !nativeUnavailable);
 
   const handlePointerEnter = (event: React.PointerEvent<HTMLSpanElement>) => {
     if (event.pointerType && event.pointerType !== 'mouse') return;
-    if (canLivePreview) setHovered(true);
+    if (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    if (canLivePreview || illustrate) setHovered(true);
   };
   const handlePointerLeave = () => {
     setHovered(false);
   };
 
+  if (illustrate) {
+    return (
+      <ExerciseMotionArtworkSurface
+        {...artworkProps}
+        frameLabel={label ?? `${exercise.nameKo} · 움직임의 원리 그림`}
+        renderer="principle-svg"
+        scope="principle-illustration"
+        onPointerEnter={hoverPreview ? handlePointerEnter : undefined}
+        onPointerLeave={hoverPreview ? handlePointerLeave : undefined}
+      >
+        <Suspense fallback={null}>
+          <ConceptPreview exercise={exercise} alternate={hovered} />
+        </Suspense>
+      </ExerciseMotionArtworkSurface>
+    );
+  }
   if (canLivePreview && hovered && motionAsset) {
     return (
       <ExerciseMotionArtworkSurface
@@ -100,8 +112,8 @@ export const ExerciseMotionArtwork = memo(function ExerciseMotionArtwork({
   }
 
   if (cachedFrame && cachedFrame.src !== failedFrameSrc) {
-    const direct = hasDirectExerciseArtwork(exercise);
-    const dedicated = direct || hasDedicated3DExerciseRig(exercise);
+    const direct = !basic && hasDirectExerciseArtwork(exercise);
+    const authored = direct || (!basic && dedicated);
     const phaseLabel =
       cachedFrame.labelKo ??
       (phase === 'start' ? '시작 자세' : phase === 'middle' ? '정점 자세' : '종료 자세');
@@ -110,7 +122,7 @@ export const ExerciseMotionArtwork = memo(function ExerciseMotionArtwork({
       <ExerciseMotionArtworkSurface
         {...artworkProps}
         frameLabel={frameLabel}
-        scope={dedicated ? 'catalog-authored-pattern' : 'representative-pattern'}
+        scope={authored ? 'catalog-authored-pattern' : 'representative-pattern'}
         renderer="cached-native-image"
         onPointerEnter={canLivePreview ? handlePointerEnter : undefined}
         onPointerLeave={canLivePreview ? handlePointerLeave : undefined}

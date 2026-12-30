@@ -1,3 +1,5 @@
+import { formatPlannedMinutes } from '../utils/durationFormat';
+import { usesFlatHeadrest } from '../utils/reformerHeadrest';
 import { parseSpringVisualChips } from '../utils/springVisualParser';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import {
@@ -14,10 +16,8 @@ import {
   type DragEvent,
 } from 'react';
 import {
-  ArrowDown,
   ArrowDownUp,
   ArrowLeft,
-  ArrowUp,
   Bookmark,
   CalendarDays,
   Check,
@@ -34,11 +34,8 @@ import {
   RefreshCw,
   Search,
   Settings2,
-  Shuffle,
   Sparkles,
-  Trash2,
   Undo2,
-  UnlockKeyhole,
   X,
 } from 'lucide-react';
 import {
@@ -70,6 +67,7 @@ import type {
 import type { ClassSectionRole } from '../types/sequenceMotion';
 import { getExercisePracticeGuide } from '../utils/exercisePracticeGuide';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
+import { positionSearchTerms } from '../utils/positionLanguage';
 import { isImeComposing } from '../utils/imeGuard';
 import {
   findNextPreparingOccurrence,
@@ -101,6 +99,8 @@ import {
   summarizeGapFillHarmony,
 } from '../utils/sequenceGapFill';
 import { getSequenceStepClassSection } from '../utils/sequenceMotionBinding';
+import { ClassStoryboard } from '../features/classComposer/ClassStoryboard';
+import { classThemes, composeClass, type ClassIdea } from '../features/classComposer/compose';
 import { TodayStudioHomeCard } from './TodayStudioHomeCard';
 import { StepQuickActionSheet } from './StepQuickActionSheet';
 import { buildSequenceSimulation } from '../utils/sequenceSimulation';
@@ -136,6 +136,7 @@ import {
   formatDifficultyMeta,
 } from '../utils/instructorUxHelpers';
 import {
+  CATALOG_SOURCE_TITLES,
   inferMovementCareTags,
   resolveFullUnifiedExercisePool,
 } from '../data/completePilatesSpecialtyRepertoire';
@@ -184,11 +185,7 @@ const LazySpecialtyExplorerModal = lazy(() =>
     default: m.SpecialtyRepertoireExplorerModal,
   })),
 );
-const LazyStartupEcosystemMegaHub = lazy(() =>
-  import('./StartupEcosystemMegaHub').then((m) => ({
-    default: m.StartupEcosystemMegaHub,
-  })),
-);
+const ClassToolsForLesson = lazy(() => import('./ClassToolsForLesson'));
 const LazySequenceGlbRehearsalStudio = lazy(() =>
   import('./SequenceGlbRehearsalStudio').then((m) => ({
     default: m.SequenceGlbRehearsalStudio,
@@ -223,11 +220,7 @@ const CATEGORY_FILTERS = [
   { id: 'upper-body', label: '상체' },
   { id: 'cooldown', label: '마무리' },
 ];
-const LAYER_OPTIONS = [
-  { id: 'easy' as const, label: '완화' },
-  { id: 'standard' as const, label: '기본' },
-  { id: 'hard' as const, label: '심화' },
-];
+
 const minutes = (seconds: number) =>
   `${Math.floor(seconds / 60)}분${seconds % 60 ? ` ${Math.round(seconds % 60)}초` : ''}`;
 const minutesTweened = (seconds: number) => {
@@ -348,6 +341,7 @@ function StepEditor({
   onClose: () => void;
   onNotice: (message: string) => void;
 }) {
+  const flatHeadrest = usesFlatHeadrest(step.exerciseId);
   const [openedStep] = useState(step);
   const [duration, setDuration] = useState(String(step.durationMin));
   const [explanation, setExplanation] = useState(String(step.explanationSec ?? 0));
@@ -453,7 +447,7 @@ function StepEditor({
                     : {}),
                   ...(springChanged ? { customSpringOverride: trimmedSpring || undefined } : {}),
                   footbarOverride: footbarOverride === 'default' ? null : footbarOverride,
-                  headrestOverride: headrestOverride === 'default' ? null : headrestOverride,
+                  headrestOverride: flatHeadrest ? 'flat' : headrestOverride === 'default' ? null : headrestOverride,
                   boxOverride: boxOverride === 'default' ? null : boxOverride,
                   propOverride: propOverride === 'default' ? null : propOverride,
                 },
@@ -605,7 +599,7 @@ function StepEditor({
                         setFootbarOverride(e.target.value as FootbarState | 'default')
                       }
                     >
-                      <option value="default">기본 ({exercise.footbar})</option>
+                      <option value="default">기본 ({({ high: '높음', mid: '중간', low: '낮음', down: '내림', none: '없음' })[exercise.footbar]})</option>
                       <option value="high">높음</option>
                       <option value="mid">중간</option>
                       <option value="low">낮음</option>
@@ -614,15 +608,16 @@ function StepEditor({
                     </select>
                   </label>
                   <label className="flow-field">
-                    헤드레스트
+                    {flatHeadrest ? '머리 받침은 내리고 시작해요' : '머리 받침'}
                     <select
                       aria-label="단계별 헤드레스트"
-                      value={headrestOverride}
+                      disabled={flatHeadrest}
+                      value={flatHeadrest ? 'flat' : headrestOverride}
                       onChange={(e) =>
                         setHeadrestOverride(e.target.value as HeadrestState | 'default')
                       }
                     >
-                      <option value="default">기본 ({exercise.headrest})</option>
+                      <option value="default">기본 ({({ flat: '평평하게', up: '올림', down: '내림' })[exercise.headrest]})</option>
                       <option value="flat">평평하게</option>
                       <option value="up">올림</option>
                       <option value="down">내림</option>
@@ -678,7 +673,7 @@ function StepEditor({
                           footbarOverride === 'default' ? undefined : footbarOverride
                         }
                         initialHeadrestOverride={
-                          headrestOverride === 'default' ? undefined : headrestOverride
+                          flatHeadrest ? 'flat' : headrestOverride === 'default' ? undefined : headrestOverride
                         }
                         initialBoxOverride={boxOverride === 'default' ? undefined : boxOverride}
                         initialPropOverride={propOverride === 'default' ? undefined : propOverride}
@@ -831,6 +826,7 @@ export function SequenceStudioWorkbench(props: Props) {
     stepId: string;
   } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [timingOpen, setTimingOpen] = useState(false);
   const [quickSheetStepId, setQuickSheetStepId] = useState<string | null>(null);
   const rowSwipeRef = useRef<{ stepId: string; startX: number; startY: number } | null>(null);
   const [touchDragStepId, setTouchDragStepId] = useState<string | null>(null);
@@ -848,6 +844,24 @@ export function SequenceStudioWorkbench(props: Props) {
   const [conditionsOpen, setConditionsOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [newClassOpen, setNewClassOpen] = useState(false);
+  const [resumeId, setResumeId] = useState<string | null>(null);
+  const [chooseRecent, setChooseRecent] = useState(false);
+  const resumeClass = (id: string) => {
+    const current = usePilatesStore.getState();
+    const saved = current.savedSequences.find((item) => item.id === id);
+    setChooseRecent(false);
+    if (!saved) {
+      setNotice('저장한 수업을 찾을 수 없어요.');
+      return;
+    }
+    if (current.activeSteps.length) {
+      setResumeId(saved.id);
+      return;
+    }
+    current.loadSequenceIntoWorkbench(saved.id, 'new-draft');
+    setNotice('원본은 그대로 두고 새 수업으로 열었어요.');
+    setMobilePane('plan');
+  };
   const [fitPreview, setFitPreview] = useState<{
     steps: SequenceStep[];
     target: number;
@@ -894,6 +908,20 @@ export function SequenceStudioWorkbench(props: Props) {
   // Share the insertion policy. Unapplied advanced-generator drafts must not
   // replace the conditions of the class currently being edited.
   const criteria = getActiveSequencePlanningCriteria(s);
+  const conditionKey = JSON.stringify(criteria);
+  const [trial, setTrial] = useState<{ conditions: string; idea: ClassIdea } | null>(null);
+  const idea = useMemo<ClassIdea>(() => trial?.conditions === conditionKey
+    ? trial.idea
+    : { theme: criteria.focusPreset, take: 0 }, [conditionKey, criteria.focusPreset, trial]);
+  const preview = useMemo(() => {
+    if (s.activeSteps.length) return { steps: s.activeSteps };
+    try {
+      const settings = getActiveSequencePlanningCriteria(s);
+      return { steps: composeClass(settings, s.exercises, s.historyLogs, idea) };
+    } catch (reason) {
+      return { steps: [], error: reason instanceof Error ? reason.message : '수업 조건을 확인해 주세요.' };
+    }
+  }, [s, idea]);
   const unifiedExercisePool = useMemo(
     () => (s.exercises.length >= 100 ? resolveFullUnifiedExercisePool(s.exercises) : s.exercises),
     [s.exercises],
@@ -976,6 +1004,8 @@ export function SequenceStudioWorkbench(props: Props) {
         [
           exercise.nameKo,
           exercise.nameEn,
+          CATALOG_SOURCE_TITLES.get(exercise.id) ?? '',
+          ...positionSearchTerms(exercise.bodyPosition),
           ...exercise.targetMuscles,
           query.trim() ? getExercisePracticeGuide(exercise).focus : '',
           APPARATUS_LABELS[exercise.apparatus].ko,
@@ -1168,7 +1198,7 @@ export function SequenceStudioWorkbench(props: Props) {
       ? null
       : {
           id: s.activeSequenceId || 'active-draft',
-          title: s.activeTitle || '수업 시퀀스',
+          title: s.activeTitle || '수업 순서',
           apparatus: criteria.apparatus,
           targetMinutes: s.activeTargetMinutes,
           stepIds: nonRestGridSteps.map((st) => st.exerciseId),
@@ -1195,7 +1225,7 @@ export function SequenceStudioWorkbench(props: Props) {
     if (nonRest.length === 0) return;
     const payload = {
       id: s.activeSequenceId || 'active-draft',
-      title: s.activeTitle || '수업 시퀀스',
+      title: s.activeTitle || '수업 순서',
       apparatus: criteria.apparatus,
       targetMinutes: s.activeTargetMinutes,
       stepIds: nonRest.map((st) => st.exerciseId),
@@ -1567,7 +1597,7 @@ export function SequenceStudioWorkbench(props: Props) {
     );
 
   return (
-    <section className="flow-studio" data-testid="sequence-studio" data-mobile-pane={mobilePane}>
+    <section className="flow-studio atelier-desk" data-undo={s.undoStack.length > 0} data-empty={!s.activeSteps.length} data-testid="sequence-studio" data-mobile-pane={mobilePane}>
       <header className="flow-authoring-toolbar">
         <h1 id="workspace-main-heading" tabIndex={-1}>수업 만들기</h1>
         <div className="flow-authoring-toolbar__actions">
@@ -1594,7 +1624,12 @@ export function SequenceStudioWorkbench(props: Props) {
             <summary ref={toolsSummaryRef} aria-label="수업 작성 도구 더보기">
               <MoreHorizontal size={18} strokeWidth={1.5} aria-hidden="true" /> 도구
             </summary>
-            <div>
+            <div onClickCapture={(event) => {
+              if ((event.target as HTMLElement).closest('button')) {
+                const menu = event.currentTarget.closest('details');
+                if (menu) menu.open = false;
+              }
+            }}>
               <button
                 onClick={() => {
                   setAdvanced(true);
@@ -1622,13 +1657,13 @@ export function SequenceStudioWorkbench(props: Props) {
               {s.exercises.length >= 100 && (
                 <>
                   <button type="button" data-testid="workbench-open-specialty-btn" onClick={() => setSpecialtyExplorerOpen(true)}>
-                    20영역 도감
+                    기구별 확장 동작
                   </button>
                   <button type="button" data-testid="workbench-open-ai-coach-btn" onClick={() => {
                     setAiCoachTarget(lastExerciseInPlan ?? s.exercises[0] ?? null);
                     setAiCoachOpen(true);
                   }}>
-                    실시간 AI 코치
+                    카메라로 동작 확인
                   </button>
                 </>
               )}
@@ -1641,8 +1676,8 @@ export function SequenceStudioWorkbench(props: Props) {
                   data-testid="flow-copy-cuesheet-btn"
                   onClick={async () => {
                     const sheet = formatSequenceAsStudioSheet(
-                      s.activeTitle || '수업 시퀀스',
-                      s.activeSubtitle || `목표 ${s.activeTargetMinutes}분 클래스`,
+                      s.activeTitle || '수업 순서',
+                      s.activeSubtitle || `수업 시간 ${formatPlannedMinutes(s.activeTargetMinutes)}`,
                       s.activeSteps,
                       new Map(s.exercises.map((ex) => [ex.id, ex])),
                       s.reformerBrand,
@@ -1665,15 +1700,30 @@ export function SequenceStudioWorkbench(props: Props) {
 
       <TodayStudioHomeCard
         apparatus={exerciseCount > 0 ? s.activeApparatus : criteria.apparatus}
-        activeTitle={s.activeTitle}
+        activeTitle={s.activeSteps.length || !/^(?:새 수업|.+ \d+분 수업)$/.test(s.activeTitle.trim()) ? s.activeTitle : classThemes[idea.theme]}
         plannedMinutes={Math.round(total / 60)}
         targetMinutes={s.activeTargetMinutes}
         exerciseCount={exerciseCount}
         canStartNow={simulation.gate.canRehearse}
+        hasSteps={s.activeSteps.length > 0}
+        expanded={briefExpanded}
+        apparatusLabel={criteria.apparatus === 'mixed' ? '여러 기구' : APPARATUS_LABELS[criteria.apparatus].short}
+        levelLabel={formatDifficultyMeta(criteria.level).labelKo}
+        onToggleBrief={() => {
+          setBriefExpanded((expanded) => !expanded);
+          scheduleRaf(() => {
+            const panel = document.getElementById('flow-class-brief');
+            if (!briefExpanded) {
+              panel?.scrollIntoView?.({ block: 'nearest' });
+              panel?.querySelector('input')?.focus({ preventScroll: true });
+            } else {
+              document.querySelector<HTMLButtonElement>('[aria-controls="flow-class-brief"]')?.focus({ preventScroll: true });
+            }
+          });
+        }}
         recentSaved={
           s.savedSequences[0]
             ? {
-                id: s.savedSequences[0].id,
                 title: s.savedSequences[0].title,
                 durationMinutes: s.savedSequences[0].targetMinutes,
               }
@@ -1684,30 +1734,126 @@ export function SequenceStudioWorkbench(props: Props) {
             start();
             return;
           }
-          if (exerciseCount > 0) {
+          if (s.activeSteps.length > 0) {
             setNotice(simulation.gate.reasons.map((reason) => reason.message).join(' '));
             showPlan();
           } else {
             showLibrary();
           }
         }}
-        onAutoGenerate50m={() => {
-          s.autoGenerateSequence({ ...criteria, targetMinutes: 50 });
+        onAutoGenerate={() => {
+          const state = usePilatesStore.getState();
+          if (state.activeSteps.length) return;
+          state.autoGenerateSequence(getActiveSequencePlanningCriteria(state), idea);
+          const after = usePilatesStore.getState();
+          if (after.generationError) {
+            setNotice(after.generationError);
+            setBriefExpanded(true);
+            return;
+          }
+          setBriefExpanded(false);
           setMobilePane('plan');
-          setNotice('척추 균형을 맞춘 50분 수업을 자동 구성했어요.');
+          setNotice(`${formatPlannedMinutes(after.activeTargetMinutes)} 수업을 구성했어요. 순서와 기구를 확인해 주세요.`);
+          scheduleRaf(() => {
+            const target = window.matchMedia?.('(max-width: 767px)').matches
+              ? '.plan-heading h2'
+              : '[data-testid="today-home-start-btn"]';
+            document.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+          });
         }}
         onResumeRecent={() => {
-          const latest = s.savedSequences[0];
-          if (latest) {
-            s.loadSequenceIntoWorkbench(latest.id);
-            setMobilePane('plan');
-            setNotice(`최근 수업 ‘${latest.title}’을 불러왔어요.`);
-          } else {
-            setPresetsOpen(true);
-          }
+          const { savedSequences } = usePilatesStore.getState();
+          if (!savedSequences.length) setPresetsOpen(true);
+          else if (savedSequences.length === 1) resumeClass(savedSequences[0].id);
+          else setChooseRecent(true);
         }}
-      />
-
+      >
+        <label className="flow-field flow-class-title">
+          수업 이름
+          <PlanningInput
+            key={`title-${s.activeSequenceId}`}
+            label="수업 이름"
+            kind="title"
+            value={s.activeTitle}
+            onCommit={(title) => {
+              if (title !== s.activeTitle) s.setActiveSequenceMeta({ title });
+              return usePilatesStore.getState().activeTitle === title;
+            }}
+            onInvalid={() => setNotice('수업 이름을 비워 둘 수 없어 이전 이름을 유지했습니다.')}
+          />
+        </label>
+        <label className="flow-field">
+          기구
+          <select
+            aria-label="수업 기구"
+            value={criteria.apparatus}
+            onChange={(e) =>
+              updateConditions({ apparatus: e.target.value as ApparatusType | 'mixed' })
+            }
+          >
+            {(Object.keys(APPARATUS_LABELS) as ApparatusType[]).map((id) => (
+              <option key={id} value={id}>
+                {APPARATUS_LABELS[id].short}
+              </option>
+            ))}
+            <option value="mixed">여러 기구</option>
+          </select>
+        </label>
+        <label className="flow-field">
+          최대 난이도
+          <select
+            aria-label="수업 최대 난이도"
+            value={criteria.level}
+            onChange={(e) =>
+              updateConditions({ level: e.target.value as AutoGenerateCriteria['level'] })
+            }
+          >
+            {Object.values(DIFFICULTY_META).map(({ code, labelKo }) => (
+              <option key={code} value={code}>
+                {labelKo}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flow-field">
+          시간(분)
+          <PlanningInput
+            key={`minutes-${s.activeSequenceId}`}
+            label="수업 목표 시간"
+            kind="minutes"
+            value={String(s.activeTargetMinutes)}
+            onCommit={(value) => {
+              const result = s.updateSequencePlanningConditions({ targetMinutes: Number(value) });
+              setNotice(result.success ? '' : result.message);
+              return result.success;
+            }}
+            onInvalid={() => setNotice('목표 시간은 10–120분 사이 정수로 입력해 주세요.')}
+          />
+        </label>
+        <button
+          className="flow-button flow-condition-button"
+          onClick={() => setConditionsOpen(true)}
+        >
+          <Settings2 size={16} strokeWidth={1.5} />
+          <span>수업 조건</span>
+        </button>
+      </TodayStudioHomeCard>
+      <div className="flow-studio-status" role="status" aria-live="polite">
+        {s.persistenceError || notice}
+      </div>
+      {!s.activeSteps.length && mobilePane === 'plan' && (
+        <ClassStoryboard
+          steps={preview.steps}
+          byId={byId}
+          idea={idea}
+          error={preview.error}
+          onAdjust={() => setBriefExpanded(true)}
+          onTry={(next) => setTrial({ conditions: conditionKey, idea: next })}
+        />
+      )}
+      {s.activeSteps.length > 0 && (
+        <ClassStoryboard steps={s.activeSteps} byId={byId} onReveal={revealStep} />
+      )}
       {nextScheduledContext && (
         <section
           className="flow-next-class-card"
@@ -1867,100 +2013,10 @@ export function SequenceStudioWorkbench(props: Props) {
         </LightDismissDialog>
       )}
 
-      <button
-        type="button"
-        className="flow-mobile-brief-toggle"
-        aria-expanded={briefExpanded}
-        aria-controls="flow-class-brief"
-        onClick={() => setBriefExpanded((expanded) => !expanded)}
-      >
-        <span>
-          <strong>{s.activeTitle}</strong>
-          <small>
-            {criteria.apparatus === 'mixed' ? '여러 기구' : APPARATUS_LABELS[criteria.apparatus].short}
-            {' · '}{formatDifficultyMeta(criteria.level).labelKo} · 목표 {s.activeTargetMinutes}분
-          </small>
-        </span>
-        <span className="flow-mobile-brief-toggle__action">
-          {briefExpanded ? '접기' : '수업 설정'}
-          <ChevronDown size={16} aria-hidden="true" />
-        </span>
-      </button>
-      <div className="flow-class-brief" id="flow-class-brief" data-expanded={briefExpanded}>
-        <label className="flow-field flow-class-title">
-          수업 이름
-          <PlanningInput
-            key={`title-${s.activeSequenceId}`}
-            label="수업 이름"
-            kind="title"
-            value={s.activeTitle}
-            onCommit={(title) => {
-              if (title !== s.activeTitle) s.setActiveSequenceMeta({ title });
-              return usePilatesStore.getState().activeTitle === title;
-            }}
-            onInvalid={() => setNotice('수업 이름을 비워 둘 수 없어 이전 이름을 유지했습니다.')}
-          />
-        </label>
-        <label className="flow-field">
-          기구
-          <select
-            aria-label="수업 기구"
-            value={criteria.apparatus}
-            onChange={(e) =>
-              updateConditions({ apparatus: e.target.value as ApparatusType | 'mixed' })
-            }
-          >
-            {(Object.keys(APPARATUS_LABELS) as ApparatusType[]).map((id) => (
-              <option key={id} value={id}>
-                {APPARATUS_LABELS[id].short}
-              </option>
-            ))}
-            <option value="mixed">여러 기구</option>
-          </select>
-        </label>
-        <label className="flow-field">
-          가장 어려운 단계
-          <select
-            aria-label="수업 최대 난이도"
-            value={criteria.level}
-            onChange={(e) =>
-              updateConditions({ level: e.target.value as AutoGenerateCriteria['level'] })
-            }
-          >
-            {Object.values(DIFFICULTY_META).map(({ code, labelKo }) => (
-              <option key={code} value={code}>
-                {labelKo}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flow-field">
-          수업 시간(분)
-          <PlanningInput
-            key={`minutes-${s.activeSequenceId}`}
-            label="수업 목표 시간"
-            kind="minutes"
-            value={String(s.activeTargetMinutes)}
-            onCommit={(value) => {
-              const result = s.updateSequencePlanningConditions({ targetMinutes: Number(value) });
-              setNotice(result.success ? '' : result.message);
-              return result.success;
-            }}
-            onInvalid={() => setNotice('목표 시간은 10–120분 사이 정수로 입력해 주세요.')}
-          />
-        </label>
-        <button
-          className="flow-button flow-condition-button"
-          onClick={() => setConditionsOpen(true)}
-        >
-          <Settings2 size={16} strokeWidth={1.5} />
-          <span>수업 조건</span>
-        </button>
-      </div>
 
       <div className="flow-mobile-panes" role="group" aria-label="작성 화면 선택">
         <button aria-pressed={mobilePane === 'plan'} onClick={showPlan}>
-          내 수업 순서 <span>{exerciseCount}</span>
+          {exerciseCount ? '수업 순서' : '구성 미리보기'}
         </button>
         <button aria-pressed={mobilePane === 'library'} onClick={showLibrary}>
           <Plus size={16} strokeWidth={1.5} /> 동작 찾기
@@ -2001,6 +2057,38 @@ export function SequenceStudioWorkbench(props: Props) {
               </button>
             )}
           </label>
+          <div className="class-quick-filters">
+          <div
+            className="pf-difficulty-filter-row"
+            role="group"
+            aria-label="난이도 빠른 선택"
+            data-testid="workbench-difficulty-filter-row"
+          >
+            {DIFFICULTY_FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`pf-difficulty-filter-chip ${difficultyFilter === opt.id ? 'is-active' : ''}`}
+                aria-label={opt.labelKo}
+                aria-pressed={difficultyFilter === opt.id}
+                onClick={() => setDifficultyFilter(opt.id)}
+              >
+                {opt.labelKo.split(' ★')[0]}
+              </button>
+            ))}
+          </div>
+          </div>
+          <details className="class-search-options">
+            <summary>
+              <Settings2 size={16} aria-hidden />
+              {[
+                repertoireScope === 'care-gentle' ? '배려 동작' : repertoireScope === 'studio' ? '기본 동작' : '전체 동작',
+                category === 'all' ? null : CATEGORY_FILTERS.find((filter) => filter.id === category)?.label,
+                eligibleOnly ? '수업 조건 적용' : '조건 무관',
+                insertionValue !== 'end' ? insertionOptions.find((option) => option.value === insertionValue)?.label : null,
+              ].filter(Boolean).join(' · ')}
+              <ChevronDown size={16} aria-hidden />
+            </summary>
           {s.exercises.length >= 100 && (
             <div
               className="pf-difficulty-filter-row"
@@ -2052,24 +2140,6 @@ export function SequenceStudioWorkbench(props: Props) {
               </button>
             ))}
           </div>
-          <div
-            className="pf-difficulty-filter-row"
-            role="group"
-            aria-label="난이도 빠른 선택"
-            data-testid="workbench-difficulty-filter-row"
-          >
-            {DIFFICULTY_FILTER_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`pf-difficulty-filter-chip ${difficultyFilter === opt.id ? 'is-active' : ''}`}
-                aria-pressed={difficultyFilter === opt.id}
-                onClick={() => setDifficultyFilter(opt.id)}
-              >
-                {opt.labelKo}
-              </button>
-            ))}
-          </div>
           <div className="flow-picker-controls">
             <label className="flow-checkbox">
               <input
@@ -2110,6 +2180,7 @@ export function SequenceStudioWorkbench(props: Props) {
               </select>
             </div>
           </div>
+          </details>
           {!insertionResolution.success && (
             <p id="flow-insertion-error" className="flow-insertion-error" role="alert">
               {insertionResolution.message}
@@ -2156,13 +2227,13 @@ export function SequenceStudioWorkbench(props: Props) {
                       <em
                         className={`pf-difficulty-badge is-${formatDifficultyMeta(exercise.level).tone}`}
                       >
-                        {formatDifficultyMeta(exercise.level).fullLabel}
+                        {formatDifficultyMeta(exercise.level).labelKo}
                       </em>
                       {' · '}
                       {exercise.defaultDurationMin}분
                       {exercise.isUnilateral ? ' · 양쪽' : ''}
-                      {exercise.springs && !exercise.springs.includes('기구별 설정')
-                        ? ` · ${exercise.springs === 'Bodyweight' ? '맨몸' : exercise.springs}`
+                      {exercise.springs && !/기구별 설정|^Bodyweight$|^스프링 사용 없음$|^없음$/.test(exercise.springs)
+                        ? ` · ${exercise.springs}`
                         : ''}
                     </span>
                     {!eligible(exercise) && <small>기구·소도구·난이도 조건 확인</small>}
@@ -2249,14 +2320,15 @@ export function SequenceStudioWorkbench(props: Props) {
         </aside>
 
         <div className="flow-plan-column">
-          <div className="flow-plan" aria-label="내 수업 시퀀스">
-            <div className="flow-panel-heading">
-              <div>
-                <h2 ref={planHeadingRef} tabIndex={-1}>
-                  내 수업 순서
-                </h2>
-                <span className="flow-count">동작 {exerciseCount}개</span>
-              </div>
+          <div className="flow-plan" aria-label="수업 순서">
+            <div className="flow-panel-heading plan-heading">
+              <h2 ref={planHeadingRef} tabIndex={-1}>내 수업 순서</h2>
+              <button type="button" className="plan-timing-toggle"
+                aria-label="시간 조정과 연습" aria-expanded={timingOpen} aria-controls="plan-timing"
+                onClick={() => setTimingOpen((value) => !value)}>
+                {difference !== 0 && exerciseCount > 0 ? timeRelation : '시간 조정과 연습'}
+                <ChevronDown size={15} aria-hidden />
+              </button>
               <button
                 className="flow-icon-button"
                 disabled={!s.undoStack.length}
@@ -2269,12 +2341,12 @@ export function SequenceStudioWorkbench(props: Props) {
                 <Undo2 size={17} strokeWidth={1.5} />
               </button>
             </div>
-            <div className="flow-time-overview" data-empty={s.activeSteps.length === 0}>
+            <div className="flow-time-overview" id="plan-timing" hidden={!timingOpen} data-empty={s.activeSteps.length === 0}>
               <div>
                 <strong className="pf-hero-duration">
                   <CountUp value={total} format={minutesTweened} />
                 </strong>
-                <span> / 목표 {s.activeTargetMinutes}분</span>
+                <span> / 목표 {formatPlannedMinutes(s.activeTargetMinutes)}</span>
                 <span className="pf-studio-spring-meter" aria-hidden="true">
                   <StudioSpringHorizon ratio={target ? total / target : 0} />
                 </span>
@@ -2328,7 +2400,7 @@ export function SequenceStudioWorkbench(props: Props) {
                     aria-expanded={gapFillOpen}
                     onClick={() => setGapFillOpen((v) => !v)}
                   >
-                    <Sparkles size={14} strokeWidth={1.5} aria-hidden="true" /> 빈 시간 채우기 추천
+                    <Sparkles size={14} strokeWidth={1.5} aria-hidden="true" /> 빈 시간 채우기
                   </button>
                 )}
                 {transitionOptimization.savedTransitionCount > 0 && (
@@ -2338,8 +2410,7 @@ export function SequenceStudioWorkbench(props: Props) {
                     data-testid="flow-open-transition-diff-btn"
                     onClick={() => setTransitionDiffPlan(transitionOptimization)}
                   >
-                    <ArrowDownUp size={14} strokeWidth={1.5} aria-hidden="true" /> 전환{' '}
-                    {transitionOptimization.savedTransitionCount}회 줄이기 미리보기
+                  <ArrowDownUp size={14} strokeWidth={1.5} aria-hidden="true" /> 전환 {transitionOptimization.savedTransitionCount}회 줄여 보기
                   </button>
                 )}
                 {exerciseCount > 0 && (
@@ -2359,7 +2430,7 @@ export function SequenceStudioWorkbench(props: Props) {
                       aria-pressed={glbRehearsalOpen}
                       onClick={() => setGlbRehearsalOpen((v) => !v)}
                     >
-                      {glbRehearsalOpen ? '3D 기구 리허설 닫기' : '3D 기구 연속 리허설'}
+                      {glbRehearsalOpen ? '기구 연습 닫기' : '기구 바꾸기 연습'}
                     </button>
                   </>
                 )}
@@ -2367,7 +2438,7 @@ export function SequenceStudioWorkbench(props: Props) {
               <div
                 className="flow-time-bar"
                 role="img"
-                aria-label={`현재 ${minutes(total)}, 목표 ${s.activeTargetMinutes}분`}
+                aria-label={`현재 ${minutes(total)}, 목표 ${formatPlannedMinutes(s.activeTargetMinutes)}`}
               >
                 {SECTIONS.map((section) => (
                   <span
@@ -2389,7 +2460,7 @@ export function SequenceStudioWorkbench(props: Props) {
               </div>}
               {total > 0 && (
                 <p className="flow-time-budget-formula" data-testid="flow-time-budget-formula">
-                  구성 합계: 수행 {minutes(simulation.totals.movementSec)} (양쪽 포함) · 설명·전환{' '}
+                  동작 {minutes(simulation.totals.movementSec)} (양쪽 포함) · 설명·전환{' '}
                   {minutes(simulation.totals.teachingSec + simulation.totals.transitionSec)}
                   {simulation.totals.restSec > 0
                     ? ` · 휴식 ${minutes(simulation.totals.restSec)}`
@@ -2403,10 +2474,10 @@ export function SequenceStudioWorkbench(props: Props) {
                     ? `목표까지 ${minutes(difference)} 남았어요`
                     : difference < 0
                       ? `목표보다 ${minutes(-difference)} 길어요 · 시간을 조정하거나 그대로 진행할 수 있어요`
-                      : '목표 시간에 맞게 구성했어요'}
+                      : '수업 시간에 맞아요'}
               </p>
             </div>
-            {gapFillOpen &&
+            {gapFillOpen && timingOpen &&
               s.activeSteps.length > 0 &&
               difference > 0 &&
               gapFill.candidates.length > 0 && (
@@ -2530,33 +2601,9 @@ export function SequenceStudioWorkbench(props: Props) {
               onDrop={(e) => drop(e)}
             >
               {!s.activeSteps.length ? (
-                <div className="flow-empty-plan">
-                  <span className="flow-empty-icon">
-                    <Plus size={24} strokeWidth={1.5} />
-                  </span>
-                  <h3>첫 동작부터 시작해 볼까요?</h3>
-                  <button className="flow-button flow-button--primary" onClick={showLibrary}>
-                    <Plus size={16} strokeWidth={1.5} /> 동작 고르기
-                  </button>
-                  {s.savedSequences.length > 0 && (
-                    <div className="flow-recent-plans">
-                      <span>최근 수업에서 이어가기</span>
-                      {s.savedSequences.slice(0, 2).map((sequence) => (
-                        <button
-                          key={sequence.id}
-                          onClick={() => {
-                            const current = usePilatesStore.getState();
-                            const result = current.openSavedSequenceCopy(sequence.id, current);
-                            setNotice(result.message);
-                          }}
-                        >
-                          <Copy size={15} strokeWidth={1.5} />
-                          <strong>{sequence.title}</strong>
-                          <small>{sequence.targetMinutes}분</small>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                <div className="class-blank-help">
+                  <Plus size={19} aria-hidden />
+                  동작 옆의 +를 누르면 수업에 담겨요.
                 </div>
               ) : (
                 s.activeSteps.map((step, index) => {
@@ -2656,6 +2703,25 @@ export function SequenceStudioWorkbench(props: Props) {
                           role="button"
                           aria-label={`${title} 길게 눌러 순서 바꾸기`}
                           aria-disabled={step.locked || undefined}
+                          tabIndex={step.locked ? -1 : 0}
+                          aria-keyshortcuts="ArrowUp ArrowDown"
+                          onKeyDown={(event) => {
+                            if (step.locked) return;
+                            if (event.key === ' ' || event.key === 'Enter') {
+                              event.preventDefault();
+                              setQuickSheetStepId(step.stepId);
+                              return;
+                            }
+                            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                            event.preventDefault();
+                            const nextIndex = index + (event.key === 'ArrowUp' ? -1 : 1);
+                            const neighbor = s.activeSteps[nextIndex];
+                            if (!neighbor) return;
+                            const moved = s.reorderStep(step.stepId, neighbor.stepId);
+                            setNotice(moved
+                              ? `‘${title}’ 동작을 ${nextIndex + 1}번째로 옮겼어요.`
+                              : '고정한 동작은 옮길 수 없어요.');
+                          }}
                           data-testid="sequence-long-press-handle"
                           onPointerDown={(event) => {
                             if (step.locked || event.pointerType === 'mouse') return;
@@ -2748,15 +2814,11 @@ export function SequenceStudioWorkbench(props: Props) {
                             {title}
                           </button>
                           <div className="flow-row-meta">
-                            {exercise && (
-                              <span
-                                className={`pf-difficulty-badge is-${formatDifficultyMeta(exercise.level).tone}`}
-                              >
-                                {formatDifficultyMeta(exercise.level).fullLabel}
-                              </span>
+                            {exercise && criteria.apparatus === 'mixed' && (
+                              <span>{APPARATUS_LABELS[exercise.apparatus].short}</span>
                             )}
-                            {exercise && <span>{APPARATUS_LABELS[exercise.apparatus].short}</span>}
-                            {resolvedSetup && (
+                            {resolvedSetup && (exercise?.apparatus === 'reformer' ||
+                              exercise?.apparatus === 'cadillac' || exercise?.apparatus === 'chair') && (
                               <span
                                 className={`flow-row-spring-pill ${
                                   resolvedSetup.springUnknown ? 'is-unknown' : ''
@@ -2803,35 +2865,7 @@ export function SequenceStudioWorkbench(props: Props) {
                               </span>
                             )}
                           </div>
-                          {exercise && !isRestStep(step) && (
-                            <div
-                              className="flow-row-layers"
-                              role="group"
-                              aria-label={`${title} 난이도 레이어 선택`}
-                            >
-                              {LAYER_OPTIONS.map((opt) => {
-                                const currentLayer = step.selectedLayer ?? 'standard';
-                                const isActiveLayer = currentLayer === opt.id;
-                                return (
-                                  <button
-                                    key={opt.id}
-                                    type="button"
-                                    className={`flow-layer-pill ${isActiveLayer ? 'is-active' : ''}`}
-                                    aria-pressed={isActiveLayer}
-                                    disabled={step.locked}
-                                    onClick={() => {
-                                      s.setStepLayer(index, opt.id);
-                                      setNotice(
-                                        `${title} 레이어를 ‘${opt.label}’으로 변경했습니다.`,
-                                      );
-                                    }}
-                                  >
-                                    {opt.label}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
+
                           {exercise &&
                             step.selectedLayer &&
                             step.selectedLayer !== 'standard' &&
@@ -2859,7 +2893,7 @@ export function SequenceStudioWorkbench(props: Props) {
                           )}
                           {stepNeedsReplacement && !step.locked && (
                             <div className="flow-row-incompatible-bar">
-                              <small>현재 장소·기구 조건과 다름</small>
+                              <small>이곳에 없는 기구가 필요해요</small>
                               <button
                                 type="button"
                                 className="flow-text-button"
@@ -2876,15 +2910,7 @@ export function SequenceStudioWorkbench(props: Props) {
                           )}
                         </div>
                         <div className="flow-row-time-group">
-                          <button
-                            type="button"
-                            className="flow-time-nudge"
-                            disabled={step.locked || step.durationMin <= 1}
-                            aria-label={`${title} 30초 줄이기`}
-                            onClick={() => s.adjustStepDuration(index, -0.5)}
-                          >
-                            -30초
-                          </button>
+
                           <button
                             className="flow-row-time"
                             disabled={step.locked}
@@ -2894,116 +2920,12 @@ export function SequenceStudioWorkbench(props: Props) {
                             <Clock3 size={14} strokeWidth={1.5} />
                             {minutes(getStepTiming(step).totalSec)}
                           </button>
-                          <button
-                            type="button"
-                            className="flow-time-nudge"
-                            disabled={step.locked || step.durationMin >= 20}
-                            aria-label={`${title} 30초 늘리기`}
-                            onClick={() => s.adjustStepDuration(index, 0.5)}
-                          >
-                            +30초
-                          </button>
-                        </div>
-                        <div className="flow-row-actions">
-                          {exercise && !isRestStep(step) && (
-                            <button
-                              type="button"
-                              className="flow-icon-button pf-row-remix-btn"
-                              aria-label={`${title} 10초 변형 만들기`}
-                              title="10초 변형 만들기"
-                              onClick={() => setRemixTarget(exercise)}
-                            >
-                              <Shuffle size={15} strokeWidth={1.5} />
-                            </button>
-                          )}
-                          <button
-                            className="flow-icon-button"
-                            aria-label={`${index + 1}번 ${title} 위로`}
-                            disabled={
-                              index === 0 || step.locked || s.activeSteps[index - 1]?.locked
-                            }
-                            onClick={() => {
-                              s.moveStep(index, 'up');
-                              setNotice(`${title}을 위로 이동했습니다.`);
-                            }}
-                          >
-                            <ArrowUp size={16} strokeWidth={1.5} />
-                          </button>
-                          <button
-                            className="flow-icon-button"
-                            aria-label={`${index + 1}번 ${title} 아래로`}
-                            disabled={
-                              index === s.activeSteps.length - 1 ||
-                              step.locked ||
-                              s.activeSteps[index + 1]?.locked
-                            }
-                            onClick={() => {
-                              s.moveStep(index, 'down');
-                              setNotice(`${title}을 아래로 이동했습니다.`);
-                            }}
-                          >
-                            <ArrowDown size={16} strokeWidth={1.5} />
-                          </button>
-                          <button
-                            className="flow-icon-button"
-                            aria-label={`${index + 1}번 ${title} 복제`}
-                            onClick={() => {
-                              const res = usePilatesStore
-                                .getState()
-                                .duplicateSequenceStep(step.stepId);
-                              setNotice(res.message);
-                              if (res.success && res.stepId) {
-                                setRecentAddition({
-                                  sequenceId: s.activeSequenceId,
-                                  stepId: res.stepId,
-                                });
-                              }
-                            }}
-                          >
-                            <Copy size={15} strokeWidth={1.5} />
-                          </button>
-                          <button
-                            className="flow-icon-button"
-                            aria-label={`${title} ${step.locked ? '잠금 해제' : '잠그기'}`}
-                            onClick={() => s.toggleStepLock(index)}
-                          >
-                            {step.locked ? (
-                              <UnlockKeyhole size={16} strokeWidth={1.5} />
-                            ) : (
-                              <LockKeyhole size={16} strokeWidth={1.5} />
-                            )}
-                          </button>
-                          <button
-                            className="flow-icon-button"
-                            aria-label={`${index + 1}번 ${title} 삭제`}
-                            disabled={step.locked}
-                            onClick={() => {
-                              const nextId =
-                                s.activeSteps[index + 1]?.stepId ??
-                                s.activeSteps[index - 1]?.stepId;
-                              s.removeStep(index);
-                              setNotice(`${title}을 삭제했습니다. 되돌리기로 복원할 수 있어요.`);
-                              scheduleRaf(() => {
-                                const titleButton = nextId
-                                  ? document.getElementById(`flow-step-${nextId}`)
-                                  : null;
-                                const focusTarget = titleButton?.matches(':disabled')
-                                  ? titleButton
-                                      .closest('article')
-                                      ?.querySelector<HTMLElement>('button:not(:disabled)')
-                                  : titleButton;
-                                (focusTarget ?? planHeadingRef.current)?.focus();
-                              });
-                            }}
-                          >
-                            <Trash2 size={16} strokeWidth={1.5} />
-                          </button>
                         </div>
                         <button
                           type="button"
                           className="pf-step-more-trigger"
                           data-testid={`step-quick-actions-btn-${step.stepId}`}
-                          aria-label={`${title} 빠른 편집 시트 열기`}
+                          aria-label={`${title} 순서와 난이도 편집`}
                           title="빠른 편집"
                           onClick={() => setQuickSheetStepId(step.stepId)}
                         >
@@ -3027,7 +2949,7 @@ export function SequenceStudioWorkbench(props: Props) {
                   <Clock3 size={15} strokeWidth={1.5} /> 휴식 1분 추가
                 </button>
                 {studioTrackAdapters.renderSequenceAudioRehearsalTrigger?.({
-                  title: s.activeTitle || '수업 시퀀스',
+                  title: s.activeTitle || '수업 순서',
                   steps: s.activeSteps,
                   exercises: s.exercises,
                 })}
@@ -3337,18 +3259,18 @@ export function SequenceStudioWorkbench(props: Props) {
                   }
                 >
                   {saveStatus === 'save-failed'
-                    ? '기기 저장 미완료 · 메모리 작업본 유지 중 (JSON 백업 후 여유 공간을 확보해 다시 저장하세요)'
+                    ? '저장하지 못했어요. 창을 닫기 전에 백업한 뒤 공간을 비우고 다시 저장해 주세요.'
                     : saveStatus === 'cross-tab-conflict'
-                      ? '다른 탭 변경 감지 · 자동 덮어쓰기 중단됨 (위 배너에서 최신 저장본 불러오기 또는 JSON 백업 선택)'
+                      ? '다른 탭에서 바뀐 내용이 있어요. 위에서 최신 수업을 열거나 지금 내용을 백업해 주세요.'
                       : saveStatus === 'saving'
                         ? '이 브라우저에 저장하는 중…'
                         : saveStatus === 'saved-local'
                           ? s.saveFeedback || '이 브라우저에 수업을 저장했습니다.'
                           : saveStatus === 'dirty'
-                            ? '저장 후 수정됨 (미저장 초안) · 저장을 눌러 이 브라우저에 반영하세요'
+                            ? '미저장 초안 · 수정한 내용이 있어요.'
                             : exerciseCount === 0
                               ? '첫 동작을 담으면 수업을 저장할 수 있어요.'
-                              : '수업을 저장하거나 바로 시작할 수 있어요.'}
+                              : '수업을 바로 시작해도 돼요.'}
                 </small>
               )}
             </div>
@@ -3371,18 +3293,15 @@ export function SequenceStudioWorkbench(props: Props) {
             </button>
           </div>
 
-          <div className="flow-studio-status" role="status" aria-live="polite">
-            {s.persistenceError &&
-            (notice.includes('저장한 수업에 보관했습니다') || notice.includes('저장했습니다'))
-              ? s.persistenceError
-              : notice || s.persistenceError || ''}
-          </div>
+
         </div>
       </div>
 
-      <section className="pf-workbench-secondary-tools" aria-label="수업 분석과 맞춤 도구">
-        <p className="pf-workbench-secondary-heading">수업 분석 · 맞춤 도구</p>
+      <details className="desk-advanced">
+        <summary>{exerciseCount ? '구성 분석과 수업 자료' : '원하는 수업을 글로 적기'} <ChevronDown size={16} aria-hidden /></summary>
+        <section className="pf-workbench-secondary-tools" aria-label="수업 분석과 맞춤 도구">
       <AiQuickSequenceBar
+        expanded={!exerciseCount}
         compact
         onApplied={(composed) => {
           const current = usePilatesStore.getState();
@@ -3432,6 +3351,7 @@ export function SequenceStudioWorkbench(props: Props) {
         onError={(msg) => setNotice(msg)}
       />
 
+      {exerciseCount > 0 && <>
       <details
         className="pf-detail-progressive-drawer"
         data-testid="workbench-strategy-intel-drawer"
@@ -3440,7 +3360,7 @@ export function SequenceStudioWorkbench(props: Props) {
       >
         <summary>
           <span>
-            수업 균형 점검 · 큐시트 리믹스
+            동작 균형과 순서 살펴보기
           </span>
           <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
         </summary>
@@ -3459,46 +3379,19 @@ export function SequenceStudioWorkbench(props: Props) {
       >
         <summary>
           <span>
-            추천 · 스프링 전환 · 호흡
+            수업 구성과 점검
           </span>
           <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
         </summary>
         {startupSuiteDrawerOpen && (
           <Suspense fallback={<p role="status">여는 중…</p>}>
-            <LazyStartupEcosystemMegaHub
+            <ClassToolsForLesson
               compactInline
-              exercises={s.exercises}
-              currentSequenceSteps={s.activeSteps}
               onSelectExercisePreview={(ex) => props.onOpenYouTubePreview(ex)}
-              onApplyComposedExercises={(picked, summaryTitle) => {
-                ensureWorldExercisesInStore(picked);
-                const current = usePilatesStore.getState();
-                const nextSteps: SequenceStep[] = picked.map((ex, idx) => ({
-                  stepId: `composed-${Date.now()}-${idx}`,
-                  order: idx + 1,
-                  exerciseId: ex.id,
-                  blockCategory: ex.blockCategory,
-                  durationMin: ex.defaultDurationMin || 5,
-                  selectedLayer: 'standard',
-                }));
-                usePilatesStore.setState({
-                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                  redoStack: [],
-                  activeTitle: summaryTitle,
-                  activeSteps: nextSteps,
-                });
+              onApplied={(message) => {
                 setMobilePane('plan');
-                setNotice(`‘${summaryTitle}’ (${picked.length}개 동작)를 수업 순서에 담았습니다.`);
-              }}
-              onApplyMinimizedSpringSteps={(reordered) => {
-                const current = usePilatesStore.getState();
-                usePilatesStore.setState({
-                  undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-                  redoStack: [],
-                  activeSteps: reordered,
-                });
-                setMobilePane('plan');
-                setNotice('첫 준비와 마지막 마무리를 보존하고 스프링 교체 횟수를 줄였습니다.');
+                setNotice(message);
+                setStartupSuiteDrawerOpen(false);
               }}
             />
           </Suspense>
@@ -3511,7 +3404,7 @@ export function SequenceStudioWorkbench(props: Props) {
           data-testid="workbench-rust-grid-quality-bar"
           data-grid-mode={activeRustGridReport.mode}
           data-grid-cache-hit={activeRustGridReport.cacheHit ? 'true' : 'false'}
-          aria-label="Rust 16샤드 그리드 실시간 시퀀스 품질 및 전환 최소화"
+          aria-label="수업 구성과 스프링 교체 횟수"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
@@ -3543,7 +3436,7 @@ export function SequenceStudioWorkbench(props: Props) {
               }}
             >
               <Sparkles size={13} strokeWidth={1.7} aria-hidden="true" />
-              <span>시퀀스 품질 {activeRustGridReport.ultraQualityScore.toFixed(1)}점</span>
+              <span>수업 구성 점수 {activeRustGridReport.ultraQualityScore.toFixed(1)}점</span>
             </span>
             <span
               data-testid="workbench-rust-grid-plane-score"
@@ -3556,7 +3449,7 @@ export function SequenceStudioWorkbench(props: Props) {
                 fontWeight: 600,
               }}
             >
-              다평면 균형 {activeRustGridReport.spinalPlaneBalanceScore.toFixed(1)} ({spinalBalanceSummary.coveredPlanesCount}/4면)
+              척추 움직임 {spinalBalanceSummary.coveredPlanesCount}/4방향 · 균형 {activeRustGridReport.spinalPlaneBalanceScore.toFixed(1)}점
             </span>
             <span
               data-testid="workbench-rust-grid-harmonic-score"
@@ -3569,7 +3462,7 @@ export function SequenceStudioWorkbench(props: Props) {
                 fontWeight: 600,
               }}
             >
-              스프링 하모닉 매끄러움 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}
+              스프링 전환 점수 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}점
             </span>
             <span
               data-testid="workbench-rust-grid-chain-pill"
@@ -3585,8 +3478,8 @@ export function SequenceStudioWorkbench(props: Props) {
                 fontWeight: 600,
               }}
             >
-              전·후면 {spinalBalanceSummary.anteriorChainCount}:{spinalBalanceSummary.posteriorChainCount} · 편측{' '}
-              {spinalBalanceSummary.unilateralStepCount}
+              몸 앞쪽 {spinalBalanceSummary.anteriorChainCount}개 · 뒤쪽 {spinalBalanceSummary.posteriorChainCount}개 · 한쪽씩{' '}
+              {spinalBalanceSummary.unilateralStepCount}개
             </span>
             <span
               data-testid="workbench-rust-grid-cache-pill"
@@ -3600,11 +3493,7 @@ export function SequenceStudioWorkbench(props: Props) {
                 fontWeight: 500,
               }}
             >
-              {activeRustGridReport.mode === 'rust-native-server'
-                ? '고속 서버 분석'
-                : '실시간 흐름 분석'}
-              <span className="sr-only"> (16샤드)</span> ·{' '}
-              {activeRustGridReport.cacheHit ? '즉시 반영' : '새로 계산됨'}
+              {activeRustGridReport.cacheHit ? '같은 구성의 분석 결과' : '현재 수업 분석 결과'}
             </span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
@@ -3648,15 +3537,14 @@ export function SequenceStudioWorkbench(props: Props) {
                     chainBalanceRecommendation.beforeSpringChanges -
                     chainBalanceRecommendation.afterSpringChanges;
                   setNotice(
-                    `${chainBalanceRecommendation.focusLabelKo} 균형을 보완하는 ‘${chainBalanceRecommendation.exercise.nameKo}’(${chainBalanceRecommendation.matchedSpringLabelKo}) 동작을 ${chainBalanceRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
+                    `‘${chainBalanceRecommendation.exercise.nameKo}’ 동작을 ${chainBalanceRecommendation.insertIndex + 1}번째에 넣었어요. ${savedDelta > 0 ? `스프링 교체가 ${savedDelta}회 줄었어요.` : '스프링 교체 횟수는 그대로예요.'}`,
                   );
                 }}
               >
                 <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
                 <span>
-                  {chainBalanceRecommendation.focusLabelKo} 1탭 보완 ·{' '}
-                  {chainBalanceRecommendation.exercise.nameKo} (
-                  {chainBalanceRecommendation.matchedSpringLabelKo} · 전환 +0)
+                  { chainBalanceRecommendation.focusLabelKo } 보완 · {chainBalanceRecommendation.exercise.nameKo} 추가
+                  {' '}({chainBalanceRecommendation.matchedSpringLabelKo} · 추가 교체 없음)
                 </span>
               </button>
             )}
@@ -3701,15 +3589,14 @@ export function SequenceStudioWorkbench(props: Props) {
                     missingPlaneRecommendation.beforeSpringChanges -
                     missingPlaneRecommendation.afterSpringChanges;
                   setNotice(
-                    `누락된 척추 ${missingPlaneRecommendation.coveredMissingPlanesLabelKo} 평면을 보완하는 ‘${missingPlaneRecommendation.exercise.nameKo}’(${missingPlaneRecommendation.matchedSpringLabelKo}) 동작을 ${missingPlaneRecommendation.insertIndex + 1}번 순서에 삽입했습니다 (${savedDelta > 0 ? `스프링 전환 ${savedDelta}회 감소` : '스프링 전환 +0회 유지'} · 되돌리기 가능).`,
+                    `‘${missingPlaneRecommendation.exercise.nameKo}’ 동작을 ${missingPlaneRecommendation.insertIndex + 1}번째에 넣었어요. ${savedDelta > 0 ? `스프링 교체가 ${savedDelta}회 줄었어요.` : '스프링 교체 횟수는 그대로예요.'}`,
                   );
                 }}
               >
                 <Plus size={13} strokeWidth={1.8} aria-hidden="true" />
                 <span>
-                  {missingPlaneRecommendation.coveredMissingPlanesLabelKo} 1탭 보완 ·{' '}
-                  {missingPlaneRecommendation.exercise.nameKo} (
-                  {missingPlaneRecommendation.matchedSpringLabelKo} · 전환 +0)
+                  { missingPlaneRecommendation.coveredMissingPlanesLabelKo } 보완 · {missingPlaneRecommendation.exercise.nameKo} 추가
+                  {' '}({missingPlaneRecommendation.matchedSpringLabelKo} · 추가 교체 없음)
                 </span>
               </button>
             )}
@@ -3735,7 +3622,7 @@ export function SequenceStudioWorkbench(props: Props) {
                 }}
               >
                 <ArrowDownUp size={13} strokeWidth={1.7} aria-hidden="true" />
-                <span>스프링 전환 {transitionOptimization.savedTransitionCount}회 즉시 줄이기</span>
+                <span>스프링 전환 {transitionOptimization.savedTransitionCount}회 줄이기</span>
               </button>
             ) : (
               <span
@@ -3749,7 +3636,7 @@ export function SequenceStudioWorkbench(props: Props) {
                   fontWeight: 600,
                 }}
               >
-                전환 동선 최적화됨
+                지금 순서를 유지해도 좋아요
               </span>
             )}
           </div>
@@ -3769,7 +3656,7 @@ export function SequenceStudioWorkbench(props: Props) {
       />
 
       {glbRehearsalOpen && (
-        <Suspense fallback={<p role="status">3D 시퀀스 리허설을 준비하는 중…</p>}>
+        <Suspense fallback={<p role="status">기구가 바뀌는 순서를 불러오는 중이에요.</p>}>
           <LazySequenceGlbRehearsalStudio
             sequenceTitle={s.activeTitle}
             steps={s.activeSteps}
@@ -3809,7 +3696,7 @@ export function SequenceStudioWorkbench(props: Props) {
           });
           setMobilePane('plan');
           setNotice(
-            `직전 수업 부족 ${rec.focusLabelKo} 보완 동작 ‘${rec.exercise.nameKo}’을(를) 스프링 전환 증가 없이(+0회) 추가했습니다 (되돌리기 가능).`,
+            `지난 수업에 적었던 ${rec.focusLabelKo} 동작을 보완했어요. ‘${rec.exercise.nameKo}’ 동작을 추가해도 스프링 교체 횟수는 늘지 않아요.`,
           );
         }}
         onApplyJointChainSpringReorder={(plan) => {
@@ -3823,7 +3710,7 @@ export function SequenceStudioWorkbench(props: Props) {
           });
           setMobilePane('plan');
           setNotice(
-            `그룹 스테이션 체인·스프링 동시 재배치를 적용했습니다 (${plan.improvementHintKo} · 균형 ${plan.afterJointScore}점 · 되돌리기 가능).`,
+            `동작 순서를 바꿨어요. ${plan.improvementHintKo}`,
           );
         }}
         onApplyRecommendedLayerToActiveSteps={(dominantLayer, oneLineMemoKo) => {
@@ -3839,11 +3726,13 @@ export function SequenceStudioWorkbench(props: Props) {
                 : oneLineMemoKo;
             cur.setStepLayer(firstIdx, dominantLayer);
             cur.setStepBlockOptions(firstIdx, { instructorNote: mergedNote }, targetStep);
-            setNotice('1번~4번 기구별 맞춤 레이어·세팅 메모를 첫 동작에 반영했습니다.');
+            setNotice('첫 동작에 1~4번 기구의 난이도와 설정을 적어 뒀어요.');
           }
         }}
       />
-      </section>
+      </>}
+        </section>
+      </details>
 
       {editingStep && (
         <StepEditor
@@ -3998,6 +3887,37 @@ export function SequenceStudioWorkbench(props: Props) {
             <button className="flow-button flow-button--primary" onClick={() => continueNextScheduledClass(pendingPreparation)}>
               회차 준비하기
             </button>
+          </div>
+        </LightDismissDialog>
+      )}
+      {chooseRecent && (
+        <LightDismissDialog open title="최근 수업 열기" onClose={() => setChooseRecent(false)}>
+          <div className="recent-classes">
+            {s.savedSequences.slice(0, 6).map((item) => (
+              <button key={item.id} type="button" className="flow-button" onClick={() => resumeClass(item.id)}>
+                <span>{item.title}</span> <small>{item.targetMinutes}분</small>
+              </button>
+            ))}
+          </div>
+        </LightDismissDialog>
+      )}
+      {resumeId && (
+        <LightDismissDialog open onClose={() => setResumeId(null)} title="최근 수업을 열까요?"
+          subtitle="원본은 그대로 두고 사본을 열어요. 지금 쓰는 수업은 되돌리기로 복원할 수 있어요.">
+          <p>{s.savedSequences.find((item) => item.id === resumeId)?.title}</p>
+          <div className="flow-dialog-actions">
+            <button className="flow-button" onClick={() => setResumeId(null)}>계속 편집</button>
+            <button className="flow-button flow-button--primary" onClick={() => {
+              const current = usePilatesStore.getState();
+              if (current.savedSequences.some((item) => item.id === resumeId)) {
+                  current.loadSequenceIntoWorkbench(resumeId, 'new-draft');
+                  setMobilePane('plan');
+                  setNotice('원본은 그대로 두고 새 수업으로 열었어요.');
+              } else {
+                setNotice('저장한 수업을 찾을 수 없어요.');
+              }
+              setResumeId(null);
+            }}>열기</button>
           </div>
         </LightDismissDialog>
       )}
@@ -4302,7 +4222,7 @@ export function SequenceStudioWorkbench(props: Props) {
         </LightDismissDialog>
       )}
       {quickRehearsalOpen && (
-        <Suspense fallback={<p role="status">수업 미리 연습하기을 여는 중…</p>}>
+        <Suspense fallback={<p role="status">연습 화면을 여는 중…</p>}>
           <LazyQuickPlanRehearsal
             onClose={() => setQuickRehearsalOpen(false)}
             onSave={saveConfirmedSequenceCopy}
@@ -4358,7 +4278,8 @@ export function SequenceStudioWorkbench(props: Props) {
             total={s.activeSteps.length}
             title={sheetTitle}
             apparatusLabel={sheetExercise ? APPARATUS_LABELS[sheetExercise.apparatus].short : undefined}
-            springLabel={sheetSetup?.springLabelKo}
+            springLabel={sheetExercise?.apparatus === 'mat' || sheetExercise?.apparatus === 'barrel'
+              ? undefined : sheetSetup?.springLabelKo}
             durationLabel={sheetStep ? minutes(getStepTiming(sheetStep).totalSec) : ''}
             isRest={sheetIsRest}
             canMoveUp={
@@ -4378,7 +4299,7 @@ export function SequenceStudioWorkbench(props: Props) {
               s.setStepLayer(sheetIndex, layer);
               const layerKo =
                 layer === 'easy' ? '완화' : layer === 'hard' ? '심화' : '기본';
-              setNotice(`${sheetTitle} 단계를 ‘${layerKo}’으로 바꿨어요.`);
+              setNotice(`‘${sheetTitle}’ 난이도 · ${layerKo}`);
             }}
             onAdjustDuration={(deltaMin) => {
               if (sheetIndex < 0) return;
@@ -4391,12 +4312,12 @@ export function SequenceStudioWorkbench(props: Props) {
             onMoveUp={() => {
               if (sheetIndex <= 0) return;
               s.moveStep(sheetIndex, 'up');
-              setNotice(`${sheetTitle}을 위로 이동했어요.`);
+              setNotice(`‘${sheetTitle}’ 순서를 한 칸 올렸어요.`);
             }}
             onMoveDown={() => {
               if (sheetIndex < 0 || sheetIndex >= s.activeSteps.length - 1) return;
               s.moveStep(sheetIndex, 'down');
-              setNotice(`${sheetTitle}을 아래로 이동했어요.`);
+              setNotice(`‘${sheetTitle}’ 순서를 한 칸 내렸어요.`);
             }}
             onRemix={() => {
               if (sheetExercise) setRemixTarget(sheetExercise);
@@ -4419,8 +4340,16 @@ export function SequenceStudioWorkbench(props: Props) {
             }}
             onDelete={() => {
               if (sheetIndex < 0) return;
+              const next = s.activeSteps[sheetIndex + 1] ?? s.activeSteps[sheetIndex - 1];
               s.removeStep(sheetIndex);
-              setNotice(`${sheetTitle}을 삭제했어요. 되돌리기로 복원할 수 있어요.`);
+              setNotice(`‘${sheetTitle}’ 삭제 · 되돌릴 수 있어요.`);
+              scheduleRaf(() => {
+                const name = next && document.getElementById(`flow-step-${next.stepId}`);
+                const target = name?.matches(':disabled')
+                  ? name.closest('article')?.querySelector<HTMLElement>('.pf-step-more-trigger')
+                  : name;
+                (target ?? planHeadingRef.current)?.focus();
+              });
             }}
           />
         );
@@ -4474,7 +4403,7 @@ export function SequenceStudioWorkbench(props: Props) {
           saveWarning={showSaveWarning ? (
             saveStatus === 'cross-tab-conflict' ? '다른 탭의 수정이 있어 자동 덮어쓰기를 멈췄어요.' : '이 기기에 저장하지 못했어요. 닫기 전에 백업해 주세요.'
           ) : undefined}
-          sequenceTitle={s.activeTitle || '수업 시퀀스'}
+          sequenceTitle={s.activeTitle || '수업 순서'}
           steps={s.activeSteps}
           exercises={s.exercises}
         />

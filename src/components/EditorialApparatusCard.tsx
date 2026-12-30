@@ -1,7 +1,6 @@
 import React, { useState, type ReactNode } from 'react';
 import type { ApparatusType } from '../types/pilates';
-import notebookSmall from '../assets/atelier/notebook-640.webp';
-import notebookLarge from '../assets/atelier/notebook-1280.webp';
+
 import { getApparatusEditorialHero } from '../utils/instructorUxHelpers';
 
 export interface EditorialApparatusImageProps {
@@ -65,18 +64,11 @@ export function MovementWorkspaceCover({
   children: ReactNode;
 }) {
   return (
-    <header className="movement-workspace-cover">
-      <div className="movement-workspace-cover__body">
+    <header className="movement-workspace-cover atelier-heading">
+      <div className="movement-workspace-cover__body" data-apparatus={notebook ? undefined : apparatus}>
         <h1 id="workspace-main-heading" tabIndex={-1}>{title}</h1>
-        <p>{description}</p>
+        <p className="sr-only">{description}</p>
         {children && <div className="movement-workspace-cover__actions">{children}</div>}
-      </div>
-      <div className="movement-workspace-cover__photo" data-testid={notebook ? undefined : `editorial-apparatus-hero-${apparatus}`}>
-        {notebook ? (
-          <img src={notebookSmall} srcSet={`${notebookSmall} 640w, ${notebookLarge} 1280w`} sizes="(max-width: 640px) 90vw, 40vw" decoding="async" alt="" />
-        ) : (
-          <EditorialApparatusImage key={apparatus} apparatus={apparatus} alt="" eager />
-        )}
       </div>
     </header>
   );

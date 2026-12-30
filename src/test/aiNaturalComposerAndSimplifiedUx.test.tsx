@@ -138,8 +138,10 @@ describe('Natural-Language AI Sequence Composer & In-Place Studio UX', () => {
     expect(screen.getByRole('button', { name: '리포머 패럴렐 풋워크' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '전체' }));
 
-    // 2. Natural-language AI prompt compose
-    fireEvent.click(screen.getByText('수업 자동 구성', { selector: 'summary span' }));
+    // Open the tools, then compose and shuffle without leaving the editor.
+    expect(screen.queryByText('구성 분석과 수업 자료')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('quick-flow-3d-rehearsal-btn')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('원하는 수업을 글로 적기', { selector: 'summary' }));
     const promptInput = screen.getByTestId('ai-quick-prompt-input');
     fireEvent.change(promptInput, {
       target: { value: '리포머 초급 40분 허리 부담 없이 코어 위주로 짜줘' },
@@ -148,17 +150,21 @@ describe('Natural-Language AI Sequence Composer & In-Place Studio UX', () => {
 
     expect(screen.getByTestId('ai-quick-summary')).toHaveTextContent('40분');
     expect(usePilatesStore.getState().activeSteps.length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByText('구성 분석과 수업 자료')).toBeInTheDocument();
+    expect(screen.getByTestId('workbench-strategy-intel-drawer')).toBeInTheDocument();
     expect(screen.getByTestId('ai-quick-shuffle-btn')).toBeVisible();
 
-    // 3. In-place layer pill & duration nudge on first sequence step
+    // Adjust difficulty and duration in the same compact editor.
     const firstStep = usePilatesStore.getState().activeSteps[0]!;
     const firstEx = pool.find((e) => e.id === firstStep.exerciseId)!;
-    const layerGroup = screen.getByRole('group', { name: `${firstEx.nameKo} 난이도 레이어 선택` });
+    fireEvent.click(screen.getByTestId(`step-quick-actions-btn-${firstStep.stepId}`));
+    const layerGroup = screen.getByRole('group', { name: `${firstEx.nameKo} 단계 선택` });
     fireEvent.click(within(layerGroup).getByRole('button', { name: '심화' }));
     expect(usePilatesStore.getState().activeSteps[0]?.selectedLayer).toBe('hard');
 
     const beforeDur = usePilatesStore.getState().activeSteps[0]!.durationMin;
-    fireEvent.click(screen.getByRole('button', { name: `${firstEx.nameKo} 30초 늘리기` }));
+    fireEvent.click(screen.getByTestId('step-sheet-plus-30s'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '닫기' }));
     expect(usePilatesStore.getState().activeSteps[0]!.durationMin).toBeCloseTo(beforeDur + 0.5, 5);
 
     // 4. Undo restores previous state cleanly

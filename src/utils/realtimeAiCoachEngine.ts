@@ -173,17 +173,17 @@ export interface AiCoachPracticeLogEntry {
   readonly mode: 'camera' | 'simulator' | 'recorded';
   readonly completedReps: number;
   readonly completedSets: number;
-  readonly avgFormScore: number;
-  readonly avgSymmetryScore: number;
-  readonly avgTempoScore: number;
-  readonly recommendedLayer: LayerMode;
+  readonly avgFormScore: number | null;
+  readonly avgSymmetryScore: number | null;
+  readonly avgTempoScore: number | null;
+  readonly recommendedLayer: LayerMode | null;
   readonly summaryNoteKo: string;
 }
 
 export const AI_COACH_PRACTICE_STORAGE_KEY = 'pf_ai_coach_practice_logs_v1';
 
 export const AI_COACH_NON_MEDICAL_NOTICE_KO =
-  '100% 기기 내(On-Device) 실시간 자세·템포 참고 코칭 · 카메라 영상은 서버로 저장·전송되지 않으며 의학적 판단을 대신하지 않습니다.';
+  '영상은 이 기기에서 처리합니다. 관찰값은 연습용이며 의학적 판단을 대신하지 않습니다.';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -340,7 +340,7 @@ export function buildExerciseAiCoachProfile(exercise: PilatesExercise): Exercise
 
   checkpoints.push({
     id: 'breath-cadence',
-    labelKo: '호흡·편심성 브레이크 동기화',
+    labelKo: '호흡과 복귀',
     detailKo:
       exercise.breathPattern ||
       '가장 힘을 쓰는 구간에서 길게 내쉬고, 돌아올 때 반동 없이 일정한 속도로 제어합니다.',
@@ -382,7 +382,7 @@ export function buildExerciseAiCoachProfile(exercise: PilatesExercise): Exercise
       setupKo: `${exercise.nameKo} 준비합니다. ${exercise.cues[0] ?? '어깨와 골반 수평을 맞추고 호흡을 가다듬으세요.'}`,
       concentricCueKo: `${concBreathWord} 반동 없이 길게 움직여 주세요.`,
       holdCueKo: '정점에서 목과 어깨 긴장을 빼고 중심을 단단히 유지합니다.',
-      eccentricCueKo: `${eccBreathWord} 스프링과 중력을 버티며 천천히 돌아오세요.`,
+      eccentricCueKo: `${eccBreathWord} 반동 없이 천천히 돌아오세요.`,
       rushedWarningKo: '복귀 속도가 빨라졌어요. 마지막 구간까지 속근육으로 부드럽게 브레이크를 걸어 주세요.',
       sideSwitchKo: '왼쪽 세트를 마쳤습니다. 호흡을 정돈하고 오른쪽 대칭 세트로 이어 갑니다.',
     },
@@ -793,14 +793,9 @@ export function buildNonMedicalCoachObservationNote(
   profile: ExerciseAiCoachProfile,
   snapshot: LiveCoachSnapshot,
 ): string {
-  const totalDone = snapshot.completedReps.length;
-  const layerKo =
-    snapshot.recommendedLayer === 'easy'
-      ? '완화(Easy)'
-      : snapshot.recommendedLayer === 'hard'
-        ? '심화(Hard)'
-        : '표준(Standard)';
-  return `[AI 코치 관찰 메모] ${profile.nameKo} ${totalDone}회 연습 · 정렬 참고 ${snapshot.symmetryScore}점 · 템포 제어 ${snapshot.tempoScore}점 · 권장 레이어: ${layerKo}`;
+  const last = snapshot.completedReps.at(-1);
+  const duration = last ? ` · 마지막 복귀 ${last.eccentricSec.toFixed(1)}초` : '';
+  return `${profile.nameKo} · 연습 ${snapshot.completedReps.length}회${duration}`;
 }
 
 export function loadAiCoachPracticeLogs(): readonly AiCoachPracticeLogEntry[] {
@@ -810,7 +805,11 @@ export function loadAiCoachPracticeLogs(): readonly AiCoachPracticeLogEntry[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, 30) as AiCoachPracticeLogEntry[];
+    return parsed
+      .filter((entry): entry is AiCoachPracticeLogEntry =>
+        entry && typeof entry.id === 'string' && typeof entry.exerciseNameKo === 'string' &&
+        typeof entry.summaryNoteKo === 'string')
+      .slice(0, 30);
   } catch {
     return [];
   }
@@ -844,27 +843,27 @@ export interface RecordedMotionSample {
   readonly symmetryScore: number;
 }
 
-export type RecordedPinKind = 'rushed-return' | 'shoulder-tilt' | 'pelvis-shift' | 'smooth-peak';
+export type RecordedPinKind = 'unavailable' | 'rushed-return' | 'shoulder-tilt' | 'pelvis-shift' | 'smooth-peak';
 
 export interface RecordedMotionFaultPin {
   readonly id: string;
   readonly timestampSec: number;
   readonly kind: RecordedPinKind;
-  readonly severity: 'caution' | 'good';
+  readonly severity: 'caution' | 'good' | 'notice';
   readonly badgeKo: string;
   readonly titleKo: string;
   readonly cueKo: string;
-  readonly excursionPct: number;
-  readonly symmetryScore: number;
+  readonly excursionPct: number | null;
+  readonly symmetryScore: number | null;
 }
 
 export interface RecordedVideoAnalysisReport {
   readonly sourceLabelKo: string;
   readonly durationSec: number;
   readonly detectedReps: number;
-  readonly overallScore: number;
-  readonly avgSymmetryScore: number;
-  readonly avgTempoScore: number;
+  readonly overallScore: number | null;
+  readonly avgSymmetryScore: number | null;
+  readonly avgTempoScore: number | null;
   readonly summaryKo: string;
   readonly pins: readonly RecordedMotionFaultPin[];
   readonly samples: readonly RecordedMotionSample[];
@@ -878,17 +877,31 @@ export function analyzeRecordedMotionTimeline(
   tempoPreset: TempoCadencePreset,
   sourceLabelKo = '녹화 클립',
 ): RecordedVideoAnalysisReport {
-  const safeDuration = Math.max(2, Number(durationSec.toFixed(1)));
+  const safeDuration = Number.isFinite(durationSec) ? Math.max(0, Number(durationSec.toFixed(1))) : 0;
   if (samples.length === 0) {
-    return buildInstantSampleRecordedReport(profile, tempoPreset, sourceLabelKo);
+    const message = '관찰할 수 있는 지점이 없습니다. 한 사람이 잘 보이는 구간을 선택하세요.';
+    return {
+      sourceLabelKo,
+      durationSec: safeDuration,
+      detectedReps: 0,
+      overallScore: null,
+      avgSymmetryScore: null,
+      avgTempoScore: null,
+      summaryKo: message,
+      pins: [{
+        id: 'no-landmarks', timestampSec: 0, kind: 'unavailable', severity: 'notice',
+        badgeKo: '측정값 없음', titleKo: '관절을 찾지 못했습니다', cueKo: message,
+        excursionPct: null, symmetryScore: null,
+      }],
+      samples,
+      geminiReviewMarkdown: message,
+    };
   }
 
   const pins: RecordedMotionFaultPin[] = [];
   let detectedReps = 0;
   let wasAtPeak = false;
   let peakTimestampSec = 0;
-  let tempoScoreSum = 0;
-  let tempoCount = 0;
 
   for (let i = 1; i < samples.length; i += 1) {
     const prev = samples[i - 1]!;
@@ -916,11 +929,6 @@ export function analyzeRecordedMotionTimeline(
       wasAtPeak = false;
       detectedReps += 1;
       const returnSec = Math.max(0.3, cur.timestampSec - peakTimestampSec);
-      const ratio = Math.min(1.15, returnSec / Math.max(1, tempoPreset.eccentricSec));
-      const repTempoScore = Math.round(Math.max(58, Math.min(98, ratio * 94)));
-      tempoScoreSum += repTempoScore;
-      tempoCount += 1;
-
       if (returnSec < tempoPreset.eccentricSec * 0.68 || velocity < -0.55) {
         pins.push({
           id: `pin-rush-${i}`,
@@ -971,50 +979,24 @@ export function analyzeRecordedMotionTimeline(
     }
   }
 
-  const avgSymmetryScore = Math.round(
-    samples.reduce((acc, s) => acc + s.symmetryScore, 0) / Math.max(1, samples.length),
-  );
-  const avgTempoScore =
-    tempoCount > 0 ? Math.round(tempoScoreSum / tempoCount) : Math.max(76, avgSymmetryScore - 4);
-  const overallScore = Math.round(avgSymmetryScore * 0.55 + avgTempoScore * 0.45);
-  const finalReps = Math.max(1, detectedReps);
   const sortedPins = pins.sort((a, b) => a.timestampSec - b.timestampSec).slice(0, 6);
-
-  const cautionCount = sortedPins.filter((p) => p.severity === 'caution').length;
-  const summaryKo =
-    cautionCount === 0
-      ? `총 ${finalReps}회 움직임 동안 좌우 수평과 돌아오는 속도가 모두 고르게 유지되었습니다.`
-      : `총 ${finalReps}회 움직임 중 ${cautionCount}개 구간에서 속도나 좌우 수평을 다듬을 포인트를 찾았습니다. 아래 시간 핀을 눌러 바로 확인해 보세요.`;
-
-  const mdLines: string[] = [
-    `# Gemini 멀티모달 동작 영상 리뷰 패킷 — ${profile.nameKo}`,
-    '',
-    `- 분석 영상: ${sourceLabelKo} (${safeDuration}초 · 감지 횟수 ${finalReps}회)`,
-    `- 기구 및 자세: ${profile.apparatusKo} · ${profile.positionKo}`,
-    `- 요약 점수: 종합 ${overallScore}점 (좌우 균형 ${avgSymmetryScore}점 · 복귀 속도 ${avgTempoScore}점)`,
-    `- 한줄 관찰: ${summaryKo}`,
-    '',
-    '## 시간대별 자세 다듬기 포인트',
-    ...sortedPins.map(
-      (pin, idx) =>
-        `${idx + 1}. **[${pin.timestampSec.toFixed(1)}초] ${pin.titleKo}** — ${pin.cueKo} (진행도 ${pin.excursionPct}%, 균형 ${pin.symmetryScore}점)`,
-    ),
-    '',
-    '## Gemini Pro 심층 질문 프롬프트',
-    `> "위 ${profile.nameKo} 녹화 분석 기록을 바탕으로 다음 세트에서 회원이 가장 먼저 의식할 한 문장 호흡·시선 큐와 다음 단계 완화/심화 동작 2가지를 추천해 줘."`,
-  ];
+  const summaryKo = `${sourceLabelKo} · ${safeDuration}초 · 왕복 ${detectedReps}회`;
 
   return {
     sourceLabelKo,
     durationSec: safeDuration,
-    detectedReps: finalReps,
-    overallScore,
-    avgSymmetryScore,
-    avgTempoScore,
+    detectedReps,
+    overallScore: null,
+    avgSymmetryScore: null,
+    avgTempoScore: null,
     summaryKo,
     pins: sortedPins,
     samples,
-    geminiReviewMarkdown: mdLines.join('\n'),
+    geminiReviewMarkdown: [
+      `# ${profile.nameKo}`,
+      summaryKo,
+      ...sortedPins.map(pin => `- ${pin.timestampSec.toFixed(1)}초 · ${pin.titleKo}`),
+    ].join('\n'),
   };
 }
 

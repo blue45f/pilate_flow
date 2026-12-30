@@ -281,7 +281,7 @@ describe('Quota failure honest save labels, RAM/disk safety, retry & single-plan
       );
       expect(screen.getByRole('status')).not.toHaveTextContent('저장한 수업에 보관했습니다');
       expect(screen.getByTestId('flow-actionbar-save-hint')).toHaveTextContent(
-        '기기 저장 미완료 · 메모리 작업본 유지 중',
+        '저장하지 못했어요. 창을 닫기 전에 백업한 뒤 공간을 비우고 다시 저장해 주세요.',
       );
       expect(screen.getByTestId('flow-footer-backup-btn')).toBeInTheDocument();
 
@@ -301,7 +301,7 @@ describe('Quota failure honest save labels, RAM/disk safety, retry & single-plan
 
       const caption = screen.getByTestId('binder-browser-save-caption');
       expect(caption).not.toHaveTextContent('이 브라우저에 저장됨');
-      expect(caption).toHaveTextContent('기기 미저장 메모리 보관 1개 포함');
+      expect(caption).toHaveTextContent('이 창에만 있는 수업 1개 포함');
       expect(screen.getByTestId('binder-emergency-backup-strip')).toHaveTextContent(
         '전체 JSON 백업 내보내기',
       );

@@ -1,3 +1,4 @@
+import { newCatalogEntry } from './reviewedStudioLanguage';
 import {
   DIRECT_COMPETITOR_EXTENDED_SEEDS,
   type ExtendedSpecialtySeed,
@@ -6,6 +7,8 @@ import { GLOBAL_BENCHMARK_COMPETITOR_SEEDS } from './globalBenchmarkCompetitorRe
 import {
   WORLD_PILATES_BY_ID,
   WORLD_PILATES_EXERCISES,
+  WORLD_SOURCE_TITLES,
+  WORLD_MOVEMENT_SEEDS,
   resolveVerifiedYouTubeForExercise,
   type AnatomyVisualZone,
   type CommonFaultCorrection,
@@ -1951,16 +1954,16 @@ const SPECIALTY_SEEDS: readonly SpecialtySeed[] = [
     box: 'long-box',
     footbar: 'low',
     targetMuscles: ['능형근', '하부승모근', '후면삼각근', '복횡근'],
-    breathPattern: '내쉬며 쇄골을 넓히고 팔꿈치를 옆구리 뒤로 당기기 → 들쉬며 등이 굽지 않게 복귀',
+    breathPattern: '내쉬며 팔꿈치를 뒤로 당기고, 들이마시며 팔을 천천히 펴요.',
     cues: [
-      '롱박스 위에 두 발을 바닥에 내리고 걸터앉아 골반과 허리가 가장 편안한 수직 자세를 먼저 만듭니다.',
-      '수유나 육아, 무게중심 변화로 앞으로 말리기 쉬운 가슴을 펴며 날개뼈 아랫단을 등 중앙으로 부드럽게 모읍니다.',
-      '스트랩이 돌아갈 때 몸통이 앞으로 끌려가지 않게 내쉬는 숨의 복부 중심선으로 척추 기둥을 지킵니다.',
+      '롱박스에 걸터앉아 두 발을 바닥에 고르게 디뎌요. 발이 닿지 않으면 먼저 발받침을 준비하세요.',
+      '가슴을 과하게 내밀지 않고 팔꿈치를 옆구리 가까이 당겨요.',
+      '팔을 다시 펼 때 스트랩에 끌려 상체가 앞으로 기울지 않게 해요.',
     ],
-    precautions: '어깨가 솟아오르면 스트랩 대신 핸들보다 조금 위쪽 로프를 짧게 잡거나 스프링을 가장 가볍게 조정합니다.',
+    precautions: '어깨가 귀 쪽으로 올라가면 당기는 거리를 줄이세요. 그래도 힘들면 멈추고 강사와 스프링 설정을 확인하세요.',
     visualZone: 'shoulder',
     schoolTag: 'korean-studio',
-    benefitsKo: ['무게중심 변화로 피로해진 등 상부와 후면 어깨의 바른 정렬 지원', '누운 자세 없이 편안한 좌식 상체 강화', '가슴 앞쪽 열림과 깊은 호흡 유도'],
+    benefitsKo: ['앉은 자세에서 등과 어깨 쓰기', '팔을 펼 때 몸통의 균형 유지하기', '호흡에 맞춰 팔꿈치 움직이기'],
     videoHints: ['rowing'],
   },
   {
@@ -2825,16 +2828,16 @@ const SPECIALTY_SEEDS: readonly SpecialtySeed[] = [
     box: 'short-box',
     footbar: 'low',
     targetMuscles: ['하부승모근', '극하근', '후면삼각근', '복횡근'],
-    breathPattern: '내쉬며 팔을 어깨 아래 낮은 각도에서 좌우 30도 부드럽게 오픈 → 들쉬며 제어 복귀',
+    breathPattern: '내쉬며 양팔을 낮은 V자로 벌리고, 들이마시며 손을 다시 모아요.',
     cues: [
-      '어깨 충돌을 피하도록 팔을 어깨 높이까지 들지 않고 허리와 골반 근처 낮은 V자 각도에서 가장 가벼운 스프링을 씁니다.',
-      '손등이 꺾이지 않게 긴 로프나 스트랩을 부드럽게 쥐고 쇄골 양끝이 옆으로 길어지는 범위만 가볍게 엽니다.',
-      '승모근이 조용한 상태에서 날개뼈 아랫단이 등 뒤에서 은은하게 중심을 잡아 주는 따뜻한 자극을 유지합니다.',
+      '박스에 앉아 양손을 골반 앞에 두고 스트랩을 잡아요.',
+      '손목과 팔뚝을 일직선으로 유지하며 양손을 허리 높이 아래에서 벌려요.',
+      '두 손이 다시 가까워질 때도 어깨가 따라 올라오지 않는지 살펴보세요.',
     ],
-    precautions: '1Y 스프링이 없는 기구에서는 1B 상태에서 스트랩 대신 위쪽 로프를 짧게 잡아 저항을 더 부드럽게 낮춥니다.',
+    precautions: '스프링의 색과 강도는 기종마다 달라요. 로프를 짧게 잡아 강도를 바꾸려 하지 말고, 기구 설명서와 강사의 안내를 확인하세요.',
     visualZone: 'shoulder',
     schoolTag: 'stott',
-    benefitsKo: ['어깨 거상·충돌 위험 구간(90도 이상)을 피한 안전한 후면 어깨 안정화', '허리 중립 좌식 지지', '섬세한 상체 지구력 회복'],
+    benefitsKo: ['낮은 팔 위치에서 어깨 움직이기', '팔을 벌리고 모을 때 몸통의 균형 유지하기', '손목을 곧게 두고 스트랩 다루기'],
     videoHints: ['rowing', 'chest expansion'],
   },
 
@@ -3363,7 +3366,7 @@ function buildSpecialtyVariations(base: SpecialtyPilatesExercise, index: number)
 
 function buildAllSpecialtyExercises(): readonly SpecialtyPilatesExercise[] {
   const existingIds = new Set<string>(WORLD_PILATES_EXERCISES.map((ex) => ex.id));
-  const existingKo = new Set<string>(WORLD_PILATES_EXERCISES.map((ex) => ex.nameKo.trim().toLowerCase()));
+  const existingKo = new Set(Array.from(WORLD_SOURCE_TITLES.values(), (name) => name.trim().toLowerCase()));
   const existingEn = new Set<string>(WORLD_PILATES_EXERCISES.map((ex) => ex.nameEn.trim().toLowerCase()));
 
   const allSeeds: readonly (SpecialtySeed | ExtendedSpecialtySeed)[] = [
@@ -3391,19 +3394,22 @@ function buildAllSpecialtyExercises(): readonly SpecialtyPilatesExercise[] {
   return result;
 }
 
+const rawSpecialty = buildAllSpecialtyExercises();
+export const CATALOG_SEEDS: ReadonlyMap<string, PilatesExercise> = new Map(
+  [...WORLD_MOVEMENT_SEEDS, ...rawSpecialty].map((row) => [row.id, row]),
+);
+export const CATALOG_SOURCE_TITLES = new Map([
+  ...WORLD_SOURCE_TITLES,
+  ...rawSpecialty.map((row) => [row.id, row.nameKo] as const),
+]);
 export const SPECIALTY_PILATES_EXERCISES: readonly SpecialtyPilatesExercise[] =
-  buildAllSpecialtyExercises();
+  rawSpecialty.map(newCatalogEntry);
 
 export const SPECIALTY_PILATES_BY_ID: ReadonlyMap<string, SpecialtyPilatesExercise> = new Map(
   SPECIALTY_PILATES_EXERCISES.map((ex) => [ex.id, ex]),
 );
 
-/**
- * Complete Unified Internalized Repertoire:
- * - 1,752 core & world exercises (preserving all existing build/test invariants)
- * - 360+ specialty, classical-complete, prenatal/postnatal, bone-safe, joint-gentle, jumpboard, split-chair, spine-corrector & sport movements
- * Total: 2,110+ biomechanically rich movements with 100% 3D artwork & AI Coach profile support.
- */
+/** Built-in movements and variations. Display scope is tracked independently of membership. */
 export const ALL_INTERNALIZED_PILATES_EXERCISES: readonly WorldPilatesExercise[] = [
   ...WORLD_PILATES_EXERCISES,
   ...SPECIALTY_PILATES_EXERCISES,

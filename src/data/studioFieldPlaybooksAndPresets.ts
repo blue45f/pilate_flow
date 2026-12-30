@@ -37,7 +37,7 @@ export function sanitizeStudioNonMedicalKo(input: string): string {
 }
 
 // =============================================================================
-// 1. 7 CURATED 50-MINUTE MASTER SEQUENCE PRESETS (3,008 CATALOG VERIFIED)
+// 1. Curated 50-minute class plans
 // =============================================================================
 
 export interface MasterSequenceBlockSpec {
@@ -64,516 +64,537 @@ export interface Curated50MinMasterPreset {
   readonly blocks: readonly MasterSequenceBlockSpec[];
 }
 
-export const STATION_ROTATION_BROADCAST_CUE_KO = `[4기구 4:1 소그룹 50분 순환 서킷 · 스테이션 1분 교대 안내 큐시트]
-• 공통 예열 (00~06분): 각 시작 기구에서 360도 갈비뼈 호흡과 골반 시계로 중심을 먼저 깨웁니다.
-• 1차 교대 (15~16분 · 60초): "스트랩과 바를 제자리에 걸고 시계 방향으로 한 자리 이동해 주세요. 각 자리 세팅 메모리에 적힌 본인 헤드레스트와 패드만 맞춥니다."
-• 2차 교대 (25~26분 · 60초): "페달에서 발을 천천히 떼고 오른쪽 다음 기구로 이동할게요. 시작 전 갈비뼈 옆으로 숨을 깊게 채웁니다."
-• 3차 교대 (35~36분 · 60초): "마지막 네 번째 기구로 이동합니다. 스프링 기본 대기값을 확인하고 어깨 긴장을 가볍게 내려놓습니다."
-• 통합 이완 (45~50분): "네 기구를 모두 완주하셨어요. 각자 마지막 자리 옆에 서서 발바닥 지지감을 느끼며 긴 날숨으로 마무리합니다."`;
+export const STATION_ROTATION_BROADCAST_CUE_KO = `네 기구 순환 수업
+함께 준비한 뒤 교대할 때마다 1분 동안 기구를 정리하고 이동하세요.
+15분 · 스트랩과 바를 제자리에 두고 다음 기구로 옮겨 주세요.
+25분 · 페달을 천천히 돌려놓고 다음 자리의 패드와 받침을 확인하세요.
+35분 · 마지막 기구로 이동한 뒤 스프링과 고정 장치를 확인하세요.
+45분 · 기구를 정리하고 매트에 서서 호흡을 고르세요.`;
 
 export const CURATED_50MIN_MASTER_PRESETS: readonly Curated50MinMasterPreset[] = [
   {
     id: 'preset-4app-circuit-50',
-    badgeKo: '4:1 4기구 순환',
-    titleKo: '리포머·체어·캐딜락·바렐 4:1 소그룹 50분 순환 서킷',
-    subtitleKo: '기구별 9~10분 스테이션 순환과 1분 교대 안내로 동선 겹침 없이 전신 협응 완성',
+    badgeKo: '네 기구 순환',
+    titleKo: '리포머·체어·캐딜락·바렐 순환 50분',
+    subtitleKo: '함께 준비한 뒤 네 기구를 번갈아 사용합니다.',
     apparatus: 'mixed',
     level: '1.5',
     targetMinutes: 50,
-    safetyHighlightsKo: ['교대 60초 스프링 기본값 확인', '개인 세팅 메모로 패드·헤드레스트 10초 조정'],
+    safetyHighlightsKo: [
+      '기구를 바꿀 때마다 스프링과 고정 장치를 확인하세요.',
+      '자리마다 머리 받침과 패드를 맞추세요.',
+    ],
     stationBroadcastCueSheetKo: STATION_ROTATION_BROADCAST_CUE_KO,
     blocks: [
       {
-        phaseKo: '공통 호흡 예열',
+        phaseKo: '호흡 준비',
         durationMin: 6,
         exerciseId: 'specialty-mat-desk-reset-seated-360-ribcage-breath-diaphragm',
         fallbackApparatus: 'mat',
         blockCategory: 'warmup',
-        nameKo: '시티드 360 갈비뼈 호흡 & 골반 시계',
-        setupKo: '각 시작 기구 착석 · 무부하',
-        cueKo: '코로 마실 때 갈비뼈 옆과 뒤가 넓어지고 내쉬며 아랫배를 부드럽게 모읍니다.',
+        nameKo: '갈비뼈 둘레 호흡',
+        setupKo: '매트에 앉기 · 밴드',
+        cueKo: '숨을 들이마실 때 갈비뼈 옆과 등이 넓어지는지 느껴 보세요.',
       },
       {
-        phaseKo: '스테이션 A · 리포머',
+        phaseKo: '리포머',
         durationMin: 9,
         exerciseId: 'specialty-reformer-stott-reformer-second-position-parallel-glide',
         fallbackApparatus: 'reformer',
         blockCategory: 'footwork',
-        nameKo: '세컨드 포지션 패러렐 글라이드 & 오블리크 로우',
-        setupKo: '2R 1B / 로우 1B',
-        cueKo: '발뒤꿈치로 밀어낸 뒤 돌아올 때 3초 동안 스프링 저항을 끝까지 받아냅니다.',
+        nameKo: '두 발을 나란히 두고 밀기',
+        setupKo: '리포머 · 2R 1B',
+        cueKo: '발바닥을 고르게 딛고 무릎과 발끝이 같은 방향을 향하게 하세요.',
       },
       {
-        phaseKo: '스테이션 B · 스플릿 체어',
+        phaseKo: '스플릿 체어',
         durationMin: 10,
         exerciseId: 'specialty-chair-split-chair-reciprocal-seated-footwork',
         fallbackApparatus: 'chair',
         blockCategory: 'lower-body',
-        nameKo: '스플릿 체어 교차 풋워크 & 업라이트 런지',
-        setupKo: 'Chair 미디엄 좌우 각 1',
-        cueKo: '양쪽 골반 높이를 수평으로 맞춘 채 페달이 올라올 때 정수리가 길어집니다.',
+        nameKo: '앉아서 교차 페달 밟기',
+        setupKo: '체어 · 중간 강도 2개 · 좌우 분리',
+        cueKo: '양쪽 좌골을 시트에 두고 발을 번갈아 누르세요.',
       },
       {
-        phaseKo: '스테이션 C · 캐딜락',
+        phaseKo: '캐딜락',
         durationMin: 10,
         exerciseId: 'specialty-cadillac-classical-cadillac-rolldown-shaving-and-hug',
         fallbackApparatus: 'cadillac',
         blockCategory: 'upper-body',
-        nameKo: '캐딜락 롤다운 쉐이빙 & 힙 오프너 프로그 서클',
-        setupKo: '롤다운바 상단 2Y / 레그스프링',
-        cueKo: '귀와 어깨 사이를 넓히고 고관절 안에서 부드러운 원을 그려 골반을 지킵니다.',
+        nameKo: '롤다운 바와 가슴 열기',
+        setupKo: '캐딜락 · 위쪽 노란 스프링 2개',
+        cueKo: '바가 기울지 않게 잡고 어깨를 편안히 내리세요.',
       },
       {
-        phaseKo: '스테이션 D · 래더 바렐',
+        phaseKo: '래더 바렐',
         durationMin: 10,
         exerciseId: 'specialty-barrel-basi-barrel-side-over-oblique-lengthening',
         fallbackApparatus: 'barrel',
         blockCategory: 'core',
-        nameKo: '래더 바렐 사이드 오버 & 흉추 리브케이지 오프너',
-        setupKo: 'Barrel 다리 길이 맞춤',
-        cueKo: '아래 옆구리가 접히지 않게 긴 무지개 호를 그리며 옆선 호흡 공간을 넓힙니다.',
+        nameKo: '사이드 오버',
+        setupKo: '바렐 옆으로 눕기',
+        cueKo: '골반을 지지하고 위쪽 팔을 길게 뻗으세요.',
       },
       {
-        phaseKo: '통합 마무리',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-mat-spiral-wave-standing-crown-fountain-closing-breath',
         fallbackApparatus: 'mat',
         blockCategory: 'cooldown',
-        nameKo: '스탠딩 크라운 파운틴 클로징 호흡',
-        setupKo: '각 기구 옆 기립',
-        cueKo: '네 기구에서 깨어난 발바닥 지지감을 느끼며 긴 날숨에 어깨 긴장을 내려놓습니다.',
+        nameKo: '서서 팔을 올리며 호흡하기',
+        setupKo: '매트에 서기',
+        cueKo: '숨을 들이마시며 팔을 올리고 내쉬며 천천히 내리세요.',
       },
     ],
   },
   {
     id: 'preset-senior-balance-50',
-    badgeKo: '60~70대 시니어',
-    titleKo: '60~70대 시니어 소그룹 50분 안전 밸런스 & 중립 척추',
-    subtitleKo: '과도한 척추 말림 없이 중립 정렬에서 발목 전략, 의자 기립, 고관절 가동성 강화',
+    badgeKo: '앉고 서는 균형',
+    titleKo: '앉고 서는 균형 연습 50분',
+    subtitleKo: '의자와 벽을 짚고 발목과 골반의 움직임을 익힙니다.',
     apparatus: 'mixed',
     level: '1.0',
     targetMinutes: 50,
-    safetyHighlightsKo: ['과도한 목·허리 굴곡 배제', '기립 구간 체어 핸들·벽 지지 확보'],
+    safetyHighlightsKo: [
+      '목과 허리를 편안한 범위에서 움직이세요.',
+      '일어설 때 손잡이나 벽을 짚을 수 있게 준비하세요.',
+    ],
     blocks: [
       {
-        phaseKo: '발목·호흡 예열',
+        phaseKo: '발목과 호흡 준비',
         durationMin: 8,
         exerciseId: 'specialty-chair-senior-chair-seated-ankle-pump-venous-return',
         fallbackApparatus: 'chair',
         blockCategory: 'warmup',
-        nameKo: '체어 착석 발목 펌프 & 360 갈비뼈 호흡',
-        setupKo: 'Chair 착석 · 발바닥 지지',
-        cueKo: '발끝과 뒤꿈치를 번갈아 깨우며 발바닥 세 점 지지 감각을 선명히 엽니다.',
+        nameKo: '앉아서 발목 펌핑',
+        setupKo: '체어 · 1R 1B',
+        cueKo: '두 발을 페달에 올리고 발목을 작게 움직여 보세요.',
       },
       {
-        phaseKo: '중립 하체 지지',
+        phaseKo: '발바닥 지지',
         durationMin: 10,
         exerciseId: 'specialty-reformer-bonesafe-reformer-footwork-arch-heel-loading',
         fallbackApparatus: 'reformer',
         blockCategory: 'footwork',
-        nameKo: '중립 척추 아치·힐 풋워크 & 수파인 뉴트럴 암즈',
-        setupKo: '2R 1B · 헤드레스트 1단',
-        cueKo: '허리 자연 곡선을 지킨 채 내쉬는 숨에 팔을 골반 옆으로 길게 뻗어 등을 받칩니다.',
+        nameKo: '뒤꿈치와 발바닥으로 밀기',
+        setupKo: '리포머 · 2R 1B',
+        cueKo: '양발을 고르게 누르며 캐리지를 밀고 천천히 돌아오세요.',
       },
       {
-        phaseKo: '기립 추진력',
+        phaseKo: '앉고 서기',
         durationMin: 10,
         exerciseId: 'specialty-chair-senior-chair-supported-sit-to-stand-transfer',
         fallbackApparatus: 'chair',
         blockCategory: 'lower-body',
-        nameKo: '체어 핸들 지지 시트-투-스탠드 트랜스퍼',
-        setupKo: 'Chair 상단 핸들 고정',
-        cueKo: '발뒤꿈치로 바닥을 지그시 누르며 무릎 쏠림 없이 정수리가 위로 떠올라 일어섭니다.',
+        nameKo: '페달을 짚고 일어서기',
+        setupKo: '체어 · 1R 1B',
+        cueKo: '발바닥 전체로 바닥을 누르며 천천히 일어서세요.',
       },
       {
-        phaseKo: '고관절 분리',
+        phaseKo: '고관절 움직이기',
         durationMin: 10,
         exerciseId: 'specialty-reformer-senior-reformer-lowspring-straps-micro-hip-circle',
         fallbackApparatus: 'reformer',
         blockCategory: 'feet-in-straps',
-        nameKo: '저부하 스트랩 마이크로 힙 서클',
-        setupKo: '1R 1B 안정 지지',
-        cueKo: '골반이 흔들리지 않을 만큼 작은 동전 크기로 고관절만 매끄럽게 굴려줍니다.',
+        nameKo: '누워서 작은 원 그리기',
+        setupKo: '리포머 · 1R 1B',
+        cueKo: '골반이 흔들리지 않는 크기로 다리로 원을 그리세요.',
       },
       {
-        phaseKo: '발목·중둔근 균형',
+        phaseKo: '균형 잡기',
         durationMin: 7,
         exerciseId: 'specialty-mat-senior-standing-tandem-balance-ankle-strategy',
         fallbackApparatus: 'mat',
         blockCategory: 'lower-body',
-        nameKo: '벽 보조 한 발 스토크 & 탄뎀 발목 밸런스',
-        setupKo: '손끝 가벼운 벽 지지',
-        cueKo: '손끝만 살짝 댄 채 버티는 다리 바깥 엉덩이 힘으로 골반 수평을 지킵니다.',
+        nameKo: '일자로 발을 두고 서기',
+        setupKo: '벽이나 기둥 옆에 서기',
+        cueKo: '벽을 짚고 한 발을 다른 발 앞에 두세요.',
       },
       {
-        phaseKo: '이완 마무리',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-mat-desk-reset-closing-shoulder-drop-calm-exhale',
         fallbackApparatus: 'mat',
         blockCategory: 'cooldown',
-        nameKo: '어깨 드롭 & 긴 날숨 이완',
-        setupKo: '편안한 착석',
-        cueKo: '코로 네 박자 마시고 입으로 여섯 박자 길게 내쉬며 목과 어깨 긴장을 비워냅니다.',
+        nameKo: '앉아서 길게 내쉬기',
+        setupKo: '매트에 앉기',
+        cueKo: '숨을 길게 내쉬면서 어깨의 힘을 빼세요.',
       },
     ],
   },
   {
     id: 'preset-golfer-spiral-50',
-    badgeKo: '골퍼 흉추·고관절',
-    titleKo: '골퍼 특화 흉추 회전·고관절 분리(나선 웨이브) 50분 리포머·체어',
-    subtitleKo: '하체 골반 고정과 흉추 나선 분리를 결합해 백스윙 가동성 및 지면 반력 향상',
+    badgeKo: '골프를 위한 몸통 회전',
+    titleKo: '골프를 위한 몸통 회전 50분',
+    subtitleKo: '골반을 안정시킨 채 가슴과 고관절을 움직입니다.',
     apparatus: 'mixed',
     level: '1.5',
     targetMinutes: 50,
-    safetyHighlightsKo: ['허리 억지 비틀기 대신 윗가슴 회전', '무릎 간격 일정 고정'],
+    safetyHighlightsKo: [
+      '허리에 힘을 주지 말고 가슴부터 천천히 돌리세요.',
+      '무릎이 따라 돌아가지 않는 범위에서 움직이세요.',
+    ],
     blocks: [
       {
-        phaseKo: '흉추 가동 예열',
+        phaseKo: '등과 어깨 준비',
         durationMin: 7,
         exerciseId: 'specialty-mat-desk-reset-sidelying-thoracic-book-opening-arc',
         fallbackApparatus: 'mat',
         blockCategory: 'warmup',
-        nameKo: '사이드라잉 흉추 북 오프닝 아크',
-        setupKo: '무릎 사이 미니볼 고정',
-        cueKo: '미니볼로 골반을 고정한 채 내쉬는 숨에 윗가슴만 천장으로 활짝 열어줍니다.',
+        nameKo: '옆으로 누워 가슴 열기',
+        setupKo: '매트 · 머리 받침',
+        cueKo: '양 무릎을 포개고 위쪽 팔을 따라 가슴을 열어 보세요.',
       },
       {
-        phaseKo: '어드레스 하체 축',
+        phaseKo: '고관절 접기',
         durationMin: 9,
         exerciseId: 'specialty-reformer-athletic-reformer-skater-side-lunge-glide',
         fallbackApparatus: 'reformer',
         blockCategory: 'lower-body',
-        nameKo: '스탠딩 힙 힌지 & 스케이터 사이드 런지 글라이드',
-        setupKo: '1R 또는 1B',
-        cueKo: '어드레스 자세처럼 고관절을 접고 바깥 엉덩이 지지력으로 흔들림 없이 밀어냅니다.',
+        nameKo: '스케이터 옆으로 밀기',
+        setupKo: '리포머 · 1R',
+        cueKo: '딛고 선 쪽 무릎과 발끝을 맞추고 반대쪽 발로 캐리지를 미세요.',
       },
       {
-        phaseKo: '흉추 회전 분리',
+        phaseKo: '몸통 회전',
         durationMin: 11,
         exerciseId: 'specialty-reformer-stott-reformer-short-box-hawk-bow-and-arrow',
         fallbackApparatus: 'reformer',
         blockCategory: 'core',
-        nameKo: '숏박스 호크 & 보우 앤 애로우 회전',
-        setupKo: '2R 고정 · 숏박스 · 스트랩 1B',
-        cueKo: '활시위를 당기듯 팔꿈치를 뒤로 보낼 때 양쪽 좌골 무게를 똑같이 남겨둡니다.',
+        nameKo: '숏박스 머메이드와 활 당기기',
+        setupKo: '리포머 · 숏박스 · 2R',
+        cueKo: '좌골을 박스에 둔 채 윗몸을 돌리세요.',
       },
       {
-        phaseKo: '대각선 코어 슬링',
+        phaseKo: '대각선 뻗기',
         durationMin: 10,
         exerciseId: 'specialty-reformer-konnector-seated-oblique-sling-row-reach',
         fallbackApparatus: 'reformer',
         blockCategory: 'upper-body',
-        nameKo: '코넥터 대각선 오블리크 슬링 로우 리치',
-        setupKo: '1B 대각선 스트랩',
-        cueKo: '반대쪽 골반과 갈비뼈가 연결되는 탄성을 느끼며 다운스윙 순서를 익힙니다.',
+        nameKo: '앉아서 한쪽 팔 당기기',
+        setupKo: '리포머 · 코넥터 · 1B',
+        cueKo: '한쪽 팔꿈치를 뒤로 당기며 다른 손을 뻗으세요.',
       },
       {
-        phaseKo: '지면 반력 피니시',
+        phaseKo: '가슴 회전',
         durationMin: 8,
         exerciseId: 'specialty-chair-split-chair-kneeling-thread-the-needle',
         fallbackApparatus: 'chair',
         blockCategory: 'core',
-        nameKo: '스플릿 체어 스레드 더 니들 & 커트시 런지',
-        setupKo: 'Split Chair 중하단 1+1',
-        cueKo: '페달을 밀어내며 흉추를 깊게 회전해 피니시 구간의 하체 균형을 완성합니다.',
+        nameKo: '무릎 대고 한쪽 페달 누르기',
+        setupKo: '체어 · 중간 강도 1개 · 좌우 분리',
+        cueKo: '한 손으로 페달을 누르며 가슴을 부드럽게 돌리세요.',
       },
       {
-        phaseKo: '장요근 감압 이완',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-reformer-desk-reset-reformer-supine-psoas-eve-lunge-stretch',
         fallbackApparatus: 'reformer',
         blockCategory: 'cooldown',
-        nameKo: '이브 런지 장요근 스트레치 & 마무리 호흡',
-        setupKo: '1R 1B',
-        cueKo: '연습으로 짧아지기 쉬운 앞 허벅지와 장요근을 늘려 허리 부담을 덜어냅니다.',
+        nameKo: '이브즈 런지',
+        setupKo: '리포머 · 1R 1B',
+        cueKo: '골반 높이를 맞추고 뒷다리 앞쪽이 편안하게 늘어나는 범위에서 멈추세요.',
       },
     ],
   },
   {
     id: 'preset-reformer-lv15-50',
-    badgeKo: '리포머 Lv 1.5',
-    titleKo: '리포머 Lv 1.5 컨템포러리 정밀 & 4초 저속 제어 50분',
-    subtitleKo: 'STOTT·BASI 로잉 시리즈와 4초 복귀 템포로 코어 밀도와 등 상부 정렬 강화',
+    badgeKo: '리포머 · 상급 동작 포함',
+    titleKo: '리포머 속도 조절 50분',
+    subtitleKo: '캐리지를 천천히 돌려보내고 세미 서클을 연습합니다.',
     apparatus: 'reformer',
-    level: '1.5',
+    level: '2.0',
     targetMinutes: 50,
-    safetyHighlightsKo: ['어깨 거상 시 1B→1Y 즉시 하향', '스토퍼 충돌 없는 4초 복귀'],
+    safetyHighlightsKo: [
+      '세미 서클은 난이도 2.0입니다. 준비 동작을 마친 뒤 진행하세요.',
+      '세미 서클 전에 머리 받침을 평평하게 내리세요.',
+    ],
     blocks: [
       {
-        phaseKo: '골반·호흡 정렬',
+        phaseKo: '골반과 호흡 준비',
         durationMin: 7,
         exerciseId: 'specialty-reformer-desk-reset-reformer-box-tall-sit-pelvic-clock',
         fallbackApparatus: 'reformer',
         blockCategory: 'warmup',
-        nameKo: '박스 톨 시트 골반 시계 & 수파인 뉴트럴 암즈',
-        setupKo: '박스 착석 후 1R 1B',
-        cueKo: '좌골 두 점 위에 척추를 세우고 갈비뼈 아래를 부드럽게 모아줍니다.',
+        nameKo: '박스 위에서 좌골 찾기',
+        setupKo: '리포머 · 박스 · 2R · 캐리지 고정 확인',
+        cueKo: '양쪽 좌골에 같은 무게를 두고 앉아 숨을 고르세요.',
       },
       {
-        phaseKo: '하체 4초 제어',
+        phaseKo: '하체 속도 조절',
         durationMin: 9,
         exerciseId: 'specialty-reformer-stott-reformer-second-position-parallel-glide',
         fallbackApparatus: 'reformer',
         blockCategory: 'footwork',
-        nameKo: '세컨드 포지션 패러렐 글라이드 (4초 복귀)',
-        setupKo: '2R 1B',
-        cueKo: '밀 때 두 박자, 돌아올 때 네 박자로 허벅지 안쪽과 둔근 아래를 깨웁니다.',
+        nameKo: '두 발을 나란히 두고 밀기',
+        setupKo: '리포머 · 2R 1B',
+        cueKo: '두 박자에 밀고 네 박자에 천천히 돌아오세요.',
       },
       {
-        phaseKo: '백 로잉·복부',
+        phaseKo: '등과 어깨',
         durationMin: 11,
         exerciseId: 'specialty-reformer-stott-reformer-back-rowing-plow-airplane',
         fallbackApparatus: 'reformer',
         blockCategory: 'upper-body',
-        nameKo: '백 로잉 플라우·에어플레인 & 롤다운 오블리크',
-        setupKo: '1B',
-        cueKo: '쇄골을 넓게 유지한 채 날개뼈 아래가 미끄러지듯 내려가며 복부를 지킵니다.',
+        nameKo: '백 로잉',
+        setupKo: '리포머 · 1R',
+        cueKo: '팔을 뒤로 보내고 가슴 높이를 유지한 채 양옆으로 벌리세요.',
       },
       {
-        phaseKo: '후면 사슬 신전',
+        phaseKo: '등 펴기 준비',
         durationMin: 10,
         exerciseId: 'specialty-reformer-bonesafe-reformer-prone-longbox-pulling-straps',
         fallbackApparatus: 'reformer',
         blockCategory: 'upper-body',
-        nameKo: '롱박스 프론 풀링 스트랩',
-        setupKo: '롱박스 · 1R',
-        cueKo: '뒷목을 길게 두고 정수리가 앞으로 뻗어 나간 힘으로 등 상부를 들어 올립니다.',
+        nameKo: '롱박스 풀링 스트랩',
+        setupKo: '리포머 · 롱박스 · 1R',
+        cueKo: '시선을 아래에 두고 스트랩을 당기면서 가슴을 조금만 드세요.',
       },
       {
-        phaseKo: '척추·고관절 분절',
+        phaseKo: '상급 · 척추 분절',
         durationMin: 8,
         exerciseId: 'specialty-reformer-classical-reformer-semi-circle-arch-articulation',
         fallbackApparatus: 'reformer',
         blockCategory: 'bridging',
-        nameKo: '클래식 세미 서클 아치 분절',
-        setupKo: '2R · 헤드레스트 평평',
-        cueKo: '꼬리뼈부터 등뼈를 한 마디씩 물결처럼 움직여 척추 마디 공간을 넓혀줍니다.',
+        nameKo: '세미 서클',
+        setupKo: '리포머 · 2R · 머리 받침 평평하게',
+        cueKo: '발과 어깨의 지지를 확인하고 캐리지가 급하게 움직이지 않게 조절하세요.',
       },
       {
-        phaseKo: '측면 이완',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-reformer-desk-reset-reformer-seated-lateral-mermaid-neck-drop',
         fallbackApparatus: 'reformer',
         blockCategory: 'cooldown',
-        nameKo: '시티드 래터럴 머메이드 & 넥 드롭',
-        setupKo: '1B',
-        cueKo: '늘어난 옆구리 사이로 숨을 불어넣고 목 옆선 긴장을 가볍게 내려놓습니다.',
+        nameKo: '박스 머메이드',
+        setupKo: '리포머 · 박스 · 1B',
+        cueKo: '앉은 채 한 팔을 머리 너머로 뻗으며 옆구리를 늘리세요.',
       },
     ],
   },
   {
     id: 'preset-joint-gentle-50',
-    badgeKo: '손목·허리 배려',
-    titleKo: '손목·허리 부담 완화 관절 배려 밸런스 리포머 50분',
-    subtitleKo: '손바닥 체중 지지 없이 전완(팔뚝) 지지와 중립 척추 스트랩으로 깊은 코어 연결',
+    badgeKo: '손목을 덜 짚는 리포머',
+    titleKo: '팔꿈치와 팔뚝으로 지지하는 리포머 50분',
+    subtitleKo: '손바닥을 짚는 시간을 줄이고 몸통과 골반을 안정시킵니다.',
     apparatus: 'reformer',
     level: '1.0',
     targetMinutes: 50,
-    safetyHighlightsKo: ['손바닥 짚기 0% (롱박스 팔뚝 지지 대체)', '좌식 시트 패드 받침'],
+    safetyHighlightsKo: [
+      '팔뚝 받침과 박스가 밀리지 않는지 확인하세요.',
+      '스프링이 캐리지를 당기는 힘을 확인한 뒤 범위를 정하세요.',
+    ],
     blocks: [
       {
-        phaseKo: '감압 호흡',
+        phaseKo: '골반과 호흡 준비',
         durationMin: 8,
         exerciseId: 'specialty-reformer-gentle-reformer-head-down-frog-decompression',
         fallbackApparatus: 'reformer',
         blockCategory: 'warmup',
-        nameKo: '헤드다운 프로그 감압 & 360 호흡',
-        setupKo: '1R 1B · 헤드레스트 1단',
-        cueKo: '허리와 골반을 캐리지에 편안히 맡기고 날숨마다 배꼽 주변이 부드럽게 가라앉습니다.',
+        nameKo: '누워서 프로그',
+        setupKo: '리포머 · 1R 1B',
+        cueKo: '골반을 캐리지에 두고 편안한 각도로 다리를 접고 펴세요.',
       },
       {
-        phaseKo: '중립 스트랩 코어',
+        phaseKo: '몸통 지지',
         durationMin: 10,
         exerciseId: 'specialty-reformer-bonesafe-reformer-supine-strap-neutral-arms',
         fallbackApparatus: 'reformer',
         blockCategory: 'core',
-        nameKo: '수파인 스트랩 뉴트럴 암즈',
-        setupKo: '1B 1Y',
-        cueKo: '목을 들지 않고 뒤통수를 길게 둔 채 갈비뼈 들뜸 없이 팔을 당깁니다.',
+        nameKo: '누워서 스트랩 내리기',
+        setupKo: '리포머 · 1R',
+        cueKo: '팔꿈치 위치를 유지하고 스트랩을 아래로 누르세요.',
       },
       {
-        phaseKo: '팔뚝 지지 플랭크',
+        phaseKo: '팔뚝 지지',
         durationMin: 9,
         exerciseId: 'specialty-reformer-gentle-reformer-longbox-forearm-plank-glide',
         fallbackApparatus: 'reformer',
         blockCategory: 'core',
-        nameKo: '롱박스 포어암(팔뚝) 플랭크 글라이드',
-        setupKo: '롱박스 · 1R 1B',
-        cueKo: '손목 대신 팔뚝 전체로 박스를 밀어내 날개뼈 사이를 탄탄히 채워줍니다.',
+        nameKo: '롱박스 팔뚝 플랭크',
+        setupKo: '리포머 · 롱박스 · 1R 1B',
+        cueKo: '양팔에 무게를 나누고 몸통을 길게 유지하세요.',
       },
       {
-        phaseKo: '둔근·고관절 지지',
+        phaseKo: '고관절 움직이기',
         durationMin: 10,
         exerciseId: 'specialty-reformer-gentle-reformer-standing-hip-hinge-glute-slide',
         fallbackApparatus: 'reformer',
         blockCategory: 'lower-body',
-        nameKo: '스탠딩 힙 힌지 글루트 슬라이드',
-        setupKo: '1B',
-        cueKo: '허리가 아닌 고관절 경첩을 접어 엉덩이 옆과 아래가 하체를 받치도록 합니다.',
+        nameKo: '뒤로 미는 런지',
+        setupKo: '리포머 · 1R 1B',
+        cueKo: '한 발로 바닥을 누르고 반대쪽 발로 캐리지를 천천히 미세요.',
       },
       {
-        phaseKo: '상체 가슴 열기',
+        phaseKo: '가슴과 팔',
         durationMin: 8,
         exerciseId: 'world-reformer-seated-hug-a-tree',
         fallbackApparatus: 'reformer',
         blockCategory: 'upper-body',
-        nameKo: '시티드 허그 어 트리 (시트 패드 받침)',
-        setupKo: '1Y · 시트 패드',
-        cueKo: '큰 나무를 안듯 팔꿈치를 살짝 굽혀 손목 부담 없이 가슴 앞면을 엽니다.',
+        nameKo: '앉아서 두 팔 모으기',
+        setupKo: '리포머 · 1B',
+        cueKo: '큰 원을 안듯 팔을 모으고 어깨 높이를 유지하세요.',
       },
       {
-        phaseKo: '장요근 이완',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-reformer-desk-reset-reformer-supine-psoas-eve-lunge-stretch',
         fallbackApparatus: 'reformer',
         blockCategory: 'cooldown',
-        nameKo: '이브 런지 장요근 스트레치 & 숄더 드롭',
-        setupKo: '1R 1B',
-        cueKo: '하루 종일 접혀 있던 고관절 앞면을 시원하게 펴고 자연 호흡으로 돌아옵니다.',
+        nameKo: '이브즈 런지',
+        setupKo: '리포머 · 1R 1B',
+        cueKo: '골반 높이를 맞추고 뒷다리 앞쪽이 편안하게 늘어나는 범위에서 멈추세요.',
       },
     ],
   },
   {
     id: 'preset-split-chair-arc-50',
-    badgeKo: '스플릿 체어·아크',
-    titleKo: '스플릿 페달 체어 & 스파인 코렉터 비대칭 제어 50분',
-    subtitleKo: '아크 곡선 흉추 오프닝과 분리 페달 저항으로 좌우 상·하체 비대칭 정렬 보완',
+    badgeKo: '스플릿 체어와 아크',
+    titleKo: '스플릿 체어와 아크 50분',
+    subtitleKo: '좌우 페달을 번갈아 움직이고 옆구리를 늘립니다.',
     apparatus: 'mixed',
     level: '1.5',
     targetMinutes: 50,
-    safetyHighlightsKo: ['분리 페달 급격한 반동 주의', '아크 브리지 시 어깨뼈 상단 지지'],
+    safetyHighlightsKo: [
+      '양쪽 페달을 고정하거나 분리한 상태를 먼저 확인하세요.',
+      '아크는 미끄러지지 않는 곳에 두세요.',
+    ],
     blocks: [
       {
-        phaseKo: '아크 흉추 열기',
+        phaseKo: '등과 호흡 준비',
         durationMin: 8,
         exerciseId: 'specialty-barrel-arc-thoracic-ribcage-opener-reach',
         fallbackApparatus: 'barrel',
         blockCategory: 'warmup',
-        nameKo: '아크 흉추 리브케이지 오프너 리치',
-        setupKo: 'Spine Corrector',
-        cueKo: '아크 곡선에 등 상부를 맡기고 허리 꺾임 없이 갈비뼈를 부드럽게 감쌉니다.',
+        nameKo: '아크에 기대어 팔 뻗기',
+        setupKo: '스파인 코렉터',
+        cueKo: '등 위쪽을 곡면에 기대고 팔을 편안한 범위까지 올리세요.',
       },
       {
-        phaseKo: '아크 분절·코어',
+        phaseKo: '골반 들어 올리기',
         durationMin: 10,
         exerciseId: 'specialty-barrel-arc-supported-bridge-articulation',
         fallbackApparatus: 'barrel',
         blockCategory: 'bridging',
-        nameKo: '아크 롤백 오블리크 & 서포티드 브리지 분절',
-        setupKo: 'Spine Corrector',
-        cueKo: '골반을 부드럽게 말아 올리며 뒤허벅지와 둔근의 고른 연결을 느낍니다.',
+        nameKo: '아크에 발을 올린 브리지',
+        setupKo: '스파인 코렉터',
+        cueKo: '두 발로 곡면을 누르며 골반을 천천히 들어 올리세요.',
       },
       {
-        phaseKo: '비대칭 좌식 제어',
+        phaseKo: '몸통 회전',
         durationMin: 10,
         exerciseId: 'specialty-chair-split-chair-seated-mermaid-bicycle-arms',
         fallbackApparatus: 'chair',
         blockCategory: 'upper-body',
-        nameKo: '스플릿 체어 머메이드 바이시클 암즈',
-        setupKo: '페달 분리 중하단 각 1',
-        cueKo: '한 손은 밀고 반대 손은 버티는 동안 몸통 중심축이 기울지 않게 세웁니다.',
+        nameKo: '앉아서 머메이드와 교차 페달',
+        setupKo: '체어 · 약한 스프링 1개와 중간 강도 1개',
+        cueKo: '좌골을 고르게 누른 채 페달을 번갈아 밟으세요.',
       },
       {
-        phaseKo: '스탠딩 러닝 펌프',
+        phaseKo: '다리 교차',
         durationMin: 12,
         exerciseId: 'specialty-chair-split-chair-standing-running-pump',
         fallbackApparatus: 'chair',
         blockCategory: 'lower-body',
-        nameKo: '스플릿 체어 스탠딩 러닝 펌프 & 릴레베',
-        setupKo: 'Chair 중상단 안정 스프링',
-        cueKo: '양 발목이 스치듯 교차할 때도 골반 높이를 한 줄로 고요히 유지합니다.',
+        nameKo: '서서 교차 페달 밟기',
+        setupKo: '체어 · 강한 스프링 2개 · 좌우 분리',
+        cueKo: '발이 페달에서 떨어지지 않게 속도를 맞추세요.',
       },
       {
-        phaseKo: '측면 늘림',
+        phaseKo: '옆구리 지지',
         durationMin: 5,
         exerciseId: 'specialty-barrel-arc-side-over-mermaid-lengthen',
         fallbackApparatus: 'barrel',
         blockCategory: 'cooldown',
-        nameKo: '아크 사이드 오버 머메이드 늘림',
-        setupKo: 'Spine Corrector',
-        cueKo: '발끝부터 손끝까지 한 줄로 길어지며 옆구리 호흡 공간을 시원하게 엽니다.',
+        nameKo: '아크 사이드 오버',
+        setupKo: '스파인 코렉터',
+        cueKo: '옆으로 누워 몸을 길게 뻗은 채 윗몸을 조금만 드세요.',
       },
       {
-        phaseKo: '고관절 릴리즈',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-barrel-arc-supine-hip-flexor-psoas-release',
         fallbackApparatus: 'barrel',
         blockCategory: 'cooldown',
-        nameKo: '아크 수파인 고관절·장요근 릴리즈',
-        setupKo: 'Spine Corrector',
-        cueKo: '다리 무게를 편안히 내려놓아 고관절 앞면 긴장을 부드럽게 풀어줍니다.',
+        nameKo: '골반을 받치고 다리 뻗기',
+        setupKo: '스파인 코렉터',
+        cueKo: '골반이 곡면에 닿은 상태에서 다리를 번갈아 뻗으세요.',
       },
     ],
   },
   {
     id: 'preset-prenatal-nonsupine-50',
-    badgeKo: '산전 비앙와위',
-    titleKo: '산전 비앙와위(Non-Supine) 안전 호흡·둔근 리포머 50분',
-    subtitleKo: '평평하게 눕는 자세를 전면 배제하고 좌식·무릎서기·지지 기립으로 호흡과 둔근 강화',
+    badgeKo: '바로 눕지 않는 리포머',
+    titleKo: '앉거나 옆으로 누워 시작하는 리포머 50분',
+    subtitleKo: '바로 누운 자세를 제외한 박스 호흡과 등·골반 움직임입니다.',
     apparatus: 'reformer',
     level: '1.0',
     targetMinutes: 50,
-    safetyHighlightsKo: ['반듯하게 눕는 앙와위 0%', '숨 참기 배제 · 풋바 안전 지지'],
+    safetyHighlightsKo: [
+      '편안한 자세인지 먼저 확인하고 불편하면 중단하세요.',
+      '서거나 무릎을 댈 때 기구와 받침을 확인하세요.',
+    ],
     blocks: [
       {
-        phaseKo: '호흡 공간 열기',
+        phaseKo: '호흡 준비',
         durationMin: 8,
         exerciseId: 'specialty-reformer-prenatal-seated-box-ribcage-360-breath',
         fallbackApparatus: 'reformer',
         blockCategory: 'warmup',
-        nameKo: '산전 박스 착석 360 리브케이지 호흡',
-        setupKo: '롱박스 착석 · 시트 패드',
-        cueKo: '아기를 부드럽게 감싸듯 내쉬는 숨에 골반 기저부터 아랫배를 가볍게 모아줍니다.',
+        nameKo: '앉아서 흉곽 호흡하기',
+        setupKo: '리포머 · 박스 · 2R · 캐리지 고정 확인',
+        cueKo: '양손을 갈비뼈 옆에 대고 숨을 천천히 들이마시세요.',
       },
       {
-        phaseKo: '좌식 등 지지',
+        phaseKo: '등과 어깨',
         durationMin: 10,
         exerciseId: 'specialty-reformer-prenatal-reformer-box-seated-strap-row',
         fallbackApparatus: 'reformer',
         blockCategory: 'upper-body',
-        nameKo: '산전 박스 시티드 스트랩 로우',
-        setupKo: '1B 가벼운 스프링',
-        cueKo: '앞으로 쏠리기 쉬운 어깨를 뒤로 열어 날개뼈 아래 힘으로 상체를 세웁니다.',
+        nameKo: '박스에 앉아서 스트랩 당기기',
+        setupKo: '리포머 · 박스 · 1B',
+        cueKo: '어깨를 편안히 두고 팔꿈치를 뒤로 당기세요.',
       },
       {
-        phaseKo: '체간 가슴 열기',
+        phaseKo: '가슴 열기',
         durationMin: 10,
         exerciseId: 'specialty-reformer-prenatal-tall-kneeling-reformer-chest-expansion',
         fallbackApparatus: 'reformer',
         blockCategory: 'upper-body',
-        nameKo: '톨 니링 리포머 체스트 익스팬션',
-        setupKo: '1B · 무릎 패드 필수',
-        cueKo: '숨을 참지 않고 길게 내쉬며 팔을 뒤로 보내 쇄골과 가슴 앞면을 넓힙니다.',
+        nameKo: '무릎 대고 가슴 열기',
+        setupKo: '리포머 · 1B',
+        cueKo: '무릎을 편안히 지지한 채 양손을 몸 옆으로 보내세요.',
       },
       {
-        phaseKo: '웨지 측면 둔근',
+        phaseKo: '골반 지지',
         durationMin: 9,
         exerciseId: 'world-reformer-reformer-side-lying-clam',
         fallbackApparatus: 'reformer',
         blockCategory: 'lower-body',
-        nameKo: '웨지 지지 사이드라잉 클램',
-        setupKo: '웨지 쿠션 상체 지지',
-        cueKo: '옆으로 편안히 기대 누워 허리 흔들림 없이 엉덩이 옆면 중둔근만 깨웁니다.',
+        nameKo: '옆으로 누워 클램',
+        setupKo: '리포머 · 1R',
+        cueKo: '골반이 뒤로 넘어가지 않는 범위에서 위쪽 무릎을 여세요.',
       },
       {
-        phaseKo: '지지 스쿠터',
+        phaseKo: '발바닥 지지',
         durationMin: 8,
         exerciseId: 'specialty-reformer-prenatal-reformer-standing-supported-scooter',
         fallbackApparatus: 'reformer',
         blockCategory: 'lower-body',
-        nameKo: '풋바 지지 스탠딩 서포티드 스쿠터',
-        setupKo: '1R 1Y · 양손 풋바 지지',
-        cueKo: '풋바를 안정적으로 잡고 버티는 다리 둔근 힘으로 캐리지를 천천히 제어합니다.',
+        nameKo: '풋바를 짚고 스쿠터',
+        setupKo: '리포머 · 1R',
+        cueKo: '두 손으로 풋바를 짚고 한 발로 캐리지를 짧게 밀어 보세요.',
       },
       {
-        phaseKo: '측면 이완',
+        phaseKo: '마무리',
         durationMin: 5,
         exerciseId: 'specialty-reformer-desk-reset-reformer-seated-lateral-mermaid-neck-drop',
         fallbackApparatus: 'reformer',
         blockCategory: 'cooldown',
-        nameKo: '박스 착석 래터럴 머메이드 & 어깨 드롭',
-        setupKo: '박스 착석',
-        cueKo: '답답해지기 쉬운 갈비뼈 옆선을 가볍게 늘리고 편안한 날숨으로 마무리합니다.',
+        nameKo: '박스 머메이드',
+        setupKo: '리포머 · 박스 · 1B',
+        cueKo: '앉은 채 한 팔을 머리 너머로 뻗으며 옆구리를 늘리세요.',
       },
     ],
   },
@@ -582,17 +603,11 @@ export const CURATED_50MIN_MASTER_PRESETS: readonly Curated50MinMasterPreset[] =
 export function resolveExerciseForMasterBlock(
   block: MasterSequenceBlockSpec,
   pool: readonly PilatesExercise[] = ALL_INTERNALIZED_PILATES_EXERCISES,
-): PilatesExercise {
-  const direct =
-    ALL_INTERNALIZED_BY_ID.get(block.exerciseId) ??
-    pool.find((e) => e.id === block.exerciseId);
-  if (direct) return direct;
+): PilatesExercise | undefined {
   return (
-    pool.find(
-      (e) => e.apparatus === block.fallbackApparatus && e.blockCategory === block.blockCategory,
-    ) ??
-    pool.find((e) => e.apparatus === block.fallbackApparatus) ??
-    INITIAL_EXERCISES[0]!
+    pool.find((exercise) => exercise.id === block.exerciseId) ??
+    ALL_INTERNALIZED_BY_ID.get(block.exerciseId) ??
+    INITIAL_EXERCISES.find((exercise) => exercise.id === block.exerciseId)
   );
 }
 
@@ -604,14 +619,24 @@ export function buildMasterPresetSequenceSteps(
   readonly resolvedExercises: PilatesExercise[];
 } {
   const resolvedExercises: PilatesExercise[] = [];
+  for (const block of preset.blocks) {
+    const exercise = resolveExerciseForMasterBlock(block, pool);
+    if (!exercise) return { steps: [], resolvedExercises: [] };
+    resolvedExercises.push(exercise);
+  }
   const steps: SequenceStep[] = preset.blocks.map((block, idx) => {
-    const ex = resolveExerciseForMasterBlock(block, pool);
-    resolvedExercises.push(ex);
+    const ex = resolvedExercises[idx]!;
     return {
       stepId: `${preset.id}-step-${Date.now()}-${idx + 1}`,
       order: idx + 1,
       kind: 'exercise',
       blockCategory: ex.blockCategory,
+      classSection:
+        block.blockCategory === 'warmup'
+          ? 'preparation'
+          : block.blockCategory === 'cooldown'
+            ? 'cooldown'
+            : 'main',
       exerciseId: ex.id,
       durationMin: block.durationMin,
       selectedLayer: 'standard',
@@ -627,6 +652,9 @@ export function exportMasterPresetJson(
   pool: readonly PilatesExercise[] = ALL_INTERNALIZED_PILATES_EXERCISES,
 ): string {
   const { resolvedExercises } = buildMasterPresetSequenceSteps(preset, pool);
+  if (resolvedExercises.length !== preset.blocks.length) {
+    throw new Error('목록에서 찾을 수 없는 동작이 있어요.');
+  }
   return JSON.stringify(
     {
       schemaVersion: 'pilates-flow-atelier.master-preset.v1',
@@ -640,7 +668,7 @@ export function exportMasterPresetJson(
         order: i + 1,
         phase: b.phaseKo,
         durationMin: b.durationMin,
-        exerciseId: resolvedExercises[i]?.id ?? b.exerciseId,
+        exerciseId: resolvedExercises[i]!.id,
         nameKo: b.nameKo,
         setupKo: b.setupKo,
         cueKo: b.cueKo,
@@ -666,50 +694,50 @@ export const TRIAL_OBSERVATION_CHECKLIST: readonly TrialObservationCheckItem[] =
   {
     id: 'c1',
     categoryKo: '1분 생활·배려 확인',
-    labelKo: '주로 취하는 일상 자세(장시간 모니터·운전·서 있는 업무)와 운동 목표 확인',
-    mappingHintKo: '자리 별칭에 생활 패턴 및 운동 목표 기록',
+    labelKo: '자주 하는 자세와 운동 목표',
+    mappingHintKo: '다음 시간에 참고할 내용만 메모하세요.',
   },
   {
     id: 'c2',
     categoryKo: '1분 생활·배려 확인',
-    labelKo: '손바닥 짚기·목 들기·양반다리 중 불편하거나 피하고 싶은 자세 확인',
-    mappingHintKo: '손목 부담 완화 / 목 긴장 완화 / 허리 중립 배려 포커스 지정',
+    labelKo: '피하고 싶은 자세',
+    mappingHintKo: '손을 짚거나 목을 드는 자세가 괜찮은지 물어보세요.',
   },
   {
     id: 'c3',
     categoryKo: '2분 호흡·상체 관찰',
-    labelKo: '앉은 360도 호흡에서 마실 때 갈비뼈 옆보다 어깨가 먼저 으쓱 올라가는지 관찰',
-    mappingHintKo: '상체 가벼운 스프링 보정 + 날개뼈 아래 지지 큐 우선',
+    labelKo: '숨을 들이쉴 때 어깨가 먼저 올라감',
+    mappingHintKo: '갈비뼈 옆으로 숨을 보내고 팔 위치를 다시 확인하세요.',
   },
   {
     id: 'c4',
     categoryKo: '2분 호흡·상체 관찰',
-    labelKo: '캐리지에 누웠을 때 턱이 천장으로 들리거나 뒤통수가 바닥에서 뜨는지 확인',
-    mappingHintKo: '헤드레스트 살짝 올림 고정 (브리지 구간만 평평 전환)',
+    labelKo: '누웠을 때 턱이 들리거나 뒤통수가 뜸',
+    mappingHintKo: '머리 받침 높이를 확인하세요. 브리지 전에 받침을 평평하게 내리세요.',
   },
   {
     id: 'c5',
     categoryKo: '2분 호흡·상체 관찰',
-    labelKo: '네발기기 또는 박스 짚기에서 손목 꺾임 부담이나 날개뼈 사이 꺼짐 관찰',
-    mappingHintKo: '패드 메모에 롱박스 팔뚝(전완) 지지 대체 기록',
+    labelKo: '손바닥으로 짚기 불편함',
+    mappingHintKo: '박스에 팔뚝을 대고 지지할 수 있는지 살펴보세요.',
   },
   {
     id: 'c6',
     categoryKo: '2분 골반·하체 관찰',
-    labelKo: '다리를 뻗고 앉았을 때 허리와 골반이 뒤로 둥글게 말리는지 확인',
-    mappingHintKo: '패드 메모에 엉덩이 아래 시트 패드·요가 블록 받침 기록',
+    labelKo: '다리를 뻗고 앉으면 골반이 뒤로 기울어짐',
+    mappingHintKo: '엉덩이 아래에 패드나 블록이 필요한지 확인하세요.',
   },
   {
     id: 'c7',
     categoryKo: '2분 골반·하체 관찰',
-    labelKo: '가벼운 풋워크 5회에서 양 무릎이 두 번째 발가락 방향을 유지하는지 관찰',
-    mappingHintKo: '패드 메모에 무릎 사이 미니볼 또는 루프밴드 피드백 기록',
+    labelKo: '발판을 밀 때 무릎과 발끝 방향이 다름',
+    mappingHintKo: '미니볼이나 밴드를 활용해 무릎 사이 간격을 확인하세요.',
   },
   {
     id: 'c8',
     categoryKo: '2분 골반·하체 관찰',
-    labelKo: '캐리지 복귀 구간에서 스프링에 끌려 속도가 급해지는지(3초 복귀 여부) 확인',
-    mappingHintKo: '지지 스프링 추가 보조 + 3-1-3초 싱잉볼 호흡 차임 권장',
+    labelKo: '캐리지가 돌아올 때 속도가 빨라짐',
+    mappingHintKo: '복귀 때 스프링이 당기는 힘과 움직임 범위를 확인하세요.',
   },
 ];
 
@@ -719,11 +747,7 @@ export function deriveSpotPatchFromTrialObservations(
 ): Partial<StudioMachineSpotProfile> & { readonly summaryRecipeKo: string } {
   const has = (id: string) => checkedIds.includes(id);
 
-  const springLoadPref: SpotSpringLoadPref = has('c8')
-    ? 'extra-stability'
-    : has('c3') || has('c5')
-      ? 'lighter-support'
-      : 'standard';
+  const springLoadPref: SpotSpringLoadPref = 'standard';
 
   const headrestPref: SpotHeadrestPref = has('c4') ? 'up-neck-comfort' : 'standard';
 
@@ -736,19 +760,22 @@ export function deriveSpotPatchFromTrialObservations(
         : 'none';
 
   const padParts: string[] = [];
-  if (has('c5')) padParts.push('롱박스 팔뚝(전완) 지지 대체');
-  if (has('c6')) padParts.push('시트 패드·블록 받침');
-  if (has('c7')) padParts.push('무릎 미니볼·루프밴드 피드백');
-  if (has('c8')) padParts.push('3-1-3초 호흡 차임 ON');
-  const propPadNoteKo = padParts.length > 0 ? padParts.join(' · ') : '기본 논슬립 패드 세팅';
-
-  const summaryRecipeKo = `${
-    springLoadPref === 'extra-stability'
-      ? '지지 스프링 보조'
-      : springLoadPref === 'lighter-support'
-        ? '가벼운 관절 배려 스프링'
-        : '표준 스프링'
-  } / ${headrestPref === 'up-neck-comfort' ? '헤드레스트 살짝 올림' : '기본 헤드레스트'} / ${propPadNoteKo}`;
+  if (has('c1')) padParts.push('운동 목표 확인');
+  if (has('c2')) padParts.push('피하고 싶은 자세 확인');
+  if (has('c3')) padParts.push('호흡할 때 어깨 높이 확인');
+  if (has('c4')) padParts.push('브리지 전 머리 받침 내리기');
+  if (has('c5')) padParts.push('박스에 팔뚝 대기');
+  if (has('c6')) padParts.push('앉을 때 패드나 블록 받치기');
+  if (has('c7')) padParts.push('무릎 간격 확인용 미니볼이나 밴드');
+  if (has('c8')) padParts.push('캐리지 복귀 속도 확인');
+  const propPadNoteKo = padParts.join(' · ');
+  const summaryRecipeKo = [
+    '동작마다 스프링의 지지와 저항 확인',
+    headrestPref === 'up-neck-comfort' ? '머리 받침 높이 확인' : '',
+    propPadNoteKo,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return {
     ...(memberAliasKo?.trim()
@@ -782,54 +809,37 @@ export interface RenewalReportInput {
 export function extractMasteredSkillNamesFromMap(
   masteryMap: Readonly<Record<string, SkillMasteryEntry>>,
 ): readonly string[] {
-  const mastered = Object.values(masteryMap)
-    .filter((entry) => entry.passCount >= 2)
-    .map((entry) => `${entry.exerciseNameKo} (${entry.bestScore}점 · 2회 통과)`);
-  if (mastered.length > 0) return mastered;
-  return [
-    '360도 갈비뼈 호흡 & 날개뼈 아래 지지 (91점 · 2회 통과)',
-    '풋워크 3-1-3초 저속 캐리지 복귀 제어 (89점 · 2회 통과)',
-    '롱박스 풀링 스트랩 등 상부 신전 (86점 · 2회 통과)',
-  ];
+  return Object.values(masteryMap)
+    .filter(
+      (entry) =>
+        entry?.passCount >= 2 && !!entry.exerciseNameKo && Number.isFinite(entry.bestScore),
+    )
+    .map(
+      (entry) => `${entry.exerciseNameKo} (${entry.passCount}회 통과 · 최고 ${entry.bestScore}점)`,
+    );
 }
 
 export function buildPreExpiryRenewalKakaoMessage(input: RenewalReportInput): string {
-  const name = sanitizeStudioNonMedicalKo(input.memberCallNameKo.trim() || '회원님');
-  const rem = sanitizeStudioNonMedicalKo(input.remainingPassLabelKo.trim() || '만료 2주 전 (잔여 4회)');
-  const spot = sanitizeStudioNonMedicalKo(input.spotScheduleLabelKo.trim() || '2번 리포머 · 화/목 19:00');
-  const initSetup = sanitizeStudioNonMedicalKo(input.initialSetupMemoryKo.trim());
-  const currSetup = sanitizeStudioNonMedicalKo(input.currentSetupProgressKo.trim());
-  const nextGoal = sanitizeStudioNonMedicalKo(input.nextFourWeekGoalKo.trim());
-
-  const skillLines =
-    input.masteredSkillNamesKo.length > 0
-      ? input.masteredSkillNamesKo.map((s) => `• ${sanitizeStudioNonMedicalKo(s)}`).join('\n')
-      : '• 기본 360 호흡 및 3-1-3초 캐리지 복귀 제어 안정화';
-
+  const clean = (text: string) => sanitizeStudioNonMedicalKo(text.trim());
+  const name = clean(input.memberCallNameKo) || '회원님';
   const closing =
-    input.tone === 'gentle-slot'
-      ? `현재 이용 중이신 수강권이 ${rem} 시점이라 먼저 작은 성장 기록부터 정리해 보내드려요. 지금 나오시는 [${spot}] 자리는 기존 회원님께 만료 전 우선 홀딩해 드리고 있어서, 이어서 운동 계획이 있으실 때만 편하게 말씀 주시면 됩니다. 남은 회차도 기분 좋게 호흡 맞춰드릴게요.`
+    input.tone === 'pure-report'
+      ? '다음 시간에 연습하고 싶은 동작이 있으면 알려 주세요.'
       : input.tone === 'early-benefit'
-        ? `현재 수강권이 ${rem} 시점이라 그동안의 변화 기록과 함께 안내드려요. 만료 전 연장 시 기존 [${spot}] 자리 우선 배정과 재등록 우대 혜택을 함께 챙겨드리고 있으니 부담 없이 살펴보시고 편히 말씀 주세요.`
-        : `어느덧 이번 시즌 마무리가 2주 앞으로 다가와 그동안 차곡차곡 쌓인 변화를 한눈에 보실 수 있게 정리해 보았어요. 남은 회차도 몸 상태에 맞춰 정성껏 준비해 둘게요.`;
-
+        ? '수강권을 연장하실 때 적용할 수 있는 혜택이 궁금하시면 문의해 주세요.'
+        : '같은 시간에 수업을 이어가고 싶으시면 알려 주세요. 예약 가능한 날짜를 확인해 드릴게요.';
   return [
-    `안녕하세요, ${name}. 오늘도 수업에서 호흡과 움직임에 차분히 집중해 주셔서 감사해요.`,
-    `그동안 스튜디오 세팅 메모리에 기록된 기구 변화와 스킬 통과 내역을 돌아보니 처음 오셨을 때보다 몸의 중심이 참 단단해지셨더라고요.`,
-    '',
-    '[85점 이상 2회 연속 통과 마스터 동작]',
-    skillLines,
-    '',
-    `[기구 자리 세팅 변화 기록 · ${spot}]`,
-    `• 첫 방문: ${initSetup}`,
-    `• 현재 세팅: ${currSetup}`,
-    '',
-    '[다음 4주 추천 연결 포인트]',
-    `• ${nextGoal}`,
+    `안녕하세요, ${name}. 수업 안내를 보내드려요.`,
+    ...[
+      ['남은 수강권', input.remainingPassLabelKo],
+      ['수업 시간과 자리', input.spotScheduleLabelKo],
+      ['연습한 동작', input.masteredSkillNamesKo.join(', ')],
+      ['첫 수업', input.initialSetupMemoryKo],
+      ['이번 수업', input.currentSetupProgressKo],
+      ['다음 목표', input.nextFourWeekGoalKo],
+    ].flatMap(([label, text]) => (clean(text) ? [`${label} · ${clean(text)}`] : [])),
     '',
     closing,
-    '',
-    '— 필라테스 플로우 아틀리에 담당 강사 드림',
   ].join('\n');
 }
 
@@ -842,9 +852,9 @@ export function computeRetentionRevenueDefense(
   readonly monthlyRecoveredManwon: number;
   readonly annualRecoveredManwon: number;
 } {
-  const m = Math.max(1, expiringMembersPerMonth);
-  const p = Math.max(5, avgPassPriceManwon);
-  const lift = Math.max(1, Math.min(80, liftPctPoints));
+  const m = Number.isFinite(expiringMembersPerMonth) ? Math.max(0, expiringMembersPerMonth) : 0;
+  const p = Number.isFinite(avgPassPriceManwon) ? Math.max(0, avgPassPriceManwon) : 0;
+  const lift = Number.isFinite(liftPctPoints) ? Math.max(0, Math.min(100, liftPctPoints)) : 0;
   const retained = Number(((m * lift) / 100).toFixed(1));
   const monthly = Math.round((m * p * lift) / 100);
   return {
@@ -870,44 +880,40 @@ export const FOUR_WEEK_PROP_CURRICULUM: readonly FourWeekPropThemeItem[] = [
   {
     weekKo: '1주차',
     propKo: '미니볼',
-    themeKo: '내전근 중심선 깨우기 & 부드러운 깊은 복부 연결',
-    apparatusPairingKo: '리포머 풋워크·브리지 무릎 사이 배치, 시티드 롤백 등 지지',
-    memberBenefitKo: '무릎 벌어짐을 자연스럽게 인지하고 목 긴장 없이 아랫배 힘을 체감합니다.',
+    themeKo: '두 무릎 사이 간격 확인하기',
+    apparatusPairingKo: '리포머 풋워크와 브리지',
+    memberBenefitKo: '양쪽 다리에 고르게 힘을 주는 연습을 합니다.',
   },
   {
     weekKo: '2주차',
     propKo: '폼롤러',
-    themeKo: '굳은 흉추·등 상부 열기 & 날개뼈 미끄러짐 안정',
-    apparatusPairingKo: '흉추 이완 후 캐딜락 푸시스루바 · 리포머 풀링 스트랩 연결',
-    memberBenefitKo: '모니터로 말려 있던 가슴이 시원하게 열리며 어깨 으쓱거림이 줄어듭니다.',
+    themeKo: '등과 어깨 움직이기',
+    apparatusPairingKo: '캐딜락 푸시스루 바와 리포머 풀링 스트랩',
+    memberBenefitKo: '팔을 뻗을 때 날개뼈가 움직이는 방향을 살펴봅니다.',
   },
   {
     weekKo: '3주차',
     propKo: '루프밴드',
-    themeKo: '중둔근 바깥 지지력 & 흔들림 없는 하체 정렬',
-    apparatusPairingKo: '허벅지 밴드 착용 후 스플릿 체어 런지 · 스케이터 글라이드 결합',
-    memberBenefitKo: '바깥 엉덩이가 즉각 반응해 무릎 정렬과 보행 균형이 단단해집니다.',
+    themeKo: '무릎 방향을 유지하며 체중 옮기기',
+    apparatusPairingKo: '체어 런지와 리포머 스케이터',
+    memberBenefitKo: '체중을 옮길 때 발바닥과 엉덩이의 힘을 느껴 봅니다.',
   },
   {
     weekKo: '4주차',
     propKo: '매직서클',
-    themeKo: '상·하체 대각선 코어 슬링 통합 & 전신 정밀 컨트롤',
-    apparatusPairingKo: '서클 저항과 리포머 로잉 · 래더 바렐 사이드 오버 결합',
-    memberBenefitKo: '1~3주차에 깨운 내전근·흉추·둔근을 하나로 묶어 정교한 조절력을 확인합니다.',
+    themeKo: '팔과 몸통을 함께 움직이기',
+    apparatusPairingKo: '리포머 로잉과 래더 바렐 사이드 오버',
+    memberBenefitKo: '서클을 가볍게 누르며 몸통이 움직이는 범위를 확인합니다.',
   },
 ];
 
 export function buildMonthlyPropCurriculumNoticeKo(monthLabelKo = '다음 달'): string {
   return [
-    `[${monthLabelKo} 그룹 클래스 4주 소도구 순환 커리큘럼 안내]`,
+    `${monthLabelKo} 소도구 수업 안내`,
     '',
-    `안녕하세요, 회원님. 같은 기구 동작이라도 매주 새로운 감각으로 지루함 없이 집중하실 수 있도록 ${monthLabelKo}에는 주차별 소도구 테마 순환 수업으로 진행됩니다.`,
+    ...FOUR_WEEK_PROP_CURRICULUM.map((item) => `${item.weekKo} · ${item.propKo}로 ${item.themeKo}`),
     '',
-    ...FOUR_WEEK_PROP_CURRICULUM.map(
-      (item) => `• ${item.weekKo} (${item.propKo}): ${item.themeKo}`,
-    ),
-    '',
-    '손목이나 목이 예민하신 날에는 각 자리 세팅 메모리에 맞춰 패드와 스프링을 편안하게 조정해 드리니 수업 전 편히 말씀 주세요.',
+    '불편한 자세가 있으면 수업 전에 알려 주세요.',
   ].join('\n');
 }
 
@@ -921,31 +927,31 @@ export interface Situational5MinCareCard {
 export const SITUATIONAL_5MIN_CARE_CARDS: readonly Situational5MinCareCard[] = [
   {
     id: 'golfer-5min',
-    badgeKo: '라운딩 전날 · 티오프 5분',
-    titleKo: '골퍼 무기기 5분 흉추·고관절 예열 카드',
+    badgeKo: '골프 시작 전 5분',
+    titleKo: '가슴과 고관절 풀기',
     buildMessageKo: (name) =>
-      `안녕하세요, ${sanitizeStudioNonMedicalKo(name)}. 라운딩 전 기구 없이 5분 만에 스윙 회전을 부드럽게 깨우는 예열 루틴 카드 보내드려요.\n\n1) 갈비뼈 360 호흡 (1분): 양손으로 옆구리를 감싸고 코로 깊게 마시며 등 긴장을 먼저 풀어줍니다.\n2) 스탠딩 보우 앤 애로우 (2분): 하체 골반은 정면에 고정한 채 활시위를 당기듯 윗가슴만 좌우 6회 천천히 열어주세요.\n3) 어드레스 힙 힌지 & 지면 밟기 (2분): 고관절을 살짝 접고 양발 뒤꿈치로 바닥 지지감을 깨웁니다.\n\n허리 대신 가슴 회전 감각 하나만 떠올리셔도 스윙이 훨씬 가벼워지실 거예요.`,
+      `${sanitizeStudioNonMedicalKo(name)}, 골프 시작 전 편안한 범위에서 몸을 풀어 보세요.\n\n1분 · 양손으로 갈비뼈 옆을 감싸고 천천히 숨을 쉬세요.\n2분 · 발을 고르게 딛고 활시위를 당기듯 가슴을 양옆으로 여세요.\n2분 · 엉덩이를 조금씩 뒤로 보내며 고관절을 접었다 펴세요.`,
   },
   {
     id: 'runner-5min',
-    badgeKo: '러닝 · 등산 출발 전 5분',
-    titleKo: '발목 안정성 & 중둔근 깨우기 예열 카드',
+    badgeKo: '달리기나 등산 전 5분',
+    titleKo: '발목과 골반 균형 잡기',
     buildMessageKo: (name) =>
-      `안녕하세요, ${sanitizeStudioNonMedicalKo(name)}. 러닝이나 등산 출발 전 신발 끈 묶고 그 자리에서 5분 만에 발목과 바깥 엉덩이(중둔근)를 깨우는 루틴이에요.\n\n1) 발목 펌프 & 발바닥 3점 아치 (1분 30초): 뒤꿈치를 천천히 들었다 내리기 10회로 발바닥 감각을 깨웁니다.\n2) 벽 짚고 한 발 골반 수평 유지 (2분): 버티는 쪽 바깥 엉덩이 힘으로 골반 수평을 20초씩 3세트 유지합니다.\n3) 미니 스케이터 스텝 (1분 30초): 무릎이 두 번째 발가락 방향을 바라보도록 좌우 체중을 옮깁니다.\n\n내리막길에서는 무릎 대신 엉덩이 뒤쪽으로 지면을 사뿐히 받아내 보세요.`,
+      `${sanitizeStudioNonMedicalKo(name)}, 벽을 짚을 수 있는 곳에서 준비해 주세요.\n\n1분 30초 · 양발을 나란히 놓고 뒤꿈치를 천천히 들었다 내리세요.\n2분 · 벽을 짚은 채 양발에 번갈아 체중을 실어 보세요.\n1분 30초 · 무릎과 발끝 방향을 맞추며 옆으로 짧게 걸어 보세요.`,
   },
   {
     id: 'evening-5min',
-    badgeKo: '야근 · 장거리 운전 후 5분',
-    titleKo: '침대 옆 매트 5분 목·등·고관절 저녁 이완 카드',
+    badgeKo: '오래 앉아 있던 날 5분',
+    titleKo: '등과 어깨 이완하기',
     buildMessageKo: (name) =>
-      `오늘 하루도 고생 많으셨어요, ${sanitizeStudioNonMedicalKo(name)}. 오래 앉아 일하시거나 운전하신 날 잠들기 전 침대 옆 매트에서 5분 만에 긴장을 내려놓는 루틴이에요.\n\n1) 옆으로 누워 북 오프닝 (2분): 무릎을 포갠 뒤 내쉬는 숨에 위쪽 팔을 넘기며 말린 가슴과 등을 좌우 5회 열어줍니다.\n2) 반무릎 앞 허벅지·장요근 늘리기 (1분 30초): 접혀 있던 고관절 앞면을 부드럽게 펴 허리 당김을 덜어냅니다.\n3) 어깨 드롭 & 4-6 긴 날숨 (1분 30초): 4초 마시고 6초 길게 내쉬며 날개뼈 무게를 매트에 완전히 맡겨주세요.`,
+      `${sanitizeStudioNonMedicalKo(name)}, 바닥에 매트를 펴고 편안한 범위에서 움직여 보세요.\n\n2분 · 옆으로 누워 무릎을 포개고 위에 놓인 팔을 따라 가슴을 여세요. 양쪽을 번갈아 합니다.\n1분 30초 · 한쪽 무릎을 매트에 대고 골반을 살짝 앞으로 옮겨 보세요. 양쪽을 바꿔 주세요.\n1분 30초 · 어깨 힘을 빼고 천천히 숨을 내쉬세요.`,
   },
   {
     id: 'postclass-1min',
-    badgeKo: '수업 직후 · 일상 1분',
-    titleKo: '수업 후 좋은 정렬을 오래 지키는 1분 호흡 카드',
+    badgeKo: '수업 후 1분',
+    titleKo: '앉아서 호흡 고르기',
     buildMessageKo: (name) =>
-      `오늘 수업에서도 집중력 있게 호흡 맞춰주셔서 감사해요, ${sanitizeStudioNonMedicalKo(name)}.\n\n기구 위에서 찾으신 가벼운 목·어깨 느낌을 내일까지 이어가는 일상 1분 습관 하나만 기억해 주세요.\n• 모니터를 보거나 신호를 기다릴 때 귀와 어깨 사이 공간을 넓히고,\n• 내쉬는 숨에 갈비뼈 아랫부분만 부드럽게 감싸 안으며 등 뒤로 숨을 채워보세요.\n\n다음 수업 시간에도 기구 자리 세팅 편안하게 준비해 두고 기다릴게요.`,
+      `${sanitizeStudioNonMedicalKo(name)}, 의자에 앉아 1분 동안 호흡을 고르세요.\n\n두 발을 바닥에 두고 어깨의 힘을 빼세요. 갈비뼈 옆과 등이 넓어지는 걸 느끼며 천천히 숨을 쉬세요.`,
   },
 ];
 
@@ -956,21 +962,21 @@ export const INSTAGRAM_3D_REELS_CAPTIONS: readonly {
 }[] = [
   {
     id: 'reels-matte-3d',
-    titleKo: '3D 매트 스컬프 정밀 뷰',
+    titleKo: '리포머 속도 조절',
     captionKo:
-      '근육 결이 아니라 움직임의 중심선이 보이는 시간.\n불필요한 색채를 덜어낸 매트 조각 3D 뷰로 척추 분절과 3초 캐리지 복귀 제어를 눈으로 직접 확인해 보세요.\n#필라테스플로우아틀리에 #리포머필라테스 #정렬보완 #소그룹필라테스',
+      '캐리지를 밀고 돌아올 때 속도가 어떻게 달라질까요? 3D 동작에서 발과 골반의 움직임을 함께 살펴보세요.\n#리포머 #필라테스',
   },
   {
     id: 'reels-motion-trail',
-    titleKo: '골퍼 흉추 회전 모션 트레일',
+    titleKo: '가슴 회전',
     captionKo:
-      '스윙이 흔들릴 땐 허리가 아니라 흉추 회전 궤적부터 점검해 보세요.\n골반은 단단히 지면을 딛고 윗가슴만 부드러운 호를 그릴 때 비거리와 편안함이 함께 따라옵니다.\n#골프필라테스 #흉추회전 #고관절분리 #움직임케어',
+      '골반은 정면에 두고 가슴을 천천히 돌려 보세요. 어깨와 손끝이 그리는 선을 따라가 봅니다.\n#골프필라테스 #몸통회전',
   },
   {
     id: 'reels-spot-memory',
-    titleKo: '1~8번 기구 자리 세팅 메모리',
+    titleKo: '수업 전 기구 준비',
     captionKo:
-      '수업 시작 전 내 자리 기구가 이미 내 몸에 맞춰져 있다면 어떨까요?\n첫 방문 5분 움직임 관찰부터 헤드레스트·스프링·패드 메모리까지 1:1처럼 기억하는 아틀리에 시스템.\n#기구필라테스 #맞춤필라테스 #자세다듬기 #시니어필라테스',
+      '수업을 시작하기 전에 머리 받침과 패드 위치를 살펴봅니다. 스프링은 동작마다 지지와 저항을 확인하며 맞춰요.\n#기구필라테스',
   },
 ];
 
@@ -994,8 +1000,10 @@ export const BENCHMARK_14_COMPETITORS: readonly CompetitorBenchmarkRecord[] = [
     region: 'kr',
     nameKo: '바디코디 (BodyCody)',
     pricingModelKo: 'Pro 월 19.8만원 (연 선납 월 13.86만)',
-    coreStrengthKo: '20회권 1장 수업별 차등 차감(3:1 5회·8:1 3회), 특별취소 대기 1순위 자동예약, 전일 22:00 마감, 강사 급여 정산',
-    internalizedModuleKo: '다목적 수강권 비율별 차등 차감 · 취소 즉시 대기자 자동배정 · 출석 연동 급여 정산',
+    coreStrengthKo:
+      '20회권 1장 수업별 차등 차감(3:1 5회·8:1 3회), 특별취소 대기 1순위 자동예약, 전일 22:00 마감, 강사 급여 정산',
+    internalizedModuleKo:
+      '다목적 수강권 비율별 차등 차감 · 취소 즉시 대기자 자동배정 · 출석 연동 급여 정산',
     targetSection: 'floor',
   },
   {
@@ -1048,7 +1056,8 @@ export const BENCHMARK_14_COMPETITORS: readonly CompetitorBenchmarkRecord[] = [
     region: 'global',
     nameKo: 'Mariana Tek',
     pricingModelKo: 'Enterprise Tier',
-    coreStrengthKo: 'Pick-Your-Spot 기구 번호 지정 플로어 예약, 스마트 대기열 자동 채움, 셀프 체크인',
+    coreStrengthKo:
+      'Pick-Your-Spot 기구 번호 지정 플로어 예약, 스마트 대기열 자동 채움, 셀프 체크인',
     internalizedModuleKo: '1~8번 기구 플로어 좌석 맵 + 자리별 스프링·헤드레스트 메모리 직결',
     targetSection: 'floor',
   },
@@ -1112,7 +1121,8 @@ export const BENCHMARK_14_COMPETITORS: readonly CompetitorBenchmarkRecord[] = [
     nameKo: 'STOTT · BASI · UNA Classical',
     pricingModelKo: 'International Academy Order',
     coreStrengthKo: '리포머·운다 체어·래더 바렐·캐딜락·클래식 34 매트 정통·컨템포러리 전체 오더',
-    internalizedModuleKo: '20개 전문 영역 3,008종 통합 도감 + WebGPU/WebGL2 무텍스처 3D 매트 스컬프',
+    internalizedModuleKo:
+      '20개 전문 영역 3,008종 통합 도감 + WebGPU/WebGL2 무텍스처 3D 매트 스컬프',
     targetSection: 'sequences',
   },
 ];

@@ -1,7 +1,6 @@
 import {
   getVisibleWorkbenchButton,
   openAdvancedWorkbench,
-  openAppTools,
   openAtlasTools,
 } from './workbenchControls';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -276,27 +275,27 @@ describe('planning, reference, teaching and backup user journeys', { timeout: 60
     );
     const dialog = within(await screen.findByRole('dialog', { name: pending.nameKo }));
     expect(dialog.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
-    fireEvent.click(dialog.getByText('내 검토 기록 (선택)'));
-    fireEvent.click(dialog.getByText('검토 전 메모 수정 · 근거 미확인 입력값'));
-    fireEvent.change(dialog.getByRole('textbox', { name: '검토한 강사 별칭' }), {
+    fireEvent.click(dialog.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(dialog.getByText('내 검토 기록', { selector: 'summary' }));
+    fireEvent.click(dialog.getByText('기구와 소도구'));
+    fireEvent.change(dialog.getByRole('textbox', { name: '강사 별칭' }), {
       target: { value: 'Synthetic QA reviewer' },
     });
-    const consent = dialog.getByRole('checkbox', { name: /이 동작의 위 모든 조건/ });
+    const consent = dialog.getByRole('checkbox', { name: /동작과 수업 조건을 모두/ });
     fireEvent.click(consent);
     expect(consent).toBeChecked();
-    fireEvent.change(dialog.getByRole('textbox', { name: '스프링·기구 설정 메모 · 직접 확인' }), {
+    fireEvent.change(dialog.getByRole('textbox', { name: '스프링과 기구 설정' }), {
       target: { value: '합성 QA 수정 설정 · 실제 수업용 아님' },
     });
     expect(consent).not.toBeChecked();
-    fireEvent.change(dialog.getByRole('textbox', { name: '티칭 큐 · 줄마다 하나 · 직접 작성' }), {
+    fireEvent.change(dialog.getByRole('textbox', { name: '수업에서 건넬 말' }), {
       target: { value: '합성 QA 검토 후 수정한 큐' },
     });
-    fireEvent.change(
-      dialog.getByRole('textbox', { name: '주의·제외·개인별 적용 메모 · 직접 작성' }),
-      { target: { value: '합성 QA 검토 주의 메모 · 실제 수업용 아님' } },
-    );
+    fireEvent.change(dialog.getByRole('textbox', { name: '주의할 점' }), {
+      target: { value: '합성 QA 검토 주의 메모 · 실제 수업용 아님' },
+    });
     const approve = dialog.getByRole('button', {
-      name: '수정 내용을 저장하고 내 강사 검토로 승인',
+      name: '메모와 검토 기록 저장',
     });
     expect(approve).toBeDisabled();
     fireEvent.click(consent);
@@ -347,7 +346,7 @@ describe('planning, reference, teaching and backup user journeys', { timeout: 60
     expect(await screen.findByRole('searchbox', { name: '동작 검색' })).toBeInTheDocument();
     fireEvent.click(nav().getByRole('button', { name: '저장한 수업' }));
     expect(await screen.findByRole('textbox', { name: '저장한 수업 검색' })).toBeInTheDocument();
-    fireEvent.click(openAppTools().getByRole('button', { name: '수업 기록' }));
+    fireEvent.click(nav().getByRole('button', { name: '진행 기록' }));
     expect(await screen.findByText('아직 남긴 수업 기록이 없어요')).toBeInTheDocument();
   });
   it('preserves locked notes and time through fitting and regeneration, and can replace and undo an unlocked item', async () => {
@@ -479,7 +478,7 @@ describe('planning, reference, teaching and backup user journeys', { timeout: 60
     expect(log.actualDurationSec).toBe(3072);
     expect(log.stepsSnapshot?.[0]?.durationMin).toBe(plan[0]!.durationMin + 1);
     expect(usePilatesStore.getState().activeSteps).toEqual(plan);
-    fireEvent.click(openAppTools().getByRole('button', { name: '수업 기록' }));
+    fireEvent.click(nav().getByRole('button', { name: '진행 기록' }));
     expect(await screen.findByText('전환이 자연스러웠어요')).toBeInTheDocument();
     expect(screen.getByText('타이머/입력 시간 51분 12초')).toBeInTheDocument();
   });

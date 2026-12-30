@@ -225,7 +225,7 @@ describe('UX Redesign (Instructor Journey, Member Booking, V2 Atelier) & OpenAI 
     }
 
     const confirmBookBtn = within(reformerDialog).getByTestId('confirm-member-booking-btn');
-    expect(confirmBookBtn).toHaveTextContent('차감 동의 후 예약 확정');
+    expect(confirmBookBtn).toHaveTextContent('1회 사용하고 예약');
     fireEvent.click(confirmBookBtn);
     fireEvent.click(confirmBookBtn);
 

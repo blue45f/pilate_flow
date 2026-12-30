@@ -647,6 +647,17 @@ describe('apparatusDynamicGlbLoader', () => {
     expect(quadsShifted[3]!.verts[2][0] - quadsRest[3]!.verts[2][0]).toBeCloseTo(-0.24, 6);
   });
 
+  it('matches the authored Blender pad centre at every studio footbar setting', () => {
+    const asset = parseApparatusDynamicGlb(buildCanonicalStudioFixtureGlb());
+    for (const [footbar, x, z] of [
+      ['low', 0.88, 0.48], ['mid', 0.85, 0.53], ['high', 0.825, 0.575],
+    ] as const) {
+      const quads = buildDynamicApparatusQuads(asset, { apparatus: 'reformer', footbar, studioFootbar: true });
+      expect(quads[4]!.verts[0][0]).toBeCloseTo(x, 5);
+      expect(quads[4]!.verts[0][2]).toBeCloseTo(z, 5);
+    }
+  });
+
   it('rotates reformer_footbar accurately for high/mid/low presets and omits it for down/none', () => {
     const asset = parseApparatusDynamicGlb(buildCanonicalStudioFixtureGlb());
 

@@ -1,114 +1,66 @@
-/* The movement workspaces share one studio photograph. Controls live on a
-   solid surface so their contrast stays predictable as the apparatus changes. */
-#root .movement-workspace-cover {
-  --cover-surface: #294635;
-  --cover-ink: #fffdf6;
-  --cover-secondary: #e1e9db;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
-  align-items: stretch;
-  position: relative;
+/* Page titles, primary actions and overflow share the same baseline. */
+#root .atelier-heading, #root .atelier-heading .movement-workspace-cover__body {
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  background: var(--cover-surface);
-  border-radius: 16px;
-  color: var(--cover-ink);
-}
-
-#root .flow-studio > .movement-workspace-cover {
-  margin-bottom: 20px;
-}
-
-#root .movement-workspace-cover__body {
-  align-self: center;
-  min-width: 0;
-  padding: clamp(22px, 2.7vw, 42px);
-}
-
-html body #root .movement-workspace-cover__body h1 {
-  margin: 0;
-  color: var(--cover-ink) !important;
-  font-size: clamp(1.8rem, 3vw, 2.65rem) !important;
-  font-weight: 600;
-  line-height: 1.17 !important;
-  letter-spacing: -0.045em;
-}
-
-html body #root .movement-workspace-cover__body p {
-  max-width: 30rem;
-  margin: 10px 0 0;
-  color: var(--cover-secondary) !important;
-  font-size: 15px !important;
-  line-height: 1.65;
-  word-break: keep-all;
-}
-
-#root .movement-workspace-cover__photo {
-  position: relative;
-  min-width: 0;
-  background: #ddd5c3;
-  border-radius: 0 16px 16px 0;
-  overflow: hidden;
-}
-
-#root .movement-workspace-cover__photo img {
-  position: absolute;
-  inset: 0;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 57%;
 }
-
+#root .movement-workspace-cover__body,
 #root .movement-workspace-cover__actions {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  align-items: center;
-  margin-top: 20px;
 }
-
-html body #root .flow-app .movement-workspace-cover__actions > button,
-html body #root .flow-app .movement-workspace-cover__actions > details > summary {
+#root .movement-workspace-cover__body { justify-content: space-between }
+#root .atelier-heading h1#workspace-main-heading,
+#root .atelier-desk .flow-authoring-toolbar h1#workspace-main-heading {
+  margin: 0;
+  padding: 0;
+  font-size: clamp(1.25rem, 2vw, 1.625rem);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.035em;
+  color: #1d3229;
+}
+#root .movement-workspace-cover__actions > :is(button, a),
+#root .movement-workspace-cover__actions > details > summary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
+  gap: 7px;
   min-height: 44px;
-  gap: 6px;
+  min-width: 44px;
+  padding: 0 14px;
   margin: 0;
-  padding: 8px 12px;
-  border: 1px solid #77907c !important;
-  border-radius: 10px !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  color: var(--cover-ink) !important;
-  font: 500 0.875rem/1.4 var(--pf-font-sans), sans-serif;
-  word-break: keep-all;
   list-style: none;
+  background: white;
+  color: #254c3b;
+  border: 1px solid #d0d9cf;
+  border-radius: 9px;
   cursor: pointer;
+  font: inherit;
+  font-weight: 550;
+  font-size: .9rem;
+  white-space: nowrap;
 }
-
-html body #root .flow-app .movement-workspace-cover__actions > button:hover,
-html body #root .flow-app .movement-workspace-cover__actions > details > summary:hover {
-  background: #395944 !important;
+#root .movement-workspace-cover__actions > button:hover,
+#root .movement-workspace-cover__actions > details[open] > summary,
+#root .movement-workspace-cover__actions > details > summary:hover {
+  background: #edf1e9;
+  color: #193f32;
 }
-
-html body #root .flow-app .movement-workspace-cover__actions > .cover-primary-action {
-  background: #faf8ef !important;
-  border-color: #faf8ef !important;
-  color: #294635 !important;
+#root .movement-workspace-cover__actions > :is(.cover-primary-action,[data-testid=atlas-open-ai-coach-btn]) {
+  color: #fff;
+  background: #193f32;
+  border-color: #193f32;
 }
-
-html body #root .flow-app .movement-workspace-cover__actions > .cover-primary-action:hover {
-  background: #e3eada !important;
+#root .movement-workspace-cover__actions > :is(.cover-primary-action,[data-testid=atlas-open-ai-coach-btn]):hover {
+  background: #305645;
 }
-
 #root .movement-workspace-cover :is(button, summary):focus-visible {
-  outline: 3px solid #aece98;
+  outline: 3px solid #b87238;
   outline-offset: 2px;
 }
+#root .movement-workspace-cover__actions .atlas-resource-menu > summary { padding: 0; border: 0; background: transparent }
 
 #root .atlas-resource-menu {
   position: relative;
@@ -118,18 +70,18 @@ html body #root .flow-app .movement-workspace-cover__actions > .cover-primary-ac
   display: none;
 }
 
-#root .atlas-resource-menu[open] summary svg {
-  transform: rotate(180deg);
-}
+
 
 #root .atlas-resource-menu .pf-atlas-quick-hub {
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
-  z-index: 4;
+  z-index: 42;
   display: grid;
   width: max-content;
-  max-width: 260px;
+  max-width: min(280px, 92vw);
+  max-height: 65dvh;
+  overflow: auto;
   padding: 6px;
   gap: 2px;
   border: 1px solid #d8ded6;
@@ -138,7 +90,14 @@ html body #root .flow-app .movement-workspace-cover__actions > .cover-primary-ac
   box-shadow: 0 8px 24px rgba(30, 44, 33, 0.12);
 }
 
-#root .atlas-resource-menu .pf-smart-tool-pill {
+#root .atlas-resource-menu .pf-atlas-quick-hub button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: .9rem;
+  padding: 0 12px;
+  border-radius: 7px;
+  box-shadow: none;
   justify-content: flex-start;
   min-height: 44px;
   background: #fff;
@@ -146,7 +105,7 @@ html body #root .flow-app .movement-workspace-cover__actions > .cover-primary-ac
   border: 0;
 }
 
-#root .atlas-resource-menu .pf-smart-tool-pill:hover {
+#root .atlas-resource-menu .pf-atlas-quick-hub button:hover {
   background: #f3f5ee;
 }
 
@@ -254,47 +213,8 @@ html body #root .flow-app .flow-time-overview .pf-studio-spring-meter {
   background: transparent;
 }
 
-@media (min-width: 1200px) {
-  #root .flow-atlas--unslop .flow-atlas__toolbar-top {
-    grid-template-columns: minmax(240px, 1fr) auto;
-  }
-}
 
 @media (max-width: 767px) {
-  #root .movement-workspace-cover {
-    grid-template-columns: minmax(0, 1fr) minmax(74px, 30%);
-    grid-template-areas: 'title image' 'intro image' 'actions actions';
-    align-content: start;
-  }
-
-  #root .movement-workspace-cover__body {
-    display: contents;
-  }
-
-  html body #root .movement-workspace-cover__body h1 {
-    grid-area: title;
-    padding: 16px 0 0 16px;
-    font-size: 1.625rem !important;
-  }
-
-  html body #root .movement-workspace-cover__body p {
-    grid-area: intro;
-    padding: 0 12px 0 16px;
-    margin-top: 6px;
-    font-size: 0.875rem !important;
-  }
-
-  #root .movement-workspace-cover__actions {
-    grid-area: actions;
-    gap: 6px;
-    padding: 12px 10px 12px 12px;
-    margin: 0;
-  }
-
-  #root .movement-workspace-cover__photo {
-    grid-area: image;
-    border-radius: 0 16px 0 12px;
-  }
 
   #root .flow-atlas--unslop .flow-atlas__toolbar-top {
     gap: 8px;
@@ -334,8 +254,7 @@ html body #root .flow-app .flow-time-overview .pf-studio-spring-meter {
   }
 
   #root .movement-workspace-cover__body > p,
-  #root .movement-workspace-cover__actions,
-  #root .movement-workspace-cover__photo {
+  #root .movement-workspace-cover__actions {
     display: none;
   }
 }
@@ -354,10 +273,7 @@ html body #root .flow-app .flow-time-overview .pf-studio-spring-meter {
     font: 400 1.3rem/1 'Instrument Serif', Georgia, serif !important;
   }
 
-  /* The difficulty select in the filter panel replaces the desktop shortcuts. */
-  html body #root .flow-app .flow-atlas--unslop .pf-atlas-difficulty-row {
-    display: none !important;
-  }
+
 
 }
 

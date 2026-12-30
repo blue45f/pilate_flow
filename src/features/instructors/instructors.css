@@ -1,0 +1,24 @@
+.pf-instructor-picker { min-width: 0; color: #233c31; flex: 1 0 164px; }
+.pf-instructor-picker[open] { flex-basis: 100%; }
+.pf-instructor-picker > summary {
+  display: flex; align-items: center; gap: 8px; list-style: none; cursor: pointer;
+  min-height: 44px; padding: 4px 10px; font-weight: 650; font-size: .9rem;
+}
+.pf-instructor-picker summary::-webkit-details-marker { display: none; }
+.pf-instructor-picker summary img { border-radius: 50%; }
+.pf-instructor-picker summary span { margin-inline-start: auto; font-weight: 500; color: #5e685f; }
+.pf-instructor-picker[open] summary svg { transform: rotate(180deg); }
+.pf-instructor-picker [role=group] {
+  display: flex; gap: 8px; align-items: stretch; margin: 4px 0 10px; max-width: 400px;
+}
+.pf-instructor-picker [role=group] button {
+  display: flex; flex-direction: column; gap: 3px; align-items: center; flex: 1; min-width: 0;
+  padding: 6px 4px; border: 1px solid #dcded7; background: #fffbf8; border-radius: 14px;
+  color: inherit; font-size: .84rem; cursor: pointer; white-space: normal; word-break: keep-all;
+}
+.pf-instructor-picker button[aria-pressed=true] { border-color: #275841; background: #edf5ec; }
+.pf-instructor-picker button strong { display: flex; align-items: center; gap: 2px; }
+.pf-instructor-picker button span { font-size: .8125rem; color: #4c5b53; }
+.pf-instructor-picker button img { width: min(100%, 74px); height: auto; border-radius: 10px; }
+.pf-instructor-picker [role=status]:not(:empty) { padding-block: 6px; font-size: .86rem; }
+.pf-instructor-picker :focus-visible { outline: 3px solid #245d45; outline-offset: 2px; }

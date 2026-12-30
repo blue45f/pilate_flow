@@ -1,3 +1,6 @@
+import { LessonStrip, LessonTimeline } from '../features/classJourney/LessonTimeline';
+import { cueParts, historyParts } from '../features/classJourney/lessonSegments';
+import { getAccessibleScrollBehavior } from '../utils/scrollBehavior';
 import { MovementWorkspaceCover } from './EditorialApparatusCard';
 import { StudioMotionImage } from './StudioMotionImage';
 import { useManagedTimeouts } from '../hooks/useManagedTimeouts';
@@ -33,6 +36,7 @@ import {
   Printer,
   QrCode,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Users,
   X,
@@ -42,7 +46,10 @@ import {
   INITIAL_HISTORY_LOGS,
   INITIAL_SAVED_SEQUENCES,
 } from '../data/pilatesCatalog';
-import { ClassCueSheetPreview } from '../features/classCueSheet/ClassCueSheetPreview';
+import {
+  ClassCueSheetPreview,
+  type CueSheetTimelineProps,
+} from '../features/classCueSheet/ClassCueSheetPreview';
 import {
   PfAiStatusBadge,
   PfBadge,
@@ -171,96 +178,75 @@ function buildHistoryRehearsalPayload(
   resolved: ResolvedTeachingHistoryView,
   liveExercises: readonly PilatesExercise[],
 ): { steps: SequenceStep[]; exercises: PilatesExercise[]; targetMinutes: number } {
-  const knownIds = new Set(liveExercises.map((ex) => ex.id));
-  const synthetic: PilatesExercise[] = [];
-  for (const step of resolved.steps) {
-    if (step.kind !== 'exercise' || !step.exerciseId || step.isMissingUnrecoverable) continue;
-    if (knownIds.has(step.exerciseId)) continue;
-    knownIds.add(step.exerciseId);
-    const resolvedApparatus: ApparatusType =
-      step.apparatus === 'mixed' ? 'reformer' : step.apparatus;
-    synthetic.push({
-      id: step.exerciseId,
-      nameKo: step.nameKo || '기록 동작',
-      nameEn: step.nameEn || step.nameKo || 'Recorded Movement',
-      apparatus: resolvedApparatus,
-      props: step.props.length > 0 ? step.props : ['none'],
-      blockCategory: step.blockCategory,
-      spinalPlanes: ['neutral'],
-      bodyPosition: 'supine',
-      level: resolved.level,
-      defaultDurationMin: step.durationMin,
-      isUnilateral: step.isUnilateral,
-      springs: step.effectiveSprings || 'Bodyweight',
-      box: step.box ?? 'none',
-      footbar: step.footbar ?? 'none',
-      headrest: step.headrest ?? 'flat',
-      targetMuscles: [],
-      breathPattern: step.breathPattern || '',
-      cues: step.cues.length > 0 ? step.cues : [],
-      precautions: step.precautions || '',
-      layers: {
-        easy: step.selectedLayer === 'easy' ? step.selectedLayerDescription : '',
-        standard: step.selectedLayer === 'standard' ? step.selectedLayerDescription : '',
-        hard: step.selectedLayer === 'hard' ? step.selectedLayerDescription : '',
-      },
-      youtube: {
-        videoId: '',
-        channelName: '',
-        videoTitle: '',
-        startSec: 0,
-        endSec: 30,
-        url: '',
-      },
-      favoriteTag: 'none',
-    });
-  }
-  const steps: SequenceStep[] =
-    log.stepsSnapshot && log.stepsSnapshot.length > 0
-      ? log.stepsSnapshot.map((step, idx) => ({
-          ...step,
-          order: idx + 1,
-          exerciseId: isRestStep(step) ? '' : step.exerciseId,
-        }))
-      : resolved.steps
-          .filter((step) => step.kind === 'rest' || !step.isMissingUnrecoverable)
-          .map((step, idx) =>
-            step.kind === 'rest'
-              ? {
-                  kind: 'rest',
-                  stepId: step.stepId || `hist-rest-${idx + 1}`,
-                  order: idx + 1,
-                  exerciseId: '',
-                  blockCategory: step.blockCategory,
-                  durationMin: Math.max(0.5, step.durationMin),
-                  explanationSec: 0,
-                  transitionSec: 0,
-                  selectedLayer: 'standard',
-                  instructorNote: step.instructorNote,
-                }
-              : {
-                  kind: 'exercise',
-                  stepId: step.stepId || `hist-step-${idx + 1}`,
-                  order: idx + 1,
-                  exerciseId: step.exerciseId,
-                  blockCategory: step.blockCategory,
-                  durationMin: Math.max(0.5, step.durationMin),
-                  explanationSec: step.explanationSec,
-                  transitionSec: step.transitionSec,
-                  selectedLayer: step.selectedLayer,
-                  customSpringOverride: step.effectiveSprings || undefined,
-                  repetitions: step.repetitions,
-                  sets: step.sets,
-                  sideMode: step.sideMode,
-                  instructorNote: step.instructorNote,
-                },
-          );
+  // Resolve the original setup before consulting today's catalog. Previews never insert exercises.
+  const recorded = teachingHistorySnapshot.collectMissingSnapshotExercises(log, []);
+  const recordedIds = new Set(recorded.map((exercise) => exercise.id));
+  const preservedSteps = log.stepsSnapshot?.length
+    ? log.stepsSnapshot
+    : teachingHistorySnapshot.reconstructStepsSnapshotFromHistoryLog(log);
+  const steps: SequenceStep[] = preservedSteps?.length
+    ? preservedSteps.map((step, idx) => ({
+        ...step,
+        order: idx + 1,
+        exerciseId: isRestStep(step) ? '' : step.exerciseId,
+      }))
+    : resolved.steps
+        .filter((step) => step.kind === 'rest' || !step.isMissingUnrecoverable)
+        .map((step, idx) =>
+          step.kind === 'rest'
+            ? {
+                kind: 'rest',
+                stepId: step.stepId || `hist-rest-${idx + 1}`,
+                order: idx + 1,
+                exerciseId: '',
+                blockCategory: step.blockCategory,
+                durationMin: Math.max(0.5, step.durationMin),
+                explanationSec: 0,
+                transitionSec: 0,
+                selectedLayer: 'standard',
+                instructorNote: step.instructorNote,
+              }
+            : {
+                kind: 'exercise',
+                stepId: step.stepId || `hist-step-${idx + 1}`,
+                order: idx + 1,
+                exerciseId: step.exerciseId,
+                blockCategory: step.blockCategory,
+                durationMin: Math.max(0.5, step.durationMin),
+                explanationSec: step.explanationSec,
+                transitionSec: step.transitionSec,
+                selectedLayer: step.selectedLayer,
+                customSpringOverride: step.effectiveSprings || undefined,
+                repetitions: step.repetitions,
+                sets: step.sets,
+                sideMode: step.sideMode,
+                instructorNote: step.instructorNote,
+              },
+        );
   const plannedMin = Math.max(1, Math.round(resolved.timing.plannedTotalSec / 60));
   return {
     steps,
-    exercises: synthetic.length > 0 ? [...liveExercises, ...synthetic] : [...liveExercises],
+    exercises: [...recorded, ...liveExercises.filter((exercise) => !recordedIds.has(exercise.id))],
     targetMinutes: plannedMin,
   };
+}
+
+function SavedLessonTimeline({
+  items,
+  exercises,
+  currentIndex,
+  selectStep,
+  focusCurrentStep,
+}: CueSheetTimelineProps) {
+  return (
+    <LessonTimeline
+      steps={cueParts(items, exercises)}
+      currentIndex={currentIndex}
+      onChange={selectStep}
+      onInspect={focusCurrentStep}
+      inspectLabel="큐시트 보기"
+    />
+  );
 }
 
 interface ClassBinderViewProps {
@@ -351,6 +337,7 @@ interface SavedSequencePreviewState {
   sequence: SavedSequence;
   expectedState: ReturnType<typeof usePilatesStore.getState>;
   confirmCopy: boolean;
+  initialStepIndex?: number;
 }
 
 const INITIAL_VISIBLE_DATE_CHIPS = 3;
@@ -653,6 +640,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const cloudBackup = useCloudSession((state) => state.backup);
   const [query, setQuery] = useState('');
   const [savedFilter, setSavedFilter] = useState<SavedQuickFilter>('all');
+  const [durationLimit, setDurationLimit] = useState(0);
   const [savedFlowFilter, setSavedFlowFilter] = useState<SavedFlowEfficiencyFilter>(
     () => consumePendingBinderSavedFlowFilter() ?? 'all',
   );
@@ -665,6 +653,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       if (nextFilter) {
         consumePendingBinderSavedFlowFilter();
         setP12SavedSection('sequences');
+        setDurationLimit(0);
         setSavedFlowFilter(nextFilter);
       }
     };
@@ -697,6 +686,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     }));
   const [showAllGroupChips, setShowAllGroupChips] = useState(false);
   const [showAllDateChips, setShowAllDateChips] = useState(false);
+  const [logSequenceId, setLogSequenceId] = useState('');
+  const logSequence = savedSequences.find((sequence) => sequence.id === logSequenceId);
   const [showGroupForm, setShowGroupForm] = useState(false);
   const [groupName, setGroupName] = useState('');
   const [groupSchedule, setGroupSchedule] = useState('');
@@ -704,9 +695,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const [groupFormError, setGroupFormError] = useState('');
   const [message, setMessage] = useState('');
   const [copiedBinderHomeCareId, setCopiedBinderHomeCareId] = useState<string | null>(null);
-  const [binderHomeCareFallbackText, setBinderHomeCareFallbackText] = useState<string | null>(
-    null,
-  );
+  const [binderHomeCareFallbackText, setBinderHomeCareFallbackText] = useState<string | null>(null);
   const [historyCopyError, setHistoryCopyError] = useState('');
   const [pendingDelete, setPendingDelete] = useState<SavedSequence | null>(null);
   const [purgeId, setPurgeId] = useState<string | null>(null);
@@ -736,6 +725,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   );
   const [reopenedHistoryId, setReopenedHistoryId] = useState<string | null>(null);
   const savedSearchInputRef = useRef<HTMLInputElement | null>(null);
+  const historyStepsRef = useRef<HTMLOListElement>(null);
   const historySearchInputRef = useRef<HTMLInputElement | null>(null);
   const savedFilterNoopToggleRef = useRef<HTMLButtonElement | null>(null);
   const overwriteTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -853,7 +843,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
         else counts.set(key, { label: tag, count: 1 });
       }
     }
-    return [...counts.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'));
+    return [...counts.values()].sort(
+      (a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'),
+    );
   }, [savedSequences, routineTagState]);
   const effectiveSelectedRoutineTag = useMemo(() => {
     if (!selectedRoutineTag) return null;
@@ -867,14 +859,31 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     () => computeSavedSequencesAnalyticsMap(savedSequences, exercisesMap),
     [savedSequences, exercisesMap],
   );
+  const durationMatches = useMemo(
+    () =>
+      durationLimit > 0
+        ? savedSequences.filter(
+            (sequence) => getSequenceDurations(sequence.steps).totalSec <= durationLimit * 60,
+          )
+        : savedSequences,
+    [durationLimit, savedSequences],
+  );
   const savedFlowCounts = useMemo(
-    () => countSavedSequencesByFlowFilter(savedSequences, savedAnalyticsById),
-    [savedSequences, savedAnalyticsById],
+    () => countSavedSequencesByFlowFilter(durationMatches, savedAnalyticsById),
+    [durationMatches, savedAnalyticsById],
   );
 
+  const advancedFilterLabel = [
+    durationLimit > 0 && `${durationLimit}분 이내`,
+    savedFlowFilter === 'high-efficiency' && '전환 85점 이상',
+    savedFlowFilter === 'balanced-chain' && '전후 균형',
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const hasActiveSavedFilter =
     Boolean(trimmedSavedQuery) ||
     effectiveSavedFilter !== 'all' ||
+    durationLimit > 0 ||
     savedFlowFilter !== 'all' ||
     Boolean(effectiveSelectedRoutineTag);
 
@@ -882,6 +891,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     setQuery('');
     setSavedFilter('all');
     setSavedFlowFilter('all');
+    setDurationLimit(0);
     setSelectedRoutineTag(null);
     if (focusInput) savedSearchInputRef.current?.focus();
   };
@@ -923,7 +933,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       ? routineTagCanonicalKey(effectiveSelectedRoutineTag)
       : null;
     const matched: { readonly seq: SavedSequence; readonly updatedMs: number }[] = [];
-    for (const s of savedSequences) {
+    for (const s of durationMatches) {
       if (effectiveSavedFilter === 'taught') {
         const isTaught =
           (actualLogsBySequenceId.get(s.id)?.length ?? 0) > 0 || Boolean(s.lastTaughtAt);
@@ -963,20 +973,18 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     }
     matched.sort((a, b) => b.updatedMs - a.updatedMs);
     return matched.map((entry) => entry.seq);
-  },
-    [
-      savedSequences,
-      effectiveSavedFilter,
-      savedFlowFilter,
-      savedAnalyticsById,
-      effectiveSelectedRoutineTag,
-      routineTagState,
-      trimmedSavedQuery,
-      compactSavedQuery,
-      exercisesMap,
-      actualLogsBySequenceId,
-    ],
-  );
+  }, [
+    durationMatches,
+    effectiveSavedFilter,
+    savedFlowFilter,
+    savedAnalyticsById,
+    effectiveSelectedRoutineTag,
+    routineTagState,
+    trimmedSavedQuery,
+    compactSavedQuery,
+    exercisesMap,
+    actualLogsBySequenceId,
+  ]);
 
   const totalActualLogsCount = useMemo(
     () => historyLogs.filter((log) => !sampleHistoryIds.has(log.id)).length,
@@ -1054,6 +1062,10 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     [selectedDate, dateFilterOptions],
   );
 
+  const busiestDateCount = dateFilterOptions.reduce(
+    (max, option) => Math.max(max, option.count),
+    1,
+  );
   const visibleDateFilterOptions = useMemo(() => {
     if (showAllDateChips || dateFilterOptions.length <= INITIAL_VISIBLE_DATE_CHIPS)
       return dateFilterOptions;
@@ -1155,6 +1167,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const reopenedView = reopenedHistoryId
     ? (resolvedHistoryMap.get(reopenedHistoryId) ?? null)
     : null;
+  const reopenedHasTimes = Boolean(
+    reopenedLog?.stepsSnapshot?.length || reopenedView?.hasPreservedSnapshot,
+  );
   const reopenedSnapshotMeta = reopenedView
     ? getHistorySnapshotApparatusAndLevel(reopenedLog, reopenedView)
     : null;
@@ -1175,7 +1190,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     const ok = downloadEmergencyBackupJson();
     setMessage(
       ok
-        ? '현재 메모리 작업본을 포함한 전체 JSON 백업 파일을 내려받았습니다.'
+        ? '이 창의 변경 내용까지 JSON 파일로 백업했어요.'
         : '백업 파일을 만들지 못했습니다. 브라우저 다운로드 권한을 확인해 주세요.',
     );
   };
@@ -1241,26 +1256,26 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
   const exportText = (sequence: SavedSequence) =>
     downloadTxt(
       `${sequence.title.replace(/[\\/:*?"<>|]/g, '-') || 'pilates-sequence'}.txt`,
-      `강사 검토용 계획 · 동작 시간은 양쪽 수행·설명·전환을 포함하며 휴식은 별도 항목으로 전체 시간에 포함합니다.\n스프링은 원문 참고값이며 실제 기구에서 확인해 주세요.\n\n${sheetFor(sequence)}`,
+      `동작 시간에는 양쪽 운동과 설명, 동작을 바꾸는 시간이 들어가요. 전체 수업 시간에는 휴식도 포함돼요.\n스프링은 실제 기구에서 확인하세요.\n\n${sheetFor(sequence)}`,
       '텍스트 파일을 내보냈습니다.',
     );
   const exportMarkdown = (sequence: SavedSequence) =>
     downloadTxt(
       `${sequence.title.replace(/[\\/:*?"<>|]/g, '-') || 'pilates-sequence'}.md`,
       formatSequenceAsMarkdownCueSheet(sequence, exercisesMap),
-      '마크다운 큐시트(.md)를 내보냈습니다.',
+      '수업 진행표를 마크다운 파일로 저장했어요.',
     );
   const exportJson = (sequence: SavedSequence) =>
     downloadTxt(
       `${sequence.title.replace(/[\\/:*?"<>|]/g, '-') || 'pilates-sequence'}.json`,
       formatSequenceAsPortableJson(sequence),
-      '휴대용 JSON 패키지(.json)를 내보냈습니다.',
+      '수업을 JSON 파일로 저장했어요.',
     );
   const exportHistorySnapshotText = (viewItem: ResolvedTeachingHistoryView) =>
     downloadTxt(
       `${viewItem.sequenceTitle.replace(/[\\/:*?"<>|]/g, '-') || 'pilates-history'}-${getTeachingHistoryDateSource(viewItem).slice(0, 10)}.txt`,
       teachingHistorySnapshot.formatTeachingHistorySnapshotText(viewItem),
-      '수업 완료 이력 스냅샷 텍스트를 내보냈습니다.',
+      '수업 기록 파일을 만들었어요.',
     );
   const createGroup = (event: React.FormEvent) => {
     event.preventDefault();
@@ -1289,8 +1304,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     const groupErr = getLastStorageError() ?? usePilatesStore.getState().persistenceError;
     setMessage(
       groupErr
-        ? '메모리에 수업 그룹을 임시 반영했으나 브라우저 저장 공간 부족으로 기기에는 아직 기록되지 않았습니다. JSON 백업을 먼저 내보내 주세요.'
-        : '수업 그룹을 추가했습니다.',
+        ? '저장 공간이 부족해 그룹 정보가 이 창에만 남아 있어요. 닫기 전에 JSON 백업을 저장하세요.'
+        : '수업 그룹을 추가했어요.',
     );
   };
   const duplicatingRef = useRef(false);
@@ -1302,7 +1317,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
         const dupErr = getLastStorageError() ?? usePilatesStore.getState().persistenceError;
         setMessage(
           dupErr
-            ? '메모리에만 복사본을 임시 생성했습니다. 브라우저 저장 공간 부족으로 기기에는 아직 기록되지 않았으니 JSON 백업을 먼저 내보내 주세요.'
+            ? '저장 공간이 부족해 복사본이 이 창에만 남아 있어요. 닫기 전에 JSON 백업을 저장하세요.'
             : '복사본을 저장했습니다. 원본의 기록은 그대로 유지됩니다.',
         );
       }
@@ -1341,6 +1356,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     sequence: SavedSequence,
     triggerEl?: HTMLButtonElement | null,
     confirmCopy = false,
+    initialStepId?: string,
   ) => {
     if (openingCopyRef.current) return;
     const expectedState = usePilatesStore.getState();
@@ -1358,7 +1374,17 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     setPendingOverwrite(null);
     setSavedPreviewError('');
     setPreview3dRehearsalOpen(false);
-    setSavedPreview({ sequence: currentSource, expectedState, confirmCopy });
+    setSavedPreview({
+      sequence: currentSource,
+      expectedState,
+      confirmCopy,
+      initialStepIndex: initialStepId
+        ? Math.max(
+            0,
+            currentSource.steps.findIndex((step) => step.stepId === initialStepId),
+          )
+        : 0,
+    });
     if (confirmCopy) {
       scheduleRaf(() => savedPreviewConfirmRef.current?.focus());
     }
@@ -1374,10 +1400,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     });
   };
 
-  const openSaved3dRehearsal = (
-    sequence: SavedSequence,
-    triggerEl?: HTMLButtonElement | null,
-  ) => {
+  const openSaved3dRehearsal = (sequence: SavedSequence, triggerEl?: HTMLButtonElement | null) => {
     prefetchSequenceLeadMeshesOffThread({
       steps: sequence.steps,
       exercisesById: exercisesMap,
@@ -1458,7 +1481,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
     const current = usePilatesStore.getState();
     const sequence = current.savedSequences.find((item) => item.id === savedPreview.sequence.id);
     if (!sequence) {
-      setSavedPreviewError('이 수업이 보관함에서 삭제되었어요. 닫고 다른 수업을 선택해 주세요.');
+      setSavedPreviewError('저장한 수업에서 삭제됐어요. 닫고 다른 수업을 선택해 주세요.');
       return;
     }
     setSavedPreviewError('');
@@ -1630,15 +1653,24 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
         notebook
         title={
           <>
-            {view === 'saved' ? '저장한 수업' : '수업 기록'}{' '}
-            <PfBadge tone="neutral" shape="rect" className="teaching-count" style={{ fontVariantNumeric: 'tabular-nums' }}>
+            {view === 'saved' ? '저장한 수업' : '진행 기록'}{' '}
+            <PfBadge
+              tone="neutral"
+              shape="rect"
+              className="teaching-count"
+              style={{ fontVariantNumeric: 'tabular-nums' }}
+            >
               {view === 'saved' ? savedSequences.length : totalActualLogsCount}
             </PfBadge>
           </>
         }
-        description={view === 'saved'
-          ? (savedSequences.length ? '다시 쓰고 싶은 수업을 골라 보세요.' : '수업을 만들어 저장하면 여기서 다시 열 수 있어요.')
-          : '지난 수업의 메모와 구성을 보면서 다음 수업을 준비하세요.'}
+        description={
+          view === 'saved'
+            ? savedSequences.length
+              ? '수업 준비와 리허설'
+              : '저장한 수업이 여기에 모입니다.'
+            : '날짜별 수업과 강사 메모'
+        }
       >
         <PfButton
           className="cover-primary-action"
@@ -1666,9 +1698,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       {view === 'history' || persistenceError || !storageStatus.ok ? (
         <div
           className="teaching-separation-banner"
-          aria-label={
-            view === 'saved' ? '계획 및 템플릿 구분 안내' : '진행 완료 이력 스냅샷 보존 안내'
-          }
+          aria-label={view === 'saved' ? '계획 및 템플릿 구분 안내' : '수업 기록 저장 안내'}
         >
           <span
             className={`teaching-record-kind-badge ${view === 'saved' ? 'is-plan' : 'is-history'}`}
@@ -1714,8 +1744,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
           }}
         >
           <span>
-            현재 화면(메모리) 작업본과 기존 기기 저장본은 모두 안전하게 유지됩니다. 새로고침 전 JSON
-            백업을 내보내고 저장 공간을 확보한 뒤 다시 저장해 주세요.
+            변경 내용이 이 창에만 남아 있어요. 새로고침 전에 JSON 백업을 저장하고 기기 공간을 확보한 뒤 다시 저장하세요.
           </span>
           <PfButton variant="secondary" onClick={handleEmergencyBackupExport}>
             <ArrowDownToLine size={15} aria-hidden="true" /> 전체 JSON 백업 내보내기
@@ -1747,50 +1776,6 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
         />
       )}
       {view === 'history' && historyCopyError && <PfFormError>{historyCopyError}</PfFormError>}
-      {view === 'history' && (
-        <>
-          <details className="pf-detail-progressive-drawer" style={{ marginBottom: '12px' }}>
-            <summary>
-              <span>기구별 스프링·셋업 가이드 펼쳐보기 (선택)</span>
-            </summary>
-            <ApparatusVisualGuideRibbon activeApparatusId="reformer" mode="binder" />
-          </details>
-          <details
-            className="pf-detail-progressive-drawer"
-            data-testid="binder-group-observation-drawer"
-            open={groupObsDrawerOpen}
-            onToggle={(e) => setGroupObsDrawerOpen(e.currentTarget.open)}
-            style={{ marginBottom: '12px' }}
-          >
-            <summary data-testid="binder-group-observation-summary">
-              <span>그룹 기구별 정렬 관찰 노트 · 이전 세션 균형 점수 비교 열기</span>
-            </summary>
-            {groupObsDrawerOpen && (
-              <GroupObservationHistoryPanel
-                onApplyMemoToWorkbench={(memoLine) => {
-                  const cur = usePilatesStore.getState();
-                  const firstExerciseIdx = cur.activeSteps.findIndex((s) => !isRestStep(s));
-                  if (firstExerciseIdx >= 0) {
-                    const updatedSteps = cur.activeSteps.map((s, idx) => {
-                      if (idx !== firstExerciseIdx) return s;
-                      const prevNote = (s.instructorNote ?? '').trim();
-                      const nextNote = prevNote ? `${prevNote}\n${memoLine}` : memoLine;
-                      return { ...s, instructorNote: nextNote };
-                    });
-                    usePilatesStore.setState({ activeSteps: updatedSteps });
-                  } else {
-                    const prevSub = (cur.activeSubtitle ?? '').trim();
-                    usePilatesStore.setState({
-                      activeSubtitle: prevSub ? `${prevSub} · ${memoLine}` : memoLine,
-                    });
-                  }
-                  setMessage('그룹 정렬 관찰 우선 티칭 포인트를 현재 수업 초안 메모에 반영했습니다.');
-                }}
-              />
-            )}
-          </details>
-        </>
-      )}
       {view === 'saved' ? (
         <>
           <MobileSubPageBar
@@ -1816,7 +1801,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   ref={savedSearchInputRef}
                   label="저장한 수업 검색"
                   wrapperClassName="teaching-search"
-                  placeholder="제목, 기구, 포함 동작, 최근 반 이름으로 찾기"
+                  placeholder="제목, 기구, 동작, 반 이름"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => {
@@ -1850,21 +1835,90 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
               >
                 {hasStorageIssue
                   ? unpersistedRamCount > 0
-                    ? `최근 수정 순 · 기기 미저장 메모리 보관 ${unpersistedRamCount}개 포함 (JSON 백업 권장)`
+                    ? `최근 수정 순 · 이 창에만 있는 수업 ${unpersistedRamCount}개 포함 (JSON 백업 권장)`
                     : '최근 수정 순 · 기기 저장 확인 필요 (JSON 백업 권장)'
                   : '최근 수정 순 · 이 브라우저에 저장됨'}
               </span>
-              {savedSequences.length > 0 && activeRoutineTagCounts.length === 0 && (
-                <button
-                  type="button"
-                  className="pf-binder-quiet-tag-btn"
-                  data-testid="binder-open-tag-manager-btn"
-                  onClick={() =>
-                    setTagSheetTarget({ id: null, title: '스튜디오 루틴 태그 관리' })
-                  }
+              {savedSequences.length > 0 && (
+                <details
+                  className="lesson-search-tools"
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Escape' || !event.currentTarget.open) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector('summary')?.focus();
+                  }}
                 >
-                  + 태그 관리
-                </button>
+                  <summary data-active={Boolean(advancedFilterLabel)}>
+                    <SlidersHorizontal size={16} aria-hidden="true" />
+                    필터 {advancedFilterLabel && <span>{sequences.length}개</span>}
+                  </summary>
+                  <div className="lesson-search-body">
+                    <select
+                      value={durationLimit}
+                      aria-label="수업 길이"
+                      onChange={(event) => setDurationLimit(Number(event.target.value))}
+                    >
+                      <option value={0}>전체 시간</option>
+                      {[15, 30, 45, 50, 60, 90].map((minutes) => (
+                        <option key={minutes} value={minutes}>
+                          {minutes}분 이내
+                        </option>
+                      ))}
+                    </select>
+                    <div
+                      data-testid="binder-saved-chain-efficiency-filter-bar"
+                      role="group"
+                      aria-label="전·후면 체인 균형 및 전환 효율 필터"
+                    >
+                      <button
+                        type="button"
+                        data-testid="binder-saved-flow-filter-all"
+                        aria-pressed={savedFlowFilter === 'all'}
+                        onClick={() => setSavedFlowFilter('all')}
+                      >
+                        전체 흐름 {durationMatches.length}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="binder-saved-flow-filter-high-efficiency"
+                        aria-pressed={savedFlowFilter === 'high-efficiency'}
+                        onClick={() =>
+                          setSavedFlowFilter((prev) =>
+                            prev === 'high-efficiency' ? 'all' : 'high-efficiency',
+                          )
+                        }
+                      >
+                        전환 85점 이상 ({savedFlowCounts.highEfficiencyCount})
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="binder-saved-flow-filter-balanced-chain"
+                        aria-pressed={savedFlowFilter === 'balanced-chain'}
+                        onClick={() =>
+                          setSavedFlowFilter((prev) =>
+                            prev === 'balanced-chain' ? 'all' : 'balanced-chain',
+                          )
+                        }
+                      >
+                        전·후면 균형 ({savedFlowCounts.balancedChainCount})
+                      </button>
+                    </div>
+                    {activeRoutineTagCounts.length === 0 && (
+                      <button
+                        type="button"
+                        className="pf-binder-quiet-tag-btn"
+                        data-testid="binder-open-tag-manager-btn"
+                        onClick={() =>
+                          setTagSheetTarget({ id: null, title: '스튜디오 루틴 태그 관리' })
+                        }
+                      >
+                        태그 관리
+                      </button>
+                    )}
+                  </div>
+                </details>
               )}
             </div>
             {deletedSavedSequences.length > 0 && (
@@ -2024,103 +2078,6 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 )}
               </div>
             )}
-            {savedSequences.length > 0 && (
-              <div
-                data-testid="binder-saved-chain-efficiency-filter-bar"
-                role="group"
-                aria-label="전·후면 체인 균형 및 전환 효율 필터"
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: '6px',
-                  margin: '0 0 10px',
-                  fontVariantNumeric: 'tabular-nums',
-                }}
-              >
-                <span
-                  style={{
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    color: '#585248',
-                    marginRight: '2px',
-                  }}
-                >
-                  흐름·균형
-                </span>
-                <button
-                  type="button"
-                  data-testid="binder-saved-flow-filter-all"
-                  aria-pressed={savedFlowFilter === 'all'}
-                  onClick={() => setSavedFlowFilter('all')}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '999px',
-                    fontSize: '0.77rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: savedFlowFilter === 'all' ? '#1E4636' : '#FAF8F3',
-                    color: savedFlowFilter === 'all' ? '#FFFFFF' : '#3F3A32',
-                    border:
-                      savedFlowFilter === 'all'
-                        ? '1px solid #1E4636'
-                        : '1px solid rgba(28, 27, 24, 0.14)',
-                  }}
-                >
-                  전체 흐름 {savedSequences.length}
-                </button>
-                <button
-                  type="button"
-                  data-testid="binder-saved-flow-filter-high-efficiency"
-                  aria-pressed={savedFlowFilter === 'high-efficiency'}
-                  onClick={() =>
-                    setSavedFlowFilter((prev) =>
-                      prev === 'high-efficiency' ? 'all' : 'high-efficiency',
-                    )
-                  }
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '999px',
-                    fontSize: '0.77rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: savedFlowFilter === 'high-efficiency' ? '#1E4636' : '#FAF8F3',
-                    color: savedFlowFilter === 'high-efficiency' ? '#FFFFFF' : '#1E4636',
-                    border:
-                      savedFlowFilter === 'high-efficiency'
-                        ? '1px solid #1E4636'
-                        : '1px solid rgba(30, 70, 54, 0.24)',
-                  }}
-                >
-                  고효율 전환 85+ ({savedFlowCounts.highEfficiencyCount})
-                </button>
-                <button
-                  type="button"
-                  data-testid="binder-saved-flow-filter-balanced-chain"
-                  aria-pressed={savedFlowFilter === 'balanced-chain'}
-                  onClick={() =>
-                    setSavedFlowFilter((prev) =>
-                      prev === 'balanced-chain' ? 'all' : 'balanced-chain',
-                    )
-                  }
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '999px',
-                    fontSize: '0.77rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: savedFlowFilter === 'balanced-chain' ? '#1E4636' : '#FAF8F3',
-                    color: savedFlowFilter === 'balanced-chain' ? '#FFFFFF' : '#1E4636',
-                    border:
-                      savedFlowFilter === 'balanced-chain'
-                        ? '1px solid #1E4636'
-                        : '1px solid rgba(30, 70, 54, 0.24)',
-                  }}
-                >
-                  전·후면 균형 ({savedFlowCounts.balancedChainCount})
-                </button>
-              </div>
-            )}
             {savedSequences.length > 0 && activeRoutineTagCounts.length > 0 && (
               <div
                 className="pf-routine-tag-filter-bar"
@@ -2143,7 +2100,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       data-testid={`binder-filter-tag-${item.label}`}
                       onClick={() =>
                         setSelectedRoutineTag((prev) =>
-                          prev && routineTagCanonicalKey(prev) === routineTagCanonicalKey(item.label)
+                          prev &&
+                          routineTagCanonicalKey(prev) === routineTagCanonicalKey(item.label)
                             ? null
                             : item.label,
                         )
@@ -2158,9 +2116,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   type="button"
                   className="pf-routine-tag-add-trigger"
                   data-testid="binder-open-tag-manager-btn"
-                  onClick={() =>
-                    setTagSheetTarget({ id: null, title: '스튜디오 루틴 태그 관리' })
-                  }
+                  onClick={() => setTagSheetTarget({ id: null, title: '스튜디오 루틴 태그 관리' })}
                 >
                   태그 관리
                 </button>
@@ -2175,6 +2131,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   aria-live="polite"
                   aria-atomic="true"
                 >
+                  {advancedFilterLabel && <span>{advancedFilterLabel} · </span>}
                   <strong>조건에 맞는 수업 {sequences.length}개</strong>
                   <span> / 전체 {savedSequences.length}개</span>
                 </p>
@@ -2187,7 +2144,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
               <PfEmptyState
                 icon={<FolderHeart size={28} />}
                 title={
-                  hasActiveSavedFilter ? '조건에 맞는 수업이 없어요' : '첫 수업의 흐름을 저장해 보세요'
+                  hasActiveSavedFilter
+                    ? '조건에 맞는 수업이 없어요'
+                    : '첫 수업의 흐름을 저장해 보세요'
                 }
                 description={
                   hasActiveSavedFilter
@@ -2204,6 +2163,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                     {hasActiveSavedFilter
                       ? trimmedSavedQuery &&
                         effectiveSavedFilter === 'all' &&
+                        !durationLimit &&
+                        !effectiveSelectedRoutineTag &&
                         savedFlowFilter === 'all'
                         ? '검색 지우기'
                         : '필터 초기화'
@@ -2311,7 +2272,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                                     className="teaching-unsaved-ram-badge"
                                     data-testid="binder-card-unsaved-ram-badge"
                                   >
-                                    기기 미저장 · 메모리 임시 보관
+                                    이 창에만 있어요
                                   </PfBadge>
                                 )}
                                 {isLoadedInWorkbench && (
@@ -2341,112 +2302,12 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                             <PfBadge tone="neutral" shape="rect">
                               {savedVisualMeta.levelBadgeKo}
                             </PfBadge>
+                            {sampleSequenceIds.has(sequence.id) && (
+                              <span className="teaching-saved-sample-label">예시 수업</span>
+                            )}
                           </div>
                         </div>
                       </div>
-                      <p className="muted teaching-sequence-subtitle">
-                        {sequence.subtitle || '내가 만든 수업 흐름'}
-                      </p>
-                      <RoutineTagInlineStrip
-                        routineId={sequence.id}
-                        routineTitle={sequence.title}
-                        activeFilterTag={effectiveSelectedRoutineTag}
-                        onOpenTagSheet={(id, title) => setTagSheetTarget({ id, title })}
-                        onSelectFilterTag={(tag) =>
-                          setSelectedRoutineTag((prev) =>
-                            prev && routineTagCanonicalKey(prev) === routineTagCanonicalKey(tag)
-                              ? null
-                              : tag,
-                          )
-                        }
-                      />
-                      {savedSeqAnalytics && (
-                        <div
-                          data-testid={`binder-saved-flow-badges-${sequence.id}`}
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            alignItems: 'center',
-                            gap: '6px',
-                            margin: '4px 0 6px',
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          <span
-                            data-testid={`binder-saved-chain-badge-${sequence.id}`}
-                            data-anterior-pct={String(savedSeqAnalytics.anteriorRatioPct)}
-                            data-posterior-pct={String(savedSeqAnalytics.posteriorRatioPct)}
-                            data-chain-focus={savedSeqAnalytics.chainBalanceFocus}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                              fontSize: '0.75rem',
-                              fontWeight: 600,
-                              background:
-                                savedSeqAnalytics.chainBalanceFocus === 'balanced'
-                                  ? '#EEF3ED'
-                                  : '#FAF4EF',
-                              color:
-                                savedSeqAnalytics.chainBalanceFocus === 'balanced'
-                                  ? '#1E4636'
-                                  : '#9C4A32',
-                              border:
-                                savedSeqAnalytics.chainBalanceFocus === 'balanced'
-                                  ? '1px solid rgba(30, 70, 54, 0.18)'
-                                  : '1px solid rgba(156, 74, 50, 0.22)',
-                            }}
-                          >
-                            예상 전·후면 {savedSeqAnalytics.anteriorRatioPct}:
-                            {savedSeqAnalytics.posteriorRatioPct}
-                            {savedSeqAnalytics.chainBalanceFocus === 'balanced'
-                              ? ' · 균형'
-                              : savedSeqAnalytics.chainBalanceFocus === 'anterior-dominant'
-                                ? ' · 전면 우세'
-                                : ' · 후면 우세'}
-                          </span>
-                          <span
-                            data-testid={`binder-saved-efficiency-badge-${sequence.id}`}
-                            data-efficiency-score={String(
-                              savedSeqAnalytics.transitionEfficiencyScore,
-                            )}
-                            data-total-transitions={String(
-                              savedSeqAnalytics.totalTransitionCount,
-                            )}
-                            data-high-efficiency={String(
-                              savedSeqAnalytics.transitionEfficiencyScore >=
-                                SAVED_HIGH_EFFICIENCY_THRESHOLD,
-                            )}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              padding: '2px 8px',
-                              borderRadius: '999px',
-                              fontSize: '0.75rem',
-                              fontWeight: 600,
-                              background:
-                                savedSeqAnalytics.transitionEfficiencyScore >=
-                                SAVED_HIGH_EFFICIENCY_THRESHOLD
-                                  ? '#EEF3ED'
-                                  : '#F5EFE6',
-                              color:
-                                savedSeqAnalytics.transitionEfficiencyScore >=
-                                SAVED_HIGH_EFFICIENCY_THRESHOLD
-                                  ? '#1E4636'
-                                  : '#7A4B2A',
-                              border:
-                                savedSeqAnalytics.transitionEfficiencyScore >=
-                                SAVED_HIGH_EFFICIENCY_THRESHOLD
-                                  ? '1px solid rgba(30, 70, 54, 0.18)'
-                                  : '1px solid rgba(122, 75, 42, 0.2)',
-                            }}
-                          >
-                            전환 효율 {savedSeqAnalytics.transitionEfficiencyScore}점 · 전환{' '}
-                            {savedSeqAnalytics.totalTransitionCount}회
-                          </span>
-                        </div>
-                      )}
                       <p
                         className="teaching-saved-glance"
                         style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -2461,14 +2322,43 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                         </span>
                         <span className="flow-binder-recency">{recencySummary}</span>
                       </p>
-                      {sampleSequenceIds.has(sequence.id) && (
-                        <span className="teaching-saved-sample-label">예시 계획</span>
-                      )}
                       {sequence.recoveredDraftOrigin && (
                         <p className="muted" data-recovered-draft="true">
                           이전 편집 초안에서 복구한 자료 · 수업 전 조건을 확인해 주세요.
                         </p>
                       )}
+                      <PfButton
+                        variant="ghost"
+                        className="teaching-saved-preview-action"
+                        aria-label={`${sequence.title} 미리보기`}
+                        onPointerEnter={() =>
+                          prefetchSequenceLeadMeshesOffThread({
+                            steps: sequence.steps,
+                            exercisesById: exercisesMap,
+                          })
+                        }
+                        onFocus={() =>
+                          prefetchSequenceLeadMeshesOffThread({
+                            steps: sequence.steps,
+                            exercisesById: exercisesMap,
+                          })
+                        }
+                        onClick={(e) => {
+                          const step =
+                            e.target instanceof HTMLElement
+                              ? e.target.closest<HTMLElement>('[data-preview-step]')
+                              : null;
+                          openSavedPreview(
+                            sequence,
+                            e.currentTarget,
+                            false,
+                            step?.dataset.previewStep,
+                          );
+                        }}
+                      >
+                        <LessonStrip steps={sequence.steps} />
+                        <Eye size={16} aria-hidden="true" /> 미리보기
+                      </PfButton>
                       <div className="teaching-card-main-actions teaching-saved-primary-actions">
                         <PfButton
                           variant="primary"
@@ -2493,26 +2383,6 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       <div className="flow-binder-secondary-actions">
                         <PfButton
                           variant="ghost"
-                          className="teaching-saved-preview-action"
-                          aria-label={`${sequence.title} 미리보기`}
-                          onPointerEnter={() =>
-                            prefetchSequenceLeadMeshesOffThread({
-                              steps: sequence.steps,
-                              exercisesById: exercisesMap,
-                            })
-                          }
-                          onFocus={() =>
-                            prefetchSequenceLeadMeshesOffThread({
-                              steps: sequence.steps,
-                              exercisesById: exercisesMap,
-                            })
-                          }
-                          onClick={(e) => openSavedPreview(sequence, e.currentTarget)}
-                        >
-                          <Eye size={16} /> 미리보기
-                        </PfButton>
-                        <PfButton
-                          variant="ghost"
                           data-testid={`binder-saved-3d-rehearsal-btn-${sequence.id}`}
                           aria-label={`${sequence.title} 3D·음성 리허설`}
                           onPointerEnter={() =>
@@ -2530,28 +2400,6 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           onClick={(e) => openSaved3dRehearsal(sequence, e.currentTarget)}
                         >
                           <Orbit size={15} /> 3D 리허설
-                        </PfButton>
-                        <PfButton
-                          variant="ghost"
-                          data-testid={`binder-saved-copy-homecare-btn-${sequence.id}`}
-                          aria-label={`${sequence.title} 5분 매트 복습 안내 복사`}
-                          onClick={() => {
-                            void copyBinder5MinHomeCareBrief({
-                              targetId: `saved:${sequence.id}`,
-                              sequenceTitleKo: sequence.title,
-                              anteriorPct: savedSeqAnalytics?.anteriorRatioPct ?? 50,
-                              posteriorPct: savedSeqAnalytics?.posteriorRatioPct ?? 50,
-                            });
-                          }}
-                        >
-                          {copiedBinderHomeCareId === `saved:${sequence.id}` ? (
-                            <Check size={15} />
-                          ) : (
-                            <Copy size={15} />
-                          )}{' '}
-                          {copiedBinderHomeCareId === `saved:${sequence.id}`
-                            ? '5분 복습 복사됨'
-                            : '5분 복습'}
                         </PfButton>
                         <PfButton
                           variant="ghost"
@@ -2587,9 +2435,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                             현재 작성 중인 초안(‘{activeTitle || '이름 없는 초안'}’, 동작{' '}
                             {draftMovementCount}개)에 저장하지 않은 변경이 있습니다.{' '}
                             {isLoadedInWorkbench
-                              ? '저장된 시퀀스 상태로 다시 불러올까요?'
-                              : `‘${sequence.title}’ 시퀀스로 덮어쓸까요?`}{' '}
-                            (작업대 ‘되돌리기’로도 복구할 수 있습니다.)
+                              ? '마지막으로 저장한 수업을 불러올까요?'
+                              : `‘${sequence.title}’ 수업으로 덮어쓸까요?`}{' '}
+                            ‘수업 만들기’에서 되돌릴 수 있어요.
                           </p>
                           <div className="teaching-overwrite-actions">
                             <PfButton
@@ -2632,6 +2480,59 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           document.getElementById(toggleId)?.focus();
                         }}
                       >
+                        {sequence.subtitle && (
+                          <p className="muted teaching-sequence-subtitle">{sequence.subtitle}</p>
+                        )}
+                        <RoutineTagInlineStrip
+                          routineId={sequence.id}
+                          routineTitle={sequence.title}
+                          activeFilterTag={effectiveSelectedRoutineTag}
+                          onOpenTagSheet={(id, title) => setTagSheetTarget({ id, title })}
+                          onSelectFilterTag={(tag) =>
+                            setSelectedRoutineTag((prev) =>
+                              prev && routineTagCanonicalKey(prev) === routineTagCanonicalKey(tag)
+                                ? null
+                                : tag,
+                            )
+                          }
+                        />
+                        {savedSeqAnalytics && (
+                          <div
+                            className="lesson-metrics"
+                            data-testid={`binder-saved-flow-badges-${sequence.id}`}
+                          >
+                            <span
+                              data-testid={`binder-saved-chain-badge-${sequence.id}`}
+                              data-anterior-pct={String(savedSeqAnalytics.anteriorRatioPct)}
+                              data-posterior-pct={String(savedSeqAnalytics.posteriorRatioPct)}
+                              data-chain-focus={savedSeqAnalytics.chainBalanceFocus}
+                            >
+                              예상 전·후면 {savedSeqAnalytics.anteriorRatioPct}:
+                              {savedSeqAnalytics.posteriorRatioPct}
+                              {savedSeqAnalytics.chainBalanceFocus === 'balanced'
+                                ? ' · 균형'
+                                : savedSeqAnalytics.chainBalanceFocus === 'anterior-dominant'
+                                  ? ' · 전면 우세'
+                                  : ' · 후면 우세'}
+                            </span>
+                            <span
+                              data-testid={`binder-saved-efficiency-badge-${sequence.id}`}
+                              data-efficiency-score={String(
+                                savedSeqAnalytics.transitionEfficiencyScore,
+                              )}
+                              data-total-transitions={String(
+                                savedSeqAnalytics.totalTransitionCount,
+                              )}
+                              data-high-efficiency={String(
+                                savedSeqAnalytics.transitionEfficiencyScore >=
+                                  SAVED_HIGH_EFFICIENCY_THRESHOLD,
+                              )}
+                            >
+                              전환 효율 {savedSeqAnalytics.transitionEfficiencyScore}점 · 전환{' '}
+                              {savedSeqAnalytics.totalTransitionCount}회
+                            </span>
+                          </div>
+                        )}
                         <div className="teaching-card-top">
                           <span className="teaching-card-label">
                             {String(index + 1).padStart(2, '0')} · {apparatusLabel}
@@ -2716,6 +2617,28 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           </PfButton>
                         </div>
                         <div className="teaching-card-tools">
+                          <PfButton
+                            variant="ghost"
+                            data-testid={`binder-saved-copy-homecare-btn-${sequence.id}`}
+                            aria-label={`${sequence.title} 5분 매트 복습 안내 복사`}
+                            onClick={() => {
+                              void copyBinder5MinHomeCareBrief({
+                                targetId: `saved:${sequence.id}`,
+                                sequenceTitleKo: sequence.title,
+                                anteriorPct: savedSeqAnalytics?.anteriorRatioPct ?? 50,
+                                posteriorPct: savedSeqAnalytics?.posteriorRatioPct ?? 50,
+                              });
+                            }}
+                          >
+                            {copiedBinderHomeCareId === `saved:${sequence.id}` ? (
+                              <Check size={15} />
+                            ) : (
+                              <Copy size={15} />
+                            )}{' '}
+                            {copiedBinderHomeCareId === `saved:${sequence.id}`
+                              ? '5분 복습 복사됨'
+                              : '5분 복습'}
+                          </PfButton>
                           <PfButton variant="ghost" onClick={() => duplicateSequence(sequence.id)}>
                             <Copy size={15} /> 복제
                           </PfButton>
@@ -2773,7 +2696,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           <div
                             className="teaching-delete-confirm"
                             role="region"
-                            aria-label="시퀀스 삭제 확인"
+                            aria-label="저장한 수업 삭제 확인"
                           >
                             <p>
                               이 수업을 휴지통으로 옮길까요? 진행 기록은 그대로 남고, 수업안은
@@ -2812,9 +2735,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                                 setPendingDelete(null);
                                 setMessage(result.message);
                                 if (result.success) toggleSavedDetails(sequence.id);
-                                scheduleRaf(() =>
-                                  (trigger?.isConnected ? trigger : next)?.focus(),
-                                );
+                                scheduleRaf(() => (trigger?.isConnected ? trigger : next)?.focus());
                               }}
                             >
                               삭제 확인
@@ -2921,7 +2842,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                                 : '#9C4A32',
                           }}
                         >
-                          전·후면 {blockAnalytics.anteriorRatioPct}:{blockAnalytics.posteriorRatioPct}
+                          전·후면 {blockAnalytics.anteriorRatioPct}:
+                          {blockAnalytics.posteriorRatioPct}
                         </span>
                         <span
                           data-testid={`binder-block-efficiency-badge-${block.id}`}
@@ -3029,7 +2951,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                                 : '#9C4A32',
                           }}
                         >
-                          전·후면 {presetAnalytics.anteriorRatioPct}:{presetAnalytics.posteriorRatioPct}
+                          전·후면 {presetAnalytics.anteriorRatioPct}:
+                          {presetAnalytics.posteriorRatioPct}
                         </span>
                         <span
                           data-testid={`binder-block-efficiency-badge-${preset.id}`}
@@ -3225,208 +3148,216 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
               </div>
             </form>
           )}
-          <div className="teaching-collection-toolbar">
-            <div className="teaching-search-row">
-              <PfSearchField
-                ref={historySearchInputRef}
-                label="수업 기록 검색"
-                wrapperClassName="teaching-search"
-                placeholder="수업 제목, 반 이름, 기구, 날짜, 당시 동작·블록으로 찾기"
-                value={historyQuery}
-                onChange={(e) => {
-                  setHistoryQuery(e.target.value);
-                  setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
-                }}
-                onKeyDown={(e) => {
-                  if (isImeComposing(e)) return;
-                  if (e.key === 'Escape' && historyQuery.length > 0) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    setHistoryQuery('');
-                    setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
-                  }
-                }}
-              />
-              {historyQuery.length > 0 && (
-                <button
-                  type="button"
-                  className="teaching-search-clear"
-                  aria-label="수업 기록 검색어 지우기"
-                  onClick={() => {
-                    setHistoryQuery('');
-                    setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
-                    historySearchInputRef.current?.focus();
-                  }}
-                >
-                  <X size={15} aria-hidden="true" />
-                  <span>지우기</span>
-                </button>
-              )}
-            </div>
-            <span className="muted">최근 진행 순 · 당시 동작·블록·순서·시간 스냅샷 보존</span>
-          </div>
-          <details className="teaching-history-filters">
-            <summary>
-              날짜·그룹 필터
-              {selectedGroup !== 'all' || effectiveSelectedDate !== 'all' ? ' · 선택 중' : ''}
-            </summary>
-            <div
-              className={`pf-tabs pf-tabs--pills teaching-group-filters ${showAllGroupChips ? 'is-expanded' : 'is-collapsed'}`}
-              role="group"
-              aria-label="수업 그룹 필터"
-              onKeyDown={(e) =>
-                handleRovingKeyDown(
-                  e,
-                  'button.teaching-filter:not(:disabled)',
-                  showAllGroupChips,
-                  setShowAllGroupChips,
-                  groupMoreToggleRef,
-                  true,
-                )
-              }
-            >
-              <div className="teaching-group-chip-list">
-                <button
-                  type="button"
-                  ref={allGroupsChipRef}
-                  data-tab-id="all"
-                  aria-pressed={selectedGroup === 'all'}
-                  className={`pf-tab teaching-filter teaching-group-pill ${selectedGroup === 'all' ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedGroup('all');
-                    setSelectedDate('all');
+          {(historyLogs.length > 0 || hasActiveHistoryFilter) && (
+            <div className="teaching-collection-toolbar">
+              <div className="teaching-search-row">
+                <PfSearchField
+                  ref={historySearchInputRef}
+                  label="수업 기록 검색"
+                  wrapperClassName="teaching-search"
+                  placeholder="수업, 동작, 날짜, 반 이름"
+                  value={historyQuery}
+                  onChange={(e) => {
+                    setHistoryQuery(e.target.value);
                     setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
                   }}
-                >
-                  전체 기록
-                </button>
-                {visibleGroupFilterOptions.map((group) => (
+                  onKeyDown={(e) => {
+                    if (isImeComposing(e)) return;
+                    if (e.key === 'Escape' && historyQuery.length > 0) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setHistoryQuery('');
+                      setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+                    }
+                  }}
+                />
+                {historyQuery.length > 0 && (
                   <button
                     type="button"
-                    key={group.id}
-                    data-tab-id={group.id}
-                    aria-pressed={selectedGroup === group.id}
-                    className={`pf-tab teaching-filter teaching-group-pill ${selectedGroup === group.id ? 'active' : ''}`}
+                    className="teaching-search-clear"
+                    aria-label="수업 기록 검색어 지우기"
                     onClick={() => {
-                      setSelectedGroup(group.id);
-                      setSelectedDate('all');
+                      setHistoryQuery('');
                       setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+                      historySearchInputRef.current?.focus();
                     }}
                   >
-                    {group.name}
+                    <X size={15} aria-hidden="true" />
+                    <span>지우기</span>
                   </button>
-                ))}
+                )}
               </div>
-              {hasCollapsibleGroupChips && (
-                <button
-                  type="button"
-                  ref={groupMoreToggleRef}
-                  className="teaching-date-reset teaching-group-more-toggle"
-                  aria-expanded={showAllGroupChips}
-                  onClick={() => {
-                    setShowAllGroupChips((prev) => !prev);
-                    groupMoreToggleRef.current?.focus();
-                  }}
-                >
-                  {showAllGroupChips ? '그룹 접기' : `그룹 더보기 (+${hiddenGroupChipCount}개)`}
-                </button>
-              )}
-              {selectedGroup !== 'all' && (
-                <button
-                  type="button"
-                  className="teaching-date-reset teaching-group-reset"
-                  onClick={() => {
-                    setSelectedGroup('all');
-                    setSelectedDate('all');
-                    setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
-                    allGroupsChipRef.current?.focus();
-                  }}
-                >
-                  전체 그룹 보기
-                </button>
-              )}
             </div>
-            {dateFilterOptions.length > 0 && (
+          )}
+          {(historyLogs.length > 0 || hasActiveHistoryFilter || classGroups.length > 0) && (
+            <details className="teaching-history-filters">
+              <summary>
+                날짜·그룹 필터
+                {selectedGroup !== 'all' || effectiveSelectedDate !== 'all' ? ' · 선택 중' : ''}
+              </summary>
               <div
-                className={`teaching-date-nav ${showAllDateChips ? 'is-expanded' : 'is-collapsed'}`}
+                className={`pf-tabs pf-tabs--pills teaching-group-filters ${showAllGroupChips ? 'is-expanded' : 'is-collapsed'}`}
                 role="group"
-                aria-label="날짜별 기록 탐색"
+                aria-label="수업 그룹 필터"
                 onKeyDown={(e) =>
                   handleRovingKeyDown(
                     e,
-                    'button.teaching-date-chip:not(:disabled)',
-                    showAllDateChips,
-                    setShowAllDateChips,
-                    dateMoreToggleRef,
+                    'button.teaching-filter:not(:disabled)',
+                    showAllGroupChips,
+                    setShowAllGroupChips,
+                    groupMoreToggleRef,
+                    true,
                   )
                 }
               >
-                <span className="teaching-date-nav-label">
-                  <CalendarDays size={14} aria-hidden="true" />
-                  날짜별 탐색
-                </span>
-                <div className="teaching-date-chip-list">
+                <div className="teaching-group-chip-list">
                   <button
                     type="button"
-                    ref={allDatesChipRef}
-                    className={`teaching-date-chip ${effectiveSelectedDate === 'all' ? 'is-active' : ''}`}
-                    aria-pressed={effectiveSelectedDate === 'all'}
+                    ref={allGroupsChipRef}
+                    data-tab-id="all"
+                    aria-pressed={selectedGroup === 'all'}
+                    className={`pf-tab teaching-filter teaching-group-pill ${selectedGroup === 'all' ? 'active' : ''}`}
                     onClick={() => {
+                      setSelectedGroup('all');
                       setSelectedDate('all');
                       setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
                     }}
                   >
-                    전체 날짜
-                    <span className="teaching-date-chip-count">{groupAndQueryLogs.length}</span>
+                    전체 기록
                   </button>
-                  {visibleDateFilterOptions.map((option) => (
+                  {visibleGroupFilterOptions.map((group) => (
                     <button
                       type="button"
-                      key={option.dateKey}
-                      className={`teaching-date-chip ${effectiveSelectedDate === option.dateKey ? 'is-active' : ''}`}
-                      aria-pressed={effectiveSelectedDate === option.dateKey}
+                      key={group.id}
+                      data-tab-id={group.id}
+                      aria-pressed={selectedGroup === group.id}
+                      className={`pf-tab teaching-filter teaching-group-pill ${selectedGroup === group.id ? 'active' : ''}`}
                       onClick={() => {
-                        setSelectedDate(option.dateKey);
+                        setSelectedGroup(group.id);
+                        setSelectedDate('all');
                         setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
                       }}
                     >
-                      {option.label}
-                      <span className="teaching-date-chip-count">{option.count}</span>
+                      {group.name}
                     </button>
                   ))}
                 </div>
-                {hasCollapsibleDateChips && (
+                {hasCollapsibleGroupChips && (
                   <button
                     type="button"
-                    ref={dateMoreToggleRef}
-                    className="teaching-date-reset teaching-date-more-toggle"
-                    aria-expanded={showAllDateChips}
+                    ref={groupMoreToggleRef}
+                    className="teaching-date-reset teaching-group-more-toggle"
+                    aria-expanded={showAllGroupChips}
                     onClick={() => {
-                      setShowAllDateChips((prev) => !prev);
-                      dateMoreToggleRef.current?.focus();
+                      setShowAllGroupChips((prev) => !prev);
+                      groupMoreToggleRef.current?.focus();
                     }}
                   >
-                    {showAllDateChips
-                      ? '날짜 접기'
-                      : `이전 날짜 더보기 (+${hiddenDateChipCount}일)`}
+                    {showAllGroupChips ? '그룹 접기' : `그룹 더보기 (+${hiddenGroupChipCount}개)`}
                   </button>
                 )}
-                {effectiveSelectedDate !== 'all' && (
+                {selectedGroup !== 'all' && (
                   <button
                     type="button"
-                    className="teaching-date-reset"
+                    className="teaching-date-reset teaching-group-reset"
                     onClick={() => {
+                      setSelectedGroup('all');
                       setSelectedDate('all');
                       setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
-                      allDatesChipRef.current?.focus();
+                      allGroupsChipRef.current?.focus();
                     }}
                   >
-                    전체 날짜 보기
+                    전체 그룹 보기
                   </button>
                 )}
               </div>
-            )}
-          </details>
+              {dateFilterOptions.length > 0 && (
+                <div
+                  className={`teaching-date-nav ${showAllDateChips ? 'is-expanded' : 'is-collapsed'}`}
+                  role="group"
+                  aria-label="날짜별 기록 탐색"
+                  onKeyDown={(e) =>
+                    handleRovingKeyDown(
+                      e,
+                      'button.teaching-date-chip:not(:disabled)',
+                      showAllDateChips,
+                      setShowAllDateChips,
+                      dateMoreToggleRef,
+                    )
+                  }
+                >
+                  <span className="teaching-date-nav-label">
+                    <CalendarDays size={14} aria-hidden="true" />
+                    날짜별 탐색
+                  </span>
+                  <div className="teaching-date-chip-list">
+                    <button
+                      type="button"
+                      ref={allDatesChipRef}
+                      className={`teaching-date-chip ${effectiveSelectedDate === 'all' ? 'is-active' : ''}`}
+                      aria-pressed={effectiveSelectedDate === 'all'}
+                      onClick={() => {
+                        setSelectedDate('all');
+                        setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+                      }}
+                    >
+                      전체 날짜
+                      <span className="teaching-date-chip-count">{groupAndQueryLogs.length}</span>
+                    </button>
+                    {visibleDateFilterOptions.map((option) => (
+                      <button
+                        type="button"
+                        key={option.dateKey}
+                        className={`teaching-date-chip ${effectiveSelectedDate === option.dateKey ? 'is-active' : ''}`}
+                        aria-pressed={effectiveSelectedDate === option.dateKey}
+                        onClick={() => {
+                          setSelectedDate(option.dateKey);
+                          setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+                        }}
+                      >
+                        {option.label}
+                        <span className="teaching-date-chip-count">{option.count}</span>
+                        <span
+                          aria-hidden="true"
+                          className="lesson-day-load"
+                          style={{ transform: `scaleX(${option.count / busiestDateCount})` }}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  {hasCollapsibleDateChips && (
+                    <button
+                      type="button"
+                      ref={dateMoreToggleRef}
+                      className="teaching-date-reset teaching-date-more-toggle"
+                      aria-expanded={showAllDateChips}
+                      onClick={() => {
+                        setShowAllDateChips((prev) => !prev);
+                        dateMoreToggleRef.current?.focus();
+                      }}
+                    >
+                      {showAllDateChips
+                        ? '날짜 접기'
+                        : `이전 날짜 더보기 (+${hiddenDateChipCount}일)`}
+                    </button>
+                  )}
+                  {effectiveSelectedDate !== 'all' && (
+                    <button
+                      type="button"
+                      className="teaching-date-reset"
+                      onClick={() => {
+                        setSelectedDate('all');
+                        setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+                        allDatesChipRef.current?.focus();
+                      }}
+                    >
+                      전체 날짜 보기
+                    </button>
+                  )}
+                </div>
+              )}
+            </details>
+          )}
           {hasActiveHistoryFilter && (
             <div className="teaching-history-filter-status">
               <div className="teaching-history-active-chips">
@@ -3490,7 +3421,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
             >
               <span>
                 현재 작성 중인 초안(‘{activeTitle || '이름 없는 초안'}’, 동작 {draftMovementCount}
-                개)이 있습니다. 기록을 복사하면 이전 초안은 작업대 ‘되돌리기’에 자동 보관됩니다.
+                개)이 있어요. 기록을 복사해도 ‘수업 만들기’에서 이전 초안으로 되돌릴 수 있어요.
               </span>
               <PfButton variant="secondary" onClick={() => setActiveTab('workbench')}>
                 현재 초안 보기
@@ -3501,6 +3432,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
             className="muted"
             role="status"
             aria-label="수업 기록 검색 결과"
+            hidden={!historyLogs.length && !hasActiveHistoryFilter}
             aria-live="polite"
             aria-atomic="true"
           >
@@ -3510,22 +3442,23 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
             )}
           </p>
           {actualLogs.length > 0 && (
-            <FourWeekChainEfficiencyTrendCard
-              logs={actualLogs}
-              classGroups={classGroups}
-              exercisesById={exercisesMap}
-              selectedGroup={selectedGroup}
-              onSelectGroup={(nextGroupId) => {
-                setSelectedGroup(nextGroupId);
-                setSelectedDate('all');
-                setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
-              }}
-              onCopySummaryReport={(_reportText, groupLabelKo) => {
-                setMessage(
-                  `'${groupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 복사했습니다.`,
-                );
-              }}
-            />
+            <details className="lesson-history-report">
+              <summary>최근 4주 분석</summary>
+              <FourWeekChainEfficiencyTrendCard
+                logs={actualLogs}
+                classGroups={classGroups}
+                exercisesById={exercisesMap}
+                selectedGroup={selectedGroup}
+                onSelectGroup={(nextGroupId) => {
+                  setSelectedGroup(nextGroupId);
+                  setSelectedDate('all');
+                  setVisibleHistoryCount(INITIAL_VISIBLE_HISTORY_LOGS);
+                }}
+                onCopySummaryReport={(_reportText, groupLabelKo) => {
+                  setMessage(`'${groupLabelKo}' 최근 4주 분석을 복사했어요.`);
+                }}
+              />
+            </details>
           )}
           {(() => {
             const adaptiveDraft =
@@ -3541,56 +3474,57 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
             if (!adaptiveDraft) return null;
             return (
               <section
-                className="pf-v70-adaptive-banner"
                 data-testid="binder-adaptive-bridge-card"
                 aria-label="수업 기록 기반 다음 수업 자동 보정 제안"
               >
-                <div className="pf-v70-adaptive-main">
-                  <div className="pf-v70-adaptive-badges">
-                    <PfBadge tone="neutral" shape="rect">
-                      다음 수업 제안 · 피드백 보정
-                    </PfBadge>
-                    <PfBadge tone="neutral" shape="rect">
-                      권장 Lv {adaptiveDraft.signal.recommendedLevel}
-                    </PfBadge>
-                    {adaptiveDraft.signal.cautionLabelsKo.map((lbl) => (
-                      <PfBadge key={lbl} tone="warning" shape="rect">
-                        {lbl}
-                      </PfBadge>
-                    ))}
+                <details className="lesson-history-report">
+                  <summary>다음 수업 제안</summary>
+                  <div className="pf-v70-adaptive-banner">
+                    <div className="pf-v70-adaptive-main">
+                      <div className="pf-v70-adaptive-badges">
+                        <PfBadge tone="neutral" shape="rect">
+                          권장 Lv {adaptiveDraft.signal.recommendedLevel}
+                        </PfBadge>
+                        {adaptiveDraft.signal.cautionLabelsKo.map((lbl) => (
+                          <PfBadge key={lbl} tone="warning" shape="rect">
+                            {lbl}
+                          </PfBadge>
+                        ))}
+                      </div>
+                      <h3>{adaptiveDraft.signal.headlineKo}</h3>
+                      <ul className="pf-v70-adaptive-bullets">
+                        {adaptiveDraft.signal.rationaleBulletsKo.slice(0, 2).map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                      {adaptiveDraft.substitutions.length > 0 && (
+                        <p className="pf-v70-adaptive-subs">
+                          바꾼 동작 {adaptiveDraft.substitutions.length}개 ·{' '}
+                          {adaptiveDraft.substitutions
+                            .slice(0, 2)
+                            .map((sub) => `${sub.fromNameKo} → ${sub.toNameKo}`)
+                            .join(', ')}
+                        </p>
+                      )}
+                      <small className="pf-v70-honest-caption">
+                        {adaptiveDraft.honestDisclaimerKo}
+                      </small>
+                    </div>
+                    <div className="pf-v70-adaptive-cta">
+                      <PfButton
+                        variant="primary"
+                        data-testid="binder-apply-adaptive-next-btn"
+                        onClick={() => applyAdaptivePrescription(adaptiveDraft)}
+                      >
+                        제안한 수업 열기 <ArrowRight size={15} />
+                      </PfButton>
+                    </div>
                   </div>
-                  <h3>{adaptiveDraft.signal.headlineKo}</h3>
-                  <ul className="pf-v70-adaptive-bullets">
-                    {adaptiveDraft.signal.rationaleBulletsKo.slice(0, 2).map((line) => (
-                      <li key={line}>{line}</li>
-                    ))}
-                  </ul>
-                  {adaptiveDraft.substitutions.length > 0 && (
-                    <p className="pf-v70-adaptive-subs">
-                      관절·부하 자동 교체 {adaptiveDraft.substitutions.length}건:{' '}
-                      {adaptiveDraft.substitutions
-                        .slice(0, 2)
-                        .map((sub) => `${sub.fromNameKo} → ${sub.toNameKo}`)
-                        .join(', ')}
-                    </p>
-                  )}
-                  <small className="pf-v70-honest-caption">
-                    {adaptiveDraft.honestDisclaimerKo}
-                  </small>
-                </div>
-                <div className="pf-v70-adaptive-cta">
-                  <PfButton
-                    variant="primary"
-                    data-testid="binder-apply-adaptive-next-btn"
-                    onClick={() => applyAdaptivePrescription(adaptiveDraft)}
-                  >
-                    피드백 반영 보정 시퀀스 열기 <ArrowRight size={15} />
-                  </PfButton>
-                </div>
+                </details>
               </section>
             );
           })()}
-          <div className="teaching-history-layout">
+          <div className="teaching-history-layout" data-empty={actualLogs.length === 0}>
             <section className="teaching-history-feed" aria-label="수업 기록 목록">
               {(logs.length === 0 || (!hasActiveHistoryFilter && actualLogs.length === 0)) && (
                 <PfEmptyState
@@ -3607,34 +3541,62 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       : '아직 남긴 수업 기록이 없어요'
                   }
                   description={
-                    hasActiveHistoryFilter ? (
-                      '다른 날짜·그룹을 선택하거나 필터를 초기화해 전체 기록을 확인해 보세요.'
-                    ) : (
-                      <>
-                        수업을 마친 뒤 날짜와 짧은 메모를 남겨 보세요.
-                        <br />
-                        아래 예시 기록은 내 수업 분석에 포함되지 않아요.
-                      </>
-                    )
+                    hasActiveHistoryFilter
+                      ? '다른 날짜나 그룹을 선택해 보세요.'
+                      : savedSequences.length
+                        ? '진행한 수업을 선택해 날짜와 메모를 남기세요.'
+                        : '수업을 마치면 날짜와 메모를 여기에서 다시 볼 수 있어요.'
                   }
                   action={
-                    <PfButton
-                      variant="secondary"
-                      onClick={() =>
-                        hasActiveHistoryFilter
-                          ? resetHistoryFilters(true)
-                          : setActiveTab('workbench')
-                      }
-                    >
-                      {hasActiveHistoryFilter
-                        ? trimmedHistoryQuery &&
-                          selectedGroup === 'all' &&
-                          effectiveSelectedDate === 'all'
-                          ? '검색 지우기'
-                          : '필터 초기화'
-                        : '오늘 수업 계획하기'}
-                      <ArrowRight size={16} />
-                    </PfButton>
+                    !hasActiveHistoryFilter && savedSequences.length > 0 ? (
+                      <form
+                        className="lesson-quick-log"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          if (logSequence)
+                            onOpenLogModal(logSequence.id, {
+                              stepsSnapshot: logSequence.steps,
+                              sequenceTitle: logSequence.title,
+                            });
+                        }}
+                      >
+                        <select
+                          aria-label="진행한 수업"
+                          required
+                          value={logSequence?.id ?? ''}
+                          onChange={(event) => setLogSequenceId(event.target.value)}
+                        >
+                          <option value="">저장한 수업 선택</option>
+                          {savedSequences.map((sequence) => (
+                            <option key={sequence.id} value={sequence.id}>
+                              {sampleSequenceIds.has(sequence.id) ? '예시 · ' : ''}
+                              {sequence.title}
+                            </option>
+                          ))}
+                        </select>
+                        <PfButton type="submit" variant="primary" disabled={!logSequence}>
+                          기록하기 <ArrowRight size={16} />
+                        </PfButton>
+                      </form>
+                    ) : (
+                      <PfButton
+                        variant="secondary"
+                        onClick={() =>
+                          hasActiveHistoryFilter
+                            ? resetHistoryFilters(true)
+                            : setActiveTab('workbench')
+                        }
+                      >
+                        {hasActiveHistoryFilter
+                          ? trimmedHistoryQuery &&
+                            selectedGroup === 'all' &&
+                            effectiveSelectedDate === 'all'
+                            ? '검색 지우기'
+                            : '필터 초기화'
+                          : '오늘 수업 계획하기'}
+                        <ArrowRight size={16} />
+                      </PfButton>
+                    )
                   }
                 />
               )}
@@ -3658,7 +3620,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                     const resolved = resolvedHistoryMap.get(log.id)!;
                     const snapshotMeta = getHistorySnapshotApparatusAndLevel(log, resolved);
                     const hasStepTimings = Boolean(
-                      log.stepsSnapshot || resolved.hasPreservedSnapshot,
+                      log.stepsSnapshot?.length || resolved.hasPreservedSnapshot,
                     );
                     const missingExercise = !resolved.canCopyToNextClass;
                     const timeOfDay = formatHistoryTimeOfDay(resolved.taughtAt, log);
@@ -3678,7 +3640,17 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       previewNames.length > 0
                         ? ` · ${previewNames.join(', ')}${extraMovementCount > 0 ? ` 외 ${extraMovementCount}개` : ''}`
                         : '';
-                    const firstLogExId = validPreviewSteps[0]?.exerciseId;
+                    const lead = validPreviewSteps[0];
+                    const firstLogExId =
+                      lead &&
+                      !lead.isCatalogModified &&
+                      !lead.isCatalogDeleted &&
+                      lead.sourceOrigin !== 'human-created'
+                        ? lead.exerciseId
+                        : undefined;
+                    const canRehearse =
+                      validPreviewSteps.length > 0 &&
+                      !resolved.steps.some((step) => step.isMissingUnrecoverable);
                     const firstLogEx = firstLogExId ? exercisesMap.get(firstLogExId) : undefined;
                     const logThumb = getApparatusPrimary3DThumb(snapshotMeta.apparatus);
                     const logPrimarySprings =
@@ -3714,12 +3686,6 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                           <div className="pf-binder-card-3d-meta">
                             <h2>{resolved.sequenceTitle}</h2>
                             <div className="pf-class-badges-strip" style={{ gap: '4px' }}>
-                              <PfBadge tone="neutral" shape="rect">
-                                {getApparatusLabelKo(snapshotMeta.apparatus)}
-                              </PfBadge>
-                              <PfBadge tone="neutral" shape="rect">
-                                {formatDifficultyBadgeKo(snapshotMeta.level)}
-                              </PfBadge>
                               {logPrimarySprings && (
                                 <SpringVisualPills springs={logPrimarySprings} />
                               )}
@@ -3741,7 +3707,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                               <Clock3 size={12} aria-hidden="true" />
                               {log.actualDurationSec !== undefined
                                 ? formatActualDurationSummaryPill(log.actualDurationSec)
-                                : `계획 ${plannedMinutes}분`}
+                                : hasStepTimings
+                                  ? `계획 ${plannedMinutes}분`
+                                  : '시간 미기록'}
                             </span>
                             <span className="teaching-history-meta-pill">
                               {getApparatusLabelKo(snapshotMeta.apparatus)} · Lv{' '}
@@ -3756,50 +3724,25 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                         {isSample && (
                           <PfAiStatusBadge kind="sample-data" className="teaching-sample-label" />
                         )}
-                        {log.sessionAnalytics && (
-                          <div
-                            data-testid="binder-history-chain-efficiency-badge"
-                            data-anterior-pct={String(log.sessionAnalytics.anteriorRatioPct)}
-                            data-posterior-pct={String(log.sessionAnalytics.posteriorRatioPct)}
-                            data-efficiency-score={String(
-                              log.sessionAnalytics.transitionEfficiencyScore,
-                            )}
-                            style={{
-                              display: 'inline-flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              gap: '6px',
-                              padding: '4px 10px',
-                              borderRadius: '8px',
-                              background: '#EEF3ED',
-                              color: '#1E4636',
-                              fontSize: '0.78125rem',
-                              fontWeight: 600,
-                              fontVariantNumeric: 'tabular-nums',
-                              marginBottom: '6px',
-                            }}
-                          >
-                            <span>{log.sessionAnalytics.summaryLineKo}</span>
-                          </div>
-                        )}
-                        <p className="teaching-reflection">
-                          {log.instructorReflection || '남긴 메모가 없습니다.'}
-                        </p>
+                        {log.instructorReflection &&
+                          log.instructorReflection !== '별도 메모 없음' && (
+                            <p className="teaching-reflection">{log.instructorReflection}</p>
+                          )}
                         {resolved.hasCatalogDrift && (
                           <span className="teaching-drift-badge" data-snapshot-preserved="true">
-                            원본 수정 후에도 당시 스냅샷 유지됨
+                            원본이 바뀌어도 수업 기록은 그대로예요.
                           </span>
                         )}
                         <div className="teaching-history-bottom">
-                          <span className="muted">
-                            {missingExercise
-                              ? '삭제된 동작이 있어 복사할 수 없습니다. 당시 기록은 확인할 수 있습니다.'
-                              : hasStepTimings
-                                ? resolved.restCount > 0
-                                  ? '복사 시 당시 저장한 동작·휴식·시간을 사용합니다.'
-                                  : '복사 시 당시 저장한 동작·시간을 사용합니다.'
-                                : '복사 시 구성 참고 · 시간은 현재 기본값으로 복원'}
-                          </span>
+                          {missingExercise ? (
+                            <span className="muted">
+                              삭제된 동작이 있어 복사할 수 없어요. 기록은 그대로 볼 수 있어요.
+                            </span>
+                          ) : (
+                            !hasStepTimings && (
+                              <span className="muted">복사하면 동작별 기본 시간이 적용돼요.</span>
+                            )
+                          )}
                           <div className="teaching-history-actions">
                             <PfButton
                               variant="primary"
@@ -3809,64 +3752,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                               }}
                             >
                               <Eye size={15} />
-                              당시 시퀀스 보기
-                            </PfButton>
-                            {validPreviewSteps.length > 0 && (
-                              <PfButton
-                                variant="ghost"
-                                data-testid={`binder-history-3d-rehearsal-btn-${log.id}`}
-                                aria-label={`${resolved.sequenceTitle} 당시 3D·음성 리허설`}
-                                onPointerEnter={() => prefetchHistoryLogLeadMeshes(log, resolved)}
-                                onFocus={() => prefetchHistoryLogLeadMeshes(log, resolved)}
-                                onClick={(e) => openHistory3dRehearsal(log, resolved, e.currentTarget)}
-                              >
-                                <Orbit size={15} />
-                                당시 3D 리허설
-                              </PfButton>
-                            )}
-                            <PfButton
-                              variant="ghost"
-                              data-testid={`binder-history-copy-homecare-btn-${log.id}`}
-                              aria-label={`${resolved.sequenceTitle} 5분 매트 복습 안내 복사`}
-                              onClick={() => {
-                                const fallbackAnalytics = log.sessionAnalytics
-                                  ? null
-                                  : (() => {
-                                      const payload = buildHistoryRehearsalPayload(
-                                        log,
-                                        resolved,
-                                        exercises,
-                                      );
-                                      return computeSessionChainAndTransitionAnalytics({
-                                        steps: payload.steps,
-                                        exercisesById: new Map(
-                                          payload.exercises.map((ex) => [ex.id, ex]),
-                                        ),
-                                      });
-                                    })();
-                                void copyBinder5MinHomeCareBrief({
-                                  targetId: `history:${log.id}`,
-                                  sequenceTitleKo: resolved.sequenceTitle,
-                                  dateLabelKo: formatDate(getTeachingHistoryDateSource(resolved)),
-                                  anteriorPct:
-                                    log.sessionAnalytics?.anteriorRatioPct ??
-                                    fallbackAnalytics?.anteriorRatioPct ??
-                                    50,
-                                  posteriorPct:
-                                    log.sessionAnalytics?.posteriorRatioPct ??
-                                    fallbackAnalytics?.posteriorRatioPct ??
-                                    50,
-                                });
-                              }}
-                            >
-                              {copiedBinderHomeCareId === `history:${log.id}` ? (
-                                <Check size={15} />
-                              ) : (
-                                <Copy size={15} />
-                              )}
-                              {copiedBinderHomeCareId === `history:${log.id}`
-                                ? '5분 복습 복사됨'
-                                : '5분 복습 복사'}
+                              기록 보기
                             </PfButton>
                             <PfButton
                               variant="secondary"
@@ -3877,37 +3763,128 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                               복사해 새 수업 만들기
                             </PfButton>
                           </div>
-                          {!isSample && (
+                          <details className="lesson-history-tools">
+                            <summary>리허설·복습{!isSample && '·다음 수업'}</summary>
                             <div className="teaching-history-secondary-actions">
+                              {canRehearse && (
+                                <PfButton
+                                  variant="ghost"
+                                  data-testid={`binder-history-3d-rehearsal-btn-${log.id}`}
+                                  aria-label={`${resolved.sequenceTitle} 당시 3D·음성 리허설`}
+                                  onPointerEnter={() => prefetchHistoryLogLeadMeshes(log, resolved)}
+                                  onFocus={() => prefetchHistoryLogLeadMeshes(log, resolved)}
+                                  onClick={(e) =>
+                                    openHistory3dRehearsal(log, resolved, e.currentTarget)
+                                  }
+                                >
+                                  <Orbit size={15} />
+                                  3D 리허설
+                                </PfButton>
+                              )}
                               <PfButton
                                 variant="ghost"
-                                data-testid={`history-apply-next-draft-btn-${log.id}`}
+                                disabled={!canRehearse && !log.sessionAnalytics}
+                                data-testid={`binder-history-copy-homecare-btn-${log.id}`}
+                                aria-label={`${resolved.sequenceTitle} 5분 매트 복습 안내 복사`}
                                 onClick={() => {
-                                  const res = usePilatesStore
-                                    .getState()
-                                    .applyHistoryChangesToNextDraft(log.id, {
-                                      includeDurations: true,
-                                      includeNotes: true,
-                                    });
-                                  setMessage(res.message);
+                                  const fallbackAnalytics = log.sessionAnalytics
+                                    ? null
+                                    : (() => {
+                                        const payload = buildHistoryRehearsalPayload(
+                                          log,
+                                          resolved,
+                                          exercises,
+                                        );
+                                        return computeSessionChainAndTransitionAnalytics({
+                                          steps: payload.steps,
+                                          exercisesById: new Map(
+                                            payload.exercises.map((ex) => [ex.id, ex]),
+                                          ),
+                                        });
+                                      })();
+                                  void copyBinder5MinHomeCareBrief({
+                                    targetId: `history:${log.id}`,
+                                    sequenceTitleKo: resolved.sequenceTitle,
+                                    dateLabelKo: formatDate(getTeachingHistoryDateSource(resolved)),
+                                    anteriorPct:
+                                      log.sessionAnalytics?.anteriorRatioPct ??
+                                      fallbackAnalytics?.anteriorRatioPct ??
+                                      50,
+                                    posteriorPct:
+                                      log.sessionAnalytics?.posteriorRatioPct ??
+                                      fallbackAnalytics?.posteriorRatioPct ??
+                                      50,
+                                  });
                                 }}
                               >
-                                진행 시간·메모 반영
+                                {copiedBinderHomeCareId === `history:${log.id}` ? (
+                                  <Check size={15} />
+                                ) : (
+                                  <Copy size={15} />
+                                )}
+                                {copiedBinderHomeCareId === `history:${log.id}`
+                                  ? '5분 복습 복사됨'
+                                  : '5분 복습 복사'}
                               </PfButton>
-                              <PfButton
-                                variant="ghost"
-                                data-testid={`history-adaptive-btn-${log.id}`}
-                                onClick={() => applySingleLogAdaptive(log)}
-                              >
-                                강도 자동 조절본
-                              </PfButton>
+                              {!isSample && (
+                                <>
+                                  <PfButton
+                                    variant="ghost"
+                                    data-testid={`history-apply-next-draft-btn-${log.id}`}
+                                    onClick={() => {
+                                      const res = usePilatesStore
+                                        .getState()
+                                        .applyHistoryChangesToNextDraft(log.id, {
+                                          includeDurations: true,
+                                          includeNotes: true,
+                                        });
+                                      setMessage(res.message);
+                                    }}
+                                  >
+                                    진행 시간·메모 반영
+                                  </PfButton>
+                                  <PfButton
+                                    variant="ghost"
+                                    data-testid={`history-adaptive-btn-${log.id}`}
+                                    onClick={() => applySingleLogAdaptive(log)}
+                                  >
+                                    강도 조정안 보기
+                                  </PfButton>
+                                </>
+                              )}
                             </div>
-                          )}
+                          </details>
                         </div>
                         <details className="teaching-history-details">
                           <summary>
                             수업 구성 · {resolved.movementCount}개 동작 보기{movementPreviewSuffix}
                           </summary>
+                          {log.sessionAnalytics && (
+                            <div
+                              data-testid="binder-history-chain-efficiency-badge"
+                              data-anterior-pct={String(log.sessionAnalytics.anteriorRatioPct)}
+                              data-posterior-pct={String(log.sessionAnalytics.posteriorRatioPct)}
+                              data-efficiency-score={String(
+                                log.sessionAnalytics.transitionEfficiencyScore,
+                              )}
+                              style={{
+                                display: 'inline-flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                gap: '6px',
+                                padding: '4px 10px',
+                                borderRadius: '8px',
+                                background: '#EEF3ED',
+                                color: '#1E4636',
+                                fontSize: '0.78125rem',
+                                fontWeight: 600,
+                                fontVariantNumeric: 'tabular-nums',
+                                marginBottom: '6px',
+                              }}
+                            >
+                              <span>{log.sessionAnalytics.summaryLineKo}</span>
+                            </div>
+                          )}
                           <div className="teaching-card-stats">
                             <span>{resolved.movementCount}개 동작</span>
                             {resolved.restCount > 0 && <span>휴식 {resolved.restCount}개</span>}
@@ -3930,22 +3907,18 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                             </p>
                           )}
                           <div className="teaching-history-badges">
-                            <span className="teaching-record-kind-badge is-history">
-                              진행 완료 이력
-                            </span>
+                            <span className="teaching-record-kind-badge is-history">수업 완료</span>
                             <span className="teaching-record-source-badge">
                               {resolved.sourceKind === 'saved-sequence'
-                                ? '저장 시퀀스 기반'
+                                ? '저장한 수업'
                                 : '수업 초안 기반'}
                             </span>
                             {resolved.hasPreservedSnapshot && (
-                              <span className="teaching-snapshot-badge">
-                                당시 동작·블록·시간 스냅샷 보존
-                              </span>
+                              <span className="teaching-snapshot-badge">수업 당시 동작과 시간</span>
                             )}
                             {resolved.blockSnapshots.length > 0 && (
                               <span className="teaching-snapshot-badge">
-                                재사용 블록 {resolved.blockSnapshots.length}개 스냅샷
+                                저장한 구성 {resolved.blockSnapshots.length}개
                               </span>
                             )}
                           </div>
@@ -3994,73 +3967,116 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 </div>
               )}
             </section>
-            <aside className="teaching-memory-aside">
-              <TeachingBalanceInsightCard
-                actualLogs={actualLogs}
-                resolvedHistoryMap={resolvedHistoryMap}
-                exercisesMap={exercisesMap}
-                onJumpToWorkbench={() => setActiveTab('workbench')}
-              />
-              <PfCard as="section" className="teaching-memory-card">
-                <span className="eyebrow">반복을 살펴보세요</span>
-                <h2 className="section-heading">현재 초안과 최근 수업</h2>
-                <p className="muted">선택한 그룹의 실제 기록 최근 3회와 같은 동작 수입니다.</p>
-                {recent.length === 0 ? (
-                  <p className="teaching-insight-empty">기록을 남기면 비교가 시작됩니다.</p>
-                ) : (
-                  recent.map((log) => {
-                    const resolvedOverlap = resolvedHistoryMap.get(log.id);
-                    const shared = [...draftIds].filter((id) =>
-                      historyMovementIds(log).includes(id),
-                    ).length;
-                    return (
-                      <div className="teaching-overlap-row" key={log.id}>
-                        <div>
-                          <strong>{resolvedOverlap?.groupName ?? log.groupName}</strong>
-                          <span>
-                            {formatDate(getTeachingHistoryDateSource(log))} ·{' '}
-                            {resolvedOverlap?.sequenceTitle ?? log.sequenceTitle}
-                          </span>
-                        </div>
-                        <b>
-                          {shared}
-                          <small> / {draftIds.size}개</small>
-                        </b>
-                      </div>
-                    );
-                  })
-                )}
-              </PfCard>
-              <PfCard as="section" className="teaching-memory-card">
-                <FileText size={20} />
-                <h2 className="section-heading">최근 5회에 포함된 동작</h2>
-                {mostUsed.length === 0 ? (
-                  <p className="muted">수업 기록을 바탕으로 표시합니다.</p>
-                ) : (
-                  <ul className="teaching-frequency-list">
-                    {mostUsed.map(([id, count]) => (
-                      <li key={id}>
-                        <span>
-                          {snapshotExerciseNames.get(id) ??
-                            exercisesMap.get(id)?.nameKo ??
-                            '삭제된 동작'}
-                        </span>
-                        <strong>{count}회</strong>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <p className="muted">
-                  반복 여부는 참고 정보입니다. 회원과 수업 목표에 따라 강사가 판단해 주세요.
-                </p>
-              </PfCard>
-            </aside>
+            {logs.length > 0 && (
+              <aside className="teaching-memory-aside">
+                <details className="lesson-history-report">
+                  <summary>최근 수업 비교</summary>
+                  <TeachingBalanceInsightCard
+                    actualLogs={actualLogs}
+                    resolvedHistoryMap={resolvedHistoryMap}
+                    exercisesMap={exercisesMap}
+                    onJumpToWorkbench={() => setActiveTab('workbench')}
+                  />
+                  {recent.length > 0 && draftIds.size > 0 && (
+                    <PfCard as="section" className="teaching-memory-card">
+                      <h2 className="section-heading">현재 초안과 최근 수업</h2>
+                      <p className="muted">
+                        최근 세 수업에서 초안과 겹치는 동작을 세었어요.
+                      </p>
+                      {recent.map((log) => {
+                        const resolvedOverlap = resolvedHistoryMap.get(log.id);
+                        const shared = [...draftIds].filter((id) =>
+                          historyMovementIds(log).includes(id),
+                        ).length;
+                        return (
+                          <div className="teaching-overlap-row" key={log.id}>
+                            <div>
+                              <strong>{resolvedOverlap?.groupName ?? log.groupName}</strong>
+                              <span>
+                                {formatDate(getTeachingHistoryDateSource(log))} ·{' '}
+                                {resolvedOverlap?.sequenceTitle ?? log.sequenceTitle}
+                              </span>
+                            </div>
+                            <b>
+                              {shared}
+                              <small> / {draftIds.size}개</small>
+                            </b>
+                          </div>
+                        );
+                      })}
+                    </PfCard>
+                  )}
+                  {mostUsed.length > 0 && (
+                    <PfCard as="section" className="teaching-memory-card">
+                      <FileText size={20} />
+                      <h2 className="section-heading">최근 5회에 포함된 동작</h2>
+                      <ul className="teaching-frequency-list">
+                        {mostUsed.map(([id, count]) => (
+                          <li key={id}>
+                            <span>
+                              {snapshotExerciseNames.get(id) ??
+                                exercisesMap.get(id)?.nameKo ??
+                                '삭제된 동작'}
+                            </span>
+                            <strong>{count}회</strong>
+                          </li>
+                        ))}
+                      </ul>
+                    </PfCard>
+                  )}
+                </details>
+              </aside>
+            )}
           </div>
+        </>
+      )}
+      {view === 'history' && (
+        <>
+          <details className="pf-detail-progressive-drawer" style={{ marginBottom: '12px' }}>
+            <summary>
+              <span>기구별 스프링과 세팅</span>
+            </summary>
+            <ApparatusVisualGuideRibbon activeApparatusId="reformer" mode="binder" />
+          </details>
+          <details
+            className="pf-detail-progressive-drawer"
+            data-testid="binder-group-observation-drawer"
+            open={groupObsDrawerOpen}
+            onToggle={(e) => setGroupObsDrawerOpen(e.currentTarget.open)}
+            style={{ marginBottom: '12px' }}
+          >
+            <summary data-testid="binder-group-observation-summary">
+              <span>그룹별 관찰 노트 · 이전 수업 비교</span>
+            </summary>
+            {groupObsDrawerOpen && (
+              <GroupObservationHistoryPanel
+                onApplyMemoToWorkbench={(memoLine) => {
+                  const cur = usePilatesStore.getState();
+                  const firstExerciseIdx = cur.activeSteps.findIndex((s) => !isRestStep(s));
+                  if (firstExerciseIdx >= 0) {
+                    const updatedSteps = cur.activeSteps.map((s, idx) => {
+                      if (idx !== firstExerciseIdx) return s;
+                      const prevNote = (s.instructorNote ?? '').trim();
+                      const nextNote = prevNote ? `${prevNote}\n${memoLine}` : memoLine;
+                      return { ...s, instructorNote: nextNote };
+                    });
+                    usePilatesStore.setState({ activeSteps: updatedSteps });
+                  } else {
+                    const prevSub = (cur.activeSubtitle ?? '').trim();
+                    usePilatesStore.setState({
+                      activeSubtitle: prevSub ? `${prevSub} · ${memoLine}` : memoLine,
+                    });
+                  }
+                  setMessage('관찰 노트를 현재 초안에 담았어요.');
+                }}
+              />
+            )}
+          </details>
         </>
       )}
       <p className="teaching-local-note" data-testid="binder-footer-local-note">
         {hasStorageIssue
-          ? '일부 변경분이 아직 이 브라우저 저장소에 기록되지 않았습니다. 새로고침 전 JSON 백업을 내보내고 여유 공간을 확보한 뒤 다시 저장해 주세요.'
+          ? '아직 저장하지 못한 변경 내용이 있어요. 새로고침 전에 JSON 백업을 저장하고 기기 공간을 확보한 뒤 다시 저장하세요.'
           : '수업은 이 브라우저에 저장됩니다. 수업 하나는 더보기에서 링크나 QR로 공유하고, 전체 자료는 설정에서 백업할 수 있습니다.'}
       </p>
       <LightDismissDialog
@@ -4078,60 +4094,52 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
           previewCurrentDurations && (
             <div className="teaching-saved-preview-content">
               <section className="teaching-saved-preview-summary" aria-label="불러올 수업 요약">
-                <dl>
-                  <div>
-                    <dt>기구 · 난이도</dt>
-                    <dd>
-                      {getApparatusLabelKo(savedPreview.sequence.apparatus)} · Lv{' '}
-                      {savedPreview.sequence.level}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>전체 시간</dt>
-                    <dd>
-                      {formatSecondsToMMSS(savedPreviewDurations.totalSec)}{' '}
-                      <span>목표 {savedPreview.sequence.targetMinutes}분</span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>구성</dt>
-                    <dd>
-                      동작 {movementCount(savedPreview.sequence.steps)}개 · 휴식{' '}
-                      {savedPreview.sequence.steps.filter(isRestStep).length}개
-                    </dd>
-                  </div>
-                  {(() => {
-                    const previewChainAnalytics = computeSessionChainAndTransitionAnalytics({
-                      steps: savedPreview.sequence.steps,
-                      exercisesById: new Map(
-                        savedPreview.expectedState.exercises.map((item) => [item.id, item]),
-                      ),
-                    });
-                    return (
-                      <div>
-                        <dt>체인 균형 · 전환 효율</dt>
-                        <dd
-                          data-testid="binder-preview-chain-efficiency-dd"
-                          data-anterior-pct={String(previewChainAnalytics.anteriorRatioPct)}
-                          data-posterior-pct={String(previewChainAnalytics.posteriorRatioPct)}
-                          data-efficiency-score={String(
-                            previewChainAnalytics.transitionEfficiencyScore,
-                          )}
-                          style={{ fontVariantNumeric: 'tabular-nums' }}
-                        >
-                          전·후면 {previewChainAnalytics.anteriorRatioPct}:
-                          {previewChainAnalytics.posteriorRatioPct} · 전환 효율{' '}
-                          {previewChainAnalytics.transitionEfficiencyScore}점 (전환{' '}
-                          {previewChainAnalytics.totalTransitionCount}회)
-                        </dd>
-                      </div>
-                    );
-                  })()}
-                </dl>
-                <p>전체 시간에는 양쪽 수행·설명·전환·휴식이 포함됩니다.</p>
+                <details>
+                  <summary>
+                    {getApparatusLabelKo(savedPreview.sequence.apparatus)} ·{' '}
+                    {formatSecondsToMMSS(savedPreviewDurations.totalSec)} · 동작{' '}
+                    {movementCount(savedPreview.sequence.steps)}개 · 휴식{' '}
+                    {savedPreview.sequence.steps.filter(isRestStep).length}개
+                  </summary>
+                  <dl>
+                    <div>
+                      <dt>난이도 · 목표</dt>
+                      <dd>
+                        Lv {savedPreview.sequence.level} · {savedPreview.sequence.targetMinutes}분
+                      </dd>
+                    </div>
+                    {(() => {
+                      const previewChainAnalytics = computeSessionChainAndTransitionAnalytics({
+                        steps: savedPreview.sequence.steps,
+                        exercisesById: new Map(
+                          savedPreview.expectedState.exercises.map((item) => [item.id, item]),
+                        ),
+                      });
+                      return (
+                        <div>
+                          <dt>체인 균형 · 전환 효율</dt>
+                          <dd
+                            data-testid="binder-preview-chain-efficiency-dd"
+                            data-anterior-pct={String(previewChainAnalytics.anteriorRatioPct)}
+                            data-posterior-pct={String(previewChainAnalytics.posteriorRatioPct)}
+                            data-efficiency-score={String(
+                              previewChainAnalytics.transitionEfficiencyScore,
+                            )}
+                            style={{ fontVariantNumeric: 'tabular-nums' }}
+                          >
+                            전·후면 {previewChainAnalytics.anteriorRatioPct}:
+                            {previewChainAnalytics.posteriorRatioPct} · 전환 효율{' '}
+                            {previewChainAnalytics.transitionEfficiencyScore}점 (전환{' '}
+                            {previewChainAnalytics.totalTransitionCount}회)
+                          </dd>
+                        </div>
+                      );
+                    })()}
+                  </dl>
+                  <p>양쪽 수행·설명·전환·휴식 포함</p>
+                </details>
               </section>
               <div className="teaching-saved-preview-actions">
-                <p>내용을 확인한 뒤 사본을 저장하고 이어서 구성하세요.</p>
                 {previewCurrentDraft.activeSteps.length > 0 && (
                   <p className="teaching-saved-preview-current" aria-label="현재 작성 중인 수업">
                     현재 수업 <strong>{previewCurrentDraft.activeTitle || '이름 없는 초안'}</strong>
@@ -4145,7 +4153,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   <div className="teaching-saved-preview-stale" role="alert">
                     <p>
                       {savedPreviewError ||
-                        '현재 수업이나 보관함이 바뀌었어요. 최신 내용을 다시 확인해 주세요.'}
+                        '초안이나 저장한 수업이 바뀌었어요. 최신 내용을 다시 확인해 주세요.'}
                     </p>
                     <PfButton variant="secondary" onClick={refreshSavedPreview}>
                       다시 확인
@@ -4157,7 +4165,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                     <p>
                       현재 작성 중인 ‘{previewCurrentDraft.activeTitle || '이름 없는 초안'}’에
                       저장하지 않은 변경이 있어요. ‘{savedPreview.sequence.title}’의 새 사본으로
-                      이어서 구성할까요? 현재 초안은 작업대의 되돌리기로 복원할 수 있어요.
+                      이어서 만들까요? ‘수업 만들기’에서 이전 초안으로 되돌릴 수 있어요.
                     </p>
                     <div className="teaching-overwrite-actions">
                       <PfButton variant="secondary" onClick={closeSavedPreview}>
@@ -4175,9 +4183,6 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   </section>
                 ) : (
                   <div className="teaching-saved-preview-action-row">
-                    <PfButton variant="secondary" onClick={closeSavedPreview}>
-                      닫기
-                    </PfButton>
                     <PfButton
                       variant="ghost"
                       data-testid="binder-preview-3d-rehearsal-toggle"
@@ -4209,7 +4214,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       }}
                     >
                       <Orbit size={15} />
-                      {preview3dRehearsalOpen ? '3D·음성 리허설 접기' : '3D·음성 리허설 펼치기'}
+                      {preview3dRehearsalOpen ? '리허설 접기' : '3D 리허설'}
                     </PfButton>
                     <PfButton
                       ref={savedPreviewCopyActionRef}
@@ -4227,9 +4232,9 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                   <LazySequenceGlbRehearsalStudio
                     sequenceTitle={savedPreview.sequence.title}
                     steps={savedPreview.sequence.steps}
-                    exercisesById={new Map(
-                      savedPreview.expectedState.exercises.map((item) => [item.id, item]),
-                    )}
+                    exercisesById={
+                      new Map(savedPreview.expectedState.exercises.map((item) => [item.id, item]))
+                    }
                     reformerBrand={savedPreview.expectedState.reformerBrand}
                     targetMinutes={savedPreview.sequence.targetMinutes}
                     defaultVoiceEnabled
@@ -4241,6 +4246,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
               <ClassCueSheetPreview
                 key={savedPreview.sequence.id}
                 sourceInput={savedPreview.sequence}
+                initialStepIndex={savedPreview.initialStepIndex}
+                timeline={SavedLessonTimeline}
                 projectionOptions={{ exercises: savedPreview.expectedState.exercises }}
                 initialFullListOpen
                 showFixtureSwitcher={false}
@@ -4265,7 +4272,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 open={showBinderVisual3dSheet}
                 onToggle={(e) => setShowBinderVisual3dSheet(e.currentTarget.open)}
               >
-                <summary>1페이지 3D 시각 요약 큐시트 (태블릿·A4 한 장)</summary>
+                <summary>3D 동작 요약 · A4 한 장</summary>
                 {showBinderVisual3dSheet && (
                   <OnePageVisual3DCueSheet
                     title={printSequence.title}
@@ -4284,7 +4291,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 open={showBinderCueSheet}
                 onToggle={(e) => setShowBinderCueSheet(e.currentTarget.open)}
               >
-                <summary>구조형 수업 큐시트 보기</summary>
+                <summary>수업 진행표 보기</summary>
                 {showBinderCueSheet && (
                   <ClassCueSheetPreview
                     sourceInput={printSequence}
@@ -4326,7 +4333,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       <LightDismissDialog
         open={Boolean(reopenedView)}
         onClose={closeReopenedModal}
-        title="진행 완료 수업 이력 상세"
+        title="수업 기록 상세"
         subtitle={
           reopenedView
             ? `${reopenedView.sequenceTitle} · ${formatDate(getTeachingHistoryDateSource(reopenedView))}`
@@ -4336,81 +4343,102 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
       >
         {reopenedView && (
           <div className="teaching-history-detail-modal">
-            <div className="teaching-history-detail-meta">
-              <div className="teaching-history-badges">
-                <span className="teaching-record-kind-badge is-history">
-                  <ShieldCheck size={13} /> 진행 완료 이력 스냅샷 (계획/템플릿과 분리됨)
+            <details className="lesson-history-meta">
+              <summary>
+                <span>
+                  {reopenedView.groupName} ·{' '}
+                  {getApparatusLabelKo(reopenedSnapshotMeta?.apparatus ?? reopenedView.apparatus)} ·
+                  Lv. {reopenedSnapshotMeta?.level ?? reopenedView.level}
                 </span>
-                <span className="teaching-record-source-badge">
-                  {reopenedView.sourceKind === 'saved-sequence'
-                    ? '원본 구분: 저장 시퀀스 계획'
-                    : '원본 구분: 작업대 수업 초안'}
-                </span>
-                {reopenedView.blockSnapshots.map((b) => (
-                  <span key={b.blockInstanceId} className="teaching-snapshot-badge">
-                    블록 스냅샷: {b.sourceBlockTitle} (v{b.sourceBlockVersion})
+              </summary>
+              <div className="teaching-history-detail-meta">
+                <div className="teaching-history-badges">
+                  <span className="teaching-record-kind-badge is-history">
+                    <ShieldCheck size={13} /> 수업안과 별도로 저장한 기록
                   </span>
-                ))}
-                {reopenedView.hasCatalogDrift && (
-                  <span className="teaching-drift-badge" data-snapshot-preserved="true">
-                    원본 동작·블록 수정 후에도 당시 이력 스냅샷 그대로 보존됨
+                  <span className="teaching-record-source-badge">
+                    {reopenedView.sourceKind === 'saved-sequence'
+                      ? '저장한 수업'
+                      : '작성 중이던 수업'}
                   </span>
-                )}
+                  {reopenedView.blockSnapshots.map((b) => (
+                    <span key={b.blockInstanceId} className="teaching-snapshot-badge">
+                      저장한 구성 · {b.sourceBlockTitle} (v{b.sourceBlockVersion})
+                    </span>
+                  ))}
+                  {reopenedView.hasCatalogDrift && (
+                    <span className="teaching-drift-badge" data-snapshot-preserved="true">
+                      동작이나 구성을 수정해도 이 기록은 바뀌지 않아요.
+                    </span>
+                  )}
+                </div>
+                <dl className="teaching-history-detail-grid">
+                  <div>
+                    <dt>진행 일시</dt>
+                    <dd>
+                      {formatDate(getTeachingHistoryDateSource(reopenedView))} (
+                      {getHistoryDateKey(getTeachingHistoryDateSource(reopenedView))})
+                    </dd>
+                  </div>
+                  {reopenedHasTimes && (
+                    <div>
+                      <dt>계획 시간</dt>
+                      <dd>
+                        총 {formatSecondsToMMSS(reopenedView.timing.plannedTotalSec)}{' '}
+                        (동작·설명·전환{' '}
+                        {formatSecondsToMMSS(reopenedView.timing.plannedExerciseSec)} · 휴식{' '}
+                        {formatSecondsToMMSS(reopenedView.timing.plannedRestSec)})
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt>실제 진행 시간 · 평가</dt>
+                    <dd>
+                      {reopenedView.timing.actualDurationSec !== undefined
+                        ? `실제 ${formatWholeSecondsToMMSS(reopenedView.timing.actualDurationSec)}${reopenedView.timing.actualRestDurationSec ? ` (휴식 ${formatWholeSecondsToMMSS(reopenedView.timing.actualRestDurationSec)})` : ''}`
+                        : '실제 진행 시간 미기록'}{' '}
+                      · 평가 {reopenedView.rating}/5 · {INTENSITY_LABELS[reopenedView.intensity]}
+                    </dd>
+                  </div>
+                </dl>
+                {reopenedView.instructorReflection &&
+                  reopenedView.instructorReflection !== '별도 메모 없음' && (
+                    <p className="teaching-reflection">
+                      <strong>당시 강사 메모:</strong> {reopenedView.instructorReflection}
+                    </p>
+                  )}
               </div>
-              <dl className="teaching-history-detail-grid">
-                <div>
-                  <dt>진행 일시</dt>
-                  <dd>
-                    {formatDate(getTeachingHistoryDateSource(reopenedView))} (
-                    {getHistoryDateKey(getTeachingHistoryDateSource(reopenedView))})
-                  </dd>
-                </div>
-                <div>
-                  <dt>대상 반 · 레벨</dt>
-                  <dd>
-                    {reopenedView.groupName} ·{' '}
-                    {getApparatusLabelKo(reopenedSnapshotMeta?.apparatus ?? reopenedView.apparatus)}{' '}
-                    · Lv. {reopenedSnapshotMeta?.level ?? reopenedView.level}
-                  </dd>
-                </div>
-                <div>
-                  <dt>당시 계획 시간 스냅샷</dt>
-                  <dd>
-                    총 {formatSecondsToMMSS(reopenedView.timing.plannedTotalSec)} (동작·설명·전환{' '}
-                    {formatSecondsToMMSS(reopenedView.timing.plannedExerciseSec)} · 휴식{' '}
-                    {formatSecondsToMMSS(reopenedView.timing.plannedRestSec)})
-                  </dd>
-                </div>
-                <div>
-                  <dt>실제 진행 시간 · 평가</dt>
-                  <dd>
-                    {reopenedView.timing.actualDurationSec !== undefined
-                      ? `실제 ${formatWholeSecondsToMMSS(reopenedView.timing.actualDurationSec)}${reopenedView.timing.actualRestDurationSec ? ` (휴식 ${formatWholeSecondsToMMSS(reopenedView.timing.actualRestDurationSec)})` : ''}`
-                      : '실제 진행 시간 미기록'}{' '}
-                    · 평가 {reopenedView.rating}/5 · {INTENSITY_LABELS[reopenedView.intensity]}
-                  </dd>
-                </div>
-              </dl>
-              {reopenedView.instructorReflection && (
-                <p className="teaching-reflection">
-                  <strong>당시 강사 메모:</strong> {reopenedView.instructorReflection}
-                </p>
-              )}
-            </div>
+            </details>
             <section
               className="teaching-history-snapshot-section"
               aria-label="당시 수업 블록 및 동작 순서"
             >
               <h3 className="section-heading">
-                당시 진행한 블록 · 동작 · 순서 · 시간 ({reopenedView.movementCount}개 동작
-                {reopenedView.restCount > 0 ? ` · 휴식 ${reopenedView.restCount}개` : ''})
+                동작 {reopenedView.movementCount}개
+                {reopenedView.restCount > 0 ? ` · 휴식 ${reopenedView.restCount}개` : ''}
+                {!reopenedHasTimes && ' · 구간별 시간 미기록'}
               </h3>
-              <ol className="teaching-history-snapshot-list">
+              <LessonTimeline
+                key={reopenedHistoryId}
+                steps={historyParts(reopenedView.steps, exercisesMap, reopenedHasTimes)}
+                inspectLabel="선택한 동작 보기"
+                onInspect={(index) => {
+                  const item = historyStepsRef.current?.children.item(index);
+                  if (!(item instanceof HTMLElement)) return;
+                  item.focus({ preventScroll: true });
+                  item.scrollIntoView?.({
+                    block: 'center',
+                    behavior: getAccessibleScrollBehavior(),
+                  });
+                }}
+              />
+              <ol ref={historyStepsRef} className="teaching-history-snapshot-list">
                 {reopenedView.steps.map((step) => (
                   <PfMovementCard
                     as="li"
                     variant="step"
                     key={step.stepId}
+                    tabIndex={-1}
                     className={`teaching-history-snapshot-item ${step.kind === 'rest' ? 'is-rest' : ''}`}
                   >
                     <div className="teaching-history-snapshot-row">
@@ -4418,6 +4446,8 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                         {String(step.order).padStart(2, '0')}
                       </span>
                       {step.kind === 'exercise' &&
+                        !step.isCatalogModified &&
+                        !step.isCatalogDeleted &&
                         step.exerciseId &&
                         exercisesMap.get(step.exerciseId) && (
                           <ExerciseThumbnailBadge
@@ -4441,7 +4471,7 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       )}
                       {step.sourceOrigin === 'human-created' && (
                         <span className="teaching-step-block-badge">
-                          창작 초안 rev.{step.humanDraftRevision ?? 1}
+                          내 동작 초안 · 버전 {step.humanDraftRevision ?? 1}
                         </span>
                       )}
                       <strong>
@@ -4456,36 +4486,36 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                       )}
                       {step.isCatalogModified && (
                         <PfBadge tone="warning" className="teaching-step-drift-tag">
-                          원본 동작 수정됨 · 당시 값 표시
+                          수정 전 동작
                         </PfBadge>
                       )}
                       {step.isCatalogDeleted && (
                         <PfBadge tone="warning" className="teaching-step-drift-tag">
-                          원본 동작 삭제됨 · 스냅샷 복원 가능
+                          삭제된 동작 · 기록에서 복원 가능
                         </PfBadge>
                       )}
                       {step.isBlockTemplateModified && (
-                        <span className="teaching-step-drift-tag">
-                          원본 블록 수정됨 · 당시 블록 유지
-                        </span>
+                        <span className="teaching-step-drift-tag">수정 전 구성</span>
                       )}
                       {step.isBlockTemplateDeleted && (
-                        <span className="teaching-step-drift-tag">
-                          원본 블록 삭제됨 · 스냅샷 유지
+                        <span className="teaching-step-drift-tag">삭제 전 구성</span>
+                      )}
+                      {reopenedHasTimes && (
+                        <span className="teaching-step-duration">
+                          {formatSecondsToMMSS(step.durationMin * 60)} ({step.durationMin}분)
                         </span>
                       )}
-                      <span className="teaching-step-duration">
-                        {formatSecondsToMMSS(step.durationMin * 60)} ({step.durationMin}분)
-                      </span>
                     </div>
                     {step.kind === 'exercise' ? (
                       <div className="teaching-history-snapshot-details">
+                        {reopenedHasTimes && (
+                          <span>
+                            수행 {formatSecondsToMMSS(step.movementSec)} · 설명{' '}
+                            {step.explanationSec}초 · 전환 {step.transitionSec}초
+                          </span>
+                        )}
                         <span>
-                          수행 {formatSecondsToMMSS(step.movementSec)} · 설명 {step.explanationSec}
-                          초 · 전환 {step.transitionSec}초
-                        </span>
-                        <span>
-                          레이어: {step.selectedLayerLabelKo}
+                          난이도 {step.selectedLayerLabelKo}
                           {step.selectedLayerDescription
                             ? ` — ${step.selectedLayerDescription}`
                             : ''}
@@ -4521,23 +4551,24 @@ export const ClassBinderView: React.FC<ClassBinderViewProps> = ({
                 ))}
               </ol>
             </section>
-            <div className="teaching-form-actions">
-              <PfButton variant="secondary" onClick={closeReopenedModal}>
-                닫기
-              </PfButton>
-              {reopenedLog && reopenedView.movementCount > 0 && (
-                <PfButton
-                  variant="ghost"
-                  data-testid="binder-history-modal-3d-rehearsal-btn"
-                  onPointerEnter={() => prefetchHistoryLogLeadMeshes(reopenedLog, reopenedView)}
-                  onFocus={() => prefetchHistoryLogLeadMeshes(reopenedLog, reopenedView)}
-                  onClick={(e) => openHistory3dRehearsal(reopenedLog, reopenedView, e.currentTarget)}
-                >
-                  <Orbit size={16} /> 당시 3D 리허설
-                </PfButton>
-              )}
+            <div className="lesson-history-dialog-actions">
+              {reopenedLog &&
+                reopenedView.movementCount > 0 &&
+                !reopenedView.steps.some((step) => step.isMissingUnrecoverable) && (
+                  <PfButton
+                    variant="ghost"
+                    data-testid="binder-history-modal-3d-rehearsal-btn"
+                    onPointerEnter={() => prefetchHistoryLogLeadMeshes(reopenedLog, reopenedView)}
+                    onFocus={() => prefetchHistoryLogLeadMeshes(reopenedLog, reopenedView)}
+                    onClick={(e) =>
+                      openHistory3dRehearsal(reopenedLog, reopenedView, e.currentTarget)
+                    }
+                  >
+                    <Orbit size={16} /> 3D 리허설
+                  </PfButton>
+                )}
               <PfButton variant="ghost" onClick={() => exportHistorySnapshotText(reopenedView)}>
-                <ArrowDownToLine size={16} /> 스냅샷 텍스트 내보내기
+                <ArrowDownToLine size={16} /> 기록 저장
               </PfButton>
               <PfButton
                 variant="primary"

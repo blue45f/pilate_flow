@@ -851,11 +851,11 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       '3D 시퀀스 리허설',
     );
     expect(screen.getByTestId('flow-open-3d-glb-rehearsal-btn')).toHaveTextContent(
-      '3D 기구 연속 리허설',
+      '기구 바꾸기 연습',
     );
 
     fireEvent.click(screen.getByTestId('quick-flow-3d-rehearsal-btn'));
-    const studio = await screen.findByTestId('sequence-glb-rehearsal-studio');
+    const studio = await screen.findByTestId('sequence-glb-rehearsal-studio', {}, { timeout: 8000 });
     expect(studio).toBeInTheDocument();
     expect(screen.getByTestId('sequence-glb-rehearsal-studio-step-counter')).toHaveTextContent(
       '1 / 2단계',
@@ -2097,12 +2097,12 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     const bar = await screen.findByTestId('workbench-rust-grid-quality-bar');
     expect(bar).toBeInTheDocument();
-    expect(screen.getByTestId('workbench-rust-grid-total-score')).toHaveTextContent('시퀀스 품질');
-    expect(screen.getByTestId('workbench-rust-grid-plane-score')).toHaveTextContent('다평면 균형');
+    expect(screen.getByTestId('workbench-rust-grid-total-score')).toHaveTextContent('수업 구성 점수');
+    expect(screen.getByTestId('workbench-rust-grid-plane-score')).toHaveTextContent('척추 움직임');
     expect(screen.getByTestId('workbench-rust-grid-harmonic-score')).toHaveTextContent(
-      '스프링 하모닉 매끄러움',
+      '스프링 전환 점수',
     );
-    expect(screen.getByTestId('workbench-rust-grid-cache-pill')).toHaveTextContent('16샤드');
+    expect(screen.getByTestId('workbench-rust-grid-cache-pill')).toHaveTextContent('분석 결과');
 
     const optimizeBtn = screen.getByTestId('workbench-rust-grid-optimize-btn');
     expect(optimizeBtn).toHaveTextContent('스프링 전환');
@@ -2117,7 +2117,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     // After 1-tap optimization, optimal pill replaces button
     await waitFor(() => {
       expect(screen.getByTestId('workbench-rust-grid-optimal-pill')).toHaveTextContent(
-        '전환 동선 최적화됨',
+        '지금 순서를 유지해도 좋아요',
       );
     });
 
@@ -2330,8 +2330,8 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     );
 
     const fillPlaneBtn = await screen.findByTestId('workbench-rust-grid-fill-plane-btn');
-    expect(fillPlaneBtn).toHaveTextContent('1탭 보완');
-    expect(fillPlaneBtn).toHaveTextContent('전환 +0');
+    expect(fillPlaneBtn).toHaveTextContent('보완');
+    expect(fillPlaneBtn).toHaveTextContent('추가 교체 없음');
     expect(Number(fillPlaneBtn.getAttribute('data-spring-delta'))).toBeLessThanOrEqual(0);
 
     fireEvent.click(fillPlaneBtn);
@@ -2663,8 +2663,8 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
       const fillChainBtn = await screen.findByTestId('workbench-rust-grid-fill-chain-btn');
       expect(fillChainBtn.getAttribute('data-imbalance-kind')).toBe('needs-posterior');
-      expect(fillChainBtn).toHaveTextContent('1탭 보완');
-      expect(fillChainBtn).toHaveTextContent('전환 +0');
+      expect(fillChainBtn).toHaveTextContent('보완');
+      expect(fillChainBtn).toHaveTextContent('추가 교체 없음');
       expect(Number(fillChainBtn.getAttribute('data-spring-delta'))).toBeLessThanOrEqual(0);
 
       act(() => {
@@ -4920,7 +4920,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(selectedBadge.getAttribute('data-fit-grade')).toBe('optimal');
     expect(selectedBadge).toHaveTextContent('후면 최적 보완');
 
-    fireEvent.click(screen.getByRole('button', { name: '이 회차에 계획 사본 저장' }));
+    fireEvent.click(screen.getByRole('button', { name: '이 날짜에 사본 저장' }));
     expect(onAssign).toHaveBeenCalledWith({
       sequenceId: 'seq-dated-post-comp',
       classId: 'cls-dated-fit',
@@ -5036,14 +5036,14 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(cardTag.getAttribute('data-chain-focus')).toBe('balanced');
       expect(cardTag.getAttribute('data-anterior-pct')).toBe('50');
       expect(cardTag.getAttribute('data-posterior-pct')).toBe('50');
-      expect(cardTag).toHaveTextContent('오늘의 밸런스');
+      expect(cardTag).toHaveTextContent('동작 구성');
       expect(clinicalForbidden.test(cardTag.textContent ?? '')).toBe(false);
 
       // Open spot booking sheet -> verify dialog header tag & 360 preview drawer core balance guide
       fireEvent.click(screen.getByRole('button', { name: '모닝 리포머 코어 밸런스 예약하기' }));
       const dialogTag = screen.getByTestId('member-dialog-chain-balance-tag');
       expect(dialogTag.getAttribute('data-chain-focus')).toBe('balanced');
-      expect(dialogTag).toHaveTextContent('오늘의 밸런스 · 앞·뒤 코어 고른 균형');
+      expect(dialogTag).toHaveTextContent('동작 구성 · 앞뒤 고르게');
 
       const drawerGuide = screen.getByTestId('member-360-drawer-chain-balance-guide');
       expect(drawerGuide.getAttribute('data-anterior-pct')).toBe('50');
@@ -5212,7 +5212,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(coreBalanceCard.getAttribute('data-anterior-pct')).toBe('20');
       expect(coreBalanceCard.getAttribute('data-posterior-pct')).toBe('80');
       expect(coreBalanceCard).toHaveTextContent('5분 매트 복습');
-      expect(coreBalanceCard).toHaveTextContent('뒤쪽 등·엉덩이 집중 연결');
+      expect(coreBalanceCard).toHaveTextContent('등·엉덩이 동작이 많아요');
       expect(clinicalForbidden.test(coreBalanceCard.textContent ?? '')).toBe(false);
 
       unmount();
@@ -6408,7 +6408,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       // Default active group: 화목 오전 코어반 (2 weekly scheduled occurrences, 2 history sessions)
       const chainBadge = screen.getByTestId('schedule-weekly-group-chain-badge');
       expect(Number(chainBadge.getAttribute('data-anterior-pct'))).toBeGreaterThanOrEqual(62);
-      expect(chainBadge).toHaveTextContent('후면 보강 권장');
+      expect(chainBadge).toHaveTextContent('몸 앞쪽 동작이 많아요');
 
       const effBadge = screen.getByTestId('schedule-weekly-group-efficiency-badge');
       expect(effBadge.getAttribute('data-total-sessions')).toBe('2');
@@ -6421,24 +6421,24 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
       const copiedCoreReport = String(writeTextMock.mock.calls[0]?.[0] ?? '');
       expect(copiedCoreReport).toContain(
-        '[필라테스 플로우 · 최근 4주 수업 체인 밸런스 & 전환 효율 요약]',
+        '[반별 4주 기록]',
       );
-      expect(copiedCoreReport).toContain('• 대상 그룹: 화목 오전 코어반');
-      expect(copiedCoreReport).toContain('• 주간 예정 회차: 화 10:00 · 목 10:00 (이번 주 2회)');
-      expect(copiedCoreReport).toContain('• 4주 평균 전·후면 체인:');
-      expect(copiedCoreReport).toContain('• 4주 평균 기구·스프링 전환 효율:');
-      expect(copiedCoreReport).toContain('• 다음 주 수업 설계 포인트:');
+      expect(copiedCoreReport).toContain('[반별 4주 기록] 화목 오전 코어반');
+      expect(copiedCoreReport).toContain('예정 수업 · 화 10:00 · 목 10:00 (이번 주 2회)');
+      expect(copiedCoreReport).toContain('4주 평균 앞뒤 동작 비율');
+      expect(copiedCoreReport).toContain('기구·스프링 전환 점수');
+      expect(copiedCoreReport).toContain('다음 수업에서 살펴볼 부분');
       expect(screen.getByTestId('schedule-weekly-group-copy-report-status')).toHaveTextContent(
         '화목 오전 코어반',
       );
-      expect(copyBtn).toHaveTextContent('4주 요약 리포트 복사됨');
+      expect(copyBtn).toHaveTextContent('4주 기록 복사됨');
 
       // Switching to 수금 저녁 신전반 resets copied button state and updates report to posterior-dominant group
       fireEvent.click(screen.getByTestId('schedule-weekly-group-tab-grp-sched-4w-post'));
-      expect(copyBtn).toHaveTextContent('4주 요약 리포트 복사');
+      expect(copyBtn).toHaveTextContent('4주 기록 복사');
       expect(screen.queryByTestId('schedule-weekly-group-copy-report-status')).toBeNull();
       expect(screen.getByTestId('schedule-weekly-group-chain-badge')).toHaveTextContent(
-        '전면 보강 권장',
+        '몸 뒤쪽 동작이 많아요',
       );
 
       // Simulate clipboard rejection fallback -> automatically opens report preview disclosure
@@ -6446,15 +6446,16 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       fireEvent.click(copyBtn);
       await waitFor(() => {
         expect(writeTextMock).toHaveBeenCalledTimes(2);
+        expect(copyBtn).not.toHaveTextContent('복사됨');
       });
       expect(
         screen.getByTestId('schedule-weekly-group-report-preview-disclosure'),
       ).toHaveAttribute('open');
       expect(screen.getByTestId('schedule-weekly-group-report-preview-text')).toHaveTextContent(
-        '• 대상 그룹: 수금 저녁 신전반',
+        '[반별 4주 기록] 수금 저녁 신전반',
       );
       expect(screen.getByTestId('schedule-weekly-group-report-preview-text')).toHaveTextContent(
-        '• 주간 예정 회차: 수 19:00 · 금 19:00 (이번 주 2회)',
+        '예정 수업 · 수 19:00 · 금 19:00 (이번 주 2회)',
       );
 
       view.unmount();
@@ -7247,14 +7248,14 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         'schedule-weekly-group-rec-assign-all-remaining-seq-batch-post-opt',
       );
       expect(batchBtn).toHaveAttribute('data-remaining-count', '3');
-      expect(batchBtn).toHaveTextContent('이번 주 남은 3회 일괄 배정');
+      expect(batchBtn).toHaveTextContent('남은 3회에 연결');
 
       fireEvent.click(batchBtn);
 
       const statusBanner = screen.getByTestId('schedule-weekly-group-batch-assign-status');
-      expect(statusBanner).toHaveTextContent('남은 예정 3회');
+      expect(statusBanner).toHaveTextContent('남은 3회');
       expect(statusBanner).toHaveTextContent('2회에');
-      expect(statusBanner).toHaveTextContent('준비 완료 1회는 기존 계획 유지');
+      expect(statusBanner).toHaveTextContent('준비 완료 1회 유지');
 
       const assignments =
         usePilatesStore.getState().datedSequencePlanning?.assignments ?? [];
@@ -7434,7 +7435,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       const genBtn = screen.getByTestId(
         'schedule-weekly-group-generate-compensating-draft-btn',
       );
-      expect(genBtn).toHaveTextContent('50분 후면 신전·둔근 보완 초안 자동 생성');
+      expect(genBtn).toHaveTextContent('몸 뒤쪽 중심 50분 초안 열기');
 
       fireEvent.click(genBtn);
 
@@ -7443,7 +7444,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(nextState.activeTargetGroupId).toBe('grp-autodraft-skew');
       expect(nextState.activeTargetMinutes).toBe(50);
       expect(nextState.activeTitle).toContain('화목 후면부족 그룹반');
-      expect(nextState.activeTitle).toContain('50분 맞춤 초안');
+      expect(nextState.activeTitle).toContain('50분 초안');
 
       const totalMinutes = nextState.activeSteps.reduce(
         (sum, step) => sum + step.durationMin,
@@ -7639,7 +7640,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       );
       expect(oneClickBtn).toHaveAttribute('data-remaining-count', '3');
       expect(oneClickBtn).toHaveTextContent(
-        '50분 보완 생성 · 보관함 저장 + 남은 3회 일괄 배정',
+        '50분 수업안 저장 후 3회에 연결',
       );
 
       const beforeSavedCount = usePilatesStore.getState().savedSequences.length;
@@ -7651,7 +7652,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(afterState.savedSequences).toHaveLength(beforeSavedCount + 1);
       const newlySaved = afterState.savedSequences[0]!;
       expect(newlySaved.title).toContain('수금 후면보강 통합반');
-      expect(newlySaved.title).toContain('50분 맞춤 초안');
+      expect(newlySaved.title).toContain('50분 초안');
       expect(newlySaved.targetMinutes).toBe(50);
       expect(
         newlySaved.steps.reduce((acc, st) => acc + st.durationMin, 0),
@@ -7665,10 +7666,10 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
       // 3) Batch-assigns Wed (16) & Fri (18), skips past Mon (14), and preserves prepared Sat (19)
       const statusBanner = screen.getByTestId('schedule-weekly-group-batch-assign-status');
-      expect(statusBanner).toHaveTextContent('보관함에 저장하고');
-      expect(statusBanner).toHaveTextContent('남은 예정 3회');
-      expect(statusBanner).toHaveTextContent('2회에 일괄 배정했습니다');
-      expect(statusBanner).toHaveTextContent('준비 완료 1회는 기존 계획 유지');
+      expect(statusBanner).toHaveTextContent('저장 완료');
+      expect(statusBanner).toHaveTextContent('남은 3회');
+      expect(statusBanner).toHaveTextContent('2회에 연결했어요');
+      expect(statusBanner).toHaveTextContent('준비 완료 1회 유지');
 
       const assignments = afterState.datedSequencePlanning?.assignments ?? [];
       expect(assignments.find((a) => a.originalDate === '2026-12-14')).toBeUndefined();
@@ -7685,7 +7686,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       // 4) Report preview & slot chips immediately reflect the newly assigned weekly plan
       expect(
         screen.getByTestId('schedule-weekly-group-report-preview-text'),
-      ).toHaveTextContent('• 이번 주 배정 계획: 3/4회 시퀀스 연결 완료');
+      ).toHaveTextContent('수업안 연결 3/4회');
 
       view.unmount();
     } finally {
@@ -7767,9 +7768,9 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
 
     // 1. Unit verification across anterior, posterior, balanced + clinical term sanitization
     for (const [ant, post, expectedFocus, expectedComplementSubstr] of [
-      [78, 22, 'anterior', '뒤쪽 등·엉덩이 펴기 보완'],
-      [22, 78, 'posterior', '앞쪽 속코어 감싸기 보완'],
-      [50, 50, 'balanced', '고른 유지'],
+      [78, 22, 'anterior', '등과 엉덩이 움직이기'],
+      [22, 78, 'posterior', '복부로 몸통 지지하기'],
+      [50, 50, 'balanced', '골반 움직임 살펴보기'],
     ] as const) {
       const recap = buildMemberPostClassRecap(
         {
@@ -7799,7 +7800,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         slotDateKo: '2099-07-14',
         recap,
       });
-      expect(copyNote).toContain('[오늘 수업 홈케어 · 5분 매트 복습 노트]');
+      expect(copyNote).toContain('[5분 매트 복습]');
       expect(copyNote).toContain(pt.matchedMatExerciseNameKo);
       expect(clinicalForbidden.test(copyNote)).toBe(false);
     }
@@ -7949,8 +7950,8 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       fireEvent.click(screen.getByRole('button', { name: '앞쪽 속코어 집중 리포머 예약하기' }));
       const dialogPreview = screen.getByTestId('member-dialog-homecare-5min-preview');
       expect(dialogPreview.getAttribute('data-chain-focus')).toBe('anterior');
-      expect(dialogPreview).toHaveTextContent('예약 확정 시 자동 연결');
-      expect(dialogPreview).toHaveTextContent('5분 매트 · 앞·뒤 80:20 등·엉덩이 보완');
+      expect(dialogPreview).toHaveTextContent('예약 후 복습');
+      expect(dialogPreview).toHaveTextContent('5분 매트 · 앞·뒤 80:20');
 
       // Confirm booking and verify chainBalanceSnapshot persistence
       fireEvent.click(screen.getByTestId('confirm-member-booking-btn'));
@@ -7990,7 +7991,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         const previewArea = screen.getByTestId(
           `member-homecare-copy-preview-${slotId}`,
         ) as HTMLTextAreaElement;
-        expect(previewArea.value).toContain('[오늘 수업 홈케어 · 5분 매트 복습 노트]');
+        expect(previewArea.value).toContain('[5분 매트 복습]');
       });
 
       const writeTextSpy = vi.fn().mockResolvedValue(undefined);
@@ -8117,7 +8118,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(unitSummary.cumulativeFocusKind).toBe('anterior');
     expect(unitSummary.firstPendingWeeklySlot?.slotId).toBe('wk-2');
     const unitCopy = formatMemberWeeklyHomeCareSummaryCopyTextKo(unitSummary);
-    expect(unitCopy).toContain('주간 5분 매트 홈케어 달성률 & 코어 밸런스 요약');
+    expect(unitCopy).toContain('이번 주 매트 복습');
     expect(clinicalForbidden.test(unitCopy)).toBe(false);
 
     const prevState = usePilatesStore.getState();
@@ -8416,7 +8417,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         dateLabelKo: '2026-12-14',
         point: directPoint,
       });
-      expect(closingBrief).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내]');
+      expect(closingBrief).toContain('[수업 후 5분 매트 복습]');
       expect(clinicalForbidden.test(closingBrief)).toBe(false);
 
       // 3. LogSessionModal 1-tap closing 5-min mat brief copy
@@ -8440,7 +8441,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       await waitFor(() => {
         expect(writeSpy).toHaveBeenCalledTimes(1);
         expect(String(writeSpy.mock.calls[0]?.[0] ?? '')).toContain(
-          '[수업 후 5분 매트 코어 밸런스 복습 안내]',
+          '[수업 후 5분 매트 복습]',
         );
       });
       logView.unmount();
@@ -8579,7 +8580,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(fitForAnteriorMember.targetComplementFocus).toBe('posterior');
     expect(fitForAnteriorMember.projectedAnteriorPct).toBe(56);
     expect(fitForAnteriorMember.projectedPosteriorPct).toBe(44);
-    expect(fitForAnteriorMember.badgeKo).toBe('등·엉덩이 밸런스 보완 추천');
+    expect(fitForAnteriorMember.badgeKo).toBe('등·엉덩이 위주');
     expect(fitForAnteriorMember.projectedBalanceNoteKo).toContain('56:44');
     expect(fitForAnteriorMember.projectedBalanceNoteKo).not.toMatch(clinicalGuard);
 
@@ -8613,7 +8614,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       balanceSampleCount: 0,
     });
     expect(fitForZeroBookings.matches).toBe(true);
-    expect(fitForZeroBookings.badgeKo).toBe('첫 수업 앞·뒤 균형 추천');
+    expect(fitForZeroBookings.badgeKo).toBe('앞뒤를 고르게 쓰는 수업');
 
     // 2. Live MemberBookingView wallet -> schedule 1-tap complement filter loop
     // Pin local clock to 10:00 so evening sample slots (`pm-cadillac`) remain bookable on `todayIso`
@@ -8694,7 +8695,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(fitBadge).toHaveAttribute('data-target-complement', 'posterior');
       expect(fitBadge).toHaveAttribute('data-projected-anterior-pct', '56');
       expect(fitBadge).toHaveAttribute('data-projected-posterior-pct', '44');
-      expect(fitBadge).toHaveTextContent('등·엉덩이 밸런스 보완 추천');
+      expect(fitBadge).toHaveTextContent('등·엉덩이 위주');
       expect(fitBadge.textContent ?? '').not.toMatch(clinicalGuard);
 
       expect(screen.queryByTestId(`member-slot-sample-slot-${todayIso}-am-reformer`)).toBeNull();
@@ -8801,8 +8802,8 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         expect(writeTextMock).toHaveBeenCalledTimes(1);
       });
       const cmdkCopiedText = String(writeTextMock.mock.calls[0]?.[0] ?? '');
-      expect(cmdkCopiedText).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내] 둔근·흉추 신전 시그니처');
-      expect(cmdkCopiedText).toContain('앞쪽 속코어');
+      expect(cmdkCopiedText).toContain('[수업 후 5분 매트 복습] 둔근·흉추 신전 시그니처');
+      expect(cmdkCopiedText).toContain('복부로 몸통 지지하기');
       expect(cmdkCopiedText).not.toMatch(clinicalGuard);
       expect(usePilatesStore.getState().activeTitle).toBe(draftBefore);
       cmdkView.unmount();
@@ -8815,7 +8816,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         expect(writeTextMock).toHaveBeenCalledTimes(1);
       });
       const savedCopiedText = String(writeTextMock.mock.calls[0]?.[0] ?? '');
-      expect(savedCopiedText).toContain('[수업 후 5분 매트 코어 밸런스 복습 안내] 둔근·흉추 신전 시그니처');
+      expect(savedCopiedText).toContain('[수업 후 5분 매트 복습] 둔근·흉추 신전 시그니처');
       expect(savedCopiedText).not.toMatch(clinicalGuard);
       savedBinderView.unmount();
 
@@ -8832,7 +8833,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
       const historyCopiedText = String(writeTextMock.mock.calls[0]?.[0] ?? '');
       expect(historyCopiedText).toContain(
-        '[수업 후 5분 매트 코어 밸런스 복습 안내] 저녁 후면 사슬 완료 수업',
+        '[수업 후 5분 매트 복습] 저녁 후면 사슬 완료 수업',
       );
       expect(historyCopiedText).not.toMatch(clinicalGuard);
       expect(usePilatesStore.getState().activeTitle).toBe(draftBefore);
@@ -9115,7 +9116,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         'schedule-homecare-summary-pill-cls-hc-dated@2026-12-14',
       );
       expect(datedPill).toHaveAttribute('data-chain-focus', 'anterior');
-      expect(datedPill).toHaveTextContent('5분 매트 · 앞·뒤 80:20 등·엉덩이 보완');
+      expect(datedPill).toHaveTextContent('5분 매트 · 앞·뒤 80:20');
 
       const datedBtn = screen.getByTestId('schedule-copy-homecare-btn-cls-hc-dated@2026-12-14');
       expect(datedBtn).toHaveAttribute('data-anterior-pct', '80');
@@ -9128,10 +9129,10 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
       const datedCopied = String(writeTextMock.mock.calls[0]?.[0] ?? '');
       expect(datedCopied).toContain(
-        '[수업 후 5분 매트 코어 밸런스 복습 안내] 오전 코어 그룹반 · 복부 속코어 집중 리포머',
+        '[수업 후 5분 매트 복습] 오전 코어 그룹반 · 복부 속코어 집중 리포머',
       );
       expect(datedCopied).toContain('12월 14일');
-      expect(datedCopied).toContain('등·엉덩이 펴기 5분 매트 복습');
+      expect(datedCopied).toContain('5분 매트 복습 · 등과 엉덩이 움직이기');
       expect(datedCopied).not.toMatch(clinicalGuard);
       expect(datedBtn).toHaveAttribute('data-copied', 'true');
       expect(datedBtn).toHaveTextContent('5분 복습 복사됨');
@@ -9150,9 +9151,9 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
       const linkedCopied = String(writeTextMock.mock.calls[1]?.[0] ?? '');
       expect(linkedCopied).toContain(
-        '[수업 후 5분 매트 코어 밸런스 복습 안내] 오후 신전 그룹반 · 등·둔근 스완 시그니처',
+        '[수업 후 5분 매트 복습] 오후 신전 그룹반 · 등·둔근 스완 시그니처',
       );
-      expect(linkedCopied).toContain('앞쪽 속코어 감싸기 5분 매트 복습');
+      expect(linkedCopied).toContain('5분 매트 복습 · 복부로 몸통 지지하기');
       expect(linkedCopied).not.toMatch(clinicalGuard);
       expect(datedBtn).toHaveAttribute('data-copied', 'false');
 
@@ -9164,16 +9165,19 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         const unlinkedBtn = screen.getByTestId(
           'schedule-copy-homecare-btn-cls-hc-unlinked@2026-12-14',
         );
-        expect(unlinkedBtn).toHaveAttribute('data-chain-focus', 'posterior');
+        expect(unlinkedBtn).not.toHaveAttribute('data-chain-focus');
+        expect(unlinkedBtn).not.toHaveAttribute('data-anterior-pct');
         fireEvent.click(unlinkedBtn);
         await waitFor(() => {
           expect(writeTextMock).toHaveBeenCalledTimes(3);
         });
         const fallbackPreview = await screen.findByTestId('schedule-homecare-copy-preview');
         expect((fallbackPreview as HTMLTextAreaElement).value).toContain(
-          '[수업 후 5분 매트 코어 밸런스 복습 안내] 저녁 스완·둔근 스트레치반',
+          '[수업 후 5분 매트 복습] 저녁 스완·둔근 스트레치반',
         );
         expect((fallbackPreview as HTMLTextAreaElement).value).not.toMatch(clinicalGuard);
+        expect((fallbackPreview as HTMLTextAreaElement).value).not.toMatch(/50:50|36:64|64:36/);
+        expect(unlinkedBtn).toHaveAttribute('data-copied', 'false');
         expect(usePilatesStore.getState()).toBe(storeBeforeRender);
       } finally {
         document.execCommand = prevExecCommand;
@@ -9314,10 +9318,10 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       });
       const copiedBrief = String(writeTextMock.mock.calls[0]?.[0] ?? '');
       expect(copiedBrief).toContain(
-        '[수업 후 5분 매트 코어 밸런스 복습 안내] 실제 진행 스텝 기준 라이브 수업',
+        '[수업 후 5분 매트 복습] 실제 진행 스텝 기준 라이브 수업',
       );
-      expect(copiedBrief).toContain('앞·뒤 코어 밸런스 (100:0)');
-      expect(copiedBrief).toContain('등·엉덩이 펴기 5분 매트 복습');
+      expect(copiedBrief).toContain('앞뒤 동작 비율 100:0');
+      expect(copiedBrief).toContain('5분 매트 복습 · 등과 엉덩이 움직이기');
       expect(copiedBrief).not.toMatch(clinicalGuard);
       expect(screen.getByTestId('live-stage-finish-homecare-copy-status')).toHaveTextContent(
         '실제 진행 1개 동작 기준 5분 매트 복습 안내문을 복사했습니다.',

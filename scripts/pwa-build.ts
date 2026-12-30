@@ -48,7 +48,7 @@ export function pwaBuild(): Plugin {
       order: 'post',
       handler(_, bundle) {
         const files = Object.keys(bundle)
-          .filter((file) => /\.(?:js|css)$/.test(file))
+          .filter((file) => !file.startsWith('models/pose/') && /\.(?:js|css)$/.test(file))
           .sort(compareCodeUnits);
         const html = bundle['index.html'];
         const hash = createHash('sha256')
@@ -65,7 +65,13 @@ export function pwaBuild(): Plugin {
         }
 
         const shellExtras = getShellExtras();
+        // The optional pose runtime is cached only on use. Rotate its cache on model upgrades.
+        for (const name of Object.keys(bundle).filter((file) => file.startsWith('models/pose/')).sort(compareCodeUnits)) {
+          const asset = bundle[name];
+          if (asset?.type === 'asset') hash.update(asset.source);
+        }
         const staticInputPaths = [
+          'public/models/pose/pose_landmarker_lite.task',
           ...ICON_PATHS.map((iconPath) => `public${iconPath}`),
           ...shellExtras.map((extraPath) => `public${extraPath}`),
         ];
@@ -207,6 +213,8 @@ self.addEventListener('fetch', (event) => {
     PRECACHE.includes(url.pathname) ||
     url.pathname.startsWith('/assets/') ||
     url.pathname.startsWith('/icons/') ||
+    (url.pathname.startsWith('/models/pose/wasm/') && /\\.(?:js|mjs|wasm)$/.test(url.pathname)) ||
+    url.pathname === '/models/pose/pose_landmarker_lite.task' ||
     (url.pathname.startsWith('/images/movement-guides/') && url.pathname.endsWith('.svg')) ||
     (url.pathname.startsWith('/motion-artwork-v2/') && (url.pathname.endsWith('.svg') || url.pathname.endsWith('.webp'))) ||
     (url.pathname.startsWith('/motion-studio3d/') && (url.pathname.endsWith('.png') || url.pathname.endsWith('.webp')));

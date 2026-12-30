@@ -126,7 +126,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
   it('groups records by date, supports date chip filtering & keyboard arrow navigation, and keeps total count badge stable', () => {
     render(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
 
-    const heading = screen.getByRole('heading', { level: 1, name: /수업 기록/ });
+    const heading = screen.getByRole('heading', { level: 1, name: /진행 기록/ });
     expect(within(heading).getByText('3')).toBeInTheDocument();
 
     const dateNav = screen.getByRole('group', { name: '날짜별 기록 탐색' });
@@ -173,7 +173,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
       within(groupTabs).getByRole('button', { name: '기록 없는 새벽반' }),
     ).toHaveAttribute('aria-pressed', 'true');
 
-    const heading = screen.getByRole('heading', { level: 1, name: /수업 기록/ });
+    const heading = screen.getByRole('heading', { level: 1, name: /진행 기록/ });
     expect(within(heading).getByText('3')).toBeInTheDocument();
 
     expect(screen.getByText('선택한 그룹에 남긴 수업 기록이 없어요')).toBeInTheDocument();
@@ -216,7 +216,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
     );
 
     const reuseBtn = within(firstCard).getByRole('button', { name: /복사해 새 수업 만들기/ });
-    const viewBtn = within(firstCard).getByRole('button', { name: '당시 시퀀스 보기' });
+    const viewBtn = within(firstCard).getByRole('button', { name: '기록 보기' });
     expect(viewBtn).toHaveClass('pf-btn--primary');
     expect(reuseBtn).toHaveClass('pf-btn--secondary');
     expect(Boolean(viewBtn.compareDocumentPosition(reuseBtn) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
@@ -224,7 +224,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
     const storedBefore = localStorage.getItem(RECOVERY_STORAGE_KEY);
     expect(storedBefore).not.toBeNull();
     fireEvent.click(viewBtn);
-    const detail = screen.getByRole('dialog', { name: '진행 완료 수업 이력 상세' });
+    const detail = screen.getByRole('dialog', { name: '수업 기록 상세' });
     expect(usePilatesStore.getState()).toBe(beforeView);
     fireEvent.click(within(detail).getAllByRole('button', { name: '닫기' }).at(-1)!);
     expect(document.activeElement).toBe(viewBtn);
@@ -308,7 +308,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
 
     render(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
 
-    const heading = screen.getByRole('heading', { level: 1, name: /수업 기록/ });
+    const heading = screen.getByRole('heading', { level: 1, name: /진행 기록/ });
     expect(within(heading).getByText('45')).toBeInTheDocument();
 
     const dateNav = screen.getByRole('group', { name: '날짜별 기록 탐색' });
@@ -414,7 +414,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
     expect(resolveSpy).toHaveBeenCalledTimes(1);
 
     const feed = screen.getByRole('region', { name: '수업 기록 목록' });
-    fireEvent.click(within(feed).getByRole('button', { name: /당시 시퀀스 보기/ }));
+    fireEvent.click(within(feed).getByRole('button', { name: /기록 보기/ }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(resolveSpy).toHaveBeenCalledTimes(1);
 
@@ -429,7 +429,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
       }));
     });
     expect(resolveSpy).toHaveBeenCalledTimes(2);
-    expect(within(feed).getByText('원본 수정 후에도 당시 스냅샷 유지됨')).toBeInTheDocument();
+    expect(within(feed).getByText('원본이 바뀌어도 수업 기록은 그대로예요.')).toBeInTheDocument();
 
     saveIdeaToReusableBlock({
       exerciseId: customIdeaEx.id,
@@ -439,9 +439,9 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
     rerender(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
     expect(resolveSpy).toHaveBeenCalledTimes(3);
 
-    fireEvent.click(within(feed).getByRole('button', { name: /당시 시퀀스 보기/ }));
+    fireEvent.click(within(feed).getByRole('button', { name: /기록 보기/ }));
     const dialogAfterBlockEdit = screen.getByRole('dialog');
-    expect(within(dialogAfterBlockEdit).getByText('원본 블록 수정됨 · 당시 블록 유지')).toBeInTheDocument();
+    expect(within(dialogAfterBlockEdit).getByText('수정 전 구성')).toBeInTheDocument();
     fireEvent.click(within(dialogAfterBlockEdit).getAllByRole('button', { name: '닫기' }).at(-1)!);
 
     act(() => {
@@ -520,7 +520,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
       dateNav.querySelectorAll<HTMLButtonElement>('button.teaching-date-chip')[0],
     );
 
-    const reopenBtn = within(feed).getAllByRole('button', { name: /당시 시퀀스 보기/ })[0];
+    const reopenBtn = within(feed).getAllByRole('button', { name: /기록 보기/ })[0];
     reopenBtn.focus();
     fireEvent.click(reopenBtn);
     const dialog = screen.getByRole('dialog');
@@ -548,7 +548,7 @@ describe('ClassBinderView history date exploration, hierarchy & reuse workflow',
     expect(section).toHaveClass('teaching-collection--history');
     expect(section).not.toHaveClass('teaching-collection--saved');
 
-    expect(screen.getByRole('heading', { level: 1, name: /수업 기록/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: /진행 기록/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /수업 그룹 추가/ })).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: '수업 기록 검색' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /월·수 저녁반/ })).toBeInTheDocument();

@@ -1,0 +1,141 @@
+/* Exercise notes share the paper and ink of the lesson sheet. */
+.exercise-practice-dialog .exercise-memo {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0;
+  margin: 12px 0 0;
+  color: #233f35;
+}
+.exercise-memo form,
+.exercise-memo .exercise-note-fields,
+.exercise-memo .exercise-note-writing {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+.exercise-memo .exercise-note-writing,
+.exercise-memo .library-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+  margin: 0 0 18px;
+}
+.exercise-memo .exercise-note-writing > label.form-field {
+  grid-column: auto;
+}
+.exercise-memo .exercise-note-writing > label.form-field:first-child {
+  grid-column: 1 / -1;
+}
+.exercise-memo .form-field {
+  min-width: 0;
+  margin: 0;
+}
+.exercise-memo label.form-field > span {
+  font-size: 14px;
+  font-weight: 650;
+  color: #274a3f;
+}
+.exercise-memo .form-field :is(input:not([type='checkbox']), textarea, select) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  padding: 9px 12px;
+  line-height: 1.65;
+  font-size: 15px;
+  color: #243e34;
+  border-radius: 10px;
+  border: 1px solid #c9d2c9;
+  background: #fffefa;
+  resize: vertical;
+}
+.exercise-memo .form-field textarea {
+  min-height: 78px;
+}
+.exercise-memo .form-field :is(textarea, select, input):focus-visible {
+  outline: 2px solid #306450;
+  outline-offset: 2px;
+}
+.exercise-note-more {
+  border-top: 1px solid #d8e0da;
+  min-width: 0;
+}
+.exercise-note-more > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  list-style: none;
+  min-height: 48px;
+  font-size: 14px;
+  color: #294739;
+  font-weight: 600;
+  cursor: pointer;
+}
+.exercise-note-more > summary::-webkit-details-marker {
+  display: none;
+}
+.exercise-note-more[open] > summary {
+  margin-bottom: 8px;
+}
+.exercise-note-more[open] > summary svg {
+  transform: rotate(180deg);
+}
+.exercise-note-more fieldset {
+  padding: 0;
+  min-width: 0;
+  border: 0;
+  margin: 0 0 18px;
+}
+.exercise-note-more legend {
+  padding: 0;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+.exercise-note-more .library-multi-chips button,
+.exercise-memo button {
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+.exercise-note-more .local-review-consent {
+  min-height: 44px;
+  align-items: center;
+  margin: 10px 0;
+}
+.exercise-memo-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 0 16px;
+}
+.exercise-memo-actions .library-form-error {
+  margin: 0 auto 0 0;
+  color: #933b32;
+}
+.exercise-memo-saved {
+  color: #23563d;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0;
+}
+.exercise-note-more[data-note='approval'] p {
+  font-size: 14px;
+  line-height: 1.65;
+  color: #475f54;
+}
+@media (max-width: 600px) {
+  .exercise-memo .exercise-note-writing,
+  .exercise-memo .library-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .exercise-memo .form-field :is(input:not([type='checkbox']), textarea, select) {
+    font-size: 16px;
+  }
+  .exercise-memo .btn-primary {
+    width: 100%;
+  }
+}

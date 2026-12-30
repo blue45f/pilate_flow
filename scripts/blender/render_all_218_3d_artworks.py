@@ -17,6 +17,7 @@ import sys
 import time
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -280,6 +281,53 @@ def frame_inside_studio(cam, envelope, exercise_id):
     raise RuntimeError("Cannot frame the pose inside the studio cyclorama")
 
 
+class StudioGuide:
+    """Reuse one mesh, including glTF seam normals, throughout the render."""
+    def __init__(self, scene, directory, poses_path):
+        self.directory = directory
+        with open(os.path.join(directory, "guide.json"), encoding="utf-8") as src:
+            manifest = json.load(src)
+        with open(poses_path, "rb") as src:
+            if hashlib.sha256(src.read()).hexdigest() != manifest["posesSha256"]:
+                raise ValueError("The pose file changed. Run export-guide-frames.mjs first.")
+        self.frames = manifest["frames"]
+        self.count = manifest["vertexCount"]
+        self.faces = np.fromfile(os.path.join(directory, "indices.bin"), "<u4").reshape((-1, 3))
+        if len(self.faces) != manifest["triangleCount"] or self.faces.max() >= self.count:
+            raise ValueError("Unexpected guide topology")
+        colors = np.fromfile(os.path.join(directory, "colors.bin"), np.uint8).reshape((self.count, 3)) / 255.0
+        self.colors = np.ones((self.count, 4), dtype=np.float32)
+        self.colors[:, :3] = np.where(colors <= .04045, colors / 12.92, ((colors + .055) / 1.055)**2.4)
+        self.scene = scene
+        self.mesh = None
+
+    def set_pose(self, frame_id):
+        path = os.path.join(self.directory, self.frames[frame_id] + ".bin")
+        pos, normals = np.fromfile(path, "<f4").reshape((2, self.count, 3))
+        if self.mesh is None:
+            mesh = self.mesh = bpy.data.meshes.new("Guide")
+            mesh.from_pydata(pos.tolist(), [], self.faces.tolist())
+            mesh.polygons.foreach_set("use_smooth", np.ones(len(self.faces), dtype=bool))
+            col = mesh.color_attributes.new(name="Palette", type="FLOAT_COLOR", domain="POINT")
+            col.data.foreach_set("color", self.colors.ravel())
+            mat = bpy.data.materials.new(name="Guide fabric & skin")
+            mat.use_nodes = True
+            tree = mat.node_tree
+            bsdf = tree.nodes.get("Principled BSDF")
+            attr = tree.nodes.new("ShaderNodeVertexColor")
+            attr.layer_name = "Palette"
+            tree.links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
+            bsdf.inputs["Roughness"].default_value = 0.54
+            bsdf.inputs["Specular IOR Level"].default_value = 0.28
+            bsdf.inputs["Sheen Weight"].default_value = 0.06
+            mesh.materials.append(mat)
+            self.scene.collection.objects.link(bpy.data.objects.new("Studio Guide", mesh))
+        else:
+            self.mesh.vertices.foreach_set("co", pos.ravel())
+        self.mesh.update()
+        self.mesh.normals_split_custom_set_from_vertices(normals.tolist())
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser()
@@ -289,10 +337,12 @@ def main():
     parser.add_argument("--end", type=int, default=9999)
     parser.add_argument("--apparatus", type=str, default="")
     parser.add_argument("--ids", type=str, default="")
+    parser.add_argument("--guide-meshes", help="Skinned frames from export-guide-frames.mjs")
     parser.add_argument("--res-x", type=int, default=960)
     parser.add_argument("--res-y", type=int, default=600)
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--subsurf", type=int, default=2)
+    parser.add_argument("--cpu", action="store_true", help="Render without Metal")
     parser.add_argument("--skip-existing", action="store_true")
     args = parser.parse_args(argv)
 
@@ -311,6 +361,10 @@ def main():
         res_x=args.res_x, res_y=args.res_y, samples=args.samples
     )
 
+    if args.cpu:
+        scene.cycles.device = "CPU"
+        scene.cycles.denoising_use_gpu = False
+    guide = StudioGuide(scene, args.guide_meshes, args.poses) if args.guide_meshes else None
     t0 = time.time()
     rendered = 0
     reused_scene = 0
@@ -320,7 +374,7 @@ def main():
         cam_override = {
             "original-cadillac-seated-rotation": (-27.0, 28.0),
             "original-cadillac-seated-side-reach": (-18.0, 14.0),
-        }.get(ex_item["id"], (-64.0, 20.0))
+        }.get(ex_item.get("demonstrationId", ex_item["id"]), (-64.0, 20.0))
         payload = {
             "apparatus": ex_item["apparatus"],
             "box": ex_item.get("box"),
@@ -357,13 +411,16 @@ def main():
                 reused_scene += 1
                 continue
             if not camera_aimed:
-                frame_inside_studio(cam, env_pts, ex["id"])
+                frame_inside_studio(cam, env_pts, ex.get("demonstrationId", ex["id"]))
                 camera_aimed = True
             clear_subject_collection(subj_col)
             mc = MeshCollector(subj_col, mats, glb_mode=False)
             rig = ex["phases"][phase]
             build_apparatus_and_props(mc, ex, rig)
-            build_sculpted_practitioner(mc, rig, subsurf=args.subsurf)
+            if guide:
+                guide.set_pose(ex["id"] + "." + phase)
+            else:
+                build_sculpted_practitioner(mc, rig, subsurf=args.subsurf)
             scene.render.filepath = out_png
             bpy.ops.render.render(write_still=True)
             scene_cache[sig] = out_png

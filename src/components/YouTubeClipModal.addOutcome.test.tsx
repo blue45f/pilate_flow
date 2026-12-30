@@ -49,14 +49,20 @@ describe('movement addition reports the actual result without losing the current
   it('labels a composite flow source as a partial reference without loading or approving its playback', () => {
     const flow = INITIAL_EXERCISES.find((exercise) => exercise.id === 'ex-straps-01')!;
     render(<YouTubePreviewModal exercise={flow} onClose={vi.fn()} onAddToSequence={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '참고 영상' }));
     const gallery = screen.getByTestId('exercise-video-gallery');
     expect(gallery).toBeVisible();
-    const componentReference = within(gallery).getAllByRole('button', { name: /영상 선택$/ })
+    const componentReference = within(gallery)
+      .getAllByRole('button', { name: /영상 선택$/ })
       .find((button) => button.dataset.videoRelation === 'flow-component');
     expect(componentReference).toHaveTextContent('수업 중 한 동작');
     fireEvent.click(componentReference!);
     expect(componentReference).toHaveAttribute('aria-pressed', 'true');
-    expect(within(gallery).getByText(/전체 순서가 같은지, 이 동작이 몇 분에 나오는지는 아직 확인하지 못했어요/)).toBeVisible();
+    expect(
+      within(gallery).getByText(
+        /전체 순서가 같은지, 이 동작이 몇 분에 나오는지는 아직 확인하지 못했어요/,
+      ),
+    ).toBeVisible();
     expect(gallery.querySelector('iframe')).toBeNull();
     expect(within(gallery).queryByText(/공식 시범|해외 공식 채널/)).not.toBeInTheDocument();
   });
@@ -68,13 +74,14 @@ describe('movement addition reports the actual result without losing the current
       message: '합성 추가 거절 · 현재 수업 조건을 확인해 주세요.',
     }));
     render(<YouTubePreviewModal exercise={note} onClose={close} onAddToSequence={add} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
-    fireEvent.change(screen.getByLabelText('검토한 강사 별칭'), { target: { value: alias } });
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
+    fireEvent.change(screen.getByLabelText('강사 별칭'), { target: { value: alias } });
     fireEvent.click(screen.getByRole('button', { name: '수업안에 추가' }));
     expect(add).toHaveBeenCalledExactlyOnceWith(note.id);
     expect(close).not.toHaveBeenCalled();
     expect(screen.getByRole('alert')).toHaveTextContent('합성 추가 거절');
-    expect(screen.getByLabelText('검토한 강사 별칭')).toHaveValue(alias);
+    expect(screen.getByLabelText('강사 별칭')).toHaveValue(alias);
     expect(usePilatesStore.getState().activeSteps).toEqual([]);
   });
 
@@ -93,14 +100,15 @@ describe('movement addition reports the actual result without losing the current
     });
     const add = vi.fn();
     render(<YouTubePreviewModal exercise={note} onClose={vi.fn()} onAddToSequence={add} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     expect(screen.getByRole('button', { name: '수업안에 추가됨' })).toBeDisabled();
     expect(
       screen.getByText('이미 현재 수업안에 담은 동작입니다. 창을 닫고 수업 구성을 이어가세요.'),
     ).toBeVisible();
     expect(
       within(screen.getByRole('region', { name: '내 강사 검토' })).getByRole('status'),
-    ).not.toHaveTextContent('위의 ‘수업안에 추가’');
+    ).not.toHaveTextContent('수업안에 추가할 수 있어요');
     expect(add).not.toHaveBeenCalled();
   });
 
@@ -108,7 +116,8 @@ describe('movement addition reports the actual result without losing the current
     const close = vi.fn();
     const add = vi.fn(() => ({ success: true }));
     render(<YouTubePreviewModal exercise={note} onClose={close} onAddToSequence={add} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: '수업안에 추가' }));
     expect(add).toHaveBeenCalledExactlyOnceWith(note.id);
     expect(close).toHaveBeenCalledTimes(1);
@@ -118,7 +127,8 @@ describe('movement addition reports the actual result without losing the current
     const close = vi.fn();
     const add = vi.fn();
     render(<YouTubePreviewModal exercise={note} onClose={close} onAddToSequence={add} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     fireEvent.click(screen.getByRole('button', { name: '수업안에 추가' }));
     expect(add).toHaveBeenCalledExactlyOnceWith(note.id);
     expect(close).toHaveBeenCalledTimes(1);

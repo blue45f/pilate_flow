@@ -15,7 +15,7 @@ export async function openAdvancedWorkbench() {
 
 /** Records and secondary destinations are explicitly disclosed in the shell. */
 export function openAppTools() {
-  const summary = screen.getByText('기록 · 도구 더보기', { selector: 'summary' });
+  const summary = screen.getByText('사용법과 설정', { selector: 'summary' });
   if (!summary.closest('details')?.open) fireEvent.click(summary);
   return within(summary.closest('details')!);
 }

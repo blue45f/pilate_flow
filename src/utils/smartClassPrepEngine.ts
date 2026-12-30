@@ -22,6 +22,7 @@ import {
   type MemberCoreBalance5MinMatPoint,
 } from './memberHomeCareRecap';
 import { getMovementKey, isRestStep } from './sequenceEngine';
+import { isHighRpeExtensionOrInversionStep, isPreparationMovement } from './sequenceFlowAnalytics';
 import {
   classifyExerciseMuscleChains,
   computeSessionChainAndTransitionAnalytics,
@@ -285,13 +286,13 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
   const activeArchetypeIds = new Set<string>();
   let repeatedFromRecent3Count = 0;
 
-  const resolvedActiveExercises: WorldPilatesExercise[] = [];
+
   for (const step of activeMovementSteps) {
     activeExerciseIds.add(step.exerciseId);
     if (recent3Ids.has(step.exerciseId)) repeatedFromRecent3Count += 1;
     const ex = byId.get(step.exerciseId);
     if (!ex) continue;
-    resolvedActiveExercises.push(ex);
+
     presentBlocks.add(step.blockCategory || ex.blockCategory);
     activeMovementKeys.add(getMovementKey(ex));
     activeArchetypeIds.add(ex.parentArchetypeId);
@@ -351,19 +352,22 @@ export function analyzeSmartClassPrep(input: SmartClassPrepInput): SmartClassPre
     return !allowed.some((cat) => presentBlocks.has(cat));
   }).map(({ category, labelKo }) => ({ category, labelKo }));
 
-  // Warm-up prerequisite check (non-medical coaching safety reminder)
-  const hasWarmupOpening = presentBlocks.has('warmup') || presentBlocks.has('footwork');
-  const hasHighIntensityExtensionOrPlank = resolvedActiveExercises.some(
-    (ex) =>
-      (ex.blockCategory === 'extension' ||
-        ex.blockCategory === 'plank' ||
-        ex.spinalPlanes.includes('extension')) &&
-      ex.level === '2.0',
-  );
-  const warmupPrereqNoticeKo =
-    resolvedActiveExercises.length > 0 && !hasWarmupOpening && hasHighIntensityExtensionOrPlank
-      ? '고강도 신전·플랭크 동작 앞에 워밍업(호흡·풋워크)이 비어 있어요. 가벼운 예열 동작을 먼저 배치해 관절과 호흡을 열어주세요.'
-      : null;
+  // Only a preceding preparation movement satisfies the prerequisite.
+  const hasWarmupOpening = activeMovementSteps.some((step) => {
+    const exercise = byId.get(step.exerciseId);
+    return exercise && isPreparationMovement(step, exercise);
+  });
+  let warmupPrereqNoticeKo: string | null = null;
+  for (const step of activeMovementSteps) {
+    const exercise = byId.get(step.exerciseId);
+    if (!exercise) continue;
+    if (isPreparationMovement(step, exercise)) break;
+    if (isHighRpeExtensionOrInversionStep(step, exercise) ||
+        (exercise.blockCategory === 'plank' && exercise.level === '2.0')) {
+      warmupPrereqNoticeKo = '고강도 신전·플랭크 또는 역전 동작 앞에 워밍업이나 가벼운 풋워크를 넣어 주세요.';
+      break;
+    }
+  }
 
   // 3. Identify anchor context from the last active step
   const anchorStep = activeMovementSteps.at(-1) ?? null;

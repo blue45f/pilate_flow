@@ -1,3 +1,4 @@
+import { teachingView } from '../features/exerciseTheory/presentation';
 import { ExercisePracticeGuide } from './ExercisePracticeGuide';
 import { PostureAnatomyGuide } from './PostureAnatomyGuide';
 import { ApparatusIconBadge } from './ApparatusStudioArtwork';
@@ -62,6 +63,8 @@ export function LibraryMovementInspector({
   const autoEligible = exercise ? isExerciseAutoEligible(exercise) : false;
   const evidence = exercise ? getExerciseEvidence(exercise) : null;
   const isAdded = Boolean(exercise && addedId === exercise.id);
+  const preview = exercise && teachingView(exercise);
+  const hasSpecificSetup = preview && (preview.observe || preview.setup || preview.illustrate);
   const brandSpring = exercise
     ? formatBrandSpringEquivalent(exercise.springs, reformerBrand, exercise.apparatus)
     : null;
@@ -187,7 +190,7 @@ export function LibraryMovementInspector({
               {isAdded ? '추가됨' : '수업안에 추가'}
             </button>
             <button type="button" className="btn-secondary" onClick={() => onOpenDetails(exercise)}>
-              동작 따라 하기 <ArrowUpRight size={16} aria-hidden="true" />
+              {preview?.observe ? '강사 시범 보기' : '동작 따라 하기'} <ArrowUpRight size={16} aria-hidden="true" />
             </button>
             <span className="sr-only" role="status" aria-live="polite">
               {isAdded ? `${exercise.nameKo} 동작을 수업안에 추가했습니다.` : ''}
@@ -224,6 +227,9 @@ export function LibraryMovementInspector({
             </p>
           </div>
 
+          {hasSpecificSetup ? (
+            preview.setup && <p><strong>{preview.setup.name}</strong> · {preview.setup.note}</p>
+          ) : (
           <details key={exercise.id} className="practice-inspector-more">
             <summary>수업 준비와 강도 조절</summary>
             <div className="pf-inspector-3sec-grid" aria-label="선택 동작 핵심 3요소 요약">
@@ -311,6 +317,7 @@ export function LibraryMovementInspector({
               </section>
             )}
           </details>
+          )}
           <details className="practice-inspector-more" key={`review-${exercise.id}`}>
             <summary>수업 메모와 검토 상태</summary>
             <div
@@ -341,7 +348,7 @@ export function LibraryMovementInspector({
             <dl className="library-inspector-spec-list">
               <div>
                 <dt>기구</dt>
-                <dd>{APPARATUS_LABELS[exercise.apparatus].ko}</dd>
+                <dd>{preview?.setup?.name ?? APPARATUS_LABELS[exercise.apparatus].ko}</dd>
               </div>
               <div>
                 <dt>난이도</dt>
@@ -417,7 +424,7 @@ export function LibraryMovementInspector({
             )}
           </section>
 
-          <details
+          {!hasSpecificSetup && <details
             className="library-inspector-reference-details"
             open={showReferenceGuide}
             onToggle={(event) => setShowReferenceGuide(event.currentTarget.open)}
@@ -430,7 +437,7 @@ export function LibraryMovementInspector({
                 <PostureAnatomyGuide exercise={exercise} compact />
               </>
             )}
-          </details>
+          </details>}
         </div>
       ) : (
         <p className="library-inspector-empty">목록에서 궁금한 동작을 골라 보세요.</p>

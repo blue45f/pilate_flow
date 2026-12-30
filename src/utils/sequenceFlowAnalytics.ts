@@ -1,6 +1,7 @@
+import { reformerHeadrest } from './reformerHeadrest';
+import { describePositionChange } from './positionLanguage';
 import {
   APPARATUS_LABELS,
-  POSITION_LABELS,
   SPINAL_PLANE_LABELS,
 } from '../data/pilatesCatalog';
 import type {
@@ -311,7 +312,7 @@ export function analyzeSequenceFlow(
     const effectiveSprings = normalizeSprings(step, exercise);
     const effectiveBox: BoxState = step.boxOverride ?? exercise.box;
     const effectiveFootbar: FootbarState = step.footbarOverride ?? exercise.footbar;
-    const effectiveHeadrest: HeadrestState = step.headrestOverride ?? exercise.headrest;
+    const effectiveHeadrest: HeadrestState = reformerHeadrest(exercise, step.headrestOverride);
     const planes: SpinalPlane[] =
       exercise.spinalPlanes.length > 0 ? [...exercise.spinalPlanes] : ['neutral'];
     const primaryPlane: SpinalPlane = planes[0] ?? 'neutral';
@@ -400,9 +401,7 @@ export function analyzeSequenceFlow(
         bodyPositionSwitchCount += 1;
         changedFields.push('bodyPosition');
         stepFriction += 7;
-        changeBadgesKo.push(
-          `자세 ${POSITION_LABELS[prevExercise.bodyPosition].ko.split(' ')[0]} → ${POSITION_LABELS[exercise.bodyPosition].ko.split(' ')[0]}`,
-        );
+        changeBadgesKo.push(describePositionChange(prevExercise.bodyPosition, exercise.bodyPosition));
       }
     }
 
@@ -783,7 +782,7 @@ const EXACT_DP_MAX_BLOCK_SIZE = 8;
 const INVERSION_NAME_PATTERN =
   /inversion|roll[\s-]?over|short[\s-]?spine|long[\s-]?spine|overhead|jackknife|인버전|롤\s*오버|숏\s*스파인|롱\s*스파인|오버헤드|잭나이프/i;
 
-function isHighRpeExtensionOrInversionStep(
+export function isHighRpeExtensionOrInversionStep(
   step: SequenceStep,
   exercise: PilatesExercise,
 ): boolean {
@@ -800,6 +799,14 @@ function isHighRpeExtensionOrInversionStep(
   return isExtension && isHighRpe;
 }
 
+/** A section name or a rest block alone is never a warm-up. */
+export function isPreparationMovement(step: SequenceStep, exercise: PilatesExercise): boolean {
+  return (
+    (exercise.blockCategory === 'warmup' || exercise.blockCategory === 'footwork') &&
+    !isHighRpeExtensionOrInversionStep(step, exercise)
+  );
+}
+
 function buildStepSetupProfile(
   step: SequenceStep,
   exercise: PilatesExercise,
@@ -814,7 +821,7 @@ function buildStepSetupProfile(
     box: step.boxOverride ?? exercise.box,
     springs: normalizeSprings(step, exercise),
     footbar: step.footbarOverride ?? exercise.footbar,
-    headrest: step.headrestOverride ?? exercise.headrest,
+    headrest: reformerHeadrest(exercise, step.headrestOverride),
     bodyPosition: exercise.bodyPosition,
     actualTransitionSec: Math.max(
       0,

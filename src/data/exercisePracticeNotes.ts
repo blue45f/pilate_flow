@@ -618,20 +618,48 @@ const noteGroups: readonly { ids: readonly string[]; note: PracticeNote }[] = [
     },
   },
   {
-    ids: [
-      'ex-bridging-02',
-      'crawled-cadillac-tower-prep',
-      'crawled-cadillac-rolling-stomach-massage',
-      'world-cadillac-pushthrough-single-leg-tower',
-      'world-cadillac-pushthrough-parakeet',
-    ],
+    ids: ['ex-bridging-02'],
     note: {
-      benefit:
-        '기구에 발을 대고 골반을 들어 올리며 다리로 미는 힘과 등을 차례로 내리는 움직임을 연결해요.',
-      setup: '캐딜락에 누워 강사의 보조를 받아 발을 바에 대요. 바와 안전 스트랩의 고정을 확인해요.',
-      movement:
-        '발로 바를 받치면서 골반을 조금 들어요. 바가 튀지 않게 끝까지 따라가며 등을 차례로 내려요.',
-      check: '시작 전에 강사와 바와 스프링을 확인해요. 움직이는 동안 머리는 정면에 두세요.',
+      benefit: '발로 바를 고르게 받치며 골반이 한쪽으로 기울지 않는지 살펴요.',
+      setup: '바닥 브리지를 먼저 익혀요. 강사가 안전장치와 하단 스프링을 확인하고 바를 받치면 양발을 대요.',
+      movement: '두 발을 바에 둔 채 골반을 들어요. 윗등부터 테이블에 닿도록 천천히 내려와요.',
+      check: '발이 미끄러지면 강사에게 바로 알려요. 강사가 바를 잡기 전에는 발을 떼지 않아요.',
+    },
+  },
+  {
+    ids: ['crawled-cadillac-tower-prep'],
+    note: {
+      benefit: '두 발 앞쪽이 바에 닿은 채 골반부터 말아 올리는 순서를 익혀요.',
+      setup: '브리지를 먼저 익혀요. 강사가 안전장치와 하단 스프링을 확인하면 누워서 두 발 앞쪽으로 바를 받쳐요.',
+      movement: '강사가 바를 받치는 동안 골반을 조금 들어요. 등부터 골반까지 차례로 테이블에 내려놓아요.',
+      check: '양발이 바에 닿는 위치가 달라지면 강사에게 알려요.',
+    },
+  },
+  {
+    ids: ['crawled-cadillac-rolling-stomach-massage'],
+    note: {
+      benefit: '양발로 기둥을 누르며 등과 허리를 차례로 굴리는 순서를 익혀요.',
+      setup: '테이블에 앉아 두 발을 기둥에 대고 강사와 롤다운 바를 잡을 위치를 확인해요.',
+      movement: '두 손으로 바를 감싸고 골반을 뒤로 기울여 허리부터 내려가요. 기둥을 발로 밀며 윗등부터 말아 올라와요.',
+      check: '바가 돌아올 때 어깨가 먼저 올라가지 않게 양손으로 속도를 늦춰요.',
+    },
+  },
+  {
+    ids: ['world-cadillac-pushthrough-single-leg-tower'],
+    note: {
+      benefit: '강사 시범에서 한 발이 바를 받치는 동안 골반이 기울지 않는지 살펴요.',
+      setup: '강사가 안전장치와 하단 스프링을 확인하고 두 발로 바를 받친 자세를 봐요.',
+      movement: '한 발이 바를 밀고 반대쪽 다리가 위로 뻗어요. 등부터 골반까지 테이블에 닿는 순서를 봐요.',
+      check: '강사 시범만 봐요. 혼자 바에서 한 발을 떼지 않아요.',
+    },
+  },
+  {
+    ids: ['world-cadillac-pushthrough-parakeet'],
+    note: {
+      benefit: '무릎을 굽혔다 펼 때도 골반 높이를 지킬 수 있는 범위를 찾아요.',
+      setup: '바닥 브리지를 먼저 익혀요. 강사가 상단 스프링과 안전장치를 확인하고 바를 받치면 양발을 댄 뒤 골반을 들어요.',
+      movement: '두 발로 바를 받치며 무릎을 조금 굽혔다 펴요. 바가 멈추면 강사와 함께 등부터 내려와요.',
+      check: '두 발을 계속 바에 둬요. 목이 눌리거나 발이 밀리면 강사에게 알려요.',
     },
   },
   {
@@ -1578,12 +1606,10 @@ const noteGroups: readonly { ids: readonly string[]; note: PracticeNote }[] = [
   {
     ids: ['crawled-cadillac-hanging-pullups'],
     note: {
-      benefit: '매달린 자세에서 팔을 굽혀 몸을 당기며 등과 팔로 체중을 받치는 힘을 길러요.',
-      setup:
-        '강사의 보조를 받아 기구의 손잡이나 바를 안정되게 잡아요. 발 지지와 내려올 곳을 먼저 맞춰요.',
-      movement: '팔과 등으로 몸을 당겼다가, 어깨가 귀 쪽으로 튀지 않게 천천히 내려와요.',
-      check:
-        '손이 닿는 위치와 내려오는 방법을 먼저 확인해요. 반동 없이 당길 수 있는 범위로 시작해요.',
+      benefit: '강사 시범에서 윗등과 양 발목이 어떻게 몸을 받치는지 살펴봐요.',
+      setup: '강사가 양 발목 고리를 확인하고 윗등을 매트에 댄 모습을 봐요.',
+      movement: '양팔을 몸 옆에 두었을 때 윗등과 다리 사이에서 골반이 떠 있는지 보세요.',
+      check: '강사가 직접 보조해야 해요. 혼자 매달리거나 고리를 걸지 마세요.',
     },
   },
   {
@@ -2318,11 +2344,10 @@ const noteGroups: readonly { ids: readonly string[]; note: PracticeNote }[] = [
   {
     ids: ['world-cadillac-cadillac-guillotine'],
     note: {
-      benefit: '다리 뒤쪽이 늘어나는 느낌을 따라 천천히 무릎을 펴고 몸을 기울여 봐요.',
-      setup: '강사의 보조 아래 캐딜락에 누워 안전 스트랩을 확인하고 양발 앞쪽을 바 아래에 대요.',
-      movement:
-        '무릎을 펴며 바를 천장 쪽으로 밀어요. 강사와 정한 높이에서 멈춘 뒤 무릎을 굽혀 돌아와요.',
-      check: '무릎을 끝까지 밀어 펴지 않아도 돼요. 숨을 멈추지 않고 머물 수 있는 범위를 찾아요.',
+      benefit: '두 발이 바를 받칠 때 등이 테이블에 닿는 순서를 살펴요.',
+      setup: '강사가 하단 스프링과 안전장치를 확인하고 바를 받치는 모습을 봐요.',
+      movement: '시범에서 양발 앞쪽이 푸시스루 바에 나란히 닿고, 골반이 올라갔다가 윗등부터 내려와요.',
+      check: '등이 내려오는 동안 두 발이 계속 바에 닿아 있는지 봐요. 혼자 따라 하지 마세요.',
     },
   },
   {
@@ -2905,8 +2930,8 @@ export const singleSideSteps = new Map<string, readonly [string, string]>([
       [
         id,
         [
-          '캐딜락에 누워 강사와 바의 안전 스트랩을 확인해요. 한쪽 발로 받을 위치를 강사가 보조해요.',
-          '발로 바를 천천히 밀어내며 다리 뒤를 길게 펴요. 무릎을 굽혀 바를 되돌리고 힘을 빼기 전 두 발의 지지를 확인해요.',
+          '한 발로 바를 받치는 연습은 하지 않아요. 강사가 두 발로 보여 주는 기본 동작을 살펴요.',
+          '등이 내려올 때 바가 언제 돌아오는지, 양발이 바를 끝까지 고르게 받치는지 봐요.',
         ],
       ] as const,
   ),

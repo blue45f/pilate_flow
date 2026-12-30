@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_EXERCISES } from '../../data/pilatesCatalog';
+import { INITIAL_EXERCISES, INITIAL_MOVEMENT_SEEDS } from '../../data/pilatesCatalog';
 import { getMovementVisualAsset } from '../../data/movementVisualRigCatalog';
 import {
   ALL_MOTION_EVIDENCE_REVIEW_RECORDS,
@@ -315,7 +315,7 @@ describe('motionEvidenceReview — historical evidence and current target valida
       expect(record.apparatus).toBe('mat');
       const catalogEx = catalogById.get(record.exerciseId);
       expect(catalogEx).toBeDefined();
-      expect(record.nameKo).toBe(catalogEx!.nameKo);
+      expect(record.nameKo).toBe(INITIAL_MOVEMENT_SEEDS.find(item=>item.id===record.exerciseId)?.nameKo);
       expect(record.nameEn).toBe(catalogEx!.nameEn);
       expect(record.bodyPosition).toBe(catalogEx!.bodyPosition);
       expect(record.spinalPlanes).toEqual(catalogEx!.spinalPlanes);
@@ -336,7 +336,7 @@ describe('motionEvidenceReview — historical evidence and current target valida
       expect(record.apparatus).not.toBe('mat');
       const catalogEx = catalogById.get(record.exerciseId);
       expect(catalogEx).toBeDefined();
-      expect(record.nameKo).toBe(catalogEx!.nameKo);
+      expect(record.nameKo).toBe(INITIAL_MOVEMENT_SEEDS.find(item=>item.id===record.exerciseId)?.nameKo);
       expect(record.nameEn).toBe(catalogEx!.nameEn);
       expect(record.bodyPosition).toBe(catalogEx!.bodyPosition);
       expect(record.spinalPlanes).toEqual(catalogEx!.spinalPlanes);

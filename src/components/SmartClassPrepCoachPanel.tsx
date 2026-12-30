@@ -271,7 +271,7 @@ export const SmartClassPrepCoachPanel: React.FC<SmartClassPrepCoachPanelProps> =
               <span>{analysis.anchorExercise.nameKo}</span>
               <span>· {APPARATUS_LABELS[analysis.anchorExercise.apparatus].short}</span>
               <span>
-                · {POSITION_LABELS[analysis.anchorExercise.bodyPosition].ko.split(' ')[0]}
+                · {POSITION_LABELS[analysis.anchorExercise.bodyPosition].ko}
               </span>
             </div>
             <SpringVisualPills springs={analysis.anchorSpring || analysis.anchorExercise.springs} />

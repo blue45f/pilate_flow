@@ -179,7 +179,7 @@ describe('shared motion playback lifecycle', () => {
     const slider = screen.getByRole('slider', { name: '3D 동작 진행 구간 스크러버' });
     expect(slider).toHaveValue('0');
     fireEvent.change(slider, { target: { value: '70' } });
-    expect(slider).toHaveAttribute('aria-valuetext', '70퍼센트 · 복귀');
+    expect(slider).toHaveAttribute('aria-valuetext', '70퍼센트 · 돌아오기');
     expect(vi.mocked(renderRealtimeStudio3DFrame).mock.lastCall?.[0].phaseT).toBeCloseTo(0.6);
     const canvas = screen.getByTestId('studio-interactive-3d-viewport').querySelector('canvas')!;
     Object.defineProperties(canvas, {
@@ -299,7 +299,8 @@ describe('shared motion playback lifecycle', () => {
     expect(card).toHaveAttribute('data-motion-mode', 'motion');
     expect(within(card).getByTestId('studio-interactive-3d-viewport')).toBeVisible();
     expect(card.querySelectorAll('canvas')).toHaveLength(1);
-    expect(card.querySelectorAll('img')).toHaveLength(0);
+    expect(card.querySelectorAll('.pf-instructor-picker button img')).toHaveLength(3);
+    expect(card.querySelectorAll('img:not(.pf-instructor-picker img)')).toHaveLength(0);
     expect(frames.size).toBe(0);
     const modes = within(card).getByRole('group', { name: '동작 보기 방식' });
     fireEvent.click(within(card).getByRole('button', { name: '3D 모션 재생' }));
@@ -439,7 +440,8 @@ describe('shared motion playback lifecycle', () => {
     const region = screen.getByTestId('studio-motion-study-player');
     expect(region).toHaveAttribute('data-match-scope', 'representative-pattern');
     expect(within(region).getByRole('heading')).not.toHaveTextContent('신규 동작');
-    expect(region).toHaveTextContent('이 동작의 세부 수행은 연결 영상에서 확인하세요.');
+    expect(region).toHaveTextContent('비슷한 자세를 보여 줘요. 실제 순서는 동작 설명을 확인하세요.');
+    expect(region).not.toHaveTextContent('연결 영상');
   });
 
   it('renders dedicated 3D motion paused by default for an expanded movement alongside its creator video link', () => {

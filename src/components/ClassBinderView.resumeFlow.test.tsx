@@ -429,7 +429,7 @@ describe('ClassBinderView find, inspect, and safe resume workflow (synthetic)', 
     const metaPill = chairHistoryCard.getByText('운다 체어 · Lv 2.0');
     expect(metaPill).toBeVisible();
     expect(metaPill).toHaveClass('teaching-history-meta-pill');
-    expect(chairHistoryCard.getByText('원본 수정 후에도 당시 스냅샷 유지됨')).toBeVisible();
+    expect(chairHistoryCard.getByText('원본이 바뀌어도 수업 기록은 그대로예요.')).toBeVisible();
     const detailsSummary = chairHistoryCard
       .getByText(/수업 구성 · 2개 동작 보기/)
       .closest('summary')!;
@@ -438,8 +438,8 @@ describe('ClassBinderView find, inspect, and safe resume workflow (synthetic)', 
     );
 
     // Reopened history detail modal also preserves the exact snapshot apparatus·level ('운다 체어 · Lv. 2.0')
-    fireEvent.click(chairHistoryCard.getByRole('button', { name: '당시 시퀀스 보기' }));
-    const historyDetailDialog = screen.getByRole('dialog', { name: '진행 완료 수업 이력 상세' });
+    fireEvent.click(chairHistoryCard.getByRole('button', { name: '기록 보기' }));
+    const historyDetailDialog = screen.getByRole('dialog', { name: '수업 기록 상세' });
     expect(
       within(historyDetailDialog).getByText('합성 수금 오전 B반 · 운다 체어 · Lv. 2.0'),
     ).toBeVisible();

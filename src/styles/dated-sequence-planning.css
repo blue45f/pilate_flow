@@ -68,82 +68,139 @@
 
 .dated-planning-step-guide {
   display: grid;
-  gap: 0.5rem;
-  padding: 0.625rem 0.75rem;
-  margin-bottom: 0.875rem;
-  border: 1px solid var(--line, #e7ded1);
-  border-radius: 0.75rem;
-  background: #f5f7f3;
-  min-width: 0;
-  max-width: 100%;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 4px;
+  padding-block-end: 12px;
+  margin-block-end: 12px;
+  border-bottom: 1px solid var(--line, #eadfd8);
 }
 
 .dated-planning .pf-step-guide-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.375rem;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.dated-planning .pf-step-guide-list > li {
-  min-width: 0;
-}
-
-.dated-planning .pf-step-guide-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 44px;
-  padding: 0.375rem 0.625rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-.dated-planning .pf-step-guide-subrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-.dated-planning .pf-step-guide-focus {
-  flex: 1 1 12.5rem;
-  margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  line-height: 1.45;
-  color: var(--green, #254d45);
-  word-break: keep-all;
-  overflow-wrap: anywhere;
-}
-
-.dated-planning .pf-step-guide-nav {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-}
-
+.dated-planning .pf-step-guide-chip,
 .dated-planning .pf-step-nav-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 100%;
+  min-width: 44px;
   min-height: 44px;
-  min-width: 4.5rem;
-  padding: 0.375rem 0.75rem;
-  font-size: 0.8125rem;
+  padding: 0 2px;
+  border: 1px solid transparent;
+  background: transparent;
+  gap: 6px;
+  font-size: 0.875rem;
   font-weight: 600;
-  word-break: keep-all;
-  overflow-wrap: anywhere;
+}
+
+.dated-planning .pf-step-guide-chip[aria-current='step'] {
+  background: #fbe8df;
+  color: #8f3f38;
+  border-color: #fbe8df;
+}
+
+.dated-planning .pf-step-guide-chip > span {
+  font-variant-numeric: tabular-nums;
+}
+
+.dated-planning .pf-step-nav-btn:disabled {
+  color: #837975;
+  background: transparent;
+  border-color: transparent;
+}
+
+.dated-planning .planning-view-picker {
+  display: none;
+}
+
+.dated-planning-dialog .dated-planning .planning-selected-date-heading {
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.dated-planning-dialog
+  .dated-planning
+  .planning-selected-date-heading
+  .dated-planning-occurrence-controls:not(:has(.dated-planning-filter-pills)) {
+  width: auto;
+}
+
+.dated-planning-dialog
+  .dated-planning
+  .planning-selected-date-heading
+  .dated-planning-occurrence-controls
+  > button {
+  color: #285245;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.dated-planning-detail {
+  scroll-margin-block-start: 14px;
+}
+
+.dated-planning-dialog .dated-planning-date-nav button {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  padding-inline: 0;
+}
+
+.dated-planning-dialog .dated-planning-date-nav input {
+  width: 100%;
+  height: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dated-planning-dialog p.dated-planning-range {
+  font-size: .8125rem;
+  color: #655957;
+  font-variant-numeric: tabular-nums;
+  margin-block: 10px;
+}
+
+.dated-planning-dialog .dated-planning-occurrence p {
+  padding: 0;
+  margin: 3px 0 0;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.dated-planning-dialog .dated-planning-occurrence {
+  align-items: center;
+  padding-block: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dated-planning-dialog .dated-planning-detail {
+    animation: planning-detail-in 200ms ease-out;
+  }
+  .dated-planning-dialog .pf-step-guide-chip {
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+}
+
+@keyframes planning-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .dated-planning-draft-restored,
@@ -565,29 +622,60 @@
     font-size: 1.25rem;
   }
 
-  .dated-planning-toolbar,
-  .dated-planning-occurrence {
+  .dated-planning-toolbar {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px;
   }
 
-  .dated-planning-occurrence > button,
+  .dated-planning .planning-view-picker {
+    display: block;
+    height: 44px;
+    padding: 0 4px;
+    min-width: 58px;
+    font-weight: 600;
+    color: #285245;
+    border-radius: 8px;
+  }
+
+  .dated-planning-occurrence {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .dated-planning-dialog .dated-planning-occurrence > button {
+    max-width: 92px;
+    font-size: 0.84rem;
+    padding-inline: 8px;
+  }
+
   .dated-planning-form-actions > button,
   .dated-planning-detail-actions > button,
   .dated-planning-copy-actions > button {
     width: 100%;
   }
 
-  .dated-planning-modes {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .dated-planning .dated-planning-modes {
+    display: none;
   }
 
   .dated-planning-date-nav {
     display: grid;
     grid-template-columns: 44px minmax(0, 1fr) 44px;
+    gap: 2px;
+  }
+  .dated-planning-dialog .dated-planning-date-nav input {
+    padding-inline: 4px;
   }
 
+  .dated-planning .dated-planning-calendar {
+    min-width: 308px;
+    gap: 2px 0;
+  }
+
+  .dated-planning .dated-planning-calendar-scroll {
+    margin-block-end: 12px;
+  }
   .dated-planning-detail,
   .dated-planning-copy,
   .dated-planning-unresolved {
@@ -596,19 +684,42 @@
 }
 
 @media (max-width: 420px) {
-  .dated-planning .pf-step-guide-list {
-    grid-template-columns: minmax(0, 1fr);
+  .dated-planning .pf-step-guide-chip {
+    gap: 4px;
+    font-size: .8125rem;
   }
-
-  .dated-planning .pf-step-guide-nav,
   .dated-planning-filter-pills {
     width: 100%;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  .dated-planning .pf-step-nav-btn {
-    width: 100%;
+@media (max-width: 380px) {
+  #root .flow-schedule dialog.dated-planning-dialog {
+    padding-inline: 5px;
+  }
+  .dated-planning .pf-step-guide-chip > span {
+    display: none;
+  }
+  .dated-planning .dated-planning-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .dated-planning .planning-view-picker {
+    display: none;
+  }
+  .dated-planning .dated-planning-modes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dated-planning .pf-step-guide-list {
+    grid-template-columns: minmax(44px, 1fr) minmax(44px, 1fr) minmax(58px, 1.35fr);
+    gap: 2px;
+  }
+  .dated-planning .dated-planning-calendar-scroll {
+    margin-inline: -16px;
+    min-width: calc(100% + 32px);
   }
 }
 

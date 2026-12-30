@@ -5,6 +5,8 @@ import { createFreeAiRoutes, createFreeAiService } from './backend/freeAiService
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { createReadStream, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 let localSdkFallback = false;
@@ -12,6 +14,36 @@ try {
   require.resolve('@appdeploy/client');
 } catch {
   localSdkFallback = true;
+}
+
+/** Keep the pose runtime same-origin and outside the initial app download. */
+function visionRuntime(): Plugin {
+  const dir = join(dirname(require.resolve('@mediapipe/tasks-vision')), 'wasm');
+  const assets = new Map<string, string>();
+  assets.set('/models/pose/wasm/vision_bundle.mjs', join(dir, '..', 'vision_bundle.mjs'));
+  for (const variant of ['internal', 'nosimd_internal']) {
+    for (const ext of ['js', 'wasm']) {
+      const name = `vision_wasm_${variant}.${ext}`;
+      assets.set(`/models/pose/wasm/${name}`, join(dir, name));
+    }
+  }
+  return {
+    name: 'flow-atelier-vision-runtime',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = assets.get(req.url?.split('?')[0] ?? '');
+        if (!path || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+        res.setHeader('Content-Type', path.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+        if (req.method === 'HEAD') return res.end();
+        createReadStream(path).on('error', next).pipe(res);
+      });
+    },
+    generateBundle() {
+      for (const [url, path] of assets) {
+        this.emitFile({ type: 'asset', fileName: url.slice(1), source: readFileSync(path) });
+      }
+    },
+  };
 }
 
 function createStudioAiServerPlugin(mode: string): Plugin {
@@ -213,6 +245,7 @@ export default defineConfig(({ mode }) => ({
     legalComments: 'none',
   },
   plugins: [
+    visionRuntime(),
     createCompactArtworkManifestPlugin(),
     react(),
     pwaBuild(),

@@ -69,14 +69,18 @@ function stableSerialize(value: unknown, ancestors = new Set<object>()): string 
  * material content: changing their origin or evidence requires another review.
  * Non-serializable content fails closed.
  */
-export function exerciseRevision(exercise: PilatesExercise): string {
+export function serializedExerciseContent(exercise: PilatesExercise): string {
   const record = Object.fromEntries(
     Object.keys(exercise)
       .filter((key) => !NON_MATERIAL_FIELDS.has(key))
       .map((key) => [key, (exercise as unknown as Record<string, unknown>)[key]]),
   );
   const persistedRecord: unknown = JSON.parse(JSON.stringify(record));
-  const bytes = new TextEncoder().encode(stableSerialize(persistedRecord));
+  return stableSerialize(persistedRecord);
+}
+
+export function exerciseRevision(exercise: PilatesExercise): string {
+  const bytes = new TextEncoder().encode(serializedExerciseContent(exercise));
   let hash = 0x6c62272e07bb014262b821756295c58dn;
   const prime = 0x0000000001000000000000000000013bn;
   const mask = (1n << 128n) - 1n;

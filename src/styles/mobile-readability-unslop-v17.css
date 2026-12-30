@@ -763,36 +763,6 @@ html body #root .pf-orbit3d-camera-settings .pf-orbit3d-zoom-controls {
 
 /* Desktop & Tablet Cover & Search Refinement */
 @media (min-width: 768px) {
-  html body #root .flow-app header.movement-workspace-cover {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 248px !important;
-    gap: 16px 24px !important;
-    padding: 16px 22px !important;
-    min-height: 0 !important;
-    align-items: center !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__body {
-    padding: 0 !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__photo {
-    position: relative !important;
-    width: 248px !important;
-    height: 120px !important;
-    min-height: 120px !important;
-    max-height: 120px !important;
-    border-radius: 12px !important;
-    overflow: hidden !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__photo img {
-    position: static !important;
-    display: block !important;
-    width: 100% !important;
-    height: 100% !important;
-    object-fit: cover !important;
-  }
 
   html body #root .flow-app .flow-studio .flow-search,
   html body #root .flow-app .flow-studio .flow-search input {
@@ -826,8 +796,7 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
 }
 
 @media (max-width: 767px) {
-  /* 1. Real MovementWorkspaceCover: true ~98px compact editorial header while keeping photo visible */
-  html body #root .flow-app header.movement-workspace-cover,
+
   html body #root .flow-app .pf-movement-workspace-cover,
   html body #root .flow-app .workspace-cover {
     display: grid !important;
@@ -839,47 +808,7 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
     border-radius: 14px !important;
   }
 
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__body {
-    display: contents !important;
-    padding: 0 !important;
-  }
 
-  html body #root .flow-app header.movement-workspace-cover h1,
-  html body #root .flow-app header.movement-workspace-cover h1#workspace-main-heading {
-    grid-column: 1 / 2 !important;
-    grid-row: 1 / 2 !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    font-size: 1.1875rem !important;
-    line-height: 1.25 !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__body > p {
-    display: none !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__photo {
-    position: relative !important;
-    grid-column: 2 / 3 !important;
-    grid-row: 1 / 2 !important;
-    width: 44px !important;
-    height: 44px !important;
-    min-height: 44px !important;
-    max-height: 44px !important;
-    border-radius: 9px !important;
-    overflow: hidden !important;
-    margin: 0 !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__photo img {
-    position: static !important;
-    display: block !important;
-    width: 100% !important;
-    height: 100% !important;
-    object-fit: cover !important;
-  }
-
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions,
   html body #root .flow-app .pf-movement-workspace-cover__actions,
   html body #root .flow-app .workspace-cover__actions {
     grid-column: 1 / -1 !important;
@@ -894,13 +823,13 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
     padding: 0 !important;
   }
 
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions::-webkit-scrollbar,
+
   html body #root .flow-app .pf-movement-workspace-cover__actions::-webkit-scrollbar,
   html body #root .flow-app .workspace-cover__actions::-webkit-scrollbar {
     display: none;
   }
 
-  html body #root .flow-app header.movement-workspace-cover .movement-workspace-cover__actions > *,
+
   html body #root .flow-app .pf-movement-workspace-cover__actions > *,
   html body #root .flow-app .workspace-cover__actions > * {
     flex: 0 0 auto !important;
@@ -979,7 +908,7 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
   }
 
   html body #root .flow-app .flow-studio .flow-plan {
-    padding: 10px 12px !important;
+    padding: 4px !important;
     border-radius: 14px !important;
   }
 
@@ -1230,12 +1159,7 @@ html body #root .flow-app .pf-ai-quick-bar__recipes > .pf-ai-recipe-chip {
     align-items: center !important;
   }
 
-  /* Row meta stays one line: spring + time read first, rest scrolls away */
-  html body #root .vnext-shell.flow-app article.flow-sequence-row .flow-row-meta {
-    flex-wrap: nowrap !important;
-    overflow: hidden !important;
-    mask-image: linear-gradient(to right, #000 88%, transparent) !important;
-  }
+
 
   /* Keyboard hints mean nothing on touch */
   @media (pointer: coarse) {

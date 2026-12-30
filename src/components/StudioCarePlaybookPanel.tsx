@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Check, ChevronRight, ClipboardList, Copy } from 'lucide-react';
 import { useManagedTimeouts } from '../hooks/useManagedTimeouts';
-import { Check, Copy, Sparkles } from 'lucide-react';
 import type { StudioCareBriefing } from '../utils/studioCarePlaybookEngine';
 
 interface StudioCarePlaybookPanelProps {
@@ -11,150 +11,141 @@ interface StudioCarePlaybookPanelProps {
   }) => void;
 }
 
-export const StudioCarePlaybookPanel: React.FC<StudioCarePlaybookPanelProps> = ({
+export function StudioCarePlaybookPanel({
   briefing,
   onJumpToOccurrencePrep,
-}) => {
-  const { scheduleTimeout } = useManagedTimeouts();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+}: StudioCarePlaybookPanelProps) {
+  const { scheduleTimeout, clearAllTimeouts } = useManagedTimeouts();
+  const [selected, choose] = useState('');
+  const [edits, setEdits] = useState<Record<string, { original: string; value: string }>>({});
+  const [result, setResult] = useState<'copied' | 'manual'>();
+  const text = useRef<HTMLTextAreaElement>(null);
+  const item = briefing.items.find((entry) => entry.id === selected) ?? briefing.items[0];
+  if (!item) return null;
+  const original = item.copyableMessageDraftKo;
+  const edit = edits[item.id];
+  const draft = edit?.original === original ? edit.value : original;
+  const target = item.relatedOccurrence;
 
-  if (briefing.items.length === 0) return null;
-
-  const activeItem =
-    briefing.items.find((item) => item.id === selectedId) ?? briefing.items[0]!;
-
-  const handleCopyDraft = async (id: string, text: string) => {
+  async function copy() {
+    const field = text.current;
+    clearAllTimeouts();
     try {
-      await navigator.clipboard?.writeText(text);
-      setCopiedId(id);
-      scheduleTimeout(() => {
-        setCopiedId((current) => (current === id ? null : current));
-      }, 2200);
+      if (!navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(draft);
+      if (field !== text.current || field?.value !== draft) return;
+      setResult('copied');
+      scheduleTimeout(() => setResult(undefined), 2200);
     } catch {
-      setCopiedId(id);
+      if (field !== text.current || field?.value !== draft) return;
+      setResult('manual');
+      field.focus();
+      field.select();
     }
-  };
+  }
 
   return (
-    <details
-      className="pf-studio-care-disclosure"
-      data-testid="studio-care-playbook-panel"
-    >
+    <details className="pf-studio-care-disclosure" data-testid="studio-care-playbook-panel">
       <summary>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
-          <Sparkles size={15} strokeWidth={1.75} aria-hidden="true" />
-          오늘 먼저 챙길 수업·그룹 케어 플레이북
-        </span>
-        <span className="pf-routine-tag-chip pf-routine-tag-chip--compact">
-          케어 포인트 {briefing.items.length}건
-        </span>
+        <ClipboardList size={17} aria-hidden />
+        <span>수업 메모와 안내</span>
+        <span>{briefing.items.length}건</span>
       </summary>
-
       <div className="pf-studio-care-body">
-          <div
-            className="pf-studio-care-tabs"
-            role="tablist"
-            aria-label="스튜디오 케어 시나리오 선택"
+        {briefing.items.length > 1 && (
+          <select
+            aria-label="수업과 메모 선택"
+            value={item.id}
+            onChange={(event) => {
+              choose(event.target.value);
+              setResult(undefined);
+            }}
           >
-            {briefing.items.map((item) => {
-              const isSelected = item.id === activeItem.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isSelected}
-                  className={`pf-routine-tag-chip ${isSelected ? 'is-active' : ''}`}
-                  onClick={() => setSelectedId(item.id)}
-                >
-                  {item.badgeKo}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="pf-studio-care-card" data-testid="studio-care-active-card">
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
+            {briefing.items.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.category === 'unplanned-class' ? entry.targetLabelKo : entry.badgeKo}
+              </option>
+            ))}
+          </select>
+        )}
+        <article className="pf-studio-care-card" data-testid="studio-care-active-card">
+          <header>
+            <strong>{item.targetLabelKo}</strong>
+            {target && onJumpToOccurrencePrep && (
+              <button
+                type="button"
+                className="flow-text-button"
+                onClick={() => onJumpToOccurrencePrep(target)}
+              >
+                수업 보기 <ChevronRight size={16} aria-hidden />
+              </button>
+            )}
+          </header>
+          <p>{item.rationaleKo}</p>
+          <details>
+            <summary>{item.instructorNote ? '강사 메모와 준비할 일' : '준비할 일'}</summary>
+            {item.instructorNote && <p>{item.instructorNote}</p>}
+            <ul>
+              {item.checklistKo.map((point) => (
+                <li key={point}>{point}</li>
+              ))}
+            </ul>
+          </details>
+          <div className="pf-studio-care-draft-box">
+            <div>
+              <strong>회원 안내 문구</strong>
+              <button
+                type="button"
+                className="flow-text-button"
+                disabled={!draft.trim()}
+                data-testid="studio-care-copy-draft-btn"
+                onClick={copy}
+              >
+                {result === 'copied' ? (
+                  <>
+                    <Check size={16} aria-hidden />
+                    복사됨
+                  </>
+                ) : (
+                  <>
+                    <Copy size={16} aria-hidden />
+                    복사
+                  </>
+                )}
+              </button>
+            </div>
+            <textarea
+              ref={text}
+              key={item.id}
+              aria-label="회원 안내 문구"
+              data-testid="studio-care-draft-text"
+              rows={4}
+              value={draft}
+              onChange={(event) => {
+                setResult(undefined);
+                setEdits({ ...edits, [item.id]: { original, value: event.currentTarget.value } });
               }}
-            >
-              <small style={{ fontWeight: 600, color: '#3b5448' }}>
-                {activeItem.targetLabelKo}
+            />
+            <div>
+              <small role="status">
+                {result === 'manual' ? '선택한 문구를 직접 복사하세요.' : briefing.provenanceNoteKo}
               </small>
-              {activeItem.relatedOccurrence && onJumpToOccurrencePrep && (
+              {draft !== original && (
                 <button
                   type="button"
                   className="flow-text-button"
-                  onClick={() => onJumpToOccurrencePrep(activeItem.relatedOccurrence!)}
+                  onClick={() => {
+                    setEdits({ ...edits, [item.id]: { original, value: original } });
+                    setResult(undefined);
+                  }}
                 >
-                  해당 수업 바로 보기
+                  원래 문구
                 </button>
               )}
             </div>
-
-            <strong style={{ fontSize: '0.95rem', color: '#182b22' }}>
-              {activeItem.headlineKo}
-            </strong>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: '#4d6056', lineHeight: 1.48 }}>
-              {activeItem.rationaleKo}
-            </p>
-
-            <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.81rem', color: '#2b4036' }}>
-              {activeItem.checklistKo.map((point) => (
-                <li key={point} style={{ marginBottom: '3px' }}>
-                  {point}
-                </li>
-              ))}
-            </ul>
-
-            <div className="pf-studio-care-draft-box">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '8px',
-                  marginBottom: '6px',
-                }}
-              >
-                <strong style={{ fontSize: '0.77rem', color: '#355441' }}>
-                  회원 안내 문구 초안 (검토 후 직접 전달)
-                </strong>
-                <button
-                  type="button"
-                  className="flow-text-button"
-                  data-testid="studio-care-copy-draft-btn"
-                  onClick={() =>
-                    void handleCopyDraft(activeItem.id, activeItem.copyableMessageDraftKo)
-                  }
-                >
-                  {copiedId === activeItem.id ? (
-                    <>
-                      <Check size={13} aria-hidden="true" /> 문구 복사됨
-                    </>
-                  ) : (
-                    <>
-                      <Copy size={13} aria-hidden="true" /> 안내 문구 복사
-                    </>
-                  )}
-                </button>
-              </div>
-              <p style={{ margin: 0 }} data-testid="studio-care-draft-text">
-                {activeItem.copyableMessageDraftKo}
-              </p>
-            </div>
           </div>
-
-          <small style={{ fontSize: '0.8125rem', color: '#617269' }}>
-            {briefing.provenanceNoteKo}
-          </small>
-        </div>
+        </article>
+      </div>
     </details>
   );
-};
+}

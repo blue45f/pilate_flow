@@ -25,6 +25,7 @@ export interface ExerciseMotionArtworkProps {
 type ArtworkScope =
   | 'catalog-authored-pattern'
   | 'representative-pattern'
+  | 'principle-illustration'
   | 'source-video-only'
   | 'unmodeled-exercise'
   | 'pending-native-artwork'
@@ -32,7 +33,7 @@ type ArtworkScope =
 interface SurfaceProps extends ExerciseMotionArtworkProps {
   frameLabel: string;
   scope: ArtworkScope;
-  renderer: 'cached-native-image' | 'inline-native-svg' | 'apparatus-reference';
+  renderer: 'cached-native-image' | 'inline-native-svg' | 'apparatus-reference' | 'principle-svg';
   children: ReactNode;
   badge?: { kind: string; title: string; description: string };
   busy?: boolean;
@@ -57,7 +58,8 @@ export function ExerciseMotionArtworkSurface({
   onPointerEnter,
   onPointerLeave,
 }: SurfaceProps) {
-  const apparatusOnly = renderer === 'apparatus-reference';
+  const principle = renderer === 'principle-svg';
+  const stillOnly = principle || renderer === 'apparatus-reference';
   return (
     <span
       className={('exercise-motion-artwork ' + className).trim()}
@@ -66,21 +68,23 @@ export function ExerciseMotionArtworkSurface({
       onPointerLeave={onPointerLeave}
       aria-hidden={decorative ? 'true' : undefined}
       aria-busy={busy || undefined}
-      role={apparatusOnly && !decorative ? 'img' : undefined}
-      aria-label={apparatusOnly && !decorative ? frameLabel : undefined}
+      role={stillOnly && !decorative ? 'img' : undefined}
+      aria-label={stillOnly && !decorative ? frameLabel : undefined}
       title={scope !== 'catalog-authored-pattern' ? frameLabel : undefined}
       data-testid={testId}
       data-exercise-id={exercise.id}
-      data-motion-phase={apparatusOnly ? undefined : phase}
+      data-motion-phase={stillOnly ? undefined : phase}
       data-match-scope={scope}
       data-motion-source={
         scope === 'source-video-only'
           ? 'creator-video-reference'
-          : apparatusOnly
-            ? 'apparatus-reference'
-            : 'authored-kinematic-reference'
+          : principle
+            ? 'movement-principle'
+            : stillOnly
+              ? 'apparatus-reference'
+              : 'authored-kinematic-reference'
       }
-      data-native-motion-available={!apparatusOnly}
+      data-native-motion-available={!stillOnly}
       data-artwork-renderer={renderer}
       data-professional-review="unreviewed"
       data-anatomical-accuracy-assumed="false"

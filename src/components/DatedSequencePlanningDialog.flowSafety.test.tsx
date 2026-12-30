@@ -266,13 +266,13 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     const wedRow = within(occurrencesSection).getByRole('article', {
       name: '2026-11-04 월수 오전 매트반 예정',
     });
-    const assignTriggerBtn = within(wedRow).getByRole('button', { name: '회차 계획 지정' });
+    const assignTriggerBtn = within(wedRow).getByRole('button', { name: '수업안 선택' });
     fireEvent.click(assignTriggerBtn);
     expect(wedRow).toHaveAttribute('data-selected', 'true');
     expect(within(wedRow).getByText('선택됨')).toBeVisible();
 
     const detail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
-    const select = detail.getByLabelText('이 회차에 사용할 저장 시퀀스');
+    const select = detail.getByLabelText('저장한 수업 선택');
     expect(select).toHaveFocus();
 
     // Selecting mismatchSequence surfaces live venue/equipment/prop & duration warnings BEFORE saving
@@ -302,26 +302,26 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     });
     render(<DatedSequencePlanningDialog {...reopenProps} />);
     const reopenedDetail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
-    expect(reopenedDetail.getByLabelText('이 회차에 사용할 저장 시퀀스')).toHaveValue('');
+    expect(reopenedDetail.getByLabelText('저장한 수업 선택')).toHaveValue('');
     expect(reopenedDetail.queryByTestId('dated-planning-draft-restored')).not.toBeInTheDocument();
 
     // Close occurrence detail -> returns to list without closing the dialog
-    fireEvent.click(reopenedDetail.getByRole('button', { name: '회차 선택 닫기' }));
+    fireEvent.click(reopenedDetail.getByRole('button', { name: '목록으로' }));
     expect(screen.queryByRole('region', { name: '선택한 회차 계획' })).not.toBeInTheDocument();
     expect(reopenProps.onClose).not.toHaveBeenCalled();
 
     // Open Mon 2026-11-02 prepared plan, verify bilateral side labels ('왼쪽 → 오른쪽' & '양쪽 함께') and prop warning, and cancel sub-panels via Escape
     const monRow = screen.getByRole('article', { name: '2026-11-02 월수 오전 매트반 예정' });
-    fireEvent.click(within(monRow).getByRole('button', { name: '저장 계획 보기' }));
+    fireEvent.click(within(monRow).getByRole('button', { name: '사본 보기' }));
     const monDetail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
     fireEvent.click(monDetail.getByText('저장한 계획 단계 2개 보기'));
     expect(monDetail.getByText(/왼쪽 → 오른쪽 · 8회 × 2세트/)).toBeVisible();
 
-    fireEvent.click(monDetail.getByText('이 회차에 저장한 수정본 연결'));
-    fireEvent.change(monDetail.getByLabelText('이 회차에 연결할 저장 수정본'), {
+    fireEvent.click(monDetail.getByText('수정한 수업으로 교체'));
+    fireEvent.change(monDetail.getByLabelText('수정한 수업 선택'), {
       target: { value: mismatchSequence.id },
     });
-    const diffBtn = monDetail.getByRole('button', { name: '수정본 차이 확인' });
+    const diffBtn = monDetail.getByRole('button', { name: '변경 내용 비교' });
     fireEvent.click(diffBtn);
     const revisionGroup = monDetail.getByRole('group', { name: '이 회차 계획 수정 미리보기' });
     fireEvent.click(within(revisionGroup).getByText('선택한 수정본의 전체 계획 단계 보기'));
@@ -335,11 +335,11 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     ).not.toBeInTheDocument();
     expect(diffBtn).toHaveFocus();
 
-    const editBtn = screen.getByRole('button', { name: '작업 사본으로 편집' });
+    const editBtn = screen.getByRole('button', { name: '사본 편집' });
     fireEvent.click(editBtn);
-    const confirmGroup = screen.getByRole('group', { name: '작업 사본 열기 확인' });
+    const confirmGroup = screen.getByRole('group', { name: '사본 열기 확인' });
     fireEvent.keyDown(confirmGroup, { key: 'Escape' });
-    expect(screen.queryByRole('group', { name: '작업 사본 열기 확인' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '사본 열기 확인' })).not.toBeInTheDocument();
     expect(editBtn).toHaveFocus();
     expect(reopenProps.onClose).not.toHaveBeenCalled();
   });
@@ -372,7 +372,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     fireEvent.click(
       within(
         screen.getByRole('article', { name: '2026-11-02 월수 오전 매트반 예정' }),
-      ).getByRole('button', { name: '저장 계획 보기' }),
+      ).getByRole('button', { name: '사본 보기' }),
     );
     expect(screen.getByRole('region', { name: '선택한 회차 계획' })).toBeVisible();
 
@@ -407,9 +407,9 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
       onAssign,
     });
     const { unmount: unmountAssign } = render(<DatedSequencePlanningDialog {...assignProps} />);
-    const select = screen.getByLabelText('이 회차에 사용할 저장 시퀀스');
+    const select = screen.getByLabelText('저장한 수업 선택');
     fireEvent.change(select, { target: { value: matSequence.id } });
-    const saveBtn = screen.getByRole('button', { name: '이 회차에 계획 사본 저장' });
+    const saveBtn = screen.getByRole('button', { name: '이 날짜에 사본 저장' });
 
     // First click fails -> shows alert and stays retryable
     fireEvent.click(saveBtn);
@@ -463,7 +463,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
       />,
     );
 
-    const stateBtn = screen.getByRole('button', { name: '준비 표시로 바꾸기' });
+    const stateBtn = screen.getByRole('button', { name: '준비 완료' });
     fireEvent.click(stateBtn);
     fireEvent.click(stateBtn);
     expect(onSetState).toHaveBeenCalledTimes(1);
@@ -474,13 +474,13 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     );
 
     // Replace snapshot with double-click + verify replace outcome banner reflects actual new snapshot
-    fireEvent.click(screen.getByText('이 회차에 저장한 수정본 연결'));
-    fireEvent.change(screen.getByLabelText('이 회차에 연결할 저장 수정본'), {
+    fireEvent.click(screen.getByText('수정한 수업으로 교체'));
+    fireEvent.change(screen.getByLabelText('수정한 수업 선택'), {
       target: { value: nextWeekExistingSequence.id },
     });
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
     const confirmReplaceBtn = screen.getByRole('button', {
-      name: '이 회차만 수정본으로 바꾸기 확인',
+      name: '이번 수업만 교체',
     });
     const originalAssignment = currentPlanning.assignments[0];
     fireEvent.click(confirmReplaceBtn);
@@ -524,8 +524,8 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     expect(onCopyWeek).toHaveBeenCalledTimes(1);
 
     // Draft load double-click guard
-    fireEvent.click(screen.getByRole('button', { name: '작업 사본으로 편집' }));
-    const confirmLoadBtn = screen.getByRole('button', { name: '새 작업 사본 열기 확인' });
+    fireEvent.click(screen.getByRole('button', { name: '사본 편집' }));
+    const confirmLoadBtn = screen.getByRole('button', { name: '사본 열기' });
     fireEvent.click(confirmLoadBtn);
     fireEvent.click(confirmLoadBtn);
     expect(onLoadDraft).toHaveBeenCalledTimes(1);
@@ -544,7 +544,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
         })}
       />,
     );
-    const openScheduleBtn = screen.getByRole('button', { name: '선택 날짜 일정 열기' });
+    const openScheduleBtn = screen.getByRole('button', { name: '일정 보기' });
     fireEvent.click(openScheduleBtn);
     fireEvent.click(openScheduleBtn);
     expect(handoffOpenDate).toHaveBeenCalledTimes(1);
@@ -627,7 +627,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     );
 
     const outcome = screen.getByTestId('dated-planning-copy-outcome');
-    expect(outcome).toHaveTextContent('복사 완료 요약 · 새 사본 1개 · 건너뜀·유지 3개');
+    expect(outcome).toHaveTextContent('복사 완료 · 새 사본 1개 · 건너뜀·유지 3개');
     expect(outcome).toHaveTextContent(/월수 오전 매트반 · 2026-11-09 09:00 · 매트 룸 A · 매트 코어 50분 안 \(작성 중\)/);
     expect(outcome).toHaveTextContent(/월수 오전 매트반 · 2026-11-11 · 기존 계획 있음 · 그대로 유지/);
     expect(outcome).toHaveTextContent(/화요 특강 수업 · 2026-11-10 · 다음 주에 해당 회차 없음/);
@@ -670,34 +670,34 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     );
 
     expect(
-      screen.getByText('이 기간에 등록된 수업 회차가 없습니다. 일정 화면에서 수업을 먼저 등록해 주세요.'),
+      screen.getByText('예정된 수업이 없어요. 수업 일정에서 먼저 등록하세요.'),
     ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '이번 주 수업 보기 (4회)' }));
     expect(screen.getByRole('button', { name: '주간' })).toHaveAttribute('aria-pressed', 'true');
 
     // Empty savedSequences disables <select> cleanly with clear guidance
     const monArticle = screen.getByRole('article', { name: '2026-11-02 월수 오전 매트반 예정' });
-    fireEvent.click(within(monArticle).getByRole('button', { name: '회차 계획 지정' }));
-    const emptySelect = screen.getByLabelText('이 회차에 사용할 저장 시퀀스');
+    fireEvent.click(within(monArticle).getByRole('button', { name: '수업안 선택' }));
+    const emptySelect = screen.getByLabelText('저장한 수업 선택');
     expect(emptySelect).toBeDisabled();
-    expect(screen.getByText('먼저 작업대에서 시퀀스를 저장해 주세요.')).toBeVisible();
-    expect(screen.getByRole('button', { name: '이 회차에 계획 사본 저장' })).toBeDisabled();
+    expect(screen.getByText('수업 만들기에서 수업을 먼저 저장하세요.')).toBeVisible();
+    expect(screen.getByRole('button', { name: '이 날짜에 사본 저장' })).toBeDisabled();
 
     // Zero-candidate week copy preview explains empty state and keeps commit button disabled
     fireEvent.click(screen.getByText('선택한 주를 다음 주로 복사'));
     expect(
-      screen.getByText(/이번 주 연결 계획 0개.*이번 주 회차에 계획을 먼저 연결하면/),
+      screen.getByText(/이번 주 연결 계획 0개.*이번 주에 수업안을 먼저 저장하세요/),
     ).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '다음 주 복사 미리보기' }));
     expect(
       screen.getByText(
-        '새로 복사할 빈 회차가 없습니다. 기존 계획과 취소·휴무 회차는 변경하지 않습니다.',
+        '다음 주에 복사할 빈 수업이 없어요. 기존 수업안과 취소·휴무 일정은 그대로예요.',
       ),
     ).toBeVisible();
     expect(screen.getByRole('button', { name: '표시한 빈 회차에만 복사' })).toBeDisabled();
     unmount();
 
-    // 2. When 'unassigned' filter is active and the last unassigned scheduled item gets assigned via prop update, shows '전체 회차 보기' recovery
+    // 2. When 'unassigned' filter is active and the last unassigned scheduled item gets assigned via prop update, shows '전체 수업 보기' recovery
     const monPlan = makeAssignment('mw-class', '2026-11-02', matSequence, 'prepared');
     const tuePlan = makeAssignment('tue-once', '2026-11-03', matSequence, 'draft');
     const wedPlan = makeAssignment('mw-class', '2026-11-04', matSequence, 'draft');
@@ -720,9 +720,9 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
       />,
     );
     expect(
-      screen.getByText('이 기간의 예정 수업은 모두 계획 사본이 연결되어 있습니다.'),
+      screen.getByText('이 기간에 예정된 수업은 모두 사본이 있어요.'),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '전체 회차 보기' }));
+    fireEvent.click(screen.getByRole('button', { name: '전체 수업 보기' }));
     expect(screen.getAllByRole('article')).toHaveLength(5);
   });
 
@@ -797,7 +797,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     const pendingOutcome = screen.getByTestId('dated-planning-copy-outcome');
     expect(pendingOutcome).toHaveAttribute('data-copy-status', 'pending-props');
     expect(pendingOutcome).toHaveTextContent(
-      '복사 반영 확인 중 · 확인된 새 사본 0개 (요청 후보 2개) · 건너뜀·유지 0개',
+      '복사 확인 중 · 저장된 사본 0개 (선택한 수업 2개) · 건너뜀·유지 0개',
     );
     expect(pendingOutcome).not.toHaveTextContent('복사된 다음 주 회차');
 
@@ -843,7 +843,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     const unpollutedZeroOutcome = screen.getByTestId('dated-planning-copy-outcome');
     expect(unpollutedZeroOutcome).toHaveAttribute('data-copy-status', 'zero-copied');
     expect(unpollutedZeroOutcome).toHaveTextContent(
-      '복사 후 추가된 계획 없음 · 확인된 새 사본 0개 · 건너뜀·유지 0개 · 미반영 후보 2개',
+      '추가한 수업안 없음 · 새 사본 0개 · 건너뜀·유지 0개 · 저장 안 됨 2개',
     );
     expect(unpollutedZeroOutcome).not.toHaveTextContent('화요 특강 수업');
     expect(unpollutedZeroOutcome).not.toHaveTextContent('다음 주 금요 별도 특강');
@@ -894,7 +894,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     const partialOutcome = screen.getByTestId('dated-planning-copy-outcome');
     expect(partialOutcome).toHaveAttribute('data-copy-status', 'partial-copied');
     expect(partialOutcome).toHaveTextContent(
-      '일부만 복사됨 · 새 사본 1개 (요청 후보 2개 중) · 건너뜀·유지 1개',
+      '일부만 복사됨 · 새 사본 1개 (선택한 수업 2개 중) · 건너뜀·유지 1개',
     );
     expect(partialOutcome).toHaveTextContent(
       /월수 오전 매트반 · 2026-11-09 09:00 · 매트 룸 A · 매트 코어 50분 안 \(작성 중\)/,
@@ -964,7 +964,7 @@ describe('DatedSequencePlanningDialog usability, cancellation, double-click, and
     const zeroAddedOutcome = screen.getByTestId('dated-planning-copy-outcome');
     expect(zeroAddedOutcome).toHaveAttribute('data-copy-status', 'zero-copied');
     expect(zeroAddedOutcome).toHaveTextContent(
-      '복사 후 추가된 계획 없음 · 확인된 새 사본 0개 · 건너뜀·유지 1개',
+      '추가한 수업안 없음 · 새 사본 0개 · 건너뜀·유지 1개',
     );
     expect(zeroAddedOutcome).toHaveTextContent(
       /월수 오전 매트반 · 2026-11-09 · 기존 계획 있음 · 그대로 유지/,

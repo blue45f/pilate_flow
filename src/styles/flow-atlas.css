@@ -752,43 +752,38 @@ html body #root .flow-app .flow-atlas__preview .flow-atlas__preview-button {
   }
 }
 
-/* Pictures identify equipment; the same labeled buttons carry selection state. */
+/* At phone width all six equipment choices still fit on a single row. */
 #root .flow-atlas .flow-atlas__apparatus-picker {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  flex: 1 1 100%;
-  width: 100%;
+  grid-template-columns: repeat(6, minmax(44px, 1fr));
+  flex: 1;
   min-width: 0;
-  overflow: visible;
   gap: 8px;
 }
 #root .flow-atlas .flow-atlas__apparatus-picker > button {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 70px;
-  width: 100%;
-  min-width: 0;
-  padding: 4px 4px 6px;
-  border: 1px solid var(--atlas-line);
-  border-radius: 10px;
-  background: #fff;
-  color: #355441;
-  cursor: pointer;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 48px;
+  min-width: 44px;
+  padding: 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--atlas-green);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: .9rem;
   font-weight: 500;
-  word-break: keep-all;
+  cursor: pointer;
+  white-space: nowrap;
 }
-#root .flow-atlas .flow-atlas__apparatus-picker > button:hover {
-  background: #f3f5ee;
-}
+#root .flow-atlas .flow-atlas__apparatus-picker > button:hover { background: #ebefe6 }
 #root .flow-atlas .flow-atlas__apparatus-picker > button[aria-pressed="true"] {
-  border-color: #355441;
-  background: #355441;
-  color: #fff;
+  background: #e8eee2;
+  border-color: #3a5946;
+  color: #1c3b2b;
+  font-weight: 650;
 }
 #root .flow-atlas .flow-atlas__apparatus-picker > button:focus-visible {
   outline: 2px solid var(--atlas-green);
@@ -798,8 +793,8 @@ html body #root .flow-app .flow-atlas__preview .flow-atlas__preview-button {
   position: relative;
   display: grid;
   place-items: center;
-  width: 100%;
-  height: clamp(56px, 5.7vw, 82px);
+  width: 56px;
+  height: 42px;
   overflow: hidden;
   border-radius: 6px;
   background: #efe9df;
@@ -815,17 +810,15 @@ html body #root .flow-app .flow-atlas__preview .flow-atlas__preview-button {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 84%;
+  object-position: center 71%;
 }
-#root .flow-atlas .flow-atlas__apparatus-picker [data-apparatus="cadillac"] img {
-  object-position: center 54%;
+#root .flow-atlas .flow-atlas__apparatus-picker [data-apparatus="cadillac"] img { object-position: center }
+@media (max-width: 1150px) {
+  #root .flow-atlas .flow-atlas__apparatus-picker { gap: 4px }
+  #root .flow-atlas .flow-atlas__apparatus-picker > button { flex-direction: column; gap: 4px; padding: 3px 2px 5px; font-size: .8125rem }
+  #root .flow-atlas .flow-atlas__apparatus-visual { width: 100%; height: clamp(38px, 9.8vw, 62px) }
 }
-#root .flow-atlas .flow-atlas__browse-row:has(.flow-atlas__apparatus-picker) {
-  flex-wrap: wrap;
-}
-@media (max-width: 640px) {
-  #root .flow-atlas .flow-atlas__apparatus-picker {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-  }
+@media (max-width: 385px) {
+  #root .flow-atlas .flow-atlas__apparatus-picker { gap: 2px }
+  #root .flow-atlas .flow-atlas__apparatus-picker > button { font-size: .8125rem }
 }

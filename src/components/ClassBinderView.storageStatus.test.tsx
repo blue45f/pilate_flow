@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 describe.each(['saved', 'history'] as const)('%s storage and account status wording', (view) => {
-  const bannerName = view === 'saved' ? '계획 및 템플릿 구분 안내' : '진행 완료 이력 스냅샷 보존 안내';
+  const bannerName = view === 'saved' ? '계획 및 템플릿 구분 안내' : '수업 기록 저장 안내';
   const cases = [
     { label: 'checking identity', phase: 'checking', user: null, backup: null, expected: '계정 확인 중 · 기기 자료 사용 중' },
     { label: 'signed out', phase: 'signed-out', user: null, backup: null, expected: '로그아웃 상태 · 기기 자료 사용 중' },
