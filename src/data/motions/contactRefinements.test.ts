@@ -23,6 +23,12 @@ const steps = Array.from({ length: 21 }, (_, i) => i / 20);
 const sides = ['l', 'r'] as const;
 const at = (id: Id, t: number) => sampleStudio3DMotionRig(ALL_INTERNALIZED_BY_ID.get(id)!, t);
 const distance = (a: Vec3, b: Vec3) => Math.hypot(...minus(a, b));
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function pointSegmentDistance(p: Vec3, a: Vec3, b: Vec3) {
+  const v = minus(b, a);
+  const t = Math.min(1, Math.max(0, dot(v, minus(p, a)) / dot(v, v)));
+  return distance(p, plus(a, scale(v, t)));
+}
 
 function sole(r: Universal3DPoseRig, side: (typeof sides)[number], reach: number, depth = 0) {
   const f = r[`${side}FootForward`]!;
@@ -56,7 +62,17 @@ describe('강사 시범과 실제 지지점', () => {
         expect(distance(b[`${s}Wr`], [x, sign * 0.236, z])).toBeLessThan(1e-6);
         expect(distance(sole(r, s, 0.151), [x, sign * 0.09, z])).toBeLessThan(1e-6);
         expect(Math.abs(b[`${s}Elb`][1]) - Math.abs(b[`${s}Knee`][1])).toBeGreaterThan(0.1);
+        // Model-space centerline margin guards against the previous upper-arm/shin
+        // surface overlap; it is not a clinical clearance threshold.
+        const shoulder = b[`${s}Sh`];
+        const upper = minus(b[`${s}Elb`], shoulder);
+        for (const u of steps) {
+          expect(
+            pointSegmentDistance(plus(shoulder, scale(upper, u)), b[`${s}Knee`], b[`${s}Ankle`]),
+          ).toBeGreaterThan(0.065);
+        }
       }
+      expect(b.rKnee[1] - b.lKnee[1]).toBeGreaterThan(0.16);
       const d = distance(b.rHip, b.rAnkle);
       expect(d).toBeGreaterThanOrEqual(span);
       span = d;
