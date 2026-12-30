@@ -1,33 +1,33 @@
 {
-  "generatedAtUtc": "2026-11-27T11:13:10.535919+00:00",
-  "totalExercises": 1752,
-  "totalPosesAudited": 5256,
+  "generatedAtUtc": "2026-12-30T11:41:57.190748+00:00",
+  "totalExercises": 620,
+  "totalPosesAudited": 1860,
   "totalDefects": 0,
   "passed": true,
   "perApparatusSummary": {
     "reformer": {
-      "exercises": 532,
-      "poses": 1596,
+      "exercises": 171,
+      "poses": 513,
       "defects": 0
     },
     "mat": {
-      "exercises": 452,
-      "poses": 1356,
+      "exercises": 172,
+      "poses": 516,
       "defects": 0
     },
     "cadillac": {
-      "exercises": 279,
-      "poses": 837,
+      "exercises": 101,
+      "poses": 303,
       "defects": 0
     },
     "chair": {
-      "exercises": 266,
-      "poses": 798,
+      "exercises": 95,
+      "poses": 285,
       "defects": 0
     },
     "barrel": {
-      "exercises": 223,
-      "poses": 669,
+      "exercises": 81,
+      "poses": 243,
       "defects": 0
     }
   },
@@ -40,11 +40,14 @@
     "reformer_strap_body_clip": 0,
     "chair_foot_in_seat": 0,
     "chair_shin_clips_seat": 0,
+    "chair_floor_contact_miss": 0,
+    "chair_seat_contact_miss": 0,
     "chair_pedal_contact_miss": 0,
     "chair_handle_grip_miss": 0,
     "barrel_foot_in_rung": 0,
     "barrel_shin_in_rung": 0,
     "barrel_arch_sink": 0,
+    "barrel_arch_grip_miss": 0,
     "barrel_prone_tpose_arm": 0,
     "cadillac_rolldown_bar_miss": 0,
     "cadillac_pushthrough_bar_miss": 0,
@@ -56,5 +59,5 @@
     "degenerate_pole": 0
   },
   "defects": {},
-  "verifiedSupineMiniBallKneePlacements": 87
+  "verifiedSupineMiniBallKneePlacements": 21
 }
