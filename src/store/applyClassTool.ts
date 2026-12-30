@@ -1,11 +1,12 @@
 import { getEquipmentFamilies, getExerciseEquipment } from '../data/equipmentCatalog';
-import { directionKeys, isClassDuration, planClassTime } from '../features/classTools/composition';
+import { classRestMinutes, directionKeys, isClassDuration, planClassTime } from '../features/classTools/composition';
 import type { AutoGenerateCriteria, PilatesExercise } from '../types/pilates';
 import { isAutomaticMovement } from '../utils/exerciseAuthoring';
 import {
   exerciseMatchesCriteria,
   getMovementKey,
   getSequenceDurations,
+  isRestStep,
 } from '../utils/sequenceEngine';
 import {
   isHighRpeExtensionOrInversionStep,
@@ -17,6 +18,7 @@ export interface ClassToolSelection {
   moves: readonly PilatesExercise[];
   title: string;
   minutes: number;
+  restMinutes?: number;
   /** Only the currently registered catalogue or the instructor's copy can supply a move. */
   catalog: ReadonlyMap<string, PilatesExercise>;
 }
@@ -61,6 +63,11 @@ export function prepareClassTool(
   const { minutes, title, moves, catalog } = selection;
   if (!isClassDuration(minutes) || !moves.length || !title.trim())
     return refuse('수업 시간과 제목, 동작을 확인해 주세요.');
+  const restMinutes = classRestMinutes(
+    selection.restMinutes ?? getSequenceDurations(state.activeSteps).restSec / 60,
+    minutes,
+  );
+  if (restMinutes === undefined) return refuse('휴식은 전체 수업 시간보다 짧게 입력해 주세요.');
   const local = new Map(state.exercises.map((ex) => [ex.id, ex]));
   const { availableEquipment, availableProps, maxLevel } = classToolLimits(state, current);
   const apparatus = moves[0].apparatus;
@@ -69,7 +76,7 @@ export function prepareClassTool(
     apparatus,
     level: maxLevel,
     targetMinutes: minutes,
-    restMinutes: 0,
+    restMinutes,
     defaultLayer: 'standard',
     availableEquipment,
     ownedApparatus: getEquipmentFamilies(availableEquipment),
@@ -91,12 +98,19 @@ export function prepareClassTool(
 
   const equipment = [...new Set(moves.flatMap((ex) => getExerciseEquipment(ex).requiredEquipment))];
   if (equipment.length !== 1) return refuse('같은 기구에서 이어지는 동작을 골라 주세요.');
-  const steps = planClassTime(moves, minutes);
+  let steps;
+  try {
+    steps = planClassTime(moves, minutes, restMinutes);
+  } catch (error) {
+    if (!(error instanceof Error)) throw error;
+    return refuse(error.message);
+  }
   if (
     getSequenceDurations(steps).totalSec !== minutes * 60 ||
+    getSequenceDurations(steps).restSec !== Math.round(restMinutes * 60) ||
     !isPreparationMovement(steps[0], moves[0]) ||
     moves.at(-1)?.blockCategory !== 'cooldown' ||
-    steps.some((step, i) => isHighRpeExtensionOrInversionStep(step, moves[i]))
+    steps.filter((step) => !isRestStep(step)).some((step, i) => isHighRpeExtensionOrInversionStep(step, moves[i]))
   )
     return refuse('준비 운동부터 마무리까지 시간과 순서를 다시 확인해 주세요.');
   return {

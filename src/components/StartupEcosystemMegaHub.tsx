@@ -80,6 +80,7 @@ export function StartupEcosystemMegaHub({
     equipment: equipment[0] ?? '',
     level: maxLevel === '1.0' ? '1.0' : '1.5',
     duration: draftMinutes(steps),
+    restMinutes: getSequenceDurations(steps).restSec / 60,
     focus: 'full_body',
     prop: 'none',
   }));
@@ -90,18 +91,19 @@ export function StartupEcosystemMegaHub({
     equipment: equipment.find((key) => key === draft.equipment) ?? equipment[0] ?? '',
     prop: props.includes(draft.prop) ? draft.prop : 'none',
   };
-  const { equipment: id, level, duration, focus, prop } = choices;
+  const { equipment: id, level, duration, restMinutes, focus, prop } = choices;
   const plan = useMemo(() => {
     if (section !== 'composer' || !id) return;
     return buildClassDraft(exercises, {
       durationMinutes: duration,
+      restMinutes,
       apparatus: getEquipmentFamily(id) ?? 'all',
       availableEquipment: [id],
       availableProps: prop === 'none' ? [] : [prop],
       level,
       focusArea: focus,
     });
-  }, [section, exercises, id, level, duration, focus, prop]);
+  }, [section, exercises, id, level, duration, restMinutes, focus, prop]);
   const byId = useMemo(() => new Map(exercises.map((ex) => [ex.id, ex])), [exercises]);
   const currentIds = useMemo(
     () => new Set(steps.map((step) => step.exerciseId).filter(Boolean)),

@@ -39,9 +39,9 @@ export default function ClassToolsForLesson({
       currentSequenceSteps={state.activeSteps}
       {...limits}
       onSelectExercisePreview={onSelectExercisePreview}
-      onApplyComposedExercises={(moves, title, minutes) => {
+      onApplyComposedExercises={(moves, title, minutes, restMinutes) => {
         const result = applyClassTool(
-          { moves, title, minutes, catalog: ALL_INTERNALIZED_BY_ID },
+          { moves, title, minutes, restMinutes, catalog: ALL_INTERNALIZED_BY_ID },
           state,
         );
         if (result.success) onApplied?.(result.message);

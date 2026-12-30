@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, LockKeyhole } from 'lucide-react';
 import { EQUIPMENT_OPTION_BY_ID } from '../../data/equipmentCatalog';
 import { PROP_LABELS } from '../../data/pilatesCatalog';
 import type { DifficultyLevel, PilatesExercise, PropType, SequenceStep } from '../../types/pilates';
-import { formatSecondsToMMSS, getStepTiming, isRestStep } from '../../utils/sequenceEngine';
+import { formatSecondsToMMSS, getSequenceDurations, getStepTiming, isRestStep } from '../../utils/sequenceEngine';
 import { CLASS_DURATION_MINUTES, classFocus, type ClassDraft, type ClassDuration, type ClassFocus } from './composition';
 import { PageNav } from './PageNav';
 import { describeClass } from './settings';
@@ -13,6 +13,7 @@ export interface Choices {
   equipment: string;
   level: DifficultyLevel;
   duration: ClassDuration;
+  restMinutes: number;
   focus: ClassFocus;
   prop: PropType;
 }
@@ -22,6 +23,7 @@ export type ApplyClass = (
   picked: PilatesExercise[],
   title: string,
   durationMinutes: Choices['duration'],
+  restMinutes?: number,
 ) => { success: boolean; message: string } | void;
 interface Props {
   plan: ClassDraft;
@@ -36,22 +38,23 @@ interface Props {
 }
 
 function Timeline({ steps }: { steps: SequenceStep[] }) {
-  const totals = { 준비: 0, 본운동: 0, 마무리: 0 };
+  const totals = { 준비: 0, 본운동: 0, 휴식: 0, 마무리: 0 };
   for (const step of steps) {
-    const label =
-      step.blockCategory === 'warmup' || step.blockCategory === 'footwork'
+    const label = isRestStep(step)
+      ? '휴식'
+      : step.blockCategory === 'warmup' || step.blockCategory === 'footwork'
         ? '준비'
         : step.blockCategory === 'cooldown'
           ? '마무리'
           : '본운동';
     totals[label] += getStepTiming(step).totalSec;
   }
-  const parts = Object.entries(totals);
+  const parts = Object.entries(totals).filter(([key, seconds]) => key !== '휴식' || seconds > 0);
   return (
     <div className="ct-flow">
       <div className="ct-track" aria-hidden>
         {parts.map(([key, seconds]) => (
-          <i key={key} style={{ flexGrow: seconds }} />
+          <i key={key} data-rest={key === '휴식' || undefined} style={{ flexGrow: seconds }} />
         ))}
       </div>
       <dl aria-label="구간별 시간">
@@ -96,19 +99,24 @@ function ApplyPlan({
         잠근 단계가 있어 지금 수업은 바꾸지 않아요.
       </p>
     );
-  const { duration, equipment, focus } = choices;
+  const { duration, restMinutes, equipment, focus } = choices;
+  const oldRest = getSequenceDurations(current).restSec;
+  const nextRest = getSequenceDurations(plan.steps).restSec;
   const selected = EQUIPMENT_OPTION_BY_ID.get(equipment);
   const title = selected?.labelKo + ' · ' + classFocus[focus] + ' ' + duration + '분';
   const submit = () => {
     setConfirmed(null);
-    const result = apply(plan.moves, title, duration);
+    const result = apply(plan.moves, title, duration, restMinutes);
     setReceipt(result ?? null);
   };
   if (confirming) {
     return (
       <div className="ct-confirm">
         <p role="status">
-          지금 수업의 제목과 {current.length}단계를 모두 바꿀까요? 기존 휴식과 메모도 함께 바뀌어요.
+          지금 수업의 제목과 {current.length}단계를 모두 바꿀까요? 기존 메모와 휴식 위치도 함께 바뀌어요.
+          {(oldRest > 0 || nextRest > 0) && (
+            <> 휴식 합계 {formatSecondsToMMSS(oldRest)} → {formatSecondsToMMSS(nextRest)}{nextRest > 0 ? ' (수업 중간에 한 번)' : ' (휴식 없음)'}.</>
+          )}
         </p>
         <div className="ct-actions">
           <button ref={cancel} type="button" onClick={() => setConfirmed(null)}>
@@ -163,7 +171,7 @@ export function ClassPlan({
   if (!equipment.length) return <p role="status">수업에서 쓸 기구와 종류를 먼저 등록해 주세요.</p>;
   return (
     <>
-      <div className="ct-fields">
+      <div className="ct-fields ct-composer-fields">
         <label>
           기구
           <select
@@ -220,6 +228,19 @@ export function ClassPlan({
             ))}
           </select>
         </label>
+        <label className="ct-wide">
+          휴식 시간(분)
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={choices.duration}
+            step="any"
+            value={choices.restMinutes}
+            onChange={(e) => change({ ...choices, restMinutes: Number(e.target.value) })}
+          />
+          <small>전체 시간에 포함해 중간에 한 번 쉬어요. 0분은 휴식 없음이에요.</small>
+        </label>
         {props.length > 0 && (
           <label className="ct-wide">
             쓸 수 있는 소도구
@@ -252,8 +273,14 @@ export function ClassPlan({
             </summary>
             <p>양쪽을 움직이는 시간과 설명, 다음 동작을 준비하는 시간까지 포함해요.</p>
             <ol className="ct-list">
-              {moves.map((move, i) => {
-                const timing = getStepTiming(steps[i], move);
+              {steps.map((step, i) => {
+                if (isRestStep(step)) return (
+                  <li key={step.stepId}>
+                    <div><span className="ct-no">{i + 1}</span><span>휴식</span><time>{formatSecondsToMMSS(getStepTiming(step).totalSec)}</time></div>
+                  </li>
+                );
+                const move = moves.find((item) => item.id === step.exerciseId)!;
+                const timing = getStepTiming(step, move);
                 const content = (
                   <>
                     <span className="ct-no">{i + 1}</span>
@@ -266,7 +293,7 @@ export function ClassPlan({
                   </>
                 );
                 return (
-                  <li key={move.id}>
+                  <li key={step.stepId}>
                     {preview ? (
                       <button type="button" onClick={() => preview(move)}>
                         {content}

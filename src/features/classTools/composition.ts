@@ -16,8 +16,9 @@ import { isAutomaticMovement } from '../../utils/exerciseAuthoring';
 import {
   applyTransitionAllowances,
   exerciseMatchesCriteria,
-  fitSequenceDuration,
+  fitSequenceDurationWithRest,
   getMovementKey,
+  isRestStep,
 } from '../../utils/sequenceEngine';
 import {
   isHighRpeExtensionOrInversionStep,
@@ -47,8 +48,17 @@ export function isClassDuration(value: number): value is ClassDuration {
   return CLASS_DURATION_MINUTES.some((minutes) => minutes === value);
 }
 
+/** Normalize custom break time to the same whole-second accounting as the sequence engine. */
+export function classRestMinutes(value: number, duration: number): number | undefined {
+  const seconds = Math.round(value * 60);
+  if (!Number.isFinite(value) || value < 0 || (value > 0 && seconds < 1) || seconds >= duration * 60)
+    return;
+  return seconds / 60;
+}
+
 export interface ClassRequest {
   durationMinutes: ClassDuration;
+  restMinutes?: number;
   apparatus: ApparatusType | 'all';
   /** Upper bound, including the group's own limit when set. */
   level: DifficultyLevel | 'all';
@@ -89,9 +99,15 @@ function asStep(ex: PilatesExercise, i: number): SequenceStep {
   };
 }
 
-export function planClassTime(moves: readonly PilatesExercise[], durationMinutes: number) {
+export function planClassTime(
+  moves: readonly PilatesExercise[],
+  durationMinutes: number,
+  restMinutes = 0,
+) {
   const byId = new Map(moves.map((ex) => [ex.id, ex]));
-  return fitSequenceDuration(applyTransitionAllowances(moves.map(asStep), byId), durationMinutes);
+  return fitSequenceDurationWithRest(
+    applyTransitionAllowances(moves.map(asStep), byId), durationMinutes, restMinutes,
+  );
 }
 
 function phase(ex: PilatesExercise) {
@@ -128,6 +144,7 @@ function planOn(exercises: readonly PilatesExercise[], params: ClassRequest, equ
     preferredProps: [...(params.availableProps ?? [])],
     level: params.level === 'all' ? '2.0' : params.level,
     targetMinutes: params.durationMinutes,
+    restMinutes: params.restMinutes ?? 0,
     defaultLayer: 'standard',
     excludeDaysWindow: 0,
     focusPreset: themes[params.focusArea],
@@ -162,7 +179,7 @@ function planOn(exercises: readonly PilatesExercise[], params: ClassRequest, equ
   }
 
   const sequence = composeClass(criteria, pool, [], { theme: criteria.focusPreset, take: 0 });
-  const moves = sequence.map((step) => byId.get(step.exerciseId)!);
+  const moves = sequence.filter((step) => !isRestStep(step)).map((step) => byId.get(step.exerciseId)!);
   const used = new Set(moves.map(getMovementKey));
   // The full planner can use footwork as its opening and favor one of two
   // complementary finishes. Preserve its ordering and complete missing roles.
@@ -184,10 +201,10 @@ function planOn(exercises: readonly PilatesExercise[], params: ClassRequest, equ
     return empty('준비부터 마무리까지 동작이 겹치지 않도록 조건을 바꿔 주세요.');
 
   moves.sort((a, b) => phase(a) - phase(b));
-  const steps = planClassTime(moves, params.durationMinutes);
+  const steps = planClassTime(moves, params.durationMinutes, params.restMinutes ?? 0);
   if (
     !isPreparationMovement(steps[0], moves[0]) ||
-    steps.some((step, i) => isHighRpeExtensionOrInversionStep(step, moves[i]))
+    steps.filter((step) => !isRestStep(step)).some((step, i) => isHighRpeExtensionOrInversionStep(step, moves[i]))
   ) {
     return empty('준비와 본운동을 강사가 직접 확인해 주세요.');
   }
@@ -200,6 +217,8 @@ export function buildClassDraft(
 ): ClassDraft {
   if (!isClassDuration(params.durationMinutes))
     return empty('수업 시간은 15분, 30분, 50분, 60분 중에서 골라 주세요.');
+  const restMinutes = classRestMinutes(params.restMinutes ?? 0, params.durationMinutes);
+  if (restMinutes === undefined) return empty('휴식은 전체 수업 시간보다 짧은 유효한 시간으로 입력해 주세요.');
   const requested =
     params.availableEquipment ??
     (params.apparatus === 'all' ? DEFAULT_OWNED_EQUIPMENT : [params.apparatus]);
@@ -209,7 +228,7 @@ export function buildClassDraft(
   let result = empty('수업에서 쓸 수 있는 기구를 먼저 선택해 주세요.');
   for (const id of candidates) {
     try {
-      result = planOn(exercises, params, id);
+      result = planOn(exercises, { ...params, restMinutes }, id);
       if (result.moves.length) return result;
     } catch (error) {
       // The shared planner rejects impossible time and equipment constraints.
