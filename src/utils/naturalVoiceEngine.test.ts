@@ -114,7 +114,7 @@ function createMockAudioContext() {
   };
 }
 
-function createMockAudioElementFactory() {
+function createMockAudioElementFactory(play = () => Promise.resolve()) {
   const created: Array<{
     url: string;
     playbackRate: number;
@@ -130,7 +130,7 @@ function createMockAudioElementFactory() {
       playbackRate: 1,
       onended: null as (() => void) | null,
       onerror: null as (() => void) | null,
-      play: vi.fn(() => Promise.resolve()),
+      play: vi.fn(play),
       pause: vi.fn(),
     };
     created.push(el);
@@ -533,6 +533,138 @@ describe('naturalVoiceEngine', () => {
     expect(mockCtx.frequencies).toContain(BREATH_CHIME_FREQUENCIES_HZ.quizReveal);
 
     controller.destroy();
+  });
+
+  function createDeferredAudioController(sessionId: string) {
+    const attempts: Array<{ resolve: () => void; reject: (reason: Error) => void }> = [];
+    const audio = createMockAudioElementFactory(() => new Promise<void>((resolve, reject) => {
+      attempts.push({ resolve, reject });
+    }));
+    const synthesizeCloud = vi.fn(async () => ({
+      audioBytes: new Uint8Array([1, 2, 3, 4]).buffer,
+      mimeType: 'audio/mpeg' as const,
+      provider: 'openai' as const,
+      voiceId: 'coral',
+      model: 'gpt-4o-mini-tts',
+    }));
+    const controller = createNaturalVoiceController({
+      sessionId,
+      segments: [buildNaturalExerciseScript(INITIAL_EXERCISES[0]).segments[0]],
+      preferCloud: true,
+      env: {
+        speechSynthesis: null,
+        SpeechSynthesisUtterance: null,
+        AudioContextCtor: null,
+        enableStudioPack: false,
+        audioCache: createNaturalVoiceAudioCache(null),
+        synthesizeCloud,
+        createAudioElement: audio.factory,
+      },
+    });
+    return { controller, audio, attempts, synthesizeCloud };
+  }
+
+  it('does not allow an abandoned audio play rejection to stop its replacement', async () => {
+    const { controller, audio, attempts, synthesizeCloud } = createDeferredAudioController('stale-play');
+    try {
+      expect(controller.play(0)).toBe(true);
+      await vi.waitFor(() => expect(attempts).toHaveLength(1));
+      expect(controller.play(0)).toBe(true);
+      await vi.waitFor(() => expect(attempts).toHaveLength(2));
+      attempts[1].resolve();
+      attempts[0].reject(new Error('previous play aborted'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(audio.created[1].pause).not.toHaveBeenCalled();
+      expect(audio.created[1].onended).not.toBeNull();
+      expect(controller.getState().status).toBe('playing');
+      expect(synthesizeCloud).toHaveBeenCalledTimes(1);
+      audio.created[1].onended?.();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(controller.getState().status).toBe('completed');
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('keeps an explicit stop when the old resume play promise rejects later', async () => {
+    const { controller, audio, attempts, synthesizeCloud } = createDeferredAudioController('stale-resume-stop');
+    try {
+      expect(controller.play(0)).toBe(true);
+      await vi.waitFor(() => expect(attempts).toHaveLength(1));
+      attempts[0].resolve();
+      controller.pause();
+      expect(controller.resume()).toBe(true);
+      expect(attempts).toHaveLength(2);
+      controller.stop();
+      attempts[1].reject(new Error('resume aborted by stop'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.getState().status).toBe('idle');
+      expect(audio.created).toHaveLength(1);
+      expect(synthesizeCloud).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('ignores a rejected earlier resume attempt after another pause and resume of the same audio', async () => {
+    const { controller, audio, attempts } = createDeferredAudioController('stale-resume-attempt');
+    try {
+      expect(controller.play(0)).toBe(true);
+      await vi.waitFor(() => expect(attempts).toHaveLength(1));
+      attempts[0].resolve();
+      controller.pause();
+      expect(controller.resume()).toBe(true);
+      controller.pause();
+      expect(controller.resume()).toBe(true);
+      expect(attempts).toHaveLength(3);
+      attempts[2].resolve();
+      attempts[1].reject(new Error('superseded resume'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(audio.created).toHaveLength(1);
+      expect(audio.created[0].pause).toHaveBeenCalledTimes(2);
+      expect(controller.getState().status).toBe('playing');
+      audio.created[0].onended?.();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(controller.getState().status).toBe('completed');
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('restarts the segment once when the current resume play attempt fails', async () => {
+    const { controller, audio, attempts, synthesizeCloud } = createDeferredAudioController('current-resume-failure');
+    try {
+      expect(controller.play(0)).toBe(true);
+      await vi.waitFor(() => expect(attempts).toHaveLength(1));
+      attempts[0].resolve();
+      controller.pause();
+      expect(controller.resume()).toBe(true);
+      attempts[1].reject(new Error('current resume failed'));
+      await vi.waitFor(() => expect(attempts).toHaveLength(3));
+      expect(audio.created).toHaveLength(2);
+      expect(synthesizeCloud).toHaveBeenCalledTimes(1);
+      attempts[2].resolve();
+      audio.created[1].onended?.();
+      await vi.advanceTimersByTimeAsync(400);
+      expect(controller.getState().status).toBe('completed');
+    } finally {
+      controller.destroy();
+    }
+  });
+
+  it('uses the existing unsupported fallback when current audio cannot play', async () => {
+    const { controller, audio, attempts } = createDeferredAudioController('current-play-failure');
+    try {
+      expect(controller.play(0)).toBe(true);
+      await vi.waitFor(() => expect(attempts).toHaveLength(1));
+      attempts[0].reject(new Error('current audio cannot play'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(controller.getState().status).toBe('unsupported');
+      expect(audio.created).toHaveLength(1);
+      expect(audio.created[0].pause).toHaveBeenCalledTimes(1);
+    } finally {
+      controller.destroy();
+    }
   });
 
   it('plays Tier-0 pre-mastered Studio AI Neural Voice MP3 with IndexedDB caching, live speed, and pause/resume', async () => {

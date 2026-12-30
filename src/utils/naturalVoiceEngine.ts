@@ -852,6 +852,7 @@ export function createNaturalVoiceController(
   let ownsSpeech = false;
   let activeAudio: HTMLAudioElement | null = null;
   let activeAudioPaused = false;
+  let audioPlayAttemptId = 0;
   let activeAudioResumeResolve: ((ok: boolean) => void) | null = null;
   let activeObjectUrl: string | null = null;
   const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -877,7 +878,16 @@ export function createNaturalVoiceController(
     pendingTimers.add(timer);
   }
 
+  function ownsAudioRun(audio: HTMLAudioElement, runId: number): boolean {
+    return !destroyed && runId === playbackRunId && activeAudio === audio;
+  }
+
+  function ownsAudioPlayAttempt(audio: HTMLAudioElement, runId: number, attemptId: number): boolean {
+    return ownsAudioRun(audio, runId) && attemptId === audioPlayAttemptId && !activeAudioPaused;
+  }
+
   function stopAudioElement(): void {
+    audioPlayAttemptId += 1;
     activeAudioPaused = false;
     activeAudioResumeResolve = null;
     if (activeAudio) {
@@ -915,7 +925,10 @@ export function createNaturalVoiceController(
 
   function stopActivePlaybackResources(): void {
     clearAllTimers();
+    // Settle the abandoned await without allowing it to stop or advance a later run.
+    const settleAudio = activeAudioResumeResolve;
     stopAudioElement();
+    settleAudio?.(false);
     stopDeviceSpeech();
   }
 
@@ -996,7 +1009,7 @@ export function createNaturalVoiceController(
 
         if (onTimeProgress) {
           audio.ontimeupdate = () => {
-            if (destroyed || runId !== playbackRunId || activeAudioPaused) return;
+            if (!ownsAudioRun(audio, runId) || activeAudioPaused) return;
             const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
             if (dur > 0) {
               const frac = clamp(audio.currentTime / dur, 0, 1);
@@ -1005,22 +1018,19 @@ export function createNaturalVoiceController(
           };
         }
 
-        audio.onended = () => {
+        const finishAudio = (ok: boolean) => {
+          if (!ownsAudioRun(audio, runId) || activeAudioPaused) return;
           stopAudioElement();
-          resolve(true);
+          resolve(ok);
         };
-        audio.onerror = () => {
-          stopAudioElement();
-          resolve(false);
-        };
+        audio.onended = () => finishAudio(true);
+        audio.onerror = () => finishAudio(false);
 
-        const playPromise = audio.play();
-        if (playPromise && typeof playPromise.then === 'function') {
-          playPromise.catch(() => {
-            stopAudioElement();
-            resolve(false);
-          });
-        }
+        const attemptId = ++audioPlayAttemptId;
+        // A play() promise can reject after a pause, stop, or replacement.
+        void Promise.resolve(audio.play()).catch(() => {
+          if (ownsAudioPlayAttempt(audio, runId, attemptId)) finishAudio(false);
+        });
       } catch {
         stopAudioElement();
         resolve(false);
@@ -1504,6 +1514,7 @@ export function createNaturalVoiceController(
       if (activeAudio && !activeAudioPaused && activeAudioResumeResolve) {
         try {
           activeAudio.pause();
+          audioPlayAttemptId += 1;
           activeAudioPaused = true;
           syncMediaSession(state.currentSegment, 'paused');
           emit({
@@ -1533,16 +1544,17 @@ export function createNaturalVoiceController(
       movementMediaSessionCoordinator.notifyMovementActivated(sessionId);
       if (activeAudio && activeAudioPaused) {
         try {
+          const audio = activeAudio;
+          const runId = playbackRunId;
           activeAudioPaused = false;
-          activeAudio.playbackRate = state.speed;
-          const p = activeAudio.play();
-          if (p && typeof p.catch === 'function') {
-            p.catch(() => {
-              playbackRunId += 1;
-              stopActivePlaybackResources();
-              void playSegmentAt(state.activeSegmentIndex, playbackRunId);
-            });
-          }
+          audio.playbackRate = state.speed;
+          const attemptId = ++audioPlayAttemptId;
+          void Promise.resolve(audio.play()).catch(() => {
+            if (!ownsAudioPlayAttempt(audio, runId, attemptId)) return;
+            playbackRunId += 1;
+            stopActivePlaybackResources();
+            void playSegmentAt(state.activeSegmentIndex, playbackRunId);
+          });
           syncMediaSession(state.currentSegment, 'playing');
           emit({
             status: 'playing',
