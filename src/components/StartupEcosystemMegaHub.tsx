@@ -12,7 +12,7 @@ import {
   PracticeNotes,
   type PracticeRecord,
 } from '../features/classTools/ClassNotes';
-import { buildClassDraft } from '../features/classTools/composition';
+import { buildClassDraft, isClassDuration } from '../features/classTools/composition';
 import { MovementFinder } from '../features/classTools/MovementFinder';
 import { PracticeClock } from '../features/classTools/PracticeClock';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -49,7 +49,7 @@ export interface StartupEcosystemMegaHubProps {
 const noSteps: readonly SequenceStep[] = [];
 function draftMinutes(steps: readonly SequenceStep[]): Choices['duration'] {
   const value = getSequenceDurations(steps).totalSec / 60;
-  return value === 15 || value === 30 ? value : 50;
+  return isClassDuration(value) ? value : 50;
 }
 
 export function StartupEcosystemMegaHub({

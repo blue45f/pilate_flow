@@ -4,6 +4,7 @@ import { StartupEcosystemMegaHub } from '../../components/StartupEcosystemMegaHu
 import { ALL_INTERNALIZED_PILATES_EXERCISES as catalog } from '../../data/completePilatesSpecialtyRepertoire';
 import { INITIAL_EXERCISES as basics } from '../../data/pilatesCatalog';
 import type { SequenceStep } from '../../types/pilates';
+import { buildClassDraft } from './composition';
 
 function tool(name: string) {
   fireEvent.change(screen.getByLabelText('도구 선택'), { target: { value: name } });
@@ -77,6 +78,27 @@ describe('수업 도구', () => {
     expect(minutes).toBe(50);
     rerender(<StartupEcosystemMegaHub {...base} availableEquipment={[]} />);
     expect(screen.queryByRole('button', { name: /수업으로 바꾸기/ })).toBeNull();
+  });
+
+  it('60분 기존 수업을 유지하고 선택한 시간으로 바꾸기 전 확인한다', () => {
+    const draft = buildClassDraft(catalog, {
+      durationMinutes: 60, apparatus: 'mat', availableEquipment: ['mat'],
+      level: '1.0', focusArea: 'full_body',
+    });
+    expect(draft.issue).toBe('');
+    const apply = vi.fn();
+    render(<StartupEcosystemMegaHub exercises={catalog} currentSequenceSteps={draft.steps}
+      availableEquipment={['mat']} maxLevel="1.0" onApplyComposedExercises={apply} />);
+    const time = screen.getByLabelText('수업 시간');
+    expect(time).toHaveValue('60');
+    fireEvent.change(time, { target: { value: '50' } });
+    fireEvent.change(time, { target: { value: '60' } });
+    fireEvent.click(screen.getByRole('button', { name: '60분 수업으로 바꾸기' }));
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '수업 바꾸기' }));
+    expect(apply).toHaveBeenCalledOnce();
+    expect(apply.mock.calls[0][1]).toContain('60분');
+    expect(apply.mock.calls[0][2]).toBe(60);
   });
 
   it('잠긴 단계가 있으면 덮어쓰기도 재배치도 할 수 없고 기구 점검에서 원본 순서를 지킨다', () => {

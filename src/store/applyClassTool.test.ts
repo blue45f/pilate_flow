@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ALL_INTERNALIZED_BY_ID as catalog } from '../data/completePilatesSpecialtyRepertoire';
-import { buildClassDraft } from '../features/classTools/composition';
+import { buildClassDraft, type ClassDuration } from '../features/classTools/composition';
 import { getSequenceDurations } from '../utils/sequenceEngine';
 import { classToolLimits } from './applyClassTool';
 import {
@@ -10,7 +10,7 @@ import {
 } from './usePilatesStore';
 
 const original = store.getState();
-const plan = (minutes: 15 | 30 | 50) => {
+const plan = (minutes: ClassDuration) => {
   const { moves, steps } = buildClassDraft([...catalog.values()], {
     durationMinutes: minutes,
     apparatus: 'mat',
@@ -48,7 +48,7 @@ beforeEach(() => {
 afterEach(() => store.setState(original, true));
 
 describe('수업 도구에서 편집기로 옮기기', () => {
-  it.each([15, 30, 50] as const)(
+  it.each([15, 30, 50, 60] as const)(
     '%i분 미리보기의 시간과 순서를 보존하고 한 번에 되돌린다',
     (minutes) => {
       const { input, preview } = plan(minutes);

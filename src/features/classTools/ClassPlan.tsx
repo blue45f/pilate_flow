@@ -4,7 +4,7 @@ import { EQUIPMENT_OPTION_BY_ID } from '../../data/equipmentCatalog';
 import { PROP_LABELS } from '../../data/pilatesCatalog';
 import type { DifficultyLevel, PilatesExercise, PropType, SequenceStep } from '../../types/pilates';
 import { formatSecondsToMMSS, getStepTiming, isRestStep } from '../../utils/sequenceEngine';
-import { classFocus, type ClassDraft, type ClassFocus } from './composition';
+import { CLASS_DURATION_MINUTES, classFocus, type ClassDraft, type ClassDuration, type ClassFocus } from './composition';
 import { PageNav } from './PageNav';
 import { describeClass } from './settings';
 
@@ -12,7 +12,7 @@ const levels = { '1.0': '기초', '1.5': '중급까지', '2.0': '상급까지' }
 export interface Choices {
   equipment: string;
   level: DifficultyLevel;
-  duration: 15 | 30 | 50;
+  duration: ClassDuration;
   focus: ClassFocus;
   prop: PropType;
 }
@@ -185,7 +185,7 @@ export function ClassPlan({
               change({ ...choices, duration: Number(e.target.value) as Choices['duration'] })
             }
           >
-            {[15, 30, 50].map((min) => (
+            {CLASS_DURATION_MINUTES.map((min) => (
               <option key={min} value={min}>
                 {min}분
               </option>

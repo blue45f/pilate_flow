@@ -26,10 +26,10 @@ const request: ClassRequest = {
 
 describe('기본 동작으로 수업 구성', () => {
   it.each(['reformer', 'mat', 'cadillac', 'chair', 'ladder-barrel'])(
-    '%s의 세 수업 시간과 난이도, 다섯 주제를 모두 확인한다',
+    '%s의 네 수업 시간과 난이도, 다섯 주제를 모두 확인한다',
     (equipment) => {
       const apparatus = getEquipmentFamily(equipment)!;
-      for (const durationMinutes of [15, 30, 50] as const) {
+      for (const durationMinutes of [15, 30, 50, 60] as const) {
         for (const level of ['1.0', '1.5', '2.0'] as const) {
           for (const focusArea of Object.keys(classFocus) as ClassFocus[]) {
             const options = {

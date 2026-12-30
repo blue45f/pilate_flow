@@ -41,8 +41,14 @@ const themes: Record<ClassFocus, ClassTheme> = {
   mobility: 'mobility-rehab',
 };
 
+export const CLASS_DURATION_MINUTES = [15, 30, 50, 60] as const;
+export type ClassDuration = (typeof CLASS_DURATION_MINUTES)[number];
+export function isClassDuration(value: number): value is ClassDuration {
+  return CLASS_DURATION_MINUTES.some((minutes) => minutes === value);
+}
+
 export interface ClassRequest {
-  durationMinutes: 15 | 30 | 50;
+  durationMinutes: ClassDuration;
   apparatus: ApparatusType | 'all';
   /** Upper bound, including the group's own limit when set. */
   level: DifficultyLevel | 'all';
@@ -192,8 +198,8 @@ export function buildClassDraft(
   exercises: readonly PilatesExercise[],
   params: ClassRequest,
 ): ClassDraft {
-  if (![15, 30, 50].includes(params.durationMinutes))
-    return empty('수업 시간은 15분, 30분, 50분 중에서 골라 주세요.');
+  if (!isClassDuration(params.durationMinutes))
+    return empty('수업 시간은 15분, 30분, 50분, 60분 중에서 골라 주세요.');
   const requested =
     params.availableEquipment ??
     (params.apparatus === 'all' ? DEFAULT_OWNED_EQUIPMENT : [params.apparatus]);

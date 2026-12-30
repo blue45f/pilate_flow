@@ -1,5 +1,5 @@
 import { getEquipmentFamilies, getExerciseEquipment } from '../data/equipmentCatalog';
-import { directionKeys, planClassTime } from '../features/classTools/composition';
+import { directionKeys, isClassDuration, planClassTime } from '../features/classTools/composition';
 import type { AutoGenerateCriteria, PilatesExercise } from '../types/pilates';
 import { isAutomaticMovement } from '../utils/exerciseAuthoring';
 import {
@@ -59,7 +59,7 @@ export function prepareClassTool(
   if (state.activeSteps.some((step) => step.locked))
     return refuse('고정한 항목이 있어요. 순서를 바꾸려면 먼저 고정을 풀어 주세요.');
   const { minutes, title, moves, catalog } = selection;
-  if (![15, 30, 50].includes(minutes) || !moves.length || !title.trim())
+  if (!isClassDuration(minutes) || !moves.length || !title.trim())
     return refuse('수업 시간과 제목, 동작을 확인해 주세요.');
   const local = new Map(state.exercises.map((ex) => [ex.id, ex]));
   const { availableEquipment, availableProps, maxLevel } = classToolLimits(state, current);
