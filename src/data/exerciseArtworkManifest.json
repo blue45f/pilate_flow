@@ -5969,28 +5969,28 @@
       "archetypeId": "cadillac-monkey",
       "phases": {
         "start": {
-          "src": "/motion-artwork-v2/crawled-cadillac-monkey.start.90c1c095c334.webp",
-          "sha256": "90c1c095c334e2ad13d786c871067ea81b22352613dfc6aef0786abe3d44d41a",
-          "bytes": 25540,
+          "src": "/motion-artwork-v2/crawled-cadillac-monkey.start.e93824104459.webp",
+          "sha256": "e93824104459bdf917202a9459e98811a2a2999c272c7499c52db8044eb7e9dd",
+          "bytes": 25360,
           "labelKo": "시작 자세",
-          "svgSha256": "46c792906145fb805903d976f046453b775f00cdc9d25517ab040fb11b227257",
-          "inputSha256": "f308b93f355725e038abc039b025d37963cee8b77d911656d31f1894eee5a624"
+          "svgSha256": "8d2c5a2e45d8f509cb47c091596d8560703f62b81fbb33e5a63d378bf05dcfee",
+          "inputSha256": "20e7c965a92f81ac83ae5e0be1fa68fcc86433e8cfc47192d33e52972fea2315"
         },
         "middle": {
-          "src": "/motion-artwork-v2/crawled-cadillac-monkey.middle.19ccb63c69b8.webp",
-          "sha256": "19ccb63c69b89fc0a44c4435fd42d58d47128206f115c20760d258d217a9267b",
-          "bytes": 26444,
+          "src": "/motion-artwork-v2/crawled-cadillac-monkey.middle.34cbfbbe5d03.webp",
+          "sha256": "34cbfbbe5d035c3248964dc371089307651fc927c9cfa177f43e7bfee18a265c",
+          "bytes": 25360,
           "labelKo": "정점 자세",
-          "svgSha256": "08a611a8ded847aee37cd8855fdbd03519db7526f26ece03e82ce24fdfc23161",
-          "inputSha256": "960bcdfc364fbb9b1beefa4b6fd295edb4e574ea19ae58b162508abb3197f082"
+          "svgSha256": "e86e82fb9debdf282a0520be1a0fcda1aecd16bdfab6e896ab25b462fc73b935",
+          "inputSha256": "a4eb825f6bc70fa61fcca09cdd65684acc7522bbfbaf0fdfa0dac92353ee8530"
         },
         "end": {
-          "src": "/motion-artwork-v2/crawled-cadillac-monkey.end.e9a0ab9b1688.webp",
-          "sha256": "e9a0ab9b168859c9517141a5bbed384fdf9b93cf70e0f8b1e987128c4a85e9ff",
-          "bytes": 25240,
+          "src": "/motion-artwork-v2/crawled-cadillac-monkey.end.12bc2059166f.webp",
+          "sha256": "12bc2059166f090804fccdef0ea0e9b15d5a85a0ab3f4684647037dd49b3a107",
+          "bytes": 25170,
           "labelKo": "종료 자세",
-          "svgSha256": "7755b88d8259e9bb9e68dea33ba0c10407cc0e3cf3cbe93017cbf6e4520d6516",
-          "inputSha256": "55d1e2311049f17f8fe20659954f2f750da622bb3eed67b31fd261b33e5185f1"
+          "svgSha256": "5d7de111e7d96919f5f126e5e5565c7ae340398543149871fa7bcdd8a29a3269",
+          "inputSha256": "a8ae07a7fb909b6439191f2d84480625782a1527345131052e61249f53fbe9ef"
         }
       }
     },
