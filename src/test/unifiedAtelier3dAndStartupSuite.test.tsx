@@ -8,26 +8,17 @@ import { YouTubePreviewModal } from '../components/YouTubePreviewModal';
 import { StartupEcosystemMegaHub } from '../components/StartupEcosystemMegaHub';
 import { usePilatesStore } from '../store/usePilatesStore';
 import type { SequenceStep } from '../types/pilates';
+import { buildClassDraft } from '../features/classTools/composition';
+import { findBusyApparatusSwap } from '../utils/apparatusAlternative';
 import {
-  PILATES_BREATHWORK_PATTERNS,
-  STARTUP_ECOSYSTEM_48_BENCHMARKS,
-  STUDIO_14DAY_CHALLENGES,
-  STUDIO_MEMBER_4_FAQ_TEMPLATES,
-  TEUMBAK_MICRO_MOBILITY_TIMERS,
-  buildFormeSpringRibbon,
-  calculatePassHoldingExpiry,
   composeDownDogParameterizedClass,
-  computeWeeklyBodyZoneBalance,
-  evaluateDailyStudioReadiness,
-  evaluateGraceOverGuiltConsistency,
-  findBusyApparatusSwap,
   minimizeSpringTransitions,
 } from '../utils/startupEcosystemMegaSuite';
 
 const PROHIBITED_CLINICAL_REGEX =
   /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
 
-describe('Unified Atelier 3D Precision, Movement Card/Preview Cohesion & 48-App Startup Suite', () => {
+describe('동작 시범과 수업 도구', () => {
   it('parses instructor-skinned-v5.glb with Taubin organic fairing, unit smooth normals, and Calm Atelier color calibration', () => {
     const glbPath = path.resolve(
       process.cwd(),
@@ -64,189 +55,89 @@ describe('Unified Atelier 3D Precision, Movement Card/Preview Cohesion & 48-App 
     expect(PROHIBITED_CLINICAL_REGEX.test(container.textContent ?? '')).toBe(false);
   });
 
-  it('renders unified Atelier Movement Preview Sheet with 1-line setup strip and 1-tap same-stimulus busy apparatus swap', () => {
+  it('동작 미리보기에서 다른 기구의 후보를 확인하고 선택해야 수업에 넣는다', () => {
     const exercises = usePilatesStore.getState().exercises;
-    const reformerEx = exercises.find((e) => e.apparatus === 'reformer') ?? exercises[0]!;
+    const included = new Set(usePilatesStore.getState().activeSteps.map((step) => step.exerciseId));
+    const candidates = exercises.filter((ex) => !included.has(ex.id));
+    const reformerEx = exercises.find(
+      (e) => e.apparatus === 'reformer' && findBusyApparatusSwap(e, candidates),
+    )!;
+    const alternative = findBusyApparatusSwap(reformerEx, candidates)!;
     const handleAdd = vi.fn();
 
     render(
-      <YouTubePreviewModal
-        exercise={reformerEx}
-        onClose={vi.fn()}
-        onAddToSequence={handleAdd}
-      />,
+      <YouTubePreviewModal exercise={reformerEx} onClose={vi.fn()} onAddToSequence={handleAdd} />,
     );
 
-    expect(screen.getByTestId('unified-atelier-preview-summary')).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('.atelier-modal-subtitle')?.textContent).toContain('분');
     expect(screen.getByRole('button', { name: '동작 따라 하기' })).toHaveAttribute(
       'aria-current',
       'page',
     );
     expect(screen.getByTestId('preview-busy-apparatus-swap')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: '+ 대체 동작으로 담기' }));
-    expect(handleAdd).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('preview-busy-apparatus-swap')).toHaveTextContent(alternative.nameKo);
+    expect(handleAdd).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /대체 동작으로 담기/ }));
+    expect(handleAdd).toHaveBeenCalledWith(alternative.id);
+    expect(alternative.apparatus).toBe('mat');
   });
 
-  it('verifies all deterministic engines across the 48-app domestic & global startup suite', () => {
-    const exercises = usePilatesStore.getState().exercises;
-    const exerciseMap = new Map(exercises.map((e) => [e.id, e]));
-
-    // 1. Down Dog 5-sec parameterized composer
-    const flow15 = composeDownDogParameterizedClass(exercises, {
-      durationMinutes: 15,
-      apparatus: 'reformer',
-      level: 'all',
-      focusArea: 'core',
-      breathTempo: 'calm',
-    });
-    const flow50 = composeDownDogParameterizedClass(exercises, {
-      durationMinutes: 50,
-      apparatus: 'all',
-      level: 'all',
-      focusArea: 'lower_body',
-      breathTempo: 'standard',
-    });
-    expect(flow15).toHaveLength(4);
-    expect(flow50).toHaveLength(9);
-
-    // 2. Forme spring ribbon & 1-tap spring-transition minimizer preserving warm-up & cool-down
-    const alternatingSteps: SequenceStep[] = [
-      {
-        stepId: 's1',
-        order: 1,
-        exerciseId: exercises[0]!.id,
-        blockCategory: 'warmup',
-        durationMin: 4,
-        selectedLayer: 'standard',
-        customSpringOverride: '1R 1B',
-      },
-      {
-        stepId: 's2',
-        order: 2,
-        exerciseId: exercises[1]!.id,
-        blockCategory: 'core',
-        durationMin: 5,
-        selectedLayer: 'standard',
-        customSpringOverride: '2R',
-      },
-      {
-        stepId: 's3',
-        order: 3,
-        exerciseId: exercises[2]!.id,
-        blockCategory: 'core',
-        durationMin: 5,
-        selectedLayer: 'standard',
-        customSpringOverride: '1R 1B',
-      },
-      {
-        stepId: 's4',
-        order: 4,
-        exerciseId: exercises[3]!.id,
-        blockCategory: 'lower-body',
-        durationMin: 5,
-        selectedLayer: 'standard',
-        customSpringOverride: '2R',
-      },
-      {
-        stepId: 's5',
-        order: 5,
-        exerciseId: exercises[4]!.id,
-        blockCategory: 'cooldown',
-        durationMin: 4,
-        selectedLayer: 'standard',
-        customSpringOverride: '1B',
-      },
-    ];
-    const ribbonBefore = buildFormeSpringRibbon(alternatingSteps, exerciseMap);
-    expect(ribbonBefore.totalTransitions).toBe(4);
-
-    const minimized = minimizeSpringTransitions(alternatingSteps, exerciseMap);
-    expect(minimized.reorderedSteps[0]!.stepId).toBe('s1');
-    expect(minimized.reorderedSteps[4]!.stepId).toBe('s5');
-    expect(minimized.afterTransitions).toBeLessThan(minimized.beforeTransitions);
-    expect(minimized.afterTransitions).toBe(2);
-
-    // 3. Oura / Lindywell / Breathwrk readiness & breath patterns
-    const drained = evaluateDailyStudioReadiness({
-      sleepHours: 4.5,
-      energyLevel: 'drained',
-      tightnessArea: 'neck_shoulder',
-      availableMinutes: 20,
-    });
-    const energized = evaluateDailyStudioReadiness({
-      sleepHours: 8.5,
-      energyLevel: 'energized',
-      tightnessArea: 'balanced',
-      availableMinutes: 50,
-    });
-    expect(drained.recommendedSpringMode).toBe('gentle');
-    expect(energized.recommendedSpringMode).toBe('progressive');
-    expect(PILATES_BREATHWORK_PATTERNS.length).toBeGreaterThanOrEqual(3);
-
-    // 4. Planfit / BurnFit / Teumbak weekly 6-zone balance & busy swap
-    const balance = computeWeeklyBodyZoneBalance(flow50);
-    expect(balance).toHaveLength(6);
-    const swapped = findBusyApparatusSwap(flow15[0]!, exercises, 'mat');
-    expect(swapped).not.toBeNull();
-    expect(swapped?.apparatus).toBe('mat');
-    expect(TEUMBAK_MICRO_MOBILITY_TIMERS).toHaveLength(3);
-
-    // 5. Challengers / MyRoutine / Lindywell Grace Over Guilt consistency & 14-day challenges
-    const grace = evaluateGraceOverGuiltConsistency(2, 3);
-    expect(grace.achievementRate).toBe(67);
-    expect(STUDIO_14DAY_CHALLENGES).toHaveLength(2);
-
-    // 6. Bodycodi / Arketa / Momence pass holding calculator, 4 FAQs & 48 benchmarks
-    const holdCalc = calculatePassHoldingExpiry('2026-12-10', 14);
-    expect(holdCalc.nextExpiryIsoDate).toBe('2026-12-24');
-    expect(STUDIO_MEMBER_4_FAQ_TEMPLATES).toHaveLength(4);
-    expect(STARTUP_ECOSYSTEM_48_BENCHMARKS).toHaveLength(48);
-
-    const allBenchmarkText = JSON.stringify({
-      PILATES_BREATHWORK_PATTERNS,
-      TEUMBAK_MICRO_MOBILITY_TIMERS,
-      STUDIO_14DAY_CHALLENGES,
-      STUDIO_MEMBER_4_FAQ_TEMPLATES,
-      STARTUP_ECOSYSTEM_48_BENCHMARKS,
-    });
-    expect(PROHIBITED_CLINICAL_REGEX.test(allBenchmarkText)).toBe(false);
+  it('기존 진입점에서도 준비와 마무리, 시간과 잠금을 보존한다', () => {
+    const source = usePilatesStore.getState().exercises;
+    const options = {
+      durationMinutes: 30,
+      apparatus: 'mat',
+      level: '1.0',
+      focusArea: 'full_body',
+    } as const;
+    const picked = composeDownDogParameterizedClass(source, options);
+    const draft = buildClassDraft(source, options);
+    expect(picked).toEqual(draft.moves);
+    expect(picked[0].blockCategory).toBe('warmup');
+    expect(picked.at(-1)?.blockCategory).toBe('cooldown');
+    expect(draft.steps.reduce((sum, step) => sum + Math.round(step.durationMin * 60), 0)).toBe(
+      1800,
+    );
+    const steps: SequenceStep[] = draft.steps.map((step, i) => ({ ...step, locked: i === 1 }));
+    const check = minimizeSpringTransitions(steps, new Map(source.map((ex) => [ex.id, ex])));
+    expect(check.reorderedSteps).toEqual(steps);
+    expect(check.afterTransitions).toBe(check.beforeTransitions);
   });
-
-  it('interacts smoothly across StartupEcosystemMegaHub tabs and 1-tap actions', () => {
+  it('목표 시간을 전달하고 성공과 실패를 구분한다', () => {
     const exercises = usePilatesStore.getState().exercises;
-    const onApplyComposed = vi.fn();
-
-    render(
+    const apply = vi
+      .fn()
+      .mockReturnValueOnce({ success: false, message: '기구 범위를 확인해 주세요.' })
+      .mockReturnValue({ success: true, message: '수업에 담았어요.' });
+    const { container } = render(
       <StartupEcosystemMegaHub
         exercises={exercises}
-        onApplyComposedExercises={onApplyComposed}
+        availableEquipment={['mat']}
+        maxLevel="1.0"
+        onApplyComposedExercises={apply}
       />,
     );
-
-    expect(screen.getByTestId('startup-ecosystem-mega-hub')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('apply-downdog-composed-flow-btn'));
-    expect(onApplyComposed).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByTestId('startup-hub-tab-readiness'));
-    expect(screen.getByTestId('readiness-result-box')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('startup-hub-tab-balance'));
-    expect(screen.getByTestId('weekly-zone-balance-grid')).toBeInTheDocument();
-    expect(screen.getByTestId('busy-apparatus-swap-result')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('startup-hub-tab-habit'));
-    expect(screen.getByTestId('grace-consistency-banner')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('startup-hub-tab-studio_ops'));
-    expect(screen.getByTestId('pass-holding-calc-result')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('startup-hub-tab-directory'));
-    expect(screen.getByTestId('benchmark-48-grid').children.length).toBe(48);
-
-    fireEvent.change(screen.getByLabelText('벤치마크 앱 또는 기능 검색'), {
-      target: { value: '콰트' },
-    });
-    expect(screen.getByText('콰트 (Quat)')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('수업 시간'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: '15분 수업 만들기' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('기구 범위를 확인해 주세요.');
+    expect(screen.queryByText('수업에 담았어요.')).toBeNull();
+    for (const minutes of [15, 30, 50]) {
+      fireEvent.change(screen.getByLabelText('수업 시간'), { target: { value: String(minutes) } });
+      fireEvent.click(screen.getByRole('button', { name: minutes + '분 수업 만들기' }));
+      expect(apply).toHaveBeenLastCalledWith(
+        expect.any(Array),
+        '매트 · 전신 ' + minutes + '분',
+        minutes,
+      );
+      expect(screen.getByRole('status')).toHaveTextContent('수업에 담았어요.');
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
+    expect(screen.getByRole('link', { name: '자료실' })).toHaveAttribute(
+      'href',
+      '?view=research&section=apps',
+    );
+    expect(PROHIBITED_CLINICAL_REGEX.test(container.textContent ?? '')).toBe(false);
   });
 });

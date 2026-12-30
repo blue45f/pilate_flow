@@ -126,15 +126,15 @@ afterEach(() => {
 });
 
 describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recovery', () => {
-  it('renders the 3-step guided header with live 지금 할 일 guidance and navigates across steps via 이전 단계 / 다음 단계', () => {
+  it('renders the 3-step guided header with compact live guidance and navigates across steps via 이전 단계 / 다음 단계', () => {
     render(<DatedSequencePlanningDialog {...buildProps()} />);
 
     const stepGuide = screen.getByTestId('dated-planning-step-guide');
     expect(stepGuide).toBeVisible();
 
-    const step1Btn = within(stepGuide).getByRole('button', { name: '1 기간·날짜 선택' });
-    const step2Btn = within(stepGuide).getByRole('button', { name: '2 수업 회차 선택' });
-    const step3Btn = within(stepGuide).getByRole('button', { name: '3 시퀀스 배정·주간 복사' });
+    const step1Btn = within(stepGuide).getByRole('button', { name: '1 날짜' });
+    const step2Btn = within(stepGuide).getByRole('button', { name: '2 수업' });
+    const step3Btn = within(stepGuide).getByRole('button', { name: '3 주간 복사' });
     const prevBtn = within(stepGuide).getByRole('button', { name: '이전 단계' });
     const nextBtn = within(stepGuide).getByRole('button', { name: '다음 단계' });
 
@@ -145,7 +145,7 @@ describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recover
     expect(step1Btn).toHaveAttribute('aria-current', 'step');
     expect(prevBtn).toBeDisabled();
     expect(nextBtn).toBeEnabled();
-    expect(screen.getByTestId('dated-planning-next-action')).toHaveTextContent(/지금 할 일:/);
+    expect(screen.getByTestId('dated-planning-next-action')).toHaveTextContent(/기간과 날짜를 고르세요/);
 
     // Advance to Step 2 -> focuses first occurrence action button
     fireEvent.click(nextBtn);
@@ -170,16 +170,16 @@ describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recover
 
     // Selecting an occurrence automatically advances to Step 3
     const firstAssignBtn = within(occurrencesRegion).getAllByRole('button', {
-      name: '회차 계획 지정',
+      name: '수업안 선택',
     })[0];
     fireEvent.click(firstAssignBtn);
     expect(step3Btn).toHaveAttribute('aria-current', 'step');
     expect(screen.getByTestId('dated-planning-next-action')).toHaveTextContent(
-      /시퀀스 목록에서 사용할 구성을 고르고/,
+      /저장한 수업을 선택해 사본을 만드세요/,
     );
   });
 
-  it('persists unsaved sequenceId selection in sessionStorage (pf_dated_planning_draft_v1), restores it with 선택 초안 복원됨 on reopen, and clears it on save', () => {
+  it('persists unsaved sequenceId selection in sessionStorage (pf_dated_planning_draft_v1), restores it with 저장하기 전에 고른 수업 on reopen, and clears it on save', () => {
     const targetOccurrence = { classId: 'weekly', originalDate: '2026-11-02' };
     const firstProps = buildProps();
     const { unmount } = render(<DatedSequencePlanningDialog {...firstProps} />);
@@ -188,10 +188,10 @@ describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recover
     expect(window.sessionStorage.getItem(DATED_PLANNING_DRAFT_STORAGE_KEY)).toBeNull();
 
     // Select occurrence and choose sequenceA without saving
-    const assignBtns = screen.getAllByRole('button', { name: '회차 계획 지정' });
+    const assignBtns = screen.getAllByRole('button', { name: '수업안 선택' });
     fireEvent.click(assignBtns[0]);
     const detail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
-    const select = detail.getByLabelText('이 회차에 사용할 저장 시퀀스');
+    const select = detail.getByLabelText('저장한 수업 선택');
     fireEvent.change(select, { target: { value: sequenceA.id } });
 
     expect(select).toHaveValue(sequenceA.id);
@@ -210,15 +210,15 @@ describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recover
     render(<DatedSequencePlanningDialog {...reopenProps} />);
 
     const reopenedDetail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
-    expect(reopenedDetail.getByLabelText('이 회차에 사용할 저장 시퀀스')).toHaveValue(
+    expect(reopenedDetail.getByLabelText('저장한 수업 선택')).toHaveValue(
       sequenceA.id,
     );
     expect(reopenedDetail.getByTestId('dated-planning-draft-restored')).toHaveTextContent(
-      /선택 초안 복원됨/,
+      /저장하기 전에 고른 수업/,
     );
 
     // Save the plan -> clears sessionStorage draft and removes restored notice
-    fireEvent.click(reopenedDetail.getByRole('button', { name: '이 회차에 계획 사본 저장' }));
+    fireEvent.click(reopenedDetail.getByRole('button', { name: '이 날짜에 사본 저장' }));
     expect(reopenProps.onAssign).toHaveBeenCalledWith({
       sequenceId: sequenceA.id,
       classId: targetOccurrence.classId,
@@ -237,8 +237,8 @@ describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recover
     });
     const { unmount } = render(<DatedSequencePlanningDialog {...firstProps} />);
 
-    fireEvent.click(screen.getByText('이 회차에 저장한 수정본 연결'));
-    fireEvent.change(screen.getByLabelText('이 회차에 연결할 저장 수정본'), {
+    fireEvent.click(screen.getByText('수정한 수업으로 교체'));
+    fireEvent.change(screen.getByLabelText('수정한 수업 선택'), {
       target: { value: sequenceB.id },
     });
 
@@ -255,13 +255,13 @@ describe('Wave2-4 DatedSequencePlanningDialog 3-step guided flow & draft recover
     render(<DatedSequencePlanningDialog {...reopenProps} />);
 
     expect(screen.getByTestId('dated-planning-draft-restored')).toHaveTextContent(
-      /선택 초안 복원됨/,
+      /저장하기 전에 고른 수업/,
     );
-    fireEvent.click(screen.getByText('이 회차에 저장한 수정본 연결'));
-    expect(screen.getByLabelText('이 회차에 연결할 저장 수정본')).toHaveValue(sequenceB.id);
+    fireEvent.click(screen.getByText('수정한 수업으로 교체'));
+    expect(screen.getByLabelText('수정한 수업 선택')).toHaveValue(sequenceB.id);
 
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
-    fireEvent.click(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
+    fireEvent.click(screen.getByRole('button', { name: '이번 수업만 교체' }));
     expect(reopenProps.onReplaceSnapshot).toHaveBeenCalledTimes(1);
     expect(window.sessionStorage.getItem(DATED_PLANNING_DRAFT_STORAGE_KEY)).toBeNull();
   });

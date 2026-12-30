@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EXPANDED_MOVEMENTS, EXPANDED_MOVEMENT_SEEDS } from './expandedMovements';
-import { INITIAL_EXERCISES } from './pilatesCatalog';
+import { newCatalogEntry } from './reviewedStudioLanguage';
+import { INITIAL_EXERCISES, INITIAL_MOVEMENT_SEEDS } from './pilatesCatalog';
 import { GLOBAL_CRAWLED_REPERTOIRE_EXERCISES } from './globalCrawledRepertoirePack';
 import {
   getRelatedYouTubeVideosForExercise,
@@ -75,7 +76,10 @@ describe('source-linked Pilates content expansion', () => {
     );
     const newIdentities = new Set<string>();
     for (const exercise of EXPANDED_MOVEMENTS) {
-      expect(INITIAL_EXERCISES.find((item) => item.id === exercise.id)).toEqual(exercise);
+      expect(INITIAL_MOVEMENT_SEEDS.find((item) => item.id === exercise.id)).toEqual(exercise);
+      expect(INITIAL_EXERCISES.find((item) => item.id === exercise.id)).toEqual(
+        newCatalogEntry(exercise),
+      );
       const identity = movementIdentity(exercise.apparatus, exercise.nameEn);
       expect(existingIdentities.has(identity), exercise.id).toBe(false);
       expect(newIdentities.has(identity), exercise.id).toBe(false);

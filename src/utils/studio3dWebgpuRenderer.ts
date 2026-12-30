@@ -11,6 +11,10 @@
  * is not required and `tsc --noEmit` / `eslint` remain 0-error clean.
  */
 
+import { characterShading } from '../features/studioSurfaces/characterShading';
+import { getStudioSurfaceMaps } from '../features/studioSurfaces/studioSurfaceMaps';
+import { STUDIO_SURFACE_OFFSET } from '../features/studioSurfaces/studioSurfaceFrame';
+import { studioSurfaceWgsl } from '../features/studioSurfaces/surfaceShaders';
 import {
   FLOATS_PER_VERTEX,
   MeshPackerScratch,
@@ -33,6 +37,8 @@ const GPU_BUFFER_USAGE_VERTEX = 0x0020;
 const GPU_BUFFER_USAGE_UNIFORM = 0x0040;
 const GPU_BUFFER_USAGE_STORAGE = 0x0080;
 const GPU_TEXTURE_USAGE_COPY_SRC = 0x0001;
+const GPU_TEXTURE_USAGE_COPY_DST = 0x0002;
+const GPU_TEXTURE_USAGE_TEXTURE_BINDING = 0x0004;
 const GPU_TEXTURE_USAGE_RENDER_ATTACHMENT = 0x0010;
 
 export const WGSL_COMPUTE_WORKGROUP_SIZE = 64;
@@ -117,6 +123,12 @@ export interface MinimalGPUCommandEncoder {
 }
 
 export interface MinimalGPUQueue {
+  writeTexture?(
+    destination: { texture: MinimalGPUTexture; mipLevel: number },
+    data: Uint8Array<ArrayBuffer>,
+    layout: { bytesPerRow: number },
+    size: { width: number; height: number },
+  ): void;
   writeBuffer(
     buffer: MinimalGPUBuffer,
     bufferOffset: number,
@@ -130,6 +142,9 @@ export interface MinimalGPUQueue {
 export interface MinimalGPUDevice {
   readonly queue: MinimalGPUQueue;
   readonly lost?: Promise<MinimalGPUDeviceLostInfo>;
+  createSampler?(descriptor: Record<string, unknown>): { readonly label?: string };
+  pushErrorScope?(filter: 'validation' | 'out-of-memory'): void;
+  popErrorScope?(): Promise<{ readonly message: string } | null>;
   createShaderModule(descriptor: { readonly code: string; readonly label?: string }): MinimalGPUShaderModule;
   createBuffer(descriptor: {
     readonly size: number;
@@ -140,6 +155,7 @@ export interface MinimalGPUDevice {
   createTexture(descriptor: {
     readonly size: readonly [number, number] | { readonly width: number; readonly height: number };
     readonly sampleCount?: number;
+    readonly mipLevelCount?: number;
     readonly format: string;
     readonly usage: number;
     readonly label?: string;
@@ -213,6 +229,7 @@ struct TessVert {
   pos: vec3<f32>,
   norm: vec3<f32>,
   rgb255: vec3<f32>,
+  restXZ: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: TessComputeParams;
@@ -227,6 +244,7 @@ fn readDeformedCorner(quadIdx: u32, cornerIdx: u32, deformTag: u32) -> TessVert 
   let nLen = length(rawN);
   var unitN = select(vec3<f32>(0.0, 0.0, 1.0), rawN / nLen, nLen > 1e-7);
 
+  let restXZ = select(vec2<f32>(0.0), pos.xz + vec2<f32>(${STUDIO_SURFACE_OFFSET}.0), deformTag == 1u || deformTag == 4u);
   if (deformTag == 1u) {
     // Reformer carriage & mounted box translation along +X rail
     pos.x = pos.x + params.carriageTravelM;
@@ -279,6 +297,7 @@ fn readDeformedCorner(quadIdx: u32, cornerIdx: u32, deformTag: u32) -> TessVert 
 
   var v: TessVert;
   v.pos = pos;
+  v.restXZ = restXZ;
   v.norm = unitN;
   v.rgb255 = vec3<f32>(baseQuadsIn[off + 6u], baseQuadsIn[off + 7u], baseQuadsIn[off + 8u]);
   return v;
@@ -303,6 +322,7 @@ fn midEdge(a: TessVert, b: TessVert, scaleCurv: f32, ao: f32) -> TessVert {
 
   var out: TessVert;
   out.pos = p;
+  out.restXZ = 0.5 * (a.restXZ + b.restXZ);
   out.norm = unitN;
   out.rgb255 = rgb255;
   return out;
@@ -325,8 +345,10 @@ fn writeGpuVertex(vertIdx: u32, v: TessVert, mat: vec4<f32>, uv: vec2<f32>) {
   verticesOut[base + 11u] = mat.z;
   verticesOut[base + 12u] = mat.w;
   verticesOut[base + 13u] = 0.0;
-  verticesOut[base + 14u] = uv.x;
-  verticesOut[base + 15u] = uv.y;
+  let anchored = v.restXZ.x > 1.5 && (mat.y == 4.0 || mat.y == 5.0);
+  let surface = select(uv, (uv * 2.0 - vec2<f32>(1.0)) * v.restXZ, anchored);
+  verticesOut[base + 14u] = surface.x;
+  verticesOut[base + 15u] = surface.y;
 }
 
 fn emitSubQuad(
@@ -419,6 +441,8 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
     readonly px: number;
     readonly py: number;
     readonly pz: number;
+    readonly restX: number;
+    readonly restZ: number;
     readonly nx: number;
     readonly ny: number;
     readonly nz: number;
@@ -441,6 +465,9 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
     let ny = nLen > 1e-7 ? rny * inv : 0;
     let nz = nLen > 1e-7 ? rnz * inv : 1;
 
+    const rigid = deformTag === WGSL_DEFORM_TAG_CARRIAGE_X || deformTag === WGSL_DEFORM_TAG_ROTARY_PIVOT_Y;
+    const restX = rigid ? px + STUDIO_SURFACE_OFFSET : 0;
+    const restZ = rigid ? pz + STUDIO_SURFACE_OFFSET : 0;
     if (deformTag === WGSL_DEFORM_TAG_CARRIAGE_X) {
       px += carriageTravelM;
     } else if (deformTag === WGSL_DEFORM_TAG_SPRING_COIL) {
@@ -499,6 +526,8 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
       px,
       py,
       pz,
+      restX,
+      restZ,
       nx,
       ny,
       nz,
@@ -536,6 +565,8 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
       px,
       py,
       pz,
+      restX: (a.restX + b.restX) * 0.5,
+      restZ: (a.restZ + b.restZ) * 0.5,
       nx,
       ny,
       nz,
@@ -571,8 +602,9 @@ export function evaluateWgslComputeTessellationCpuReference(params: {
     out[base + 11] = m2;
     out[base + 12] = m3;
     out[base + 13] = 0;
-    out[base + 14] = u;
-    out[base + 15] = vv;
+    const anchored = v.restX > 1.5 && (m1 === 4 || m1 === 5);
+    out[base + 14] = anchored ? (u * 2 - 1) * v.restX : u;
+    out[base + 15] = anchored ? (vv * 2 - 1) * v.restZ : vv;
   };
 
   const emitSubQuad = (
@@ -674,7 +706,9 @@ export function evaluateDynamicContactShadowProfile(
   };
 }
 
-export const STUDIO_3D_WGSL_SHADER = /* wgsl */ `
+function studioWgslShader(withSurface: boolean): string {
+  const character = characterShading('wgsl');
+  return /* wgsl */ `
 struct Uniforms {
   camPos: vec4<f32>,
   camFwd: vec4<f32>,
@@ -686,6 +720,7 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
+${withSurface ? studioSurfaceWgsl : ''}
 
 struct VertexInput {
   @location(0) pos: vec3<f32>,
@@ -702,6 +737,7 @@ struct VertexOutput {
   @location(2) color: vec3<f32>,
   @location(3) mat: vec4<f32>,
   @location(4) quadUv: vec2<f32>,
+  @location(5) surfacePos: vec3<f32>,
 };
 
 @vertex
@@ -712,6 +748,12 @@ fn vsMain(in: VertexInput) -> VertexOutput {
   out.color = in.color;
   out.mat = in.mat;
   out.quadUv = in.extra.yz;
+  out.surfacePos = in.pos;
+  if (abs(in.extra.y) > 1.5) {
+    out.quadUv = step(vec2<f32>(0.0), in.extra.yz);
+    out.surfacePos.x = abs(in.extra.y) - ${STUDIO_SURFACE_OFFSET}.0;
+    out.surfacePos.z = abs(in.extra.z) - ${STUDIO_SURFACE_OFFSET}.0;
+  }
 
   let rel = in.pos - u.camPos.xyz;
   let zCam = dot(rel, u.camFwd.xyz);
@@ -794,6 +836,7 @@ fn filmicAgxRolloff(c: vec3<f32>) -> vec3<f32> {
 fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
   // Compute derivatives unconditionally in uniform control flow for strict WGSL compliance
   let quadFw = max(fwidth(in.quadUv), vec2<f32>(0.0005));
+  ${withSurface ? 'let texDx = dpdx(in.surfacePos); let texDy = dpdy(in.surfacePos);' : ''}
 
   var N = normalize(in.normal);
   let V = normalize(u.camPos.xyz - in.worldPos);
@@ -806,8 +849,14 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
   let fillDir = normalize(u.fillDir.xyz);
   // Camera-tracked 3/4 overhead studio backlight rim light for sculptural silhouette glow
   let rimDir = normalize(-u.camFwd.xyz * 0.56 + u.camUp.xyz * 0.66 - u.camRight.xyz * 0.44);
+  // Broad camera-side bounce, offset to preserve lateral relief.
+  let portraitDir = normalize(-u.camFwd.xyz * 0.88 + u.camUp.xyz * 0.53 - u.camRight.xyz * 0.46);
+  let portrait = max(0.0, dot(N, portraitDir));
+  let softbox = portrait * vec3<f32>(0.97, 1.0, 1.03);
+  let softSheen = (portrait * portrait) * softbox;
 
   let rawNdl = dot(N, keyDir);
+  ${character.lighting}
   let diffKey = max(0.0, rawNdl);
   let diffFill = max(0.0, dot(N, fillDir));
   let diffBounce = max(0.0, dot(N, vec3<f32>(0.0, 0.0, -1.0))) * 0.11;
@@ -830,7 +879,7 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
 
   var alpha = clamp(in.mat.x, 0.0, 1.0);
   let role = i32(floor(in.mat.y + 0.5));
-  let specW = in.mat.z;
+  let specW = abs(in.mat.z);
   let emissive = max(0.0, in.mat.w);
   let emissiveLift = emissive * 0.24;
   let bodyEmissiveLift = emissive * 0.08;
@@ -902,76 +951,65 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
       + vec3<f32>(0.32, 0.92, 0.74) * rim * 0.52
       + holoSpec;
     alpha = clamp(alpha + rim * 0.28, 0.18, 0.96);
+  } else if (${character.condition}) {
+    ${character.shade}
   } else if (role == 1) {
-    // Porcelain-Peach Skin with Dual-Lobe Subsurface Scattering Wrap, Soft GGX Dermal Micro-Sheen & Champagne Rim
-    let wrapKey = clamp((rawNdl + 0.46) / 1.46, 0.0, 1.0);
-    let wrapFill = clamp((dot(N, fillDir) + 0.36) / 1.36, 0.0, 1.0);
+    // The GLB supplies display RGB. Apply a square-root light response before
+    // the filmic shoulder, and keep the face legible on the unlit side.
+    let wrapKey = clamp((rawNdl + 0.38) / 1.38, 0.0, 1.0);
+    let wrapFill = clamp((dot(N, fillDir) + 0.32) / 1.32, 0.0, 1.0);
     let sssShift = (rawNdl + 0.08) * 2.35;
     let scatterBand = exp(-(sssShift * sssShift));
-    let sssGlow = vec3<f32>(0.98, 0.48, 0.36) * scatterBand * 0.145;
+    let sssGlow = vec3<f32>(0.98, 0.55, 0.47) * scatterBand * 0.066;
     let fresnel = fresnelSchlick(NdotV, vec3<f32>(0.028)).x;
     let backMask = smoothstep(-0.22, 0.85, dot(N, rimDir) * 0.68 + 0.32);
-    let rimCol = vec3<f32>(1.00, 0.94, 0.87) * (fresnel * 0.34 + pow(max(0.0, 1.0 - NdotV), 2.8) * 0.10) * (0.45 + 0.85 * backMask);
-    let dermalSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.44, vec3<f32>(0.032)) * (0.65 + min(specW, 0.18) * 3.2)
-      + ggxSpecular(NdotV, diffFill, fillNdotH, fillVdotH, 0.52, vec3<f32>(0.026)) * 0.35;
-    let diffuse = (vec3<f32>(0.44)
-      + wrapKey * 0.47 * keyTint
-      + wrapFill * 0.21 * fillTint
-      + diffBounce * bounceTint
-      + vec3<f32>(bodyEmissiveLift)) * ao;
-    col = base * diffuse + base * sssGlow + rimCol + vec3<f32>(1.00, 0.96, 0.92) * dermalSpec;
+    let rimCol = vec3<f32>(1.00, 0.94, 0.87) * (fresnel * 0.30 + pow(max(0.0, 1.0 - NdotV), 2.8) * 0.085) * (0.45 + 0.85 * backMask);
+    let dermalSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.47, vec3<f32>(0.032)) * (0.62 + min(specW, 0.18) * 2.8)
+      + ggxSpecular(NdotV, diffFill, fillNdotH, fillVdotH, 0.54, vec3<f32>(0.026)) * 0.35;
+    let diffuse = (vec3<f32>(0.32 + bodyEmissiveLift) + wrapKey * 0.61 * keyTint + wrapFill * 0.24 * fillTint
+      + softbox * 0.44 + diffBounce * bounceTint) * ao;
+    col = base * (sqrt(diffuse) + sssGlow) + rimCol + vec3<f32>(1.00, 0.96, 0.92) * dermalSpec + softSheen * 0.036;
   } else if (role == 2) {
-    // Silky Espresso Hair with Dual-Band Anisotropic GGX Microfacet Sheen & Crisp Champagne Rim Light
+    // Broad sheen on dark hair keeps the silhouette clear as the model turns.
     let fresnel = fresnelSchlick(NdotV, vec3<f32>(0.046)).x;
     let backMask = smoothstep(-0.25, 0.88, dot(N, rimDir) * 0.72 + 0.28);
     let shiftN1 = normalize(N + u.camUp.xyz * 0.14);
     let shiftN2 = normalize(N - u.camUp.xyz * 0.10);
-    let primarySilk = dGgx(max(0.0, dot(shiftN1, H)), 0.25) * fresnel * diffKey * 0.24;
-    let secondarySilk = dGgx(max(0.0, dot(shiftN2, H)), 0.44) * fresnel * diffKey * 0.34;
-    let fillSilk = dGgx(max(0.0, dot(shiftN1, fillH)), 0.30) * fresnel * diffFill * 0.12;
-    let diffuse = (vec3<f32>(0.40)
-      + diffKey * 0.44 * keyTint
-      + diffFill * 0.21 * fillTint
-      + diffBounce * bounceTint) * ao;
-    let silkHighlight = vec3<f32>(0.95, 0.83, 0.73) * min(primarySilk + fillSilk, 0.55)
-      + vec3<f32>(0.72, 0.48, 0.34) * min(secondarySilk, 0.36);
+    let primarySilk = dGgx(max(0.0, dot(shiftN1, H)), 0.29) * fresnel * diffKey * 0.21;
+    let secondarySilk = dGgx(max(0.0, dot(shiftN2, H)), 0.46) * fresnel * diffKey * 0.30;
+    let fillSilk = dGgx(max(0.0, dot(shiftN1, fillH)), 0.34) * fresnel * diffFill * 0.12;
+    let diffuse = (vec3<f32>(0.48) + diffKey * 0.52 * keyTint + diffFill * 0.24 * fillTint + diffBounce * bounceTint) * ao;
+    let silkHighlight = vec3<f32>(0.95, 0.83, 0.73) * min(primarySilk + fillSilk, 0.40) + vec3<f32>(0.72, 0.48, 0.34) * min(secondarySilk, 0.27);
     let hairRim = vec3<f32>(0.98, 0.90, 0.80) * pow(max(0.0, 1.0 - NdotV), 2.4) * (0.16 + 0.34 * backMask);
-    col = base * diffuse + silkHighlight + hairRim;
+    col = base * sqrt(diffuse) + silkHighlight + hairRim + softSheen * vec3<f32>(0.076, 0.059, 0.052);
   } else if (role == 3) {
-    // Matte Botanical Velvet Athleisure Fabric (velvet Fresnel sheen + subtle woven GGX micro-spec)
+    // Soft directional sheen outlines the shoulder, elbow and knee on dark fabric.
     let fresnel = pow(max(0.0, 1.0 - NdotV), 2.75);
     let backMask = smoothstep(-0.20, 0.85, dot(N, rimDir) * 0.65 + 0.35);
-    let velvetSheen = mix(base, vec3<f32>(0.84, 0.89, 0.85), 0.42) * fresnel * (0.18 + 0.18 * backMask);
-    let microSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.78, vec3<f32>(0.025)) * 0.85;
-    let diffuse = (vec3<f32>(0.45)
-      + diffKey * 0.43 * keyTint
-      + diffFill * 0.22 * fillTint
-      + diffBounce * bounceTint
-      + vec3<f32>(bodyEmissiveLift)) * ao;
-    col = base * diffuse + velvetSheen + vec3<f32>(0.88, 0.90, 0.88) * microSpec;
+    let velvetSheen = mix(base, vec3<f32>(0.84, 0.89, 0.85), 0.42) * fresnel * (0.17 + 0.18 * backMask);
+    let microSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.74, vec3<f32>(0.025)) * 0.85;
+    let diffuse = (vec3<f32>(0.31 + bodyEmissiveLift) + diffKey * 0.68 * keyTint + diffFill * 0.26 * fillTint
+      + softbox * 0.41 + diffBounce * bounceTint) * ao;
+    col = base * sqrt(diffuse) + velvetSheen + vec3<f32>(0.88, 0.90, 0.88) * microSpec + softSheen * 0.055;
   } else if (role == 4) {
-    // Satin European White-Oak Wood with ultra-clean minimal grain (0.008) & dual-lobe GGX satin
-    let grainWave = sin(in.worldPos.x * 24.0 + in.worldPos.y * 7.5);
-    let grain = 1.0 + 0.008 * grainWave;
+    // Oak grain and a broad satin reflection on the frame.
+    let oak = ${withSurface ? 'sampleStudioSurface(in.surfacePos, texDx, texDy, vec2<f32>(0.78, 8.8)).r' : '0.0'};
     let coatRim = fresnelSchlick(NdotV, vec3<f32>(0.04)).x * 0.16;
-    let baseSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.38, vec3<f32>(0.042)) * (0.95 + specW * 1.2);
-    let coatSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.20, vec3<f32>(0.048)) * 0.32;
-    let diffuse = (vec3<f32>(0.45)
-      + diffKey * 0.44 * keyTint
-      + diffFill * 0.21 * fillTint
-      + diffBounce * bounceTint
-      + vec3<f32>(coatRim + emissiveLift)) * ao * grain;
-    col = base * diffuse + vec3<f32>(0.99, 0.96, 0.90) * (baseSpec + coatSpec);
+    let baseSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.43 - oak * 0.14, vec3<f32>(0.042)) * (0.95 + specW * 1.2);
+    let coatSpec = ggxSpecular(NdotV, diffFill, fillNdotH, fillVdotH, 0.32, vec3<f32>(0.048)) * 0.31;
+    let diffuse = (vec3<f32>(0.33 + coatRim + emissiveLift) + diffKey * 0.56 * keyTint + diffFill * 0.24 * fillTint
+      + softbox * 0.25 + diffBounce * bounceTint) * ao;
+    let grain = vec3<f32>(1.0) + oak * vec3<f32>(0.36, 0.42, 0.49);
+    col = base * grain * sqrt(diffuse) + vec3<f32>(0.99, 0.96, 0.90) * (baseSpec + coatSpec);
   } else if (role == 5) {
-    // Supple Sage Leather Upholstery with GGX microfacet satin sheen
+    // Reuse the cover's fine relief in diffuse and GGX roughness.
+    let hide = ${withSurface ? 'sampleStudioSurface(in.surfacePos, texDx, texDy, vec2<f32>(1.72, 6.88)).g' : '0.0'};
     let edgeCatch = fresnelSchlick(NdotV, vec3<f32>(0.04)).x * 0.22;
-    let spec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.44, vec3<f32>(0.042)) * (0.90 + min(specW, 0.28) * 1.4);
-    let diffuse = (vec3<f32>(0.45)
-      + diffKey * 0.42 * keyTint
-      + diffFill * 0.21 * fillTint
-      + diffBounce * bounceTint
-      + vec3<f32>(emissiveLift)) * ao;
-    col = base * diffuse + vec3<f32>(0.68, 0.74, 0.69) * edgeCatch + vec3<f32>(0.94, 0.95, 0.92) * spec;
+    let spec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.53 + hide * 0.22, vec3<f32>(0.042)) * (0.90 + min(specW, 0.28) * 1.4);
+    let diffuse = (vec3<f32>(0.35 + emissiveLift) + diffKey * 0.53 * keyTint + diffFill * 0.24 * fillTint
+      + softbox * 0.26 + diffBounce * bounceTint) * ao;
+    col = base * sqrt(diffuse) * (1.0 + hide * 0.45) + vec3<f32>(0.68, 0.74, 0.69) * edgeCatch
+      + vec3<f32>(0.94, 0.95, 0.92) * spec + softSheen * 0.028;
   } else if (role == 6 || role == 7) {
     // Brushed Chrome (6) & Satin Champagne Brass (7) with Conductor GGX + Ward-GGX Anisotropic Coil Highlight
     let refl = reflect(-V, N);
@@ -1046,6 +1084,121 @@ fn fsMain(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 `;
 
+}
+export const STUDIO_3D_WGSL_SHADER = studioWgslShader(true);
+
+interface StudioPasses {
+  readonly opaquePipeline: MinimalGPURenderPipeline;
+  readonly translucentPipeline: MinimalGPURenderPipeline;
+  readonly opaqueBindGroup: MinimalGPUBindGroup;
+  readonly translucentBindGroup: MinimalGPUBindGroup;
+  readonly surface: MinimalGPUTexture | null;
+}
+
+/** Request validation results at creation only. A driver can reject WGSL or an
+ * allocation asynchronously even if createRenderPipeline returned an object. */
+async function createStudioPasses(
+  device: MinimalGPUDevice,
+  format: string,
+  uniformBuffer: MinimalGPUBuffer,
+  withSurface: boolean,
+): Promise<StudioPasses | null> {
+  let surface: MinimalGPUTexture | null = null;
+  let passes: StudioPasses | null = null;
+  let scopes = 0;
+  try {
+    if (device.pushErrorScope && device.popErrorScope) {
+      device.pushErrorScope('validation');
+      scopes++;
+      device.pushErrorScope('out-of-memory');
+      scopes++;
+    }
+    const entries: { binding: number; resource: object }[] = [
+      { binding: 0, resource: { buffer: uniformBuffer } },
+    ];
+    if (withSurface) {
+      if (!device.createSampler || !device.queue.writeTexture) return null;
+      const levels = getStudioSurfaceMaps();
+      const { width, height } = levels[0];
+      surface = device.createTexture({
+        label: 'studio3d-oak-leather',
+        size: { width, height },
+        mipLevelCount: levels.length,
+        format: 'rg8unorm',
+        usage: GPU_TEXTURE_USAGE_COPY_DST | GPU_TEXTURE_USAGE_TEXTURE_BINDING,
+      });
+      for (const [mipLevel, mip] of levels.entries()) {
+        device.queue.writeTexture(
+          { texture: surface, mipLevel }, mip.data,
+          { bytesPerRow: mip.width * 2 }, { width: mip.width, height: mip.height },
+        );
+      }
+      const sampler = device.createSampler({
+        addressModeU: 'repeat', addressModeV: 'repeat',
+        magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
+      });
+      entries.push({ binding: 1, resource: surface.createView() }, { binding: 2, resource: sampler });
+    }
+
+    const module = device.createShaderModule({
+      label: 'studio3d-pbr-sss-wgsl',
+      code: withSurface ? STUDIO_3D_WGSL_SHADER : studioWgslShader(false),
+    });
+    const layout = {
+      arrayStride: FLOATS_PER_VERTEX * 4,
+      attributes: [
+        { shaderLocation: 0, offset: 0, format: 'float32x3' },
+        { shaderLocation: 1, offset: 12, format: 'float32x3' },
+        { shaderLocation: 2, offset: 24, format: 'float32x3' },
+        { shaderLocation: 3, offset: 36, format: 'float32x4' },
+        { shaderLocation: 4, offset: 52, format: 'float32x3' },
+      ],
+    };
+    const over = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+    const pass = (name: 'opaque' | 'translucent') => {
+      const opaque = name === 'opaque';
+      const pipeline = device.createRenderPipeline({
+        label: `studio3d-${name}-msaa4`,
+        layout: 'auto',
+        vertex: { module, entryPoint: 'vsMain', buffers: [layout] },
+        fragment: {
+          module, entryPoint: 'fsMain',
+          targets: [opaque ? { format } : { format, blend: { color: over, alpha: over } }],
+        },
+        primitive: { topology: 'triangle-list', cullMode: 'none' },
+        depthStencil: { format: 'depth24plus', depthWriteEnabled: opaque, depthCompare: 'less-equal' },
+        multisample: { count: MSAA_SAMPLE_COUNT },
+      });
+      const bindGroup = device.createBindGroup({
+        label: `studio3d-${name}-uniform-bindgroup`,
+        layout: pipeline.getBindGroupLayout(0),
+        entries,
+      });
+      return { pipeline, bindGroup };
+    };
+    const opaque = pass('opaque');
+    const translucent = pass('translucent');
+    passes = {
+      opaquePipeline: opaque.pipeline, opaqueBindGroup: opaque.bindGroup,
+      translucentPipeline: translucent.pipeline, translucentBindGroup: translucent.bindGroup,
+      surface,
+    };
+  } catch {
+    passes = null;
+  } finally {
+    while (scopes > 0) {
+      scopes--;
+      try {
+        if (await device.popErrorScope?.()) passes = null;
+      } catch {
+        passes = null;
+      }
+    }
+    if (!passes) surface?.destroy();
+  }
+  return passes;
+}
+
 export function readNavigatorGpu(): MinimalNavigatorGPU | null {
   if (typeof navigator === 'undefined') return null;
   const nav = navigator as Navigator & { gpu?: MinimalNavigatorGPU };
@@ -1071,6 +1224,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
   private readonly uniformBuffer: MinimalGPUBuffer;
   private readonly opaqueBindGroup: MinimalGPUBindGroup;
   private readonly translucentBindGroup: MinimalGPUBindGroup;
+  private readonly surface: MinimalGPUTexture | null;
   private readonly uniformScratch = new Float32Array(UNIFORM_FLOATS);
   private readonly computeParamsScratch = new ArrayBuffer(COMPUTE_PARAMS_BYTES);
   private readonly computeParamsU32 = new Uint32Array(this.computeParamsScratch);
@@ -1224,6 +1378,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     uniformBuffer: MinimalGPUBuffer,
     opaqueBindGroup: MinimalGPUBindGroup,
     translucentBindGroup: MinimalGPUBindGroup,
+    surface: MinimalGPUTexture | null,
   ) {
     this.canvas = canvas;
     this.device = device;
@@ -1236,6 +1391,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     this.uniformBuffer = uniformBuffer;
     this.opaqueBindGroup = opaqueBindGroup;
     this.translucentBindGroup = translucentBindGroup;
+    this.surface = surface;
   }
 
   /**
@@ -1301,91 +1457,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
         usage: GPU_TEXTURE_USAGE_RENDER_ATTACHMENT | GPU_TEXTURE_USAGE_COPY_SRC,
       });
 
-      const shaderModule = device.createShaderModule({
-        label: 'studio3d-pbr-sss-wgsl',
-        code: STUDIO_3D_WGSL_SHADER,
-      });
-
-      const vertexBufferLayout = {
-        arrayStride: FLOATS_PER_VERTEX * 4,
-        attributes: [
-          { shaderLocation: 0, offset: 0, format: 'float32x3' },
-          { shaderLocation: 1, offset: 12, format: 'float32x3' },
-          { shaderLocation: 2, offset: 24, format: 'float32x3' },
-          { shaderLocation: 3, offset: 36, format: 'float32x4' },
-          { shaderLocation: 4, offset: 52, format: 'float32x3' },
-        ],
-      };
-
-      const opaquePipeline = device.createRenderPipeline({
-        label: 'studio3d-opaque-msaa4',
-        layout: 'auto',
-        vertex: {
-          module: shaderModule,
-          entryPoint: 'vsMain',
-          buffers: [vertexBufferLayout],
-        },
-        fragment: {
-          module: shaderModule,
-          entryPoint: 'fsMain',
-          targets: [{ format }],
-        },
-        primitive: {
-          topology: 'triangle-list',
-          cullMode: 'none',
-        },
-        depthStencil: {
-          format: 'depth24plus',
-          depthWriteEnabled: true,
-          depthCompare: 'less-equal',
-        },
-        multisample: {
-          count: MSAA_SAMPLE_COUNT,
-        },
-      });
-
-      const translucentPipeline = device.createRenderPipeline({
-        label: 'studio3d-translucent-msaa4',
-        layout: 'auto',
-        vertex: {
-          module: shaderModule,
-          entryPoint: 'vsMain',
-          buffers: [vertexBufferLayout],
-        },
-        fragment: {
-          module: shaderModule,
-          entryPoint: 'fsMain',
-          targets: [
-            {
-              format,
-              blend: {
-                color: {
-                  srcFactor: 'one',
-                  dstFactor: 'one-minus-src-alpha',
-                  operation: 'add',
-                },
-                alpha: {
-                  srcFactor: 'one',
-                  dstFactor: 'one-minus-src-alpha',
-                  operation: 'add',
-                },
-              },
-            },
-          ],
-        },
-        primitive: {
-          topology: 'triangle-list',
-          cullMode: 'none',
-        },
-        depthStencil: {
-          format: 'depth24plus',
-          depthWriteEnabled: false,
-          depthCompare: 'less-equal',
-        },
-        multisample: {
-          count: MSAA_SAMPLE_COUNT,
-        },
-      });
+      // Compute and render pipelines use separate auto-layouts.
 
       let computeTessellationPipeline: MinimalGPUComputePipeline | null = null;
       let computeParamsBuffer: MinimalGPUBuffer | null = null;
@@ -1421,40 +1493,31 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
         usage: GPU_BUFFER_USAGE_UNIFORM | GPU_BUFFER_USAGE_COPY_DST,
       });
 
-      const opaqueBindGroup = device.createBindGroup({
-        label: 'studio3d-opaque-uniform-bindgroup',
-        layout: opaquePipeline.getBindGroupLayout(0),
-        entries: [
-          {
-            binding: 0,
-            resource: { buffer: uniformBuffer },
-          },
-        ],
-      });
-
-      const translucentBindGroup = device.createBindGroup({
-        label: 'studio3d-translucent-uniform-bindgroup',
-        layout: translucentPipeline.getBindGroupLayout(0),
-        entries: [
-          {
-            binding: 0,
-            resource: { buffer: uniformBuffer },
-          },
-        ],
-      });
+      const textured = device.createSampler && device.queue.writeTexture
+        ? await createStudioPasses(device, format, uniformBuffer, true)
+        : null;
+      const passes = textured ?? await createStudioPasses(device, format, uniformBuffer, false);
+      if (!passes) {
+        uniformBuffer.destroy();
+        computeParamsBuffer?.destroy();
+        context.unconfigure?.();
+        device.destroy();
+        return null;
+      }
 
       const instance = new Studio3DWebGPURenderer(
         canvas,
         device,
         context,
         format,
-        opaquePipeline,
-        translucentPipeline,
+        passes.opaquePipeline,
+        passes.translucentPipeline,
         computeTessellationPipeline,
         computeParamsBuffer,
         uniformBuffer,
-        opaqueBindGroup,
-        translucentBindGroup,
+        passes.opaqueBindGroup,
+        passes.translucentBindGroup,
+        passes.surface,
       );
 
       if (device.lost && typeof device.lost.then === 'function') {
@@ -1479,6 +1542,10 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
 
   isAvailable(): boolean {
     return !this.disposed && !this.deviceLost;
+  }
+
+  hasSurfaceDetail(): boolean {
+    return this.isAvailable() && this.surface !== null;
   }
 
   private ensureAttachments(width: number, height: number): void {
@@ -1860,6 +1927,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
           {
             scratch: this.packerScratch,
             startVertexOffset: auxPacked.opaqueVertexCount,
+            surfaceSpans: params.packedSurfaceSpans,
           },
         );
         if (streamed.opaqueVertexCount > 0) {
@@ -1953,6 +2021,7 @@ export class Studio3DWebGPURenderer implements Studio3DGpuRenderer {
     if (this.disposed) return;
     this.disposed = true;
     try {
+      this.surface?.destroy();
       this.msaaColorTex?.destroy();
       this.depthTex?.destroy();
       this.opaqueVbo?.destroy();

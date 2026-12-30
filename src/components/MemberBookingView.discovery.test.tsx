@@ -207,12 +207,12 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
     });
     render(<MemberBookingView />);
     fireEvent.click(screen.getByRole('button', { name: '첫 수업 코어 정렬 예약하기' }));
-    fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
     fireEvent.click(screen.getByRole('button', { name: '겹치는 수업 코어 정렬 예약하기' }));
     expect(screen.getByRole('alert')).toHaveTextContent('첫 수업 코어 정렬');
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '다음 수업 코어 정렬 예약하기' }));
-    fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
     expect(readPersistedMemberBookingState(localScheduleDate()).pass.remainingCount).toBe(5);
   });
 
@@ -221,7 +221,7 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
     selectSampleBooking();
     vi.setSystemTime(new Date(2026, 10, 26, 10));
     fireEvent(document, new Event('visibilitychange'));
-    fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
     expect(screen.getByRole('button', { name: '리포머 호흡 & 골반 정렬 접수 종료' })).toBeDisabled();
     expect(screen.getByText('수업 진행 중')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '예약 가능만 보기' }));
@@ -236,7 +236,7 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
     render(<MemberBookingView />);
     fireEvent.click(screen.getByRole('button', { name: '매트 저녁반 코어 정렬 예약하기' }));
     act(() => usePilatesStore.setState({ instructorSchedule: schedule }));
-    fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
 
     expect(screen.getByRole('alert')).toHaveTextContent('최신 수업 일정');
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -252,7 +252,7 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
     fireEvent.click(screen.getByRole('button', { name: '매트' }));
     fireEvent.click(screen.getByRole('button', { name: '저녁반 코어 정렬 예약하기' }));
     if (action === '자리 변경') {
-      fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+      fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
       fireEvent.click(screen.getByRole('button', { name: '저녁반 코어 정렬 기구 자리 변경' }));
     }
 
@@ -299,7 +299,7 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
       throw new DOMException('저장 공간 부족', 'QuotaExceededError');
     });
     try {
-      const confirm = screen.getByRole('button', { name: '차감 동의 후 예약 확정' });
+      const confirm = screen.getByRole('button', { name: '1회 사용하고 예약' });
       fireEvent.click(confirm);
       expect(screen.getByRole('alert')).toHaveTextContent('이 기기에 저장하지 못했습니다');
       expect(screen.getByTestId('spot-btn-R5')).toHaveAttribute('aria-pressed', 'true');
@@ -323,7 +323,7 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
       slotDecisions: {},
     });
     window.localStorage.setItem(MEMBER_BOOKING_STORAGE_KEY, otherTabState);
-    fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
     expect(screen.getByRole('alert')).toHaveTextContent('예약 내역이 변경');
     expect(screen.getByTestId('member-pass-metrics')).toHaveTextContent('0 / 20회');
     expect(window.localStorage.getItem(MEMBER_BOOKING_STORAGE_KEY)).toBe(otherTabState);
@@ -333,16 +333,16 @@ describe('회원 예약 확정 시 수업 및 수강권 재검증', () => {
     const bookedAt = new Date(2026, 10, 26, 9).getTime();
     vi.setSystemTime(bookedAt);
     selectSampleBooking();
-    fireEvent.click(screen.getByRole('button', { name: '차감 동의 후 예약 확정' }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 사용하고 예약' }));
     fireEvent.click(screen.getByRole('button', { name: '리포머 호흡 & 골반 정렬 예약 취소' }));
     const confirm = screen.getByRole('button', { name: '예약 취소 확정' });
     vi.setSystemTime(bookedAt + 5 * 60_000);
     fireEvent.click(confirm);
 
-    expect(screen.getByRole('button', { name: '위약 차감 동의 후 취소 확정' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '1회 차감에 동의하고 취소' })).toBeDisabled();
     expect(readPersistedMemberBookingState(localScheduleDate()).pass.pendingReservedCount).toBe(1);
-    fireEvent.click(screen.getByRole('checkbox', { name: /횟수 미복원/ }));
-    fireEvent.click(screen.getByRole('button', { name: '위약 차감 동의 후 취소 확정' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /1회를 돌려받을 수 없/ }));
+    fireEvent.click(screen.getByRole('button', { name: '1회 차감에 동의하고 취소' }));
     const final = readPersistedMemberBookingState(localScheduleDate());
     expect(final.slotDecisions).toEqual({});
     expect(final.pass.remainingCount).toBe(6);

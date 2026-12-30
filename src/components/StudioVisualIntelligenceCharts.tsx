@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
 import type { VisualPhaseId } from '../data/movementVisualRigCatalog';
 import {
@@ -6,37 +7,21 @@ import {
   type AnatomyVisualZone,
 } from '../data/worldPilatesRepertoire1000';
 import type { PilatesExercise } from '../types/pilates';
-import type { CompetitorSequenceTelemetry } from '../utils/competitorIntelligenceSuite';
+import {
+  formatPlanTime,
+  type CompetitorSequenceTelemetry,
+} from '../utils/competitorIntelligenceSuite';
 import { getExerciseArtworkFrame } from '../utils/exerciseArtworkCache';
 import '../styles/studio-visual-charts.css';
 
 const SHORT_RADAR_AXIS_KO: Readonly<Record<AnatomyVisualZone, string>> = {
-  core: '코어',
-  glutes: '둔근·하체',
-  spine: '척추·등',
-  shoulder: '어깨·상지',
-  lateral: '측면·회전',
+  core: '몸통',
+  glutes: '엉덩이',
+  spine: '등',
+  shoulder: '어깨와 팔',
+  lateral: '옆구리',
   hip: '고관절',
 };
-
-function parseSpringLoadFactor(springsLabel: string): number {
-  const s = (springsLabel || '').toUpperCase();
-  if (!s || s.includes('맨몸') || s.includes('BODY')) return 0.42;
-  let load = 0;
-  const matches = s.matchAll(/(\d+)?\s*([RBGY])/g);
-  for (const m of matches) {
-    const count = m[1] ? Number(m[1]) : 1;
-    const code = m[2];
-    const weight = code === 'R' ? 0.34 : code === 'G' ? 0.28 : code === 'B' ? 0.18 : 0.1;
-    load += count * weight;
-  }
-  if (load === 0) {
-    if (s.includes('강') || s.includes('HEAVY')) return 0.86;
-    if (s.includes('약') || s.includes('LIGHT')) return 0.36;
-    return 0.58;
-  }
-  return Math.max(0.24, Math.min(0.96, load));
-}
 
 function buildSmoothSvgCurve(pts: readonly { readonly x: number; readonly y: number }[]): string {
   if (pts.length === 0) return '';
@@ -56,332 +41,161 @@ export interface SequenceVisualDiagramsBoardProps {
   readonly targetMinutes: number;
 }
 
-export const SequenceVisualDiagramsBoard: React.FC<SequenceVisualDiagramsBoardProps> = ({
+function clockLabel(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  return String(minutes).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+/** The cursor follows planned seconds, including breaks and unresolved entries. */
+export function SequenceVisualDiagramsBoard({
   telemetry,
   targetMinutes,
-}) => {
-  const radarAxes = useMemo(() => {
-    const baseOrder: readonly AnatomyVisualZone[] = [
-      'core',
-      'glutes',
-      'spine',
-      'shoulder',
-      'lateral',
-      'hip',
-    ];
-    const byZone = new Map(telemetry.muscleDistribution.map((s) => [s.zone, s]));
-    const maxPct = Math.max(25, ...telemetry.muscleDistribution.map((s) => s.percentage));
+}: SequenceVisualDiagramsBoardProps) {
+  const [cursor, setCursor] = React.useState(0);
+  const { timeline, totalSec, muscleDistribution } = telemetry;
+  const position = Math.max(0, Math.min(cursor, totalSec - 1));
+  const index = timeline.findIndex((entry) => entry.startSec + entry.durationSec > position);
+  const slot = timeline[index];
+  if (!slot)
+    return (
+      <p className="pf-plan-empty" data-testid="studio-visual-diagrams-board">
+        동작을 담으면 순서와 시간을 볼 수 있어요.
+      </p>
+    );
 
-    return baseOrder.map((zone, idx) => {
-      const slice = byZone.get(zone);
-      const pct = slice?.percentage ?? 10;
-      const norm = Math.max(0.22, Math.min(1, pct / maxPct));
-      const angle = -Math.PI / 2 + (idx * Math.PI * 2) / 6;
-      return {
-        zone,
-        shortKo: SHORT_RADAR_AXIS_KO[zone],
-        fullKo: slice?.labelKo ?? SHORT_RADAR_AXIS_KO[zone],
-        percentage: slice?.percentage ?? 0,
-        minutes: slice?.minutes ?? 0,
-        norm,
-        angle,
-      };
-    });
-  }, [telemetry.muscleDistribution]);
-
-  const dominantSlice = useMemo(() => {
-    const sorted = [...telemetry.muscleDistribution].sort((a, b) => b.percentage - a.percentage);
-    return sorted[0] ?? null;
-  }, [telemetry.muscleDistribution]);
-
-  const cx = 132;
-  const cy = 108;
-  const maxR = 68;
-
-  const buildHexRingPoints = (scale: number): string =>
-    radarAxes
-      .map((ax) => {
-        const x = cx + Math.cos(ax.angle) * maxR * scale;
-        const y = cy + Math.sin(ax.angle) * maxR * scale;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-
-  const radarPolygonPoints = radarAxes
-    .map((ax) => {
-      const x = cx + Math.cos(ax.angle) * maxR * ax.norm;
-      const y = cy + Math.sin(ax.angle) * maxR * ax.norm;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-
-  const waveData = useMemo(() => {
-    const plotLeft = 30;
-    const plotRight = 344;
-    const plotTop = 24;
-    const plotBottom = 142;
-    const plotW = plotRight - plotLeft;
-    const plotH = plotBottom - plotTop;
-
-    const segs = telemetry.flowRibbon;
-    if (segs.length === 0) {
-      const fallbackPts = [0.25, 0.52, 0.78, 0.88, 0.4].map((v, idx) => ({
-        x: plotLeft + (idx / 4) * plotW,
-        y: plotBottom - v * plotH,
-        springY: plotBottom - (v * 0.82 + 0.1) * plotH,
-        label: `${idx + 1}구간`,
-      }));
-      return {
-        plotLeft,
-        plotRight,
-        plotTop,
-        plotBottom,
-        energyPts: fallbackPts,
-        springPts: fallbackPts.map((p) => ({ x: p.x, y: p.springY })),
-      };
-    }
-
-    const n = segs.length;
-    const energyPts = segs.map((seg, idx) => {
-      const u = n === 1 ? 0.5 : idx / (n - 1);
-      const archEnvelope = Math.sin(Math.max(0.12, Math.min(0.92, u)) * Math.PI);
-      const springLoad = parseSpringLoadFactor(seg.springsLabel);
-      const energy01 = Math.max(0.22, Math.min(0.95, archEnvelope * 0.62 + springLoad * 0.38));
-      return {
-        x: plotLeft + u * plotW,
-        y: plotBottom - energy01 * plotH,
-        springY: plotBottom - springLoad * plotH,
-        label: seg.exerciseNameKo,
-      };
-    });
-
-    return {
-      plotLeft,
-      plotRight,
-      plotTop,
-      plotBottom,
-      energyPts,
-      springPts: energyPts.map((p) => ({ x: p.x, y: p.springY })),
-    };
-  }, [telemetry.flowRibbon]);
-
-  const energyCurvePath = buildSmoothSvgCurve(waveData.energyPts);
-  const energyAreaPath =
-    waveData.energyPts.length >= 2
-      ? `${energyCurvePath} L ${waveData.energyPts[waveData.energyPts.length - 1]!.x.toFixed(1)} ${waveData.plotBottom} L ${waveData.energyPts[0]!.x.toFixed(1)} ${waveData.plotBottom} Z`
-      : '';
-  const springCurvePath = buildSmoothSvgCurve(waveData.springPts);
-
-  const dominantZone: AnatomyVisualZone = dominantSlice?.zone ?? 'core';
-  const dominantImgSrc = ANATOMY_VISUAL_ZONE_META[dominantZone].imagePath;
-
+  const movement = slot.movement;
+  const zone = movement?.zone;
+  const start = clockLabel(slot.startSec);
+  const end = clockLabel(slot.startSec + slot.durationSec);
+  const total = formatPlanTime(totalSec);
+  const hasMovement = telemetry.totalActiveMinutes > 0;
   return (
-    <div className="pf-viz-grid" data-testid="studio-visual-diagrams-board">
-      <div className="pf-viz-card" data-testid="studio-hex-radar-diagram">
-        <div className="pf-viz-card__head">
-          <h4 className="pf-viz-card__title">6축 전신 균형 도표 · 주동근 도판</h4>
-          <span className="pf-viz-card__meta">
-            집중 부위: {dominantSlice ? `${dominantSlice.labelKo} ${dominantSlice.percentage}%` : '코어 중심'}
+    <div className="pf-plan-charts" data-testid="studio-visual-diagrams-board">
+      <section
+        className="pf-plan-timeline"
+        data-testid="studio-energy-wave-diagram"
+        aria-label="수업 시간표"
+      >
+        <header>
+          <strong>{total}</strong>
+          <span>
+            목표 {formatPlanTime(Math.round(targetMinutes * 60))}
+            {telemetry.restSec > 0 && ' · 휴식 ' + formatPlanTime(telemetry.restSec) + ' 포함'}
           </span>
-        </div>
-
-        <div className="pf-viz-radar-layout">
-          <svg
-            className="pf-viz-svg"
-            viewBox="0 0 264 216"
-            role="img"
-            aria-label="6대 근육 부위 시간 비중 육각 레이더 도표"
-          >
-            {[0.34, 0.67, 1].map((ring) => (
-              <polygon
-                key={ring}
-                points={buildHexRingPoints(ring)}
-                fill="none"
-                stroke="#D5CFC3"
-                strokeWidth={ring === 1 ? '1.2' : '0.9'}
-                strokeDasharray={ring === 1 ? undefined : '3 3'}
+        </header>
+        <div className="pf-plan-track">
+          <div className="pf-plan-track__segments" aria-hidden>
+            {timeline.map((item, i) => (
+              <span
+                key={item.stepId}
+                data-kind={item.kind}
+                data-active={i === index}
+                style={{ flexGrow: item.durationSec }}
               />
             ))}
-            {radarAxes.map((ax) => {
-              const ex = cx + Math.cos(ax.angle) * maxR;
-              const ey = cy + Math.sin(ax.angle) * maxR;
-              const lx = cx + Math.cos(ax.angle) * (maxR + 24);
-              const ly = cy + Math.sin(ax.angle) * (maxR + 19);
-              return (
-                <g key={ax.zone}>
-                  <line
-                    x1={cx}
-                    y1={cy}
-                    x2={ex}
-                    y2={ey}
-                    stroke="#DDD7CB"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x={lx}
-                    y={ly}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                  >
-                    {ax.shortKo}
-                  </text>
-                </g>
-              );
-            })}
-            <polygon
-              points={radarPolygonPoints}
-              fill="#355441"
-              fillOpacity="0.22"
-              stroke="#355441"
-              strokeWidth="2"
-            />
-            {radarAxes.map((ax) => {
-              const vx = cx + Math.cos(ax.angle) * maxR * ax.norm;
-              const vy = cy + Math.sin(ax.angle) * maxR * ax.norm;
-              return (
-                <circle
-                  key={`${ax.zone}-pt`}
-                  cx={vx}
-                  cy={vy}
-                  r="4"
-                  fill="#9C4A32"
-                  stroke="#FAF8F4"
-                  strokeWidth="1.5"
-                />
-              );
-            })}
-          </svg>
-
-          <div className="pf-viz-anatomy-plate">
-            <img
-              className="pf-viz-anatomy-plate__img"
-              src={dominantImgSrc}
-              alt={`${dominantSlice?.labelKo ?? '중심 코어'} 해부학 도판`}
-              loading="lazy"
-            />
-            <div className="pf-viz-anatomy-plate__caption">
-              <span>{dominantSlice?.labelKo ?? '중심 코어'}</span>
-              <span className="pf-viz-anatomy-plate__badge">
-                {dominantSlice ? `${dominantSlice.minutes}분` : '핵심'}
-              </span>
-            </div>
           </div>
-        </div>
-      </div>
-
-      <div className="pf-viz-card pf-viz-card--dark-stage" data-testid="studio-energy-wave-diagram">
-        <div className="pf-viz-card__head">
-          <h4 className="pf-viz-card__title">수업 에너지 흐름 · 스프링 장력 파형</h4>
-          <span className="pf-viz-card__meta">
-            {telemetry.totalActiveMinutes}분 / 목표 {targetMinutes}분
-          </span>
-        </div>
-
-        <svg
-          className="pf-viz-svg"
-          viewBox="0 0 364 176"
-          role="img"
-          aria-label="수업 시간 흐름에 따른 에너지 곡선과 스프링 장력 파형 도표"
-        >
-          <defs>
-            <linearGradient id="pf-sage-wave-fill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#355441" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#355441" stopOpacity="0.03" />
-            </linearGradient>
-          </defs>
-
-          {[0.25, 0.5, 0.75].map((ratio) => {
-            const gy = waveData.plotBottom - ratio * (waveData.plotBottom - waveData.plotTop);
-            return (
-              <line
-                key={ratio}
-                x1={waveData.plotLeft}
-                y1={gy}
-                x2={waveData.plotRight}
-                y2={gy}
-                stroke="#DFD9CC"
-                strokeWidth="1"
-                strokeDasharray="3 4"
-              />
-            );
-          })}
-
-          <line
-            x1={waveData.plotLeft}
-            y1={waveData.plotBottom}
-            x2={waveData.plotRight}
-            y2={waveData.plotBottom}
-            stroke="#9E9789"
-            strokeWidth="1.2"
+          <input
+            type="range"
+            aria-label="시간으로 동작 찾기"
+            min={0}
+            max={Math.max(1, totalSec - 1)}
+            value={position}
+            onChange={(event) => setCursor(event.currentTarget.valueAsNumber)}
+            aria-valuetext={`${clockLabel(position)} · ${slot.title}`}
           />
-
-          {energyAreaPath && <path d={energyAreaPath} fill="url(#pf-sage-wave-fill)" />}
-          {energyCurvePath && (
-            <path
-              d={energyCurvePath}
-              fill="none"
-              stroke="#355441"
-              strokeWidth="2.4"
-              strokeLinecap="round"
-            />
-          )}
-          {springCurvePath && (
-            <path
-              d={springCurvePath}
-              fill="none"
-              stroke="#C89D54"
-              strokeWidth="2"
-              strokeDasharray="5 3"
-              strokeLinecap="round"
-            />
-          )}
-
-          {waveData.energyPts.map((pt, idx) => (
-            <circle
-              key={idx}
-              cx={pt.x}
-              cy={pt.y}
-              r="3.5"
-              fill="#355441"
-              stroke="#FAF8F4"
-              strokeWidth="1.3"
-            />
-          ))}
-
-          <text x={waveData.plotLeft} y={163} textAnchor="start">
-            예열 출발
-          </text>
-          <text x={(waveData.plotLeft + waveData.plotRight) * 0.5} y={163} textAnchor="middle">
-            중반 집중 구간
-          </text>
-          <text x={waveData.plotRight} y={163} textAnchor="end">
-            이완 마무리 ({targetMinutes}분)
-          </text>
-        </svg>
-
-        <div className="pf-viz-legend-row">
-          <span>
-            <span className="pf-viz-legend-dot" style={{ backgroundColor: '#355441' }} />
-            수업 에너지 곡선
-          </span>
-          <span>
-            <span className="pf-viz-legend-dot" style={{ backgroundColor: '#C89D54' }} />
-            스프링 저항 강도
-          </span>
-          <span>전환 {telemetry.springChangeCount}회 · 평면 {telemetry.coveredPlanes.length}/5</span>
         </div>
-      </div>
+        <div className="pf-plan-ticks" aria-hidden>
+          <span>00:00</span>
+          <span>{clockLabel(totalSec)}</span>
+        </div>
+        <div className="pf-plan-position">
+          <button
+            type="button"
+            aria-label="이전 구간"
+            disabled={!index}
+            onClick={() => setCursor(timeline[index - 1].startSec)}
+          >
+            <ChevronLeft size={20} aria-hidden />
+          </button>
+          <div aria-live="polite" aria-atomic="true" key={slot.stepId}>
+            <span>
+              {start}–{end} · {index + 1}/{timeline.length}
+            </span>
+            <strong>{slot.title}</strong>
+            {movement && (
+              <>
+                <span>
+                  {movement.apparatusKo} · {movement.positionLabelKo}
+                </span>
+                {movement.springsLabel && (
+                  <span>
+                    스프링 · {movement.springsLabel} (
+                    {movement.springSource === 'manual' ? '직접 입력' : '동작 안내'})
+                  </span>
+                )}
+              </>
+            )}
+            {slot.kind === 'missing' && <span>동작 목록에서 다시 골라 주세요.</span>}
+          </div>
+          <button
+            type="button"
+            aria-label="다음 구간"
+            disabled={index === timeline.length - 1}
+            onClick={() => setCursor(timeline[index + 1].startSec)}
+          >
+            <ChevronRight size={20} aria-hidden />
+          </button>
+        </div>
+      </section>
+
+      {hasMovement && (
+        <section
+          className="pf-plan-zones"
+          data-testid="studio-hex-radar-diagram"
+          aria-label="대표 부위별 배정 시간"
+        >
+          <header>
+            <strong>부위별 시간</strong>
+            <span>동작별 대표 부위 기준</span>
+          </header>
+          <div className="pf-plan-zones__body">
+            {zone && (
+              <img
+                src={ANATOMY_VISUAL_ZONE_META[zone].imagePath}
+                alt={'현재 동작의 대표 부위 · ' + SHORT_RADAR_AXIS_KO[zone]}
+                loading="lazy"
+                width={100}
+                height={132}
+              />
+            )}
+            <dl>
+              {muscleDistribution.map((item) => {
+                const proportion = item.minutes / telemetry.totalActiveMinutes;
+                return (
+                  <div key={item.zone} data-active={zone === item.zone}>
+                    <dt>{SHORT_RADAR_AXIS_KO[item.zone]}</dt>
+                    <dd>
+                      <span className="pf-plan-zone-bar" aria-hidden>
+                        <i style={{ width: proportion * 100 + '%' }} />
+                      </span>
+                      <span>{formatPlanTime(item.minutes * 60)}</span>
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </div>
+        </section>
+      )}
     </div>
   );
-};
+}
 
 export interface CoachKineticSchematicStripProps {
   readonly exercise: PilatesExercise;
   readonly excursionPct: number;
   readonly artworkPhase: VisualPhaseId;
   readonly breathAction: 'inhale' | 'exhale' | 'steady';
-  readonly symmetryScore: number;
-  readonly tempoScore: number;
   readonly onSelectPhaseCut?: (phase: VisualPhaseId) => void;
 }
 
@@ -396,8 +210,6 @@ export const CoachKineticSchematicStrip: React.FC<CoachKineticSchematicStripProp
   excursionPct,
   artworkPhase,
   breathAction,
-  symmetryScore,
-  tempoScore,
   onSelectPhaseCut,
 }) => {
   const clampedPct = Math.max(0, Math.min(100, Math.round(excursionPct)));
@@ -443,17 +255,15 @@ export const CoachKineticSchematicStrip: React.FC<CoachKineticSchematicStripProp
     <div className="pf-viz-coach-strip" data-testid="coach-kinetic-schematic-strip">
       <div className="pf-viz-spring-vector" data-testid="coach-kinetic-waveform-schematic">
         <div className="pf-viz-card__head">
-          <h4 className="pf-viz-card__title">호흡 다이얼 · 왕복 리듬 파형 · 스프링 장력 도식</h4>
-          <span className="pf-viz-card__meta">
-            좌우 균형 {symmetryScore}점 · 속도 안정도 {tempoScore}점
-          </span>
+          <h4 className="pf-viz-card__title">호흡과 동작 리듬</h4>
+          <span className="pf-viz-card__meta">시범에 맞춘 리듬</span>
         </div>
 
         <svg
           className="pf-viz-svg"
           viewBox="0 0 368 128"
           role="img"
-          aria-label="실시간 호흡 다이얼과 왕복 속도 파형 및 스프링 장력 벡터 도식"
+          aria-label="시범 호흡, 동작 리듬과 스프링 방향 예시"
         >
           <circle
             cx={dialCx}

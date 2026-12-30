@@ -1,14 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Database, QrCode, Wifi } from 'lucide-react';
+import { Suspense, lazy, useMemo, useState } from 'react';
+import { Copy, QrCode, Video } from 'lucide-react';
+import { useStudioActions } from '../features/classJourney/StudioActions';
 import { loadGroupObservationLocalHistory } from '../utils/groupSessionSummaryNote';
-import { buildGroupObservationComparisonTimeline } from '../utils/groupObservationHistoryAnalytics';
 import { fetchWalBackupStatus, formatByteSizeKo } from '../utils/walAdminClient';
 import {
   GROUP_STATION_OPTIONS,
   buildGroupSenderJoinUrl,
+  sanitizeGroupRoomCode,
   type GroupStationId,
 } from '../utils/groupWebRtcSender';
 import { encodeQrSvgCached } from '../utils/qrMatrixEncoder';
+
+const GroupCamera = lazy(() =>
+  import('./GroupPoseCoachView').then((m) => ({ default: m.GroupPoseCoachView })),
+);
 
 export interface StudioFloorLiveTelemetryStripProps {
   readonly roomCode?: string;
@@ -16,223 +21,153 @@ export interface StudioFloorLiveTelemetryStripProps {
   readonly onOpenTeleSection?: () => void;
 }
 
-export const StudioFloorLiveTelemetryStrip: React.FC<StudioFloorLiveTelemetryStripProps> = ({
-  roomCode = 'ATELIER-FLOOR',
+export function StudioFloorLiveTelemetryStrip({
+  roomCode,
   customWalFetch,
   onOpenTeleSection,
-}) => {
-  const [walInfo, setWalInfo] = useState<{
-    readonly status: 'checking' | 'connected' | 'local-only';
-    readonly txRevision: number;
-    readonly activeWalBytes: number;
-    readonly snapshotCount: number;
-  }>({
-    status: 'checking',
-    txRevision: 0,
-    activeWalBytes: 0,
-    snapshotCount: 0,
-  });
-
-  const [activeQrStation, setActiveQrStation] = useState<GroupStationId | null>(null);
-
-  useEffect(() => {
-    const isJsdom =
-      !customWalFetch &&
-      typeof navigator !== 'undefined' &&
-      /jsdom/i.test(navigator.userAgent);
-    if (isJsdom) {
-      return;
+}: StudioFloorLiveTelemetryStripProps) {
+  const [station, choose] = useState<GroupStationId | null>(null);
+  const [showGroup, setGroup] = useState(false);
+  const [storage, setStorage] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [rooms, setRooms] = useState<Partial<Record<GroupStationId, string>>>({});
+  const { copy, feedback } = useStudioActions();
+  const active = GROUP_STATION_OPTIONS.find((item) => item.stationId === station);
+  const code = active ? (rooms[active.stationId] ?? roomCode ?? active.defaultRoomCode) : '';
+  const invitation = useMemo(() => {
+    if (!station || !code.trim() || code !== sanitizeGroupRoomCode(code, station)) return null;
+    const url = buildGroupSenderJoinUrl({ stationId: station, roomCode: code });
+    try {
+      return { url, svg: encodeQrSvgCached(url, 4) };
+    } catch {
+      return { url, svg: null };
     }
-    let mounted = true;
-    void fetchWalBackupStatus({ fetchImpl: customWalFetch, timeoutMs: 2800 })
-      .then((res) => {
-        if (!mounted) return;
-        setWalInfo({
-          status: 'connected',
-          txRevision: res.txRevision,
-          activeWalBytes: res.activeWalBytes,
-          snapshotCount: res.snapshots.length,
-        });
-      })
-      .catch(() => {
-        if (!mounted) return;
-        setWalInfo({
-          status: 'local-only',
-          txRevision: 0,
-          activeWalBytes: 0,
-          snapshotCount: 0,
-        });
-      });
-    return () => {
-      mounted = false;
-    };
-  }, [customWalFetch]);
+  }, [station, code]);
+  const localOnly =
+    typeof location !== 'undefined' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname);
 
-  const observationSummary = useMemo(() => {
-    const notes = loadGroupObservationLocalHistory();
-    const timeline = buildGroupObservationComparisonTimeline(notes);
-    return {
-      latestEntry: timeline.entries[0] ?? null,
-      stationSummaries: timeline.stationSummaries,
-    };
-  }, []);
-
-  const qrBundle = useMemo(() => {
-    if (!activeQrStation) return null;
-    const url = buildGroupSenderJoinUrl({
-      stationId: activeQrStation,
-      roomCode,
-    });
-    const svg = encodeQrSvgCached(url, 3);
-    const labelKo =
-      GROUP_STATION_OPTIONS.find((s) => s.stationId === activeQrStation)?.labelKo ?? '1번 기구';
-    return { stationId: activeQrStation, labelKo, url, svg };
-  }, [activeQrStation, roomCode]);
+  async function checkStorage() {
+    setChecking(true);
+    try {
+      const result = await fetchWalBackupStatus({ fetchImpl: customWalFetch, timeoutMs: 2800 });
+      setStorage(
+        '백업 ' +
+          result.snapshots.length +
+          '개 · 변경 기록 ' +
+          formatByteSizeKo(result.activeWalBytes),
+      );
+    } catch {
+      setStorage('서버의 백업 상태를 확인할 수 없어요.');
+    } finally {
+      setChecking(false);
+    }
+  }
 
   return (
     <section
-      className="pf-atelier-card"
+      className="studio-tool"
       data-testid="studio-floor-live-telemetry-strip"
-      aria-label="플로어 기구 실시간 WebRTC 및 Cloud Run WAL 상태 스트립"
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        padding: '14px 16px',
-      }}
+      aria-label="그룹 카메라 연결"
     >
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '4px 10px',
-              borderRadius: '8px',
-              background: '#EEF3ED',
-              color: '#1E4636',
-              fontSize: '0.8125rem',
-              fontWeight: 500,
-            }}
-            data-testid="floor-telemetry-wal-badge"
+      {feedback}
+      <h2>그룹 카메라 연결</h2>
+      <p>수업에 쓸 기구를 고르고 해당 자리의 휴대폰으로 QR 코드를 읽으세요.</p>
+      <div className="studio-modes" role="group" aria-label="카메라를 연결할 기구">
+        {GROUP_STATION_OPTIONS.map((entry) => (
+          <button
+            type="button"
+            key={entry.stationId}
+            data-testid={'floor-telemetry-qr-btn-' + entry.stationId}
+            aria-pressed={entry.stationId === station}
+            onClick={() => choose(entry.stationId === station ? null : entry.stationId)}
           >
-            <Database size={13} strokeWidth={1.6} aria-hidden="true" />
-            <span>
-              {walInfo.status === 'connected'
-                ? `Cloud Run WAL rev.${walInfo.txRevision} · ${formatByteSizeKo(walInfo.activeWalBytes)} (보관본 ${walInfo.snapshotCount}개)`
-                : '오프라인 우선 WAL · 로컬 안전 보관'}
-            </span>
-          </span>
-
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '4px 10px',
-              borderRadius: '8px',
-              background: '#F1EEE6',
-              color: '#1C1B18',
-              fontSize: '0.8125rem',
-              fontWeight: 500,
-            }}
-            data-testid="floor-telemetry-balance-badge"
-          >
-            <Activity size={13} strokeWidth={1.6} aria-hidden="true" />
-            <span>
-              {observationSummary.latestEntry
-                ? `최근 그룹 균형 ${observationSummary.latestEntry.report.overallAvgBalanceScore}점 (${observationSummary.latestEntry.overallTrendBadgeKo})`
-                : '1번~4번 기구 실시간 QR 카메라 대기'}
-            </span>
-          </span>
-        </div>
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          {GROUP_STATION_OPTIONS.map((opt) => {
-            const isSel = activeQrStation === opt.stationId;
-            return (
-              <button
-                key={opt.stationId}
-                type="button"
-                data-testid={`floor-telemetry-qr-btn-${opt.stationId}`}
-                className={isSel ? 'pf-atelier-btn-primary' : 'pf-atelier-btn-secondary'}
-                style={{ minHeight: '38px', padding: '6px 10px', fontSize: '0.8125rem' }}
-                aria-pressed={isSel}
-                onClick={() =>
-                  setActiveQrStation((prev) => (prev === opt.stationId ? null : opt.stationId))
-                }
-              >
-                <QrCode size={13} strokeWidth={1.6} aria-hidden="true" />
-                <span>{opt.labelKo} QR</span>
-              </button>
-            );
-          })}
-
-          {onOpenTeleSection && (
-            <button
-              type="button"
-              className="pf-atelier-btn-secondary"
-              data-testid="floor-telemetry-open-tele-btn"
-              style={{ minHeight: '38px', padding: '6px 12px', fontSize: '0.8125rem' }}
-              onClick={onOpenTeleSection}
-            >
-              <Wifi size={13} strokeWidth={1.6} aria-hidden="true" />
-              <span>4분할 코칭 열기</span>
-            </button>
-          )}
-        </div>
+            <QrCode size={17} aria-hidden />
+            {entry.labelKo}
+          </button>
+        ))}
       </div>
-
-      {qrBundle && (
-        <div
-          data-testid="floor-telemetry-qr-drawer"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '12px',
-            padding: '10px 12px',
-            borderRadius: '10px',
-            background: '#F8F6F0',
-            border: '1px solid rgba(28, 27, 24, 0.08)',
-          }}
-        >
-          <svg
-            width="84"
-            height="84"
-            viewBox={`0 0 ${qrBundle.svg.viewBoxSize} ${qrBundle.svg.viewBoxSize}`}
-            data-testid="floor-telemetry-qr-svg"
-            aria-label={`${qrBundle.labelKo} 스마트폰 WebRTC 송출 입장 QR`}
-            style={{ background: '#FFFFFF', borderRadius: '8px', flexShrink: 0 }}
-          >
-            <rect
-              x="0"
-              y="0"
-              width={qrBundle.svg.viewBoxSize}
-              height={qrBundle.svg.viewBoxSize}
-              fill="#FFFFFF"
-            />
-            <path d={qrBundle.svg.pathD} fill="#1C1B18" />
-          </svg>
-          <div style={{ flex: '1 1 220px', fontSize: '0.8125rem' }}>
-            <strong style={{ color: '#1E4636', fontWeight: 600 }}>
-              {qrBundle.labelKo} 스마트폰 카메라 즉시 연결 ({roomCode})
-            </strong>
-            <div style={{ color: '#585248', wordBreak: 'break-all', marginTop: '3px' }}>
-              {qrBundle.url}
-            </div>
+      {active && (
+        <div className="studio-qr" data-testid="floor-telemetry-qr-drawer">
+          {invitation?.svg && (
+            <svg
+              role="img"
+              aria-label={active.labelKo + ' 연결 QR 코드'}
+              data-testid="floor-telemetry-qr-svg"
+              viewBox={`0 0 ${invitation.svg.viewBoxSize} ${invitation.svg.viewBoxSize}`}
+              shapeRendering="crispEdges"
+            >
+              <rect width="100%" height="100%" fill="#fff" />
+              <path d={invitation.svg.pathD} fill="#202f2b" />
+            </svg>
+          )}
+          <div className="studio-section">
+            <label>
+              {active.labelKo} 연결 코드
+              <input
+                autoCapitalize="none"
+                maxLength={24}
+                value={code}
+                onChange={(e) => setRooms({ ...rooms, [active.stationId]: e.target.value })}
+              />
+            </label>
+            {!invitation ? (
+              <p role="alert">영문, 숫자, 하이픈, 밑줄만 사용할 수 있어요.</p>
+            ) : (
+              <>
+                {!invitation.svg && <p>QR 코드를 만들 수 없어요. 링크를 복사하세요.</p>}
+                {localOnly && <p>현재 주소는 이 기기에서만 열려요.</p>}
+                <button type="button" onClick={() => copy(invitation.url)}>
+                  <Copy size={17} aria-hidden />
+                  연결 링크 복사
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
+      <div className="studio-actions">
+        <button
+          type="button"
+          className="studio-primary"
+          aria-expanded={showGroup}
+          onClick={() => setGroup(!showGroup)}
+        >
+          <Video size={17} aria-hidden />
+          {showGroup ? '그룹 화면 닫기' : '그룹 화면 열기'}
+        </button>
+        {onOpenTeleSection && (
+          <button
+            type="button"
+            data-testid="floor-telemetry-open-tele-btn"
+            onClick={onOpenTeleSection}
+          >
+            화상 수업
+          </button>
+        )}
+      </div>
+      {showGroup && (
+        <>
+          <p className="studio-example">
+            시작 화면은 연습용입니다. 각 자리에 같은 연결 코드를 입력하고 카메라를 연결하세요.
+          </p>
+          <Suspense fallback={<p role="status">그룹 화면 준비 중…</p>}>
+            <GroupCamera initialFeedMapperOpen />
+          </Suspense>
+        </>
+      )}
+      <details className="studio-fold">
+        <summary>기기 기록과 백업</summary>
+        <p data-testid="floor-telemetry-balance-badge">
+          이 기기에 저장한 그룹 기록 {loadGroupObservationLocalHistory().length}건 · 연습 포함
+        </p>
+        <button type="button" disabled={checking} onClick={checkStorage}>
+          백업 상태 확인
+        </button>
+        <p role="status" data-testid="floor-telemetry-wal-badge">
+          {checking ? '확인 중…' : storage}
+        </p>
+      </details>
     </section>
   );
-};
+}

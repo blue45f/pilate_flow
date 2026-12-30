@@ -1,0 +1,51 @@
+#root .flow-atlas--unslop .flow-atlas__card-actions[data-choices] {
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+}
+
+#root .flow-atlas--unslop .atlas-variation {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  gap: 4px;
+  border-radius: 9px;
+  color: #516459;
+  font-size: .8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.atlas-variation select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  font-size: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+#root .flow-atlas--unslop .atlas-variation:is(:hover, :focus-within) {
+  color: #193f32;
+  background: #edf3ed;
+}
+#root .flow-atlas--unslop .atlas-variation:has(select:focus-visible) {
+  outline: 2px solid #346649;
+  outline-offset: 1px;
+}
+#root .flow-atlas--unslop .flow-atlas__card-actions[data-choices] button {
+  padding-inline: 4px;
+}
+
+@media (max-width: 599px) {
+  #root .flow-atlas--unslop .flow-atlas__card-actions[data-choices] {
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+  }
+}

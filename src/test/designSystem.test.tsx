@@ -381,10 +381,12 @@ describe('Representative screens upgraded with the Design System', () => {
     expect(aliasInput).not.toHaveAttribute('aria-invalid', 'true');
     fireEvent.click(screen.getByRole('button', { name: '그룹 추가' }));
     // Action feedback is separate from the named history search-results announcement.
-    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('수업 그룹을 추가했습니다.');
-    expect(screen.getByRole('status', { name: '수업 기록 검색 결과' })).not.toHaveTextContent(
-      '수업 그룹을 추가했습니다.',
-    );
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('수업 그룹을 추가했어요.');
+    const results = screen.getByLabelText('수업 기록 검색 결과');
+    expect(results).toHaveAttribute('role', 'status');
+    expect(results).not.toBeVisible();
+    expect(results).not.toHaveTextContent('수업 그룹을 추가했어요.');
+    fireEvent.click(screen.getByText(/날짜·그룹 필터/, { selector: 'summary' }));
 
     // Keyboard navigation on group filter pills
     const filterGroup = screen.getByRole('group', { name: '수업 그룹 필터' });
@@ -502,7 +504,9 @@ describe('Representative screens upgraded with the Design System', () => {
     const flowSwitchRegion = screen.getByRole('region', { name: '새 수업 및 최근 수업 전환' });
     expect(within(flowSwitchRegion).getByText('최근 수업 이어가기')).toBeInTheDocument();
     expect(flowSwitchRegion.querySelector('.pf-badge--sage')).not.toBeNull();
-    expect(screen.getByRole('region', { name: '준비·본운동·마무리 구간 비중' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: '준비·본운동·마무리 구간 비중' }),
+    ).toBeInTheDocument();
 
     const currentStages = within(screen.getByRole('group', { name: '수업 제작 단계' }));
     expect(currentStages.getByRole('button', { name: '3 순서·시간 확인' })).toHaveAttribute(

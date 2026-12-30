@@ -76,7 +76,7 @@ describe('history browsing and recorded-data honesty', () => {
     expect(screen.queryByTestId('binder-adaptive-bridge-card')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '피드백 반영 보정 생성' })).not.toBeInTheDocument();
     const sampleCard = within(historyCards()[0]);
-    expect(sampleCard.getByRole('button', { name: '당시 시퀀스 보기' })).toBeEnabled();
+    expect(sampleCard.getByRole('button', { name: '기록 보기' })).toBeEnabled();
     expect(sampleCard.getByRole('button', { name: '복사해 새 수업 만들기' })).toBeEnabled();
     expect(buildDraft).not.toHaveBeenCalled();
     expect(usePilatesStore.getState()).toBe(before);

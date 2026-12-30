@@ -400,7 +400,7 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     const step3Cue = describeStepTransitionFromPrevious(steps, 2, byId, 'intopilates');
     expect(step3Cue?.changes.join(' | ')).toContain('박스 없음 → 숏박스');
     expect(step3Cue?.changes.join(' | ')).toContain('풋바 높음 → 풋바 내림');
-    expect(step3Cue?.changes.join(' | ')).toContain('자세 수파인 → 시티드');
+    expect(step3Cue?.changes.join(' | ')).toContain('바로 누운 자세에서 앉기');
 
     // PF-06: Safe transition optimizer keeps warmup/cooldown sections, locked step, rest, and adjacent L/R pair intact
     const pairedSteps: SequenceStep[] = [
@@ -467,9 +467,10 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     expect(new Set(afterDupSteps.map((s) => s.stepId)).size).toBe(7);
 
     // Reorder step 3 down
-    fireEvent.click(
-      screen.getByRole('button', { name: `3번 ${reformerShortBoxBrokenVideo.nameKo} 아래로` }),
-    );
+    fireEvent.click(screen.getByTestId('step-quick-actions-btn-fix-step-3-shortbox'));
+    fireEvent.click(screen.getByTestId('step-sheet-move-down-btn'));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
+    fireEvent.click(screen.getByRole('button', { name: '시간 조정과 연습' }));
 
     // Target-fit preview cancel leaves steps untouched; apply fits unlocked steps while preserving locked & rest
     const stepsBeforeFit = usePilatesStore.getState().activeSteps;
@@ -548,9 +549,9 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     ).toBe('mid');
 
     // Subsequent edit marks sequence as 'dirty' instead of falsely keeping '저장했습니다'
-    fireEvent.click(
-      screen.getByRole('button', { name: `${reformerShortBoxBrokenVideo.nameKo} 30초 늘리기` }),
-    );
+    fireEvent.click(screen.getByTestId('step-quick-actions-btn-fix-step-3-shortbox'));
+    fireEvent.click(screen.getByTestId('step-sheet-plus-30s'));
+    fireEvent.click(screen.getByRole('button', { name: '닫기' }));
     expect(getActiveSequenceSaveState(usePilatesStore.getState())).toBe('dirty');
     expect(screen.getByTestId('flow-actionbar-save-hint')).toHaveTextContent('미저장 초안');
 
@@ -686,9 +687,7 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     const nextDraft = usePilatesStore.getState();
     expect(nextDraft.activeTitle).toContain('다음 수업 계획');
     expect(nextDraft.activeSteps[0]?.durationMin).toBe(6);
-    expect(
-      nextDraft.savedSequences.find((s) => s.id === savedId)?.steps[0]?.durationMin,
-    ).toBe(5);
+    expect(nextDraft.savedSequences.find((s) => s.id === savedId)?.steps[0]?.durationMin).toBe(5);
 
     // Render history view and confirm 0s log shows '0초 진행', never '1분 진행'
     render(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
@@ -700,7 +699,9 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     // 저장한 링크와 구간을 직접 확인할 수 있다.
     const validGallery = render(<ExerciseVideoGallery exercise={reformerFootworkValidVideo} />);
     fireEvent.click(screen.getByText('출처와 확인한 내용'));
-    expect(screen.getByTestId('evg-verification-tier')).toHaveTextContent('저장된 영상 주소가 있어요.');
+    expect(screen.getByTestId('evg-verification-tier')).toHaveTextContent(
+      '저장된 영상 주소가 있어요.',
+    );
     expect(screen.getByTestId('evg-provenance-meta')).toHaveTextContent('00:15 ~ 01:30');
     validGallery.unmount();
 
@@ -714,10 +715,7 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     // 3) 3D render failure falls back to static ExerciseMotionArtwork via ErrorBoundary
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const fallback3d = render(
-      <StudioInteractive3DViewport
-        exercise={reformerFootworkValidVideo}
-        simulateRenderFailure
-      />,
+      <StudioInteractive3DViewport exercise={reformerFootworkValidVideo} simulateRenderFailure />,
     );
     expect(screen.getByTestId('studio-3d-static-fallback')).toBeInTheDocument();
     expect(
@@ -834,9 +832,7 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     if (!forked.ok) throw new Error('expected fork ok');
     expect(forked.localClone.id).toBe('local-fork-seq-1');
     expect(
-      forked.localClone.steps.every(
-        (st, idx) => st.stepId !== shared.sequence.steps[idx]?.stepId,
-      ),
+      forked.localClone.steps.every((st, idx) => st.stepId !== shared.sequence.steps[idx]?.stepId),
     ).toBe(true);
 
     // Commenter can comment, cannot edit
@@ -909,28 +905,43 @@ describe('Instructor loop contracts & 6 mandatory journeys (PF-01 ~ PF-08, P2, P
     }));
 
     render(<YouTubePreviewModal exercise={unreviewedFootwork} onClose={vi.fn()} />);
+    const cue = '합성 메모 • 영상 선택 전 입력';
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.change(screen.getByLabelText('수업에서 건넬 말'), { target: { value: cue } });
+    fireEvent.click(screen.getByRole('button', { name: '참고 영상' }));
     fireEvent.click(screen.getByText('출처와 확인한 내용'));
-    expect(screen.getByTestId('evg-verification-tier')).toHaveTextContent('저장된 영상 주소가 있어요.');
+    expect(screen.getByTestId('evg-verification-tier')).toHaveTextContent(
+      '저장된 영상 주소가 있어요.',
+    );
     expect(screen.getByTestId('evg-provenance-meta')).toHaveTextContent('00:15 ~ 01:30');
 
     // Click '이 영상을 수업 메모에 담기' -> opens Step 2 review editor with startSec/endSec preserved
     fireEvent.click(screen.getByRole('button', { name: '이 영상을 수업 메모에 담기' }));
-    expect(screen.getByRole('button', { name: '수업 메모 편집' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: '수업 메모 편집' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
 
+    expect(screen.getByLabelText('수업에서 건넬 말')).toHaveValue(cue);
+    expect(screen.getByLabelText('시작(초)')).toHaveValue(15);
+    expect(screen.getByLabelText('끝(초, 선택)')).toHaveValue(90);
     // Enter instructor alias (non-PII), check full review confirmation, and approve
-    fireEvent.change(screen.getByLabelText('검토한 강사 별칭'), {
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
+    fireEvent.change(screen.getByLabelText('강사 별칭'), {
       target: { value: '스튜디오A 수석강사' },
     });
-    fireEvent.click(
-      screen.getByLabelText(
-        /이 동작의 위 모든 조건을 실제로 전체 검토했고, 수업에 쓸 동작 정보를 직접 확인했습니다/,
-      ),
+    fireEvent.click(screen.getByLabelText(/동작과 수업 조건을 모두 직접 확인했어요/));
+    fireEvent.click(screen.getByRole('button', { name: /메모와 검토 기록 저장/ }));
+    const saved = usePilatesStore
+      .getState()
+      .exercises.find((item) => item.id === unreviewedFootwork.id);
+    expect(saved?.cues).toEqual([cue]);
+    expect(saved?.review?.status).toBe('approved');
+    fireEvent.click(screen.getByRole('button', { name: '참고 영상' }));
+    fireEvent.click(screen.getByText('출처와 확인한 내용'));
+    expect(screen.getByTestId('evg-verification-tier')).toHaveTextContent(
+      '저장된 영상 주소가 있어요.',
     );
-    fireEvent.click(
-      screen.getByRole('button', { name: /수정 내용을 저장하고 내 강사 검토로 승인/ }),
-    );
-
-    expect(screen.getByTestId('evg-verification-tier')).toHaveTextContent('저장된 영상 주소가 있어요.');
     expect(screen.getByTestId('evg-verification-tier')).not.toHaveTextContent('동작 일치 확인');
   });
 });

@@ -1,8 +1,17 @@
 Pilates Flow Studio 3D Apparatus & Reference Mannequin Assets (.glb)
 SPDX-License-Identifier: MIT AND CC-BY-4.0
+The above terms apply to the original apparatus and mannequin set.
+
+atelier-guide-v6.glb, atelier-mint-v6.glb, atelier-oat-v6.glb and the matching instructor portrait renders:
+Apache-2.0, see GNM-LICENSE.txt.
+Based on GNM Body v4. Copyright 2026 Google LLC.
+Source https://github.com/google/GNM/tree/aa3c1150a8b0ab75304cd8784a840accb5a47f0c
+Pilates Flow modifications: a custom identity, exterior surface extraction,
+decimation, welded garment edges, hair, facial detail, material atlases and
+reprojection of joint weights to a 21-bone rig. No endorsement is implied.
 
 Provenance:
-- Apparatus & mannequin rigs: Authored from scratch via procedural Python bmesh/bpy
+- Original apparatus & mannequin rigs (excluding the three atelier-*-v6.glb rigs): Authored from scratch via procedural Python bmesh/bpy
   scripts in Blender 5.3.0. Exported as glTF 2.0 with embedded texture atlases and
   inspected with GLBForge.
 - Small studio props (prop-magic-circle.glb, prop-sage-foam-roller.glb,

@@ -117,7 +117,7 @@ const createLesson = (
     fireEvent.change(dialog.getByLabelText('반복 종료 날짜'), { target: { value: '2026-11-04' } });
   }
   if (options.link)
-    fireEvent.change(dialog.getByLabelText('연결 시퀀스'), { target: { value: saved.id } });
+    fireEvent.change(dialog.getByLabelText('연결할 수업안'), { target: { value: saved.id } });
   fireEvent.click(dialog.getByRole('button', { name: '일정 저장' }));
   return usePilatesStore
     .getState()
@@ -264,7 +264,7 @@ describe('actual local schedule forms with a rest-inclusive plan', { timeout: 60
     openScheduleManagementAction('장소 관리');
     const locations = within(screen.getByRole('dialog', { name: '장소 관리' }));
     fireEvent.click(locations.getByRole('button', { name: locationAlias }));
-    expect(locations.getByText(/일정 또는 휴무에 사용 중인 장소/)).toBeInTheDocument();
+    expect(locations.getByText(/일정이나 휴무에 사용 중인 장소/)).toBeInTheDocument();
     expect(locations.queryByRole('button', { name: '장소 삭제' })).not.toBeInTheDocument();
     fireEvent.click(locations.getAllByRole('button', { name: '닫기' }).at(-1)!);
     act(() => usePilatesStore.setState({ savedSequences: [] }));

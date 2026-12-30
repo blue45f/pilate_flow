@@ -105,7 +105,7 @@ describe('compact saved sequence disclosure', () => {
     expect(
       screen.getByText('이전 편집 초안에서 복구한 자료 · 수업 전 조건을 확인해 주세요.'),
     ).toBeVisible();
-    expect(screen.getByText('예시 계획', { exact: true })).toBeVisible();
+    expect(screen.getByText('예시 수업', { exact: true })).toBeVisible();
     expect(screen.queryByRole('button', { name: '수업 시작' })).not.toBeInTheDocument();
   });
 
@@ -131,13 +131,13 @@ describe('compact saved sequence disclosure', () => {
     render(<ClassBinderView onOpenLogModal={vi.fn()} />);
     const scope = expand();
     fireEvent.click(scope.getByRole('button', { name: 'first 계획 삭제' }));
-    expect(scope.getByRole('region', { name: '시퀀스 삭제 확인' })).toBeVisible();
+    expect(scope.getByRole('region', { name: '저장한 수업 삭제 확인' })).toBeVisible();
     fireEvent.click(scope.getByRole('button', { name: 'first 계획 접기' }));
     expand();
-    expect(scope.queryByRole('region', { name: '시퀀스 삭제 확인' })).not.toBeInTheDocument();
+    expect(scope.queryByRole('region', { name: '저장한 수업 삭제 확인' })).not.toBeInTheDocument();
     fireEvent.click(scope.getByRole('button', { name: 'first 계획 삭제' }));
     expand('second 계획');
-    expect(scope.queryByRole('region', { name: '시퀀스 삭제 확인' })).not.toBeInTheDocument();
+    expect(scope.queryByRole('region', { name: '저장한 수업 삭제 확인' })).not.toBeInTheDocument();
     expect(usePilatesStore.getState().savedSequences).toHaveLength(2);
   });
 

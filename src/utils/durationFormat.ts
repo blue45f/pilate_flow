@@ -17,6 +17,14 @@ export function normalizeWholeSeconds(rawSeconds: number | undefined | null): nu
   return Math.max(0, Math.round(rawSeconds));
 }
 
+/** Planning rows can include half-minutes or a short transition. */
+export function formatPlannedMinutes(minutes: number): string {
+  const total = normalizeWholeSeconds(minutes * 60) ?? 0;
+  const mins = Math.floor(total / 60);
+  const seconds = total % 60;
+  return mins && seconds ? `${mins}분 ${seconds}초` : mins ? `${mins}분` : `${seconds}초`;
+}
+
 export function formatActualDurationSummaryPill(rawSeconds: number): string {
   const sec = normalizeWholeSeconds(rawSeconds) ?? 0;
   if (sec === 0) return '0초 진행';

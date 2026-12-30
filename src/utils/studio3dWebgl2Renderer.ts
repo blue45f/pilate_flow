@@ -13,6 +13,14 @@
  * - Graceful automatic fallback to Canvas2D in headless/jsdom or WebGL2-unavailable environments
  */
 
+import { characterShading, packStudioSpecular } from '../features/studioSurfaces/characterShading';
+import { getStudioSurfaceMaps } from '../features/studioSurfaces/studioSurfaceMaps';
+import {
+  writeStudioCorner, STUDIO_SURFACE_OFFSET, type StudioSurfaceFrame, type StudioSurfaceSpan,
+} from '../features/studioSurfaces/studioSurfaceFrame';
+import { studioSurfaceGlsl } from '../features/studioSurfaces/surfaceShaders';
+import { FLOATS_PER_VERTEX, writePackedStudioVertices } from '../features/studioSurfaces/packSurfaceVertices';
+
 export type Vec3 = readonly [number, number, number];
 export type Rgb = readonly [number, number, number];
 
@@ -49,6 +57,10 @@ export interface StudioQuadFace {
   readonly shininess?: number;
   readonly emissive?: number;
   readonly materialRole?: StudioMaterialRole;
+  /** Optional inverse transform for wood and leather on a moving GLB part. */
+  readonly surfaceFrame?: StudioSurfaceFrame;
+  /** Distinguish instructor clothing from apparatus textiles without changing material roles. */
+  readonly characterSurface?: boolean;
 }
 
 export interface StudioRibbonLine {
@@ -131,6 +143,7 @@ export interface StudioWebGLRenderParams {
   readonly packedTessellatedQuads?: Float32Array;
   readonly packedTessellatedQuadCount?: number;
   readonly packedSourceQuadMeta?: Float32Array;
+  readonly packedSurfaceSpans?: readonly StudioSurfaceSpan[];
   readonly camera: StudioWebGLCameraParams;
   readonly keyDir: Vec3;
   readonly fillDir: Vec3;
@@ -146,7 +159,7 @@ export interface WeldedMeshBuffers {
   readonly totalTriangles: number;
 }
 
-export const FLOATS_PER_VERTEX = 16;
+export { FLOATS_PER_VERTEX };
 
 const ROLE_TO_ID: Record<StudioMaterialRole, number> = {
   skin: 1,
@@ -431,6 +444,7 @@ export function triangulateAndWeldQuads(
     depthBias: number,
     uvU: number,
     uvV: number,
+    surfaceFrame?: StudioSurfaceFrame,
   ) => {
     const baseOffset = (translucent ? transV : opaqueV) * FLOATS_PER_VERTEX;
     const buf = translucent
@@ -450,8 +464,7 @@ export function triangulateAndWeldQuads(
     buf[baseOffset + 11] = spec;
     buf[baseOffset + 12] = emissive;
     buf[baseOffset + 13] = depthBias;
-    buf[baseOffset + 14] = uvU;
-    buf[baseOffset + 15] = uvV;
+    writeStudioCorner(buf, baseOffset + 14, uvU, uvV, vx, vz, surfaceFrame);
     if (translucent) {
       transV += 1;
     } else {
@@ -545,6 +558,7 @@ export function triangulateAndWeldQuads(
     const translucent = q.alpha < 0.995;
     const depthBias = q.depthBias ?? 0;
     const emissive = q.emissive ?? 0;
+    const specular = packStudioSpecular(q.spec, q.characterSurface);
     const emitCorner = (ci: 0 | 1 | 2 | 3) => {
       const v = q.verts[ci]!;
       const rgb = q.vColors ? q.vColors[ci]! : q.baseRgb;
@@ -562,11 +576,12 @@ export function triangulateAndWeldQuads(
         rgb[2] / 255,
         q.alpha,
         roleId,
-        q.spec,
+        specular,
         vEmissive,
         depthBias,
         cornerUvU[ci]!,
         cornerUvV[ci]!,
+        roleId === ROLE_TO_ID.wood || roleId === ROLE_TO_ID.leather ? q.surfaceFrame : undefined,
       );
     };
 
@@ -673,6 +688,7 @@ export function packSimdTessellatedBufferDirectToGpuScratch(
   options?: {
     readonly scratch?: MeshPackerScratch;
     readonly startVertexOffset?: number;
+    readonly surfaceSpans?: readonly StudioSurfaceSpan[];
   },
 ): {
   readonly opaqueData: Float32Array;
@@ -691,109 +707,12 @@ export function packSimdTessellatedBufferDirectToGpuScratch(
   }
 
   const outBuf = scratch.ensureOpaque((startV + safeQuads * 6) * FLOATS_PER_VERTEX);
-  let vertCursor = startV;
-  let addedTriangles = 0;
-  const cornerUvU = [0, 1, 1, 0] as const;
-  const cornerUvV = [0, 0, 1, 1] as const;
-  const inv255 = 1 / 255;
-
-  const writeCorner = (
-    quadBase: number,
-    ci: 0 | 1 | 2 | 3,
-    alpha: number,
-    roleId: number,
-    spec: number,
-    emissive: number,
-  ) => {
-    const src = quadBase + ci * 9;
-    const dst = vertCursor * FLOATS_PER_VERTEX;
-    outBuf[dst] = packedQuadsOut[src]!;
-    outBuf[dst + 1] = packedQuadsOut[src + 1]!;
-    outBuf[dst + 2] = packedQuadsOut[src + 2]!;
-
-    const rnx = packedQuadsOut[src + 3]!;
-    const rny = packedQuadsOut[src + 4]!;
-    const rnz = packedQuadsOut[src + 5]!;
-    const nl = Math.hypot(rnx, rny, rnz);
-    if (nl > 1e-7) {
-      const invNl = 1 / nl;
-      outBuf[dst + 3] = rnx * invNl;
-      outBuf[dst + 4] = rny * invNl;
-      outBuf[dst + 5] = rnz * invNl;
-    } else {
-      outBuf[dst + 3] = 0;
-      outBuf[dst + 4] = 0;
-      outBuf[dst + 5] = 1;
-    }
-
-    outBuf[dst + 6] = packedQuadsOut[src + 6]! * inv255;
-    outBuf[dst + 7] = packedQuadsOut[src + 7]! * inv255;
-    outBuf[dst + 8] = packedQuadsOut[src + 8]! * inv255;
-    outBuf[dst + 9] = alpha;
-    outBuf[dst + 10] = roleId;
-    outBuf[dst + 11] = spec;
-    outBuf[dst + 12] = emissive;
-    outBuf[dst + 13] = 0;
-    outBuf[dst + 14] = cornerUvU[ci]!;
-    outBuf[dst + 15] = cornerUvV[ci]!;
-    vertCursor += 1;
-  };
-
-  const matQuadCap = quadMatIn ? Math.floor(quadMatIn.length / 4) : 0;
-
-  for (let sqIdx = 0; sqIdx < safeQuads; sqIdx += 1) {
-    const srcQi = sqIdx >> 2;
-    let alpha = 1;
-    let roleId = 0;
-    let spec = 0.38;
-    let emissive = 0;
-    if (quadMatIn && srcQi < matQuadCap) {
-      const mOff = srcQi * 4;
-      alpha = quadMatIn[mOff]!;
-      roleId = quadMatIn[mOff + 1]!;
-      spec = quadMatIn[mOff + 2]!;
-      emissive = quadMatIn[mOff + 3]!;
-    }
-    if (alpha < 0.995) continue;
-
-    const qb = sqIdx * 36;
-    const v0x = packedQuadsOut[qb]!;
-    const v0y = packedQuadsOut[qb + 1]!;
-    const v0z = packedQuadsOut[qb + 2]!;
-    const e1x = packedQuadsOut[qb + 9]! - v0x;
-    const e1y = packedQuadsOut[qb + 10]! - v0y;
-    const e1z = packedQuadsOut[qb + 11]! - v0z;
-    const e2x = packedQuadsOut[qb + 18]! - v0x;
-    const e2y = packedQuadsOut[qb + 19]! - v0y;
-    const e2z = packedQuadsOut[qb + 20]! - v0z;
-    const e4x = packedQuadsOut[qb + 27]! - v0x;
-    const e4y = packedQuadsOut[qb + 28]! - v0y;
-    const e4z = packedQuadsOut[qb + 29]! - v0z;
-
-    const cAx = e1y * e2z - e1z * e2y;
-    const cAy = e1z * e2x - e1x * e2z;
-    const cAz = e1x * e2y - e1y * e2x;
-    const cBx = e2y * e4z - e2z * e4y;
-    const cBy = e2z * e4x - e2x * e4z;
-    const cBz = e2x * e4y - e2y * e4x;
-
-    if (cAx * cAx + cAy * cAy + cAz * cAz > 1e-18) {
-      writeCorner(qb, 0, alpha, roleId, spec, emissive);
-      writeCorner(qb, 1, alpha, roleId, spec, emissive);
-      writeCorner(qb, 2, alpha, roleId, spec, emissive);
-      addedTriangles += 1;
-    }
-    if (cBx * cBx + cBy * cBy + cBz * cBz > 1e-18) {
-      writeCorner(qb, 0, alpha, roleId, spec, emissive);
-      writeCorner(qb, 2, alpha, roleId, spec, emissive);
-      writeCorner(qb, 3, alpha, roleId, spec, emissive);
-      addedTriangles += 1;
-    }
-  }
-
+  const { vertexCount, addedTriangles } = writePackedStudioVertices(
+    outBuf, startV, packedQuadsOut, safeQuads, quadMatIn, options?.surfaceSpans,
+  );
   return {
-    opaqueData: outBuf.subarray(0, vertCursor * FLOATS_PER_VERTEX),
-    opaqueVertexCount: vertCursor,
+    opaqueData: outBuf.subarray(0, vertexCount * FLOATS_PER_VERTEX),
+    opaqueVertexCount: vertexCount,
     addedTriangles,
   };
 }
@@ -818,6 +737,7 @@ out vec3 vNormal;
 out vec3 vColor;
 out vec4 vMat;
 out vec2 vQuadUv;
+out vec3 vSurfacePos;
 
 void main() {
   vWorldPos = aPos;
@@ -825,6 +745,11 @@ void main() {
   vColor = aColor;
   vMat = aMat;
   vQuadUv = aExtra.yz;
+  vSurfacePos = aPos;
+  if (abs(aExtra.y) > 1.5) {
+    vQuadUv = step(vec2(0.0), aExtra.yz);
+    vSurfacePos.xz = abs(aExtra.yz) - ${STUDIO_SURFACE_OFFSET}.0;
+  }
 
   vec3 rel = aPos - uCamPos;
   float zCam = dot(rel, uCamFwd);
@@ -845,7 +770,9 @@ void main() {
 }
 `;
 
-export const STUDIO_3D_FRAGMENT_SHADER = `#version 300 es
+function studioFragmentShader(withSurface: boolean): string {
+  const character = characterShading('glsl');
+  return `#version 300 es
 precision highp float;
 
 in vec3 vWorldPos;
@@ -853,6 +780,8 @@ in vec3 vNormal;
 in vec3 vColor;
 in vec4 vMat;
 in vec2 vQuadUv;
+in vec3 vSurfacePos;
+${withSurface ? studioSurfaceGlsl : ''}
 
 uniform vec3 uCamPos;
 uniform vec3 uCamFwd;
@@ -916,6 +845,7 @@ vec3 filmicAgxRolloff(vec3 c) {
 }
 
 void main() {
+  ${withSurface ? 'vec3 texDx = dFdx(vSurfacePos); vec3 texDy = dFdy(vSurfacePos);' : ''}
   vec3 N = normalize(vNormal);
   vec3 V = normalize(uCamPos - vWorldPos);
   if (dot(N, V) < 0.0) {
@@ -927,8 +857,14 @@ void main() {
   vec3 fillDir = normalize(uFillDir);
   // Camera-tracked 3/4 overhead studio backlight rim light for sculptural silhouette separation
   vec3 rimDir = normalize(-uCamFwd * 0.56 + uCamUp * 0.66 - uCamRight * 0.44);
+  // Broad camera-side bounce, offset to preserve lateral relief.
+  vec3 portraitDir = normalize(-uCamFwd * 0.88 + uCamUp * 0.53 - uCamRight * 0.46);
+  float portrait = max(0.0, dot(N, portraitDir));
+  vec3 softbox = portrait * vec3(0.97, 1.0, 1.03);
+  vec3 softSheen = (portrait * portrait) * softbox;
 
   float rawNdl = dot(N, keyDir);
+  ${character.lighting}
   float diffKey = max(0.0, rawNdl);
   float diffFill = max(0.0, dot(N, fillDir));
   float diffBounce = max(0.0, dot(N, vec3(0.0, 0.0, -1.0))) * 0.11;
@@ -949,7 +885,7 @@ void main() {
 
   float alpha = clamp(vMat.x, 0.0, 1.0);
   int role = int(floor(vMat.y + 0.5));
-  float specW = vMat.z;
+  float specW = abs(vMat.z);
   float emissive = max(0.0, vMat.w);
   float emissiveLift = emissive * 0.24;
   float bodyEmissiveLift = emissive * 0.08;
@@ -1016,56 +952,65 @@ void main() {
     vec3 holoSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.34, vec3(0.06)) * max(0.4, specW * 2.4);
     col = base * shade + vec3(0.32, 0.92, 0.74) * rim * 0.52 + holoSpec;
     alpha = clamp(alpha + rim * 0.28, 0.18, 0.96);
+  } else if (${character.condition}) {
+    ${character.shade}
   } else if (role == 1) {
-    // Porcelain-Peach Skin with Dual-Lobe Subsurface Scattering Wrap, Soft GGX Dermal Micro-Sheen & Champagne Rim
-    float wrapKey = clamp((rawNdl + 0.46) / 1.46, 0.0, 1.0);
-    float wrapFill = clamp((dot(N, fillDir) + 0.36) / 1.36, 0.0, 1.0);
-    float scatterBand = exp(-pow((rawNdl + 0.08) * 2.35, 2.0));
-    vec3 sssGlow = vec3(0.98, 0.48, 0.36) * scatterBand * 0.145;
+    // The GLB supplies display RGB. Apply a square-root light response before
+    // the filmic shoulder, and keep the face legible on the unlit side.
+    float wrapKey = clamp((rawNdl + 0.38) / 1.38, 0.0, 1.0);
+    float wrapFill = clamp((dot(N, fillDir) + 0.32) / 1.32, 0.0, 1.0);
+    float sssShift = (rawNdl + 0.08) * 2.35;
+    float scatterBand = exp(-(sssShift * sssShift));
+    vec3 sssGlow = vec3(0.98, 0.55, 0.47) * scatterBand * 0.066;
     float fresnel = fresnelSchlick(NdotV, vec3(0.028)).x;
     float backMask = smoothstep(-0.22, 0.85, dot(N, rimDir) * 0.68 + 0.32);
-    vec3 rimCol = vec3(1.00, 0.94, 0.87) * (fresnel * 0.34 + pow(max(0.0, 1.0 - NdotV), 2.8) * 0.10) * (0.45 + 0.85 * backMask);
-    vec3 dermalSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.44, vec3(0.032)) * (0.65 + min(specW, 0.18) * 3.2)
-      + ggxSpecular(NdotV, diffFill, fillNdotH, fillVdotH, 0.52, vec3(0.026)) * 0.35;
-    vec3 diffuse = (vec3(0.44) + wrapKey * 0.47 * keyTint + wrapFill * 0.21 * fillTint + diffBounce * bounceTint + vec3(bodyEmissiveLift)) * ao;
-    col = base * diffuse + base * sssGlow + rimCol + vec3(1.00, 0.96, 0.92) * dermalSpec;
+    vec3 rimCol = vec3(1.00, 0.94, 0.87) * (fresnel * 0.30 + pow(max(0.0, 1.0 - NdotV), 2.8) * 0.085) * (0.45 + 0.85 * backMask);
+    vec3 dermalSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.47, vec3(0.032)) * (0.62 + min(specW, 0.18) * 2.8)
+      + ggxSpecular(NdotV, diffFill, fillNdotH, fillVdotH, 0.54, vec3(0.026)) * 0.35;
+    vec3 diffuse = (vec3(0.32 + bodyEmissiveLift) + wrapKey * 0.61 * keyTint + wrapFill * 0.24 * fillTint
+      + softbox * 0.44 + diffBounce * bounceTint) * ao;
+    col = base * (sqrt(diffuse) + sssGlow) + rimCol + vec3(1.00, 0.96, 0.92) * dermalSpec + softSheen * 0.036;
   } else if (role == 2) {
-    // Silky Espresso Hair with Dual-Band Anisotropic GGX Microfacet Sheen & Crisp Champagne Rim Light
+    // Broad sheen on dark hair keeps the silhouette clear as the model turns.
     float fresnel = fresnelSchlick(NdotV, vec3(0.046)).x;
     float backMask = smoothstep(-0.25, 0.88, dot(N, rimDir) * 0.72 + 0.28);
-    // Shifted specular highlights simulating silk hair fiber anisotropy along up/down flow
     vec3 shiftN1 = normalize(N + uCamUp * 0.14);
     vec3 shiftN2 = normalize(N - uCamUp * 0.10);
-    float primarySilk = dGgx(max(0.0, dot(shiftN1, H)), 0.25) * fresnel * diffKey * 0.24;
-    float secondarySilk = dGgx(max(0.0, dot(shiftN2, H)), 0.44) * fresnel * diffKey * 0.34;
-    float fillSilk = dGgx(max(0.0, dot(shiftN1, fillH)), 0.30) * fresnel * diffFill * 0.12;
-    vec3 diffuse = (vec3(0.40) + diffKey * 0.44 * keyTint + diffFill * 0.21 * fillTint + diffBounce * bounceTint) * ao;
-    vec3 silkHighlight = vec3(0.95, 0.83, 0.73) * min(primarySilk + fillSilk, 0.55) + vec3(0.72, 0.48, 0.34) * min(secondarySilk, 0.36);
+    float primarySilk = dGgx(max(0.0, dot(shiftN1, H)), 0.29) * fresnel * diffKey * 0.21;
+    float secondarySilk = dGgx(max(0.0, dot(shiftN2, H)), 0.46) * fresnel * diffKey * 0.30;
+    float fillSilk = dGgx(max(0.0, dot(shiftN1, fillH)), 0.34) * fresnel * diffFill * 0.12;
+    vec3 diffuse = (vec3(0.48) + diffKey * 0.52 * keyTint + diffFill * 0.24 * fillTint + diffBounce * bounceTint) * ao;
+    vec3 silkHighlight = vec3(0.95, 0.83, 0.73) * min(primarySilk + fillSilk, 0.40) + vec3(0.72, 0.48, 0.34) * min(secondarySilk, 0.27);
     vec3 hairRim = vec3(0.98, 0.90, 0.80) * pow(max(0.0, 1.0 - NdotV), 2.4) * (0.16 + 0.34 * backMask);
-    col = base * diffuse + silkHighlight + hairRim;
+    col = base * sqrt(diffuse) + silkHighlight + hairRim + softSheen * vec3(0.076, 0.059, 0.052);
   } else if (role == 3) {
-    // Matte Botanical Velvet Athleisure Fabric (velvet Fresnel sheen + subtle woven GGX micro-spec)
-    float fresnel = pow(1.0 - NdotV, 2.75);
-    float backMask = smoothstep(-0.2, 0.85, dot(N, rimDir) * 0.65 + 0.35);
-    vec3 velvetSheen = mix(base, vec3(0.84, 0.89, 0.85), 0.42) * fresnel * (0.18 + 0.18 * backMask);
-    vec3 microSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.78, vec3(0.025)) * 0.85;
-    vec3 diffuse = (vec3(0.45) + diffKey * 0.43 * keyTint + diffFill * 0.22 * fillTint + diffBounce * bounceTint + vec3(bodyEmissiveLift)) * ao;
-    col = base * diffuse + velvetSheen + vec3(0.88, 0.90, 0.88) * microSpec;
+    // Soft directional sheen outlines the shoulder, elbow and knee on dark fabric.
+    float fresnel = pow(max(0.0, 1.0 - NdotV), 2.75);
+    float backMask = smoothstep(-0.20, 0.85, dot(N, rimDir) * 0.65 + 0.35);
+    vec3 velvetSheen = mix(base, vec3(0.84, 0.89, 0.85), 0.42) * fresnel * (0.17 + 0.18 * backMask);
+    vec3 microSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.74, vec3(0.025)) * 0.85;
+    vec3 diffuse = (vec3(0.31 + bodyEmissiveLift) + diffKey * 0.68 * keyTint + diffFill * 0.26 * fillTint
+      + softbox * 0.41 + diffBounce * bounceTint) * ao;
+    col = base * sqrt(diffuse) + velvetSheen + vec3(0.88, 0.90, 0.88) * microSpec + softSheen * 0.055;
   } else if (role == 4) {
-    // Satin European White-Oak Wood with ultra-clean minimal grain (0.008) & dual-lobe GGX satin
-    float grainWave = sin(vWorldPos.x * 24.0 + vWorldPos.y * 7.5);
-    float grain = 1.0 + 0.008 * grainWave;
+    // Oak grain and a broad satin reflection on the frame.
+    float oak = ${withSurface ? 'sampleStudioSurface(vSurfacePos, texDx, texDy, vec2(0.78, 8.8)).r' : '0.0'};
     float coatRim = fresnelSchlick(NdotV, vec3(0.04)).x * 0.16;
-    vec3 baseSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.38, vec3(0.042)) * (0.95 + specW * 1.2);
-    vec3 coatSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.20, vec3(0.048)) * 0.32;
-    vec3 diffuse = (vec3(0.45) + diffKey * 0.44 * keyTint + diffFill * 0.21 * fillTint + diffBounce * bounceTint + vec3(coatRim + emissiveLift)) * ao * grain;
-    col = base * diffuse + vec3(0.99, 0.96, 0.90) * (baseSpec + coatSpec);
+    vec3 baseSpec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.43 - oak * 0.14, vec3(0.042)) * (0.95 + specW * 1.2);
+    vec3 coatSpec = ggxSpecular(NdotV, diffFill, fillNdotH, fillVdotH, 0.32, vec3(0.048)) * 0.31;
+    vec3 diffuse = (vec3(0.33 + coatRim + emissiveLift) + diffKey * 0.56 * keyTint + diffFill * 0.24 * fillTint
+      + softbox * 0.25 + diffBounce * bounceTint) * ao;
+    vec3 grain = vec3(1.0) + oak * vec3(0.36, 0.42, 0.49);
+    col = base * grain * sqrt(diffuse) + vec3(0.99, 0.96, 0.90) * (baseSpec + coatSpec);
   } else if (role == 5) {
-    // Supple Sage Leather Upholstery with GGX microfacet satin sheen
+    // Reuse the cover's fine relief in diffuse and GGX roughness.
+    float hide = ${withSurface ? 'sampleStudioSurface(vSurfacePos, texDx, texDy, vec2(1.72, 6.88)).g' : '0.0'};
     float edgeCatch = fresnelSchlick(NdotV, vec3(0.04)).x * 0.22;
-    vec3 spec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.44, vec3(0.042)) * (0.90 + min(specW, 0.28) * 1.4);
-    vec3 diffuse = (vec3(0.45) + diffKey * 0.42 * keyTint + diffFill * 0.21 * fillTint + diffBounce * bounceTint + vec3(emissiveLift)) * ao;
-    col = base * diffuse + vec3(0.68, 0.74, 0.69) * edgeCatch + vec3(0.94, 0.95, 0.92) * spec;
+    vec3 spec = ggxSpecular(NdotV, diffKey, NdotH, VdotH, 0.53 + hide * 0.22, vec3(0.042)) * (0.90 + min(specW, 0.28) * 1.4);
+    vec3 diffuse = (vec3(0.35 + emissiveLift) + diffKey * 0.53 * keyTint + diffFill * 0.24 * fillTint
+      + softbox * 0.26 + diffBounce * bounceTint) * ao;
+    col = base * sqrt(diffuse) * (1.0 + hide * 0.45) + vec3(0.68, 0.74, 0.69) * edgeCatch
+      + vec3(0.94, 0.95, 0.92) * spec + softSheen * 0.028;
   } else if (role == 6 || role == 7) {
     // Brushed Chrome (6) & Satin Champagne Brass (7) with Conductor GGX + Ward-GGX Anisotropic Coil Highlight
     vec3 refl = reflect(-V, N);
@@ -1132,6 +1077,9 @@ void main() {
 }
 `;
 
+}
+export const STUDIO_3D_FRAGMENT_SHADER = studioFragmentShader(true);
+
 interface ProgramUniforms {
   readonly uCamPos: WebGLUniformLocation | null;
   readonly uCamFwd: WebGLUniformLocation | null;
@@ -1151,13 +1099,130 @@ function compileShader(
 ): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    gl.deleteShader(shader);
+  try {
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
+  } catch {
+    // Sandboxed or partial implementations may reject a shader synchronously.
+  }
+  gl.deleteShader(shader);
+  return null;
+}
+
+function linkProgram(gl: WebGL2RenderingContext, source: string): WebGLProgram | null {
+  const vert = compileShader(gl, gl.VERTEX_SHADER, STUDIO_3D_VERTEX_SHADER);
+  if (!vert) return null;
+  const frag = compileShader(gl, gl.FRAGMENT_SHADER, source);
+  let program: WebGLProgram | null = null;
+  try {
+    if (!frag) return null;
+    program = gl.createProgram();
+    if (!program) return null;
+    gl.attachShader(program, vert);
+    gl.attachShader(program, frag);
+    gl.linkProgram(program);
+    if (gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
+  } catch {
+    // The caller can retry the smaller sampler-free fragment program.
+  } finally {
+    gl.deleteShader(vert);
+    if (frag) gl.deleteShader(frag);
+  }
+  if (program) gl.deleteProgram(program);
+  return null;
+}
+
+function uploadStudioSurface(gl: WebGL2RenderingContext): WebGLTexture | null {
+  if (typeof gl.createTexture !== 'function' || typeof gl.texImage2D !== 'function') return null;
+  let texture: WebGLTexture | null = null;
+  try {
+    const levels = getStudioSurfaceMaps();
+    texture = gl.createTexture();
+    if (!texture) return null;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const alignment = gl.getParameter(gl.UNPACK_ALIGNMENT);
+    try {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      for (const [level, { width, height, data }] of levels.entries()) {
+        gl.texImage2D(gl.TEXTURE_2D, level, gl.RG8, width, height, 0, gl.RG, gl.UNSIGNED_BYTE, data);
+      }
+    } finally {
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, alignment);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    // Once at setup only, never force a driver round-trip from the render loop.
+    if (gl.getError() === gl.NO_ERROR) return texture;
+  } catch {
+    // Texture allocation or upload is optional, including when atob is unavailable.
+  }
+  if (texture) gl.deleteTexture?.(texture);
+  return null;
+}
+
+interface GlResources {
+  readonly program: WebGLProgram;
+  readonly vao: WebGLVertexArrayObject | null;
+  readonly vbo: WebGLBuffer;
+  readonly uniforms: ProgramUniforms;
+  readonly surface: WebGLTexture | null;
+}
+
+function createGlResources(gl: WebGL2RenderingContext): GlResources | null {
+  let surface = uploadStudioSurface(gl);
+  let program = surface ? linkProgram(gl, STUDIO_3D_FRAGMENT_SHADER) : null;
+  if (surface && !program) {
+    gl.deleteTexture(surface);
+    surface = null;
+  }
+  program ??= linkProgram(gl, studioFragmentShader(false));
+  if (!program) return null;
+  const vbo = gl.createBuffer();
+  if (!vbo) {
+    gl.deleteProgram(program);
+    if (surface) gl.deleteTexture(surface);
     return null;
   }
-  return shader;
+  if (surface) {
+    gl.useProgram(program);
+    gl.uniform1i(gl.getUniformLocation(program, 'uStudioSurface'), 0);
+  }
+  const vao = typeof gl.createVertexArray === 'function' ? gl.createVertexArray() : null;
+  if (vao) gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+
+  const stride = FLOATS_PER_VERTEX * 4;
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 36);
+  gl.enableVertexAttribArray(4);
+  gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 52);
+
+  if (vao) gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+
+  const uniforms: ProgramUniforms = {
+    uCamPos: gl.getUniformLocation(program, 'uCamPos'),
+    uCamFwd: gl.getUniformLocation(program, 'uCamFwd'),
+    uCamRight: gl.getUniformLocation(program, 'uCamRight'),
+    uCamUp: gl.getUniformLocation(program, 'uCamUp'),
+    uProj: gl.getUniformLocation(program, 'uProj'),
+    uKeyDir: gl.getUniformLocation(program, 'uKeyDir'),
+    uFillDir: gl.getUniformLocation(program, 'uFillDir'),
+    uShadowKinematics: gl.getUniformLocation(program, 'uShadowKinematics'),
+    uShaderMode: gl.getUniformLocation(program, 'uShaderMode'),
+  };
+  return { program, vao, vbo, uniforms, surface };
 }
 
 export type Studio3DRenderBackend = 'webgpu' | 'webgl2' | 'canvas2d';
@@ -1179,10 +1244,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
   readonly backend = 'webgl2' as const;
   readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
-  private readonly program: WebGLProgram;
-  private readonly vao: WebGLVertexArrayObject | null;
-  private readonly vbo: WebGLBuffer;
-  private readonly uniforms: ProgramUniforms;
+  private resources: GlResources;
   private readonly scratch = new MeshPackerScratch();
   private disposed = false;
   private contextLost = false;
@@ -1196,17 +1258,32 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
   private constructor(
     canvas: HTMLCanvasElement,
     gl: WebGL2RenderingContext,
-    program: WebGLProgram,
-    vao: WebGLVertexArrayObject | null,
-    vbo: WebGLBuffer,
-    uniforms: ProgramUniforms,
+    resources: GlResources,
   ) {
     this.canvas = canvas;
     this.gl = gl;
-    this.program = program;
-    this.vao = vao;
-    this.vbo = vbo;
-    this.uniforms = uniforms;
+    this.resources = resources;
+    canvas.addEventListener?.('webglcontextlost', this.onContextLost);
+    canvas.addEventListener?.('webglcontextrestored', this.onContextRestored);
+  }
+
+  private readonly onContextLost = (event: Event) => {
+    event.preventDefault();
+    this.contextLost = true;
+  };
+
+  private readonly onContextRestored = () => {
+    if (this.disposed || !this.contextLost) return;
+    // A restored context invalidates every old handle, including the VAO.
+    const resources = createGlResources(this.gl);
+    if (!resources) return;
+    this.resources = resources;
+    this.vboCapacityBytes = 0;
+    this.contextLost = false;
+  };
+
+  hasSurfaceDetail(): boolean {
+    return this.isAvailable() && this.resources.surface !== null;
   }
 
   /**
@@ -1253,79 +1330,8 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
       return null;
     }
 
-    const vert = compileShader(gl, gl.VERTEX_SHADER, STUDIO_3D_VERTEX_SHADER);
-    const frag = compileShader(gl, gl.FRAGMENT_SHADER, STUDIO_3D_FRAGMENT_SHADER);
-    if (!vert || !frag) {
-      if (vert) gl.deleteShader(vert);
-      if (frag) gl.deleteShader(frag);
-      return null;
-    }
-
-    const program = gl.createProgram();
-    if (!program) {
-      gl.deleteShader(vert);
-      gl.deleteShader(frag);
-      return null;
-    }
-    gl.attachShader(program, vert);
-    gl.attachShader(program, frag);
-    gl.linkProgram(program);
-    gl.deleteShader(vert);
-    gl.deleteShader(frag);
-
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      gl.deleteProgram(program);
-      return null;
-    }
-
-    const vbo = gl.createBuffer();
-    if (!vbo) {
-      gl.deleteProgram(program);
-      return null;
-    }
-
-    const vao = typeof gl.createVertexArray === 'function' ? gl.createVertexArray() : null;
-    if (vao) gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-
-    const stride = FLOATS_PER_VERTEX * 4;
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
-    gl.enableVertexAttribArray(3);
-    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 36);
-    gl.enableVertexAttribArray(4);
-    gl.vertexAttribPointer(4, 3, gl.FLOAT, false, stride, 52);
-
-    if (vao) gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-
-    const uniforms: ProgramUniforms = {
-      uCamPos: gl.getUniformLocation(program, 'uCamPos'),
-      uCamFwd: gl.getUniformLocation(program, 'uCamFwd'),
-      uCamRight: gl.getUniformLocation(program, 'uCamRight'),
-      uCamUp: gl.getUniformLocation(program, 'uCamUp'),
-      uProj: gl.getUniformLocation(program, 'uProj'),
-      uKeyDir: gl.getUniformLocation(program, 'uKeyDir'),
-      uFillDir: gl.getUniformLocation(program, 'uFillDir'),
-      uShadowKinematics: gl.getUniformLocation(program, 'uShadowKinematics'),
-      uShaderMode: gl.getUniformLocation(program, 'uShaderMode'),
-    };
-
-    const instance = new Studio3DWebGL2Renderer(canvas, gl, program, vao, vbo, uniforms);
-    if (typeof canvas.addEventListener === 'function') {
-      canvas.addEventListener('webglcontextlost', (event) => {
-        event.preventDefault();
-        instance.contextLost = true;
-      });
-      canvas.addEventListener('webglcontextrestored', () => {
-        instance.contextLost = false;
-      });
-    }
-    return instance;
+    const resources = createGlResources(gl);
+    return resources ? new Studio3DWebGL2Renderer(canvas, gl, resources) : null;
   }
 
   isAvailable(): boolean {
@@ -1338,7 +1344,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
 
   private uploadBuffer(data: Float32Array): void {
     const gl = this.gl;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.resources.vbo);
     if (data.byteLength > this.vboCapacityBytes) {
       this.vboCapacityBytes = Math.max(data.byteLength, this.vboCapacityBytes * 2);
       gl.bufferData(gl.ARRAY_BUFFER, this.vboCapacityBytes, gl.DYNAMIC_DRAW);
@@ -1408,6 +1414,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
         {
           scratch: this.scratch,
           startVertexOffset: auxPacked.opaqueVertexCount,
+          surfaceSpans: params.packedSurfaceSpans,
         },
       );
       opaqueDataToUpload = streamed.opaqueData;
@@ -1428,33 +1435,38 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
     gl.depthFunc(gl.LEQUAL);
     gl.disable(gl.CULL_FACE);
 
-    gl.useProgram(this.program);
-    if (this.vao) {
-      gl.bindVertexArray(this.vao);
+    const { program, vao, uniforms, surface } = this.resources;
+    gl.useProgram(program);
+    if (surface) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, surface);
+    }
+    if (vao) {
+      gl.bindVertexArray(vao);
     }
 
-    gl.uniform3f(this.uniforms.uCamPos, camera.camPos[0], camera.camPos[1], camera.camPos[2]);
-    gl.uniform3f(this.uniforms.uCamFwd, camera.camFwd[0], camera.camFwd[1], camera.camFwd[2]);
+    gl.uniform3f(uniforms.uCamPos, camera.camPos[0], camera.camPos[1], camera.camPos[2]);
+    gl.uniform3f(uniforms.uCamFwd, camera.camFwd[0], camera.camFwd[1], camera.camFwd[2]);
     gl.uniform3f(
-      this.uniforms.uCamRight,
+      uniforms.uCamRight,
       camera.camRight[0],
       camera.camRight[1],
       camera.camRight[2],
     );
-    gl.uniform3f(this.uniforms.uCamUp, camera.camUp[0], camera.camUp[1], camera.camUp[2]);
+    gl.uniform3f(uniforms.uCamUp, camera.camUp[0], camera.camUp[1], camera.camUp[2]);
     gl.uniform4f(
-      this.uniforms.uProj,
+      uniforms.uProj,
       (2 * camera.focal) / Math.max(1, camera.width),
       (2 * camera.focal) / Math.max(1, camera.height),
       NEAR_PLANE,
       FAR_PLANE,
     );
-    gl.uniform3f(this.uniforms.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
-    gl.uniform3f(this.uniforms.uFillDir, fillDir[0], fillDir[1], fillDir[2]);
+    gl.uniform3f(uniforms.uKeyDir, keyDir[0], keyDir[1], keyDir[2]);
+    gl.uniform3f(uniforms.uFillDir, fillDir[0], fillDir[1], fillDir[2]);
     const shadowKin = params.contactShadowKinematics;
     const fallbackKin = params.computeKinematics;
     gl.uniform4f(
-      this.uniforms.uShadowKinematics,
+      uniforms.uShadowKinematics,
       shadowKin?.carriageTravelM ?? fallbackKin?.carriageTravelM ?? 0,
       shadowKin?.mannequinPitchRad ?? fallbackKin?.mannequinPitchRad ?? 0,
       shadowKin?.springStretchDelta ??
@@ -1463,7 +1475,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
           : 0),
       shadowKin?.mannequinLiftZ ?? fallbackKin?.mannequinOffsetZ ?? 0,
     );
-    gl.uniform1i(this.uniforms.uShaderMode, SHADER_MODE_TO_ID[shader]);
+    gl.uniform1i(uniforms.uShaderMode, SHADER_MODE_TO_ID[shader]);
 
     // Pass 1: Opaque geometry with hardware depth writes (zero-copy direct upload when prepacked)
     if (directWorkerOpaque && directWorkerVertexCount > 0) {
@@ -1489,7 +1501,7 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
       gl.depthMask(true);
     }
 
-    if (this.vao) gl.bindVertexArray(null);
+    if (vao) gl.bindVertexArray(null);
 
     return {
       ok: true,
@@ -1502,13 +1514,17 @@ export class Studio3DWebGL2Renderer implements Studio3DGpuRenderer {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.canvas.removeEventListener?.('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener?.('webglcontextrestored', this.onContextRestored);
     const gl = this.gl;
+    const { vao, vbo, program, surface } = this.resources;
     try {
-      if (this.vao && typeof gl.deleteVertexArray === 'function') {
-        gl.deleteVertexArray(this.vao);
+      if (surface) gl.deleteTexture(surface);
+      if (vao && typeof gl.deleteVertexArray === 'function') {
+        gl.deleteVertexArray(vao);
       }
-      gl.deleteBuffer(this.vbo);
-      gl.deleteProgram(this.program);
+      gl.deleteBuffer(vbo);
+      gl.deleteProgram(program);
     } catch {
       // Context may already be lost during unmount teardown
     }

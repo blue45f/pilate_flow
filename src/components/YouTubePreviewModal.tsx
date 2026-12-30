@@ -1,15 +1,16 @@
 import { PostureAnatomyGuide } from './PostureAnatomyGuide';
-import { getAccessibleScrollBehavior } from '../utils/scrollBehavior';
+import { lessonFor } from '../features/exerciseTheory/theory';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import { MovementDiagramReference } from './MovementDiagramReference';
 import { StudioClinicalBriefCard } from './StudioClinicalBriefCard';
-import { Studio3DMotionHeroCard } from './Studio3DMotionHeroCard';
+import { matchesRegisteredInstructions } from '../features/exerciseTheory/demonstration';
+import { teachingView } from '../features/exerciseTheory/presentation';
 import { AtelierGlbApparatusViewport } from './AtelierGlbApparatusViewport';
 import { IntuitiveAnatomyGuideCard } from './IntuitiveAnatomyGuideCard';
 import { ProgressionTreeCard } from './ProgressionTreeCard';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { SpringVisualPills } from './SpringVisualPills';
-import { findBusyApparatusSwap } from '../utils/startupEcosystemMegaSuite';
+import { findBusyApparatusSwap } from '../utils/apparatusAlternative';
 import React, { Suspense, lazy, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -20,26 +21,26 @@ import {
   FileText,
   Info,
   ListPlus,
-  Play,
+  BookOpen,
   Plus,
 } from 'lucide-react';
 
+const ExerciseTheory = lazy(() => import('../features/exerciseTheory/ExerciseTheory'));
+const ExerciseReferences = lazy(() => import('../features/exerciseReferences/ExerciseReferences'));
 const LazyRealTimeAiCoachDialog = lazy(() =>
   import('./RealTimeAiCoachStudio').then((m) => ({ default: m.RealTimeAiCoachDialog })),
 );
-import { APPARATUS_LABELS, CANONICAL_BLOCKS, POSITION_LABELS } from '../data/pilatesCatalog';
+import { APPARATUS_LABELS, POSITION_LABELS } from '../data/pilatesCatalog';
+import { formatPlannedMinutes } from '../utils/durationFormat';
+import { ExerciseNoteFields } from './ExerciseNoteFields';
+import { YT_PREVIEW_EDIT_DRAFT_STORAGE_KEY } from '../data/refreshCatalogGuidance';
 import { getMovementProvenance, getMovementVideoLink } from '../data/movementProvenance';
 import { normalizeReferenceUrlPolicy } from '../features/referenceLinkPolicyCandidate';
-import {
-  EQUIPMENT_OPTIONS,
-  PROP_OPTIONS,
-  getEquipmentFamily,
-  getExerciseEquipment,
-} from '../data/equipmentCatalog';
+import { EQUIPMENT_OPTIONS, getExerciseEquipment } from '../data/equipmentCatalog';
 import { parseYouTubeReference } from '../schemas/pilatesSchema';
 import { sourceReferenceSchema } from '../schemas/cloudBackupSchema';
 import { usePilatesStore } from '../store/usePilatesStore';
-import type { BodyPosition, ClassBlockCategory, PilatesExercise, PropType } from '../types/pilates';
+import type { PilatesExercise } from '../types/pilates';
 import { formatSecondsToMMSS } from '../utils/sequenceEngine';
 import {
   exerciseRevision,
@@ -68,7 +69,7 @@ interface ReviewDraftStatus {
   dirty: boolean;
 }
 
-export const YT_PREVIEW_EDIT_DRAFT_STORAGE_KEY = 'pf_yt_preview_edit_draft_v1';
+export { YT_PREVIEW_EDIT_DRAFT_STORAGE_KEY };
 
 export interface YtPreviewEditDraftEntry {
   exerciseId: string;
@@ -168,6 +169,8 @@ usePilatesStore.subscribe((nextState, prevState) => {
   }
 });
 
+type PreviewStep = 1 | 2 | 'theory' | 'videos';
+
 const PREVIEW_LEVEL_LABELS: Record<PilatesExercise['level'], string> = {
   '1.0': '기초',
   '1.5': '중급',
@@ -242,340 +245,6 @@ const ExercisePlanningNotes: React.FC<{ exercise: PilatesExercise; pending: bool
   </div>
 );
 
-const ExerciseReviewEditor: React.FC<{
-  draft: PilatesExercise;
-  onChange: (draft: PilatesExercise) => void;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  editorRef: React.Ref<HTMLDetailsElement>;
-}> = ({ draft, onChange, open, onOpenChange, editorRef }) => {
-  const update = <K extends keyof PilatesExercise>(key: K, value: PilatesExercise[K]) =>
-    onChange({ ...draft, [key]: value });
-  const equipment = draft.requiredEquipment ?? [draft.apparatus];
-  const updateEquipment = (id: string) => {
-    const next = equipment.includes(id)
-      ? equipment.filter((item) => item !== id)
-      : [...equipment, id];
-    onChange({
-      ...draft,
-      requiredEquipment: next,
-      apparatus: getEquipmentFamily(next[0] || '') || draft.apparatus,
-    });
-  };
-  const updateProps = (id: PropType) =>
-    update(
-      'props',
-      draft.props.includes(id)
-        ? draft.props.filter((item) => item !== id)
-        : id === 'none'
-          ? ['none']
-          : [...draft.props.filter((item) => item !== 'none'), id],
-    );
-  return (
-    <details
-      className="review-metadata-editor"
-      ref={editorRef}
-      open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
-    >
-      <summary>
-        <span>
-          <FileText size={15} />
-          검토 전 메모 수정 · 근거 미확인 입력값
-        </span>
-        <ChevronDown size={14} />
-      </summary>
-      <div>
-        <p>
-          기존 값은 확인된 설정이 아닙니다. 실제 동작과 기구를 확인하고 필요한 내용을 수정하세요.
-          수정하면 전체 검토 확인란이 해제됩니다.
-        </p>
-        <div className="library-form-grid">
-          <label className="form-field">
-            <span>동작 이름</span>
-            <input
-              value={draft.nameKo}
-              onChange={(event) => update('nameKo', event.target.value)}
-              maxLength={160}
-            />
-          </label>
-          <label className="form-field">
-            <span>영문 이름</span>
-            <input
-              value={draft.nameEn}
-              onChange={(event) => update('nameEn', event.target.value)}
-              maxLength={160}
-            />
-          </label>
-        </div>
-        <fieldset>
-          <legend>필요한 기구 · 모두 선택</legend>
-          <div className="library-multi-chips">
-            {EQUIPMENT_OPTIONS.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                aria-pressed={equipment.includes(item.id)}
-                className={equipment.includes(item.id) ? 'selected' : ''}
-                onClick={() => updateEquipment(item.id)}
-              >
-                {item.labelKo}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>필요한 소도구 · 모두 선택</legend>
-          <div className="library-multi-chips">
-            {PROP_OPTIONS.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                aria-pressed={draft.props.includes(item.id)}
-                className={draft.props.includes(item.id) ? 'selected' : ''}
-                onClick={() => updateProps(item.id)}
-              >
-                {item.labelKo}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <div className="library-form-grid">
-          <label className="form-field">
-            <span>강사가 확인한 난이도</span>
-            <select
-              value={draft.level}
-              onChange={(event) => update('level', event.target.value as PilatesExercise['level'])}
-            >
-              <option value="1.0">기초 · 1.0</option>
-              <option value="1.5">중급 · 1.5</option>
-              <option value="2.0">심화 · 2.0</option>
-            </select>
-          </label>
-          <label className="form-field">
-            <span>기본 계획 시간 · 분 · 양쪽 포함</span>
-            <input
-              type="number"
-              min={0.5}
-              max={20}
-              step={0.5}
-              value={draft.defaultDurationMin}
-              onChange={(event) => update('defaultDurationMin', Number(event.target.value))}
-            />
-          </label>
-          <label className="form-field">
-            <span>구간 분류</span>
-            <select
-              value={draft.blockCategory}
-              onChange={(event) =>
-                update('blockCategory', event.target.value as ClassBlockCategory)
-              }
-            >
-              {CANONICAL_BLOCKS.map((block) => (
-                <option key={block.category} value={block.category}>
-                  {block.nameKo}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="form-field">
-            <span>시작 자세</span>
-            <select
-              value={draft.bodyPosition}
-              onChange={(event) => update('bodyPosition', event.target.value as BodyPosition)}
-            >
-              {Object.entries(POSITION_LABELS).map(([id, meta]) => (
-                <option key={id} value={id}>
-                  {meta.ko}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="form-field">
-            <span>스프링·기구 설정 메모 · 직접 확인</span>
-            <input
-              value={draft.springs}
-              onChange={(event) => update('springs', event.target.value)}
-              maxLength={240}
-            />
-          </label>
-          <label className="form-field">
-            <span>박스 설정 · 직접 확인</span>
-            <select
-              value={draft.box}
-              onChange={(event) => update('box', event.target.value as PilatesExercise['box'])}
-            >
-              <option value="none">사용 안 함</option>
-              <option value="long-box">롱박스</option>
-              <option value="short-box">숏박스</option>
-            </select>
-          </label>
-          <label className="form-field">
-            <span>풋바 설정 · 직접 확인</span>
-            <select
-              value={draft.footbar}
-              onChange={(event) =>
-                update('footbar', event.target.value as PilatesExercise['footbar'])
-              }
-            >
-              <option value="none">해당 없음</option>
-              <option value="down">내림</option>
-              <option value="low">낮음</option>
-              <option value="mid">중간</option>
-              <option value="high">높음</option>
-            </select>
-          </label>
-          <label className="form-field">
-            <span>헤드레스트 설정 · 직접 확인</span>
-            <select
-              value={draft.headrest}
-              onChange={(event) =>
-                update('headrest', event.target.value as PilatesExercise['headrest'])
-              }
-            >
-              <option value="flat">평평하게</option>
-              <option value="up">올림</option>
-              <option value="down">내림</option>
-            </select>
-          </label>
-          <label className="form-field">
-            <span>부위 태그 · 쉼표 구분 · 직접 확인</span>
-            <input
-              value={draft.targetMuscles.join(', ')}
-              onChange={(event) =>
-                update(
-                  'targetMuscles',
-                  event.target.value
-                    .split(',')
-                    .map((item) => item.trim())
-                    .filter(Boolean),
-                )
-              }
-            />
-          </label>
-          <label className="form-field">
-            <span>템포 · 직접 확인</span>
-            <select
-              value={draft.tempo || ''}
-              onChange={(event) =>
-                update(
-                  'tempo',
-                  event.target.value ? (event.target.value as PilatesExercise['tempo']) : undefined,
-                )
-              }
-            >
-              <option value="">미지정</option>
-              <option value="slow-precise">천천히</option>
-              <option value="moderate-flow">보통 흐름</option>
-              <option value="athletic-burn">빠른 흐름</option>
-            </select>
-          </label>
-        </div>
-        <label className="local-review-consent">
-          <input
-            type="checkbox"
-            checked={draft.isUnilateral}
-            onChange={(event) => update('isUnilateral', event.target.checked)}
-          />
-          좌우를 나누어 진행 · 기본 계획 시간에 양쪽 포함
-        </label>
-        <div className="library-form-grid">
-          <label className="form-field clipper-full-field">
-            <span>호흡 메모 · 직접 작성</span>
-            <textarea
-              value={draft.breathPattern}
-              onChange={(event) => update('breathPattern', event.target.value)}
-              rows={2}
-            />
-          </label>
-          <label className="form-field clipper-full-field">
-            <span>티칭 큐 · 줄마다 하나 · 직접 작성</span>
-            <textarea
-              data-review-field="cues"
-              value={draft.cues.join('\n')}
-              onChange={(event) => update('cues', event.target.value.split('\n'))}
-              rows={4}
-            />
-          </label>
-          <label className="form-field clipper-full-field">
-            <span>주의·제외·개인별 적용 메모 · 직접 작성</span>
-            <textarea
-              data-review-field="precautions"
-              value={draft.precautions}
-              onChange={(event) => update('precautions', event.target.value)}
-              rows={3}
-            />
-          </label>
-          {(['easy', 'standard', 'hard'] as const).map((layer) => (
-            <label className="form-field clipper-full-field" key={layer}>
-              <span>
-                {layer === 'easy' ? '부담 줄이기' : layer === 'standard' ? '기본 계획' : '확장'}{' '}
-                메모 · 직접 검토
-              </span>
-              <textarea
-                value={draft.layers[layer]}
-                onChange={(event) =>
-                  update('layers', { ...draft.layers, [layer]: event.target.value })
-                }
-                rows={2}
-              />
-            </label>
-          ))}
-          <label className="form-field clipper-full-field">
-            <span>원본 영상 URL · 없으면 비워 두기</span>
-            <input
-              type="url"
-              value={draft.youtube.url}
-              onChange={(event) => update('youtube', { ...draft.youtube, url: event.target.value })}
-            />
-          </label>
-          <label className="form-field">
-            <span>원본 채널명 · 직접 확인</span>
-            <input
-              value={draft.youtube.channelName}
-              onChange={(event) =>
-                update('youtube', { ...draft.youtube, channelName: event.target.value })
-              }
-            />
-          </label>
-          <label className="form-field">
-            <span>입력된 원본 시작 시점 · 초 · 직접 확인</span>
-            <input
-              type="number"
-              min={0}
-              step={1}
-              value={draft.youtube.startSec}
-              onChange={(event) =>
-                update('youtube', { ...draft.youtube, startSec: Number(event.target.value) })
-              }
-            />
-          </label>
-          <label className="form-field">
-            <span>입력된 원본 종료 시점 · 초 · 선택</span>
-            <input
-              type="number"
-              min={0}
-              step={1}
-              value={draft.youtube.endSec ?? ''}
-              placeholder="미지정"
-              onChange={(event) => {
-                const raw = event.target.value.trim();
-                const nextYoutube = { ...draft.youtube };
-                if (raw === '') {
-                  delete nextYoutube.endSec;
-                } else {
-                  nextYoutube.endSec = Number(raw);
-                }
-                update('youtube', nextYoutube);
-              }}
-            />
-          </label>
-        </div>
-      </div>
-    </details>
-  );
-};
-
 const LocalInstructorReview: React.FC<{
   exercise: PilatesExercise;
   initialRestoredDraft: PilatesExercise | null;
@@ -584,8 +253,8 @@ const LocalInstructorReview: React.FC<{
   editorOpen: boolean;
   onEditorOpenChange: (open: boolean) => void;
   canAddToSequence: boolean;
-  onDraftStatusChange: (status: ReviewDraftStatus) => void;
-  onDraftSaved: () => void;
+  onDraftStatusChange: (status: ReviewDraftStatus, draft: PilatesExercise) => void;
+  onDraftSaved: (approved: boolean) => void;
 }> = ({
   exercise,
   initialRestoredDraft,
@@ -600,8 +269,13 @@ const LocalInstructorReview: React.FC<{
   const state = getExerciseReviewState(exercise);
   const [allConditionsReviewed, setAllConditionsReviewed] = useState(false);
   const [error, setError] = useState('');
-  const editorRef = useRef<HTMLDetailsElement>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
   const [initialDraftRevision] = useState(() => exerciseRevision(makeInitialDraft(exercise)));
+  const [fromLibrary] = useState(
+    () =>
+      matchesRegisteredInstructions(exercise) &&
+      !usePilatesStore.getState().exercises.some((item) => item.id === exercise.id),
+  );
   const [draft, setDraft] = useState<PilatesExercise>(
     () => initialRestoredDraft ?? makeInitialDraft(exercise),
   );
@@ -615,16 +289,20 @@ const LocalInstructorReview: React.FC<{
     } else {
       clearPreviewEditDraft(exercise.id);
     }
-    onDraftStatusChange({
-      baseRevision,
-      dirty: isDirty,
-    });
+    onDraftStatusChange({ baseRevision, dirty: isDirty }, next);
     setAllConditionsReviewed(false);
     setError('');
   };
+  const flagSection = (section: 'settings' | 'gear' | 'video', message: string) => {
+    const area = editorRef.current?.querySelector<HTMLDetailsElement>(`[data-note="${section}"]`);
+    if (area) area.open = true;
+    setError(message);
+  };
   const saveReview = (approve: boolean) => {
     setError('');
-    const current = usePilatesStore.getState().exercises.find((item) => item.id === exercise.id);
+    const stored = usePilatesStore.getState().exercises.find((item) => item.id === exercise.id);
+    // Preview does not install a record. Only a known, untouched library entry can be added here.
+    const current = stored ?? (fromLibrary ? exercise : undefined);
     if (!current || exerciseRevision(current) !== exerciseRevision(exercise)) {
       setError('동작 정보가 바뀌었습니다. 변경된 전체 내용을 다시 확인해 주세요.');
       return;
@@ -635,34 +313,37 @@ const LocalInstructorReview: React.FC<{
       draft.defaultDurationMin < 0.5 ||
       draft.defaultDurationMin > 20
     ) {
-      setError('동작 이름과 기본 계획 시간(0.5–20분)을 확인해 주세요.');
+      flagSection('settings', '동작 이름은 두 글자 이상, 시간은 30초에서 20분 사이로 적어 주세요.');
       return;
     }
     if (!draft.requiredEquipment?.length || !draft.props.length) {
-      setError(
-        '실제로 확인한 기구와 소도구를 모두 선택해 주세요. 소도구가 없으면 ‘소도구 없음’을 선택하세요.',
+      flagSection(
+        'gear',
+        '기구와 소도구를 골라 주세요. 따로 쓰는 소도구가 없으면 ‘소도구 없음’을 고르세요.',
       );
       return;
     }
     const reference = draft.youtube.url.trim() ? parseYouTubeReference(draft.youtube.url) : null;
     if (draft.youtube.url.trim() && !reference) {
-      setError('원본 링크는 유효한 YouTube 영상 주소를 입력하거나 비워 주세요.');
+      flagSection('video', '유튜브 영상 주소를 확인하거나 비워 주세요.');
       return;
     }
     if (!Number.isFinite(draft.youtube.startSec) || draft.youtube.startSec < 0) {
-      setError('직접 확인한 원본 시작 시점을 확인해 주세요.');
+      flagSection('video', '시작 시간은 0초부터 입력할 수 있어요.');
       return;
     }
     if (
       draft.youtube.endSec !== undefined &&
-      (!Number.isFinite(draft.youtube.endSec) || draft.youtube.endSec < 0)
+      (!Number.isFinite(draft.youtube.endSec) || draft.youtube.endSec <= draft.youtube.startSec)
     ) {
-      setError('직접 확인한 원본 종료 시점을 확인해 주세요.');
+      flagSection('video', '끝 시간은 시작 시간보다 뒤로 정해 주세요.');
       return;
     }
     const edited: PilatesExercise = {
       ...current,
       ...draft,
+      favoriteTag: current.favoriteTag,
+      review: current.review,
       nameKo: draft.nameKo.trim(),
       cues: draft.cues.map((cue) => cue.trim()).filter(Boolean),
       youtube: {
@@ -682,7 +363,7 @@ const LocalInstructorReview: React.FC<{
         return;
       }
       if (!edited.cues.length || !edited.precautions.trim()) {
-        setError('직접 확인한 티칭 큐와 주의·적용 메모를 작성해 주세요.');
+        setError('수업에서 건넬 말과 주의할 점을 적어 주세요.');
         return;
       }
       edited.review = {
@@ -695,39 +376,41 @@ const LocalInstructorReview: React.FC<{
       };
     }
     usePilatesStore.setState((store) => ({
-      exercises: store.exercises.map((item) => (item.id === current.id ? edited : item)),
+      exercises: stored
+        ? store.exercises.map((item) => (item.id === current.id ? edited : item))
+        : [...store.exercises, edited],
     }));
     clearPreviewEditDraft(exercise.id);
     setDraft(edited);
-    onDraftSaved();
-    onDraftStatusChange({ baseRevision: exerciseRevision(edited), dirty: false });
+    onDraftStatusChange({ baseRevision: exerciseRevision(edited), dirty: false }, edited);
+    onDraftSaved(approve);
     setAllConditionsReviewed(false);
   };
   const { scheduleRaf } = useManagedRaf();
   const missingNote = !draft.cues.some((cue) => cue.trim())
     ? {
         field: 'cues',
-        message: '검토를 기록하려면 티칭 큐를 먼저 작성해 주세요.',
-        action: '티칭 큐 작성',
+        message: '수업에서 건넬 말을 한 줄 이상 적어 주세요.',
+        action: '수업에서 건넬 말 쓰기',
       }
     : !draft.precautions.trim()
       ? {
           field: 'precautions',
-          message: '검토를 기록하려면 주의·적용 메모를 먼저 작성해 주세요.',
-          action: '주의·적용 메모 작성',
+          message: '검토를 기록하려면 주의할 점을 먼저 적어 주세요.',
+          action: '주의할 점 쓰기',
         }
       : null;
   const reviewRecorded = state === 'approved' && !draftChanged;
   const nextStep = reviewRecorded
     ? canAddToSequence
-      ? '검토 기록이 있습니다. 위의 ‘수업안에 추가’로 이어가세요.'
-      : '검토 기록이 있습니다. 확인을 마쳤다면 창을 닫아도 됩니다.'
+      ? '검토를 마쳤어요. 수업안에 추가할 수 있어요.'
+      : '검토를 마쳤어요.'
     : (missingNote?.message ??
       (!reviewerAlias.trim()
-        ? '다음은 검토한 강사 별칭을 입력하세요. 실명은 필요하지 않습니다.'
+        ? '검토한 강사의 별칭을 적어 주세요.'
         : !allConditionsReviewed
-          ? '내용을 모두 확인했다면 아래 전체 확인란을 선택해 주세요.'
-          : '다음은 아래 승인 버튼을 눌러 검토를 기록하세요.'));
+          ? '확인을 마쳤다면 아래에 표시해 주세요.'
+          : '이제 검토 기록을 저장할 수 있어요.'));
   const focusMissingNote = () => {
     if (!missingNote) return;
     onEditorOpenChange(true);
@@ -738,114 +421,114 @@ const LocalInstructorReview: React.FC<{
     );
   };
   return (
-    <section className={`local-instructor-review review-${state}`} aria-label="내 강사 검토">
-      <h3>
-        {state === 'approved'
-          ? '내 강사 검토 기록'
-          : state === 'stale'
-            ? '동작 정보 변경 · 다시 검토 필요'
-            : '검토 기록 남기기 (선택)'}
-      </h3>
-      {state === 'approved' && (
-        <>
-          <p className="local-review-approved-label">
-            <CheckCircle2 size={16} />내 강사 검토 · 자격 인증 미확인
-          </p>
-          <dl>
-            <div>
-              <dt>강사 별칭</dt>
-              <dd>{exercise.review?.reviewerAlias}</dd>
-            </div>
-            <div>
-              <dt>기록 시각</dt>
-              <dd>
-                {exercise.review?.reviewedAt
-                  ? new Date(exercise.review.reviewedAt).toLocaleString('ko-KR')
-                  : ''}
-              </dd>
-            </div>
-            <div>
-              <dt>검토 범위</dt>
-              <dd>이 동작의 수업 계획 정보 · 직접 확인</dd>
-            </div>
-          </dl>
-          <p>
-            동작 정보가 변경되면 다시 검토해야 합니다. 즐겨찾기 변경은 검토 기록에 영향을 주지
-            않습니다. 이 기록은 외부 기관의 자격 인증이나 의학적 승인 기록이 아닙니다.
-          </p>
-        </>
-      )}
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          saveReview(true);
-        }}
-      >
-        <p>
-          원본·시연과 비교해 출처, 동작, 기구·소도구·설정, 난이도·시간, 큐·변형·주의 사항을
-          확인하세요.
-        </p>
-        <div className="local-review-progress" role="status" aria-live="polite">
-          <p>{nextStep}</p>
-          {!reviewRecorded && missingNote && (
-            <button type="button" className="local-review-next-action" onClick={focusMissingNote}>
-              {missingNote.action}
-            </button>
-          )}
-        </div>
-        <ExerciseReviewEditor
+    <section
+      className={`local-instructor-review exercise-memo review-${state}`}
+      aria-label="내 강사 검토"
+    >
+      <form noValidate onSubmit={(event) => event.preventDefault()}>
+        <ExerciseNoteFields
           draft={draft}
           onChange={updateDraft}
-          open={editorOpen}
-          onOpenChange={onEditorOpenChange}
           editorRef={editorRef}
-        />
-        <label className="form-field">
-          <span>검토한 강사 별칭</span>
-          <input
-            value={reviewerAlias}
-            onChange={(event) => onReviewerAliasChange(event.target.value)}
-            maxLength={80}
-            autoComplete="off"
-            placeholder="실명 대신 별칭을 사용할 수 있어요"
-            required
-          />
-        </label>
-        <label className="local-review-consent">
-          <input
-            type="checkbox"
-            checked={allConditionsReviewed}
-            onChange={(event) => setAllConditionsReviewed(event.target.checked)}
-          />
-          이 동작의 위 모든 조건을 실제로 전체 검토했고, 수업에 쓸 동작 정보를 직접 확인했습니다.
-        </label>
-        <p className="local-review-scope">
-          입력한 동작 정보에 대한 내 검토 기록입니다. 자격 인증·전문가 검수와는 다르며, 정보를
-          바꾸면 다시 검토해야 합니다.
-        </p>
-        {error && (
-          <p className="library-form-error" role="alert">
-            {error}
+          showVideo={Boolean(
+            initialRestoredDraft &&
+            (initialRestoredDraft.youtube.url.trim() ||
+              initialRestoredDraft.youtube.startSec ||
+              initialRestoredDraft.youtube.endSec),
+          )}
+        >
+          <div className="exercise-memo-actions">
+            {error && (
+              <p className="library-form-error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="button"
+              className="btn-primary"
+              data-review-action="save-memo"
+              onClick={() => saveReview(false)}
+            >
+              메모 저장
+            </button>
+          </div>
+        </ExerciseNoteFields>
+        <details className="exercise-note-more" data-note="approval" open={editorOpen}>
+          <summary
+            onClick={(event) => {
+              event.preventDefault();
+              onEditorOpenChange(!editorOpen);
+            }}
+          >
+            내 검토 기록 <ChevronDown size={16} aria-hidden />
+          </summary>
+          {reviewRecorded && (
+            <>
+              <h3 className="local-review-approved-label">
+                <CheckCircle2 size={16} aria-hidden /> 내 강사 검토 기록
+              </h3>
+              <dl>
+                <div>
+                  <dt>강사 별칭</dt>
+                  <dd>{exercise.review?.reviewerAlias}</dd>
+                </div>
+                <div>
+                  <dt>기록 시각</dt>
+                  <dd>
+                    {exercise.review?.reviewedAt
+                      ? new Date(exercise.review.reviewedAt).toLocaleString('ko-KR')
+                      : ''}
+                  </dd>
+                </div>
+              </dl>
+            </>
+          )}
+          {(state === 'stale' || (state === 'approved' && draftChanged)) && (
+            <p>마지막 검토 후 수정한 내용이 있어요. 바뀐 부분을 다시 확인해 주세요.</p>
+          )}
+          <p>시범과 원문을 보며 자세, 기구 설정, 난이도와 시간, 주의할 점을 확인하세요.</p>
+          <div className="local-review-progress" role="status" aria-live="polite">
+            <p>{nextStep}</p>
+            {!reviewRecorded && missingNote && (
+              <button type="button" className="local-review-next-action" onClick={focusMissingNote}>
+                {missingNote.action}
+              </button>
+            )}
+          </div>
+          <label className="form-field">
+            <span>강사 별칭</span>
+            <input
+              value={reviewerAlias}
+              onChange={(event) => {
+                onReviewerAliasChange(event.target.value);
+                setAllConditionsReviewed(false);
+              }}
+              maxLength={80}
+              autoComplete="off"
+              placeholder="실명 대신 별칭을 사용할 수 있어요"
+              required
+            />
+          </label>
+          <label className="local-review-consent">
+            <input
+              type="checkbox"
+              checked={allConditionsReviewed}
+              onChange={(event) => setAllConditionsReviewed(event.target.checked)}
+            />
+            동작과 수업 조건을 모두 직접 확인했어요.
+          </label>
+          <p className="local-review-scope">
+            수업 준비용 개인 기록이에요. 자격 인증이나 의학적 승인을 뜻하지 않아요.
           </p>
-        )}
-        <div className="local-review-actions">
           <button
             type="button"
-            className="btn-secondary"
-            data-review-action="save-memo"
-            onClick={() => saveReview(false)}
-          >
-            수정 메모만 저장
-          </button>
-          <button
-            type="submit"
+            onClick={() => saveReview(true)}
             className="btn-primary"
             disabled={!reviewerAlias.trim() || !allConditionsReviewed}
           >
-            <CheckCircle2 size={16} />
-            수정 내용을 저장하고 내 강사 검토로 승인
+            <CheckCircle2 size={16} aria-hidden /> 메모와 검토 기록 저장
           </button>
-        </div>
+        </details>
       </form>
     </section>
   );
@@ -868,9 +551,8 @@ const MovementDetails: React.FC<{
     (store) => store.exercises.find((item) => item.id === selectedExercise.id) || selectedExercise,
   );
   const approved = isExerciseAutoEligible(exercise);
-  const alreadyInSequence = usePilatesStore((store) =>
-    store.activeSteps.some((step) => step.exerciseId === exercise.id),
-  );
+  const activeSteps = usePilatesStore((store) => store.activeSteps);
+  const alreadyInSequence = activeSteps.some((step) => step.exerciseId === exercise.id);
   const [restoredDraft, setRestoredDraft] = useState<PilatesExercise | null>(() =>
     readPreviewEditDraft(exercise),
   );
@@ -878,42 +560,42 @@ const MovementDetails: React.FC<{
     () => restoredDraft !== null,
   );
   const [draftResetVersion, setDraftResetVersion] = useState(0);
-  const [previewStep, setPreviewStep] = useState<1 | 2>(() => (restoredDraft ? 2 : 1));
+  const [previewStep, setPreviewStep] = useState<PreviewStep>(() => (restoredDraft ? 2 : 1));
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
   const [motionLabOpen, setMotionLabOpen] = useState(false);
   const [voiceGuideOpen, setVoiceGuideOpen] = useState(false);
   const [reviewerAlias, setReviewerAlias] = useState('');
-  const [reviewEditorOpen, setReviewEditorOpen] = useState<boolean>(() => restoredDraft !== null);
+  const [reviewEditorOpen, setReviewEditorOpen] = useState(false);
+  const latestDraft = useRef<PilatesExercise | null>(restoredDraft);
+  const [savedMessage, setSavedMessage] = useState('');
   const [additionError, setAdditionError] = useState('');
-  const { scheduleRaf } = useManagedRaf();
-  const step1Ref = useRef<HTMLDivElement>(null);
-  const step2Ref = useRef<HTMLDetailsElement>(null);
+  const navRef = useRef<HTMLElement>(null);
   const videoSectionRef = useRef<HTMLElement>(null);
-  const videoSectionId = React.useId();
+  const lesson = lessonFor(exercise);
+  const { demo, observe, illustrate, setup } = teachingView(exercise);
+  const showEquipmentTools = !observe && !illustrate && !setup;
   const unsavedDescriptionId = React.useId();
   const currentRevision = exerciseRevision(exercise);
   const hasUnsavedReview =
     reviewDraftStatus?.baseRevision === currentRevision && reviewDraftStatus.dirty;
-  const navigatePreviewStep = (nextStep: 1 | 2) => {
+  const navigatePreviewStep = (nextStep: PreviewStep) => {
     setPreviewStep(nextStep);
-    if (step2Ref.current) step2Ref.current.open = nextStep === 2;
-    setReviewEditorOpen(nextStep === 2);
-    scheduleRaf(() => {
-      if (nextStep === 1) {
-        step1Ref.current?.scrollIntoView?.({
-          behavior: getAccessibleScrollBehavior(),
-          block: 'nearest',
-        });
-      } else {
-        step2Ref.current?.scrollIntoView?.({
-          behavior: getAccessibleScrollBehavior(),
-          block: 'nearest',
-        });
-      }
-    });
+
+    const nav = navRef.current;
+    if (nav && !nav.contains(document.activeElement)) {
+      nav
+        .querySelector<HTMLButtonElement>(`button[data-to="${nextStep}"]`)
+        ?.focus({ preventScroll: true });
+    }
+    nav?.scrollIntoView?.({ block: 'nearest' });
   };
+  React.useLayoutEffect(() => {
+    if (previewStep === 'videos') videoSectionRef.current?.focus({ preventScroll: true });
+  }, [previewStep]);
   const handleResetRestoredDraft = () => {
     clearPreviewEditDraft(exercise.id);
+    latestDraft.current = null;
+    setSavedMessage('');
     setRestoredDraft(null);
     setDraftRestoredNotice(false);
     setDraftResetVersion((version) => version + 1);
@@ -937,54 +619,69 @@ const MovementDetails: React.FC<{
     : null;
   const link = linkPolicy?.canonicalExternalUrl ?? rawLink;
   const storeExercises = usePilatesStore((store) => store.exercises);
-  const busySwapCandidate = useMemo(
-    () => findBusyApparatusSwap(exercise, storeExercises),
-    [exercise, storeExercises],
-  );
+  const busySwapCandidate = useMemo(() => {
+    if (!showEquipmentTools || exercise.apparatus === 'mat') return null;
+    const included = new Set(activeSteps.map((step) => step.exerciseId));
+    return findBusyApparatusSwap(exercise, storeExercises.filter((move) => !included.has(move.id)));
+  }, [activeSteps, exercise, showEquipmentTools, storeExercises]);
+
+  function addToLesson(item: PilatesExercise) {
+    if (!onAddToSequence || hasUnsavedReview || activeSteps.some((step) => step.exerciseId === item.id)) return;
+    setAdditionError('');
+    if (matchesRegisteredInstructions(item)) ensureWorldExercisesInStore([item]);
+    const result = onAddToSequence(item.id);
+    if (result && !result.success) {
+      setAdditionError(result.message || '동작을 담지 못했어요. 수업 조건을 확인해 주세요.');
+      return;
+    }
+    onClose();
+  }
+
   return (
-    <div className="movement-detail pf-p07-clean-detail pf-unified-preview-sheet" data-preview-step={previewStep}>
-      <div className="pf-unified-preview-summary" data-testid="unified-atelier-preview-summary">
-        <span className="pf-unified-preview-pill is-primary">{APPARATUS_LABELS[exercise.apparatus].ko}</span>
-        <span className="pf-unified-preview-pill">{PREVIEW_LEVEL_LABELS[exercise.level]}</span>
-        <span className="pf-unified-preview-pill">{POSITION_LABELS[exercise.bodyPosition].ko}</span>
-        <span className="pf-unified-preview-pill">
-          {exercise.springs === 'Bodyweight' ? '맨몸 정렬' : exercise.springs || '기본 세팅'}
-        </span>
-        <span className="pf-unified-preview-pill">
-          {exercise.defaultDurationMin}분{exercise.isUnilateral ? ' · 양쪽' : ''}
-        </span>
-      </div>
+    <div
+      className="movement-detail pf-p07-clean-detail pf-unified-preview-sheet"
+      data-preview-step={previewStep}
+    >
       <nav
+        ref={navRef}
         className="practice-guide-nav"
         aria-label="동작 상세 메뉴"
         data-testid="yt-preview-step-guide"
       >
         <button
           type="button"
+          data-to="1"
+          aria-label={observe ? '강사 시범 보기' : '동작 따라 하기'}
           aria-current={previewStep === 1 ? 'page' : undefined}
           onClick={() => navigatePreviewStep(1)}
         >
-          동작 따라 하기
+          {observe ? '시범 보기' : '따라 하기'}
         </button>
         <button
           type="button"
+          data-to="theory"
+          aria-current={previewStep === 'theory' ? 'page' : undefined}
+          onClick={() => navigatePreviewStep('theory')}
+        >
+          <BookOpen size={16} aria-hidden /> 원리
+        </button>
+        <button
+          type="button"
+          data-to="videos"
+          aria-label="참고 영상"
+          aria-current={previewStep === 'videos' ? 'page' : undefined}
+          onClick={() => navigatePreviewStep('videos')}
+        >
+          영상
+        </button>
+        <button
+          type="button"
+          data-to="2"
+          aria-label="수업 메모 편집"
           aria-current={previewStep === 2 ? 'page' : undefined}
           onClick={() => navigatePreviewStep(2)}
         >
-          수업 메모 편집
-        </button>
-        <button
-          type="button"
-          aria-controls={videoSectionId}
-          onClick={() => {
-            videoSectionRef.current?.focus({ preventScroll: true });
-            videoSectionRef.current?.scrollIntoView?.({
-              behavior: getAccessibleScrollBehavior(),
-              block: 'start',
-            });
-          }}
-        >
-          <Play size={14} aria-hidden="true" /> 참고 영상
+          메모
         </button>
       </nav>
       {(draftRestoredNotice || hasUnsavedReview) && (
@@ -995,8 +692,8 @@ const MovementDetails: React.FC<{
             </span>
             <span>
               {draftRestoredNotice
-                ? '저장하지 않고 닫았던 시작·종료 시각 및 큐 메모 수정 초안을 복원했습니다.'
-                : '수정한 내용은 이 세션에 임시 보존됩니다. 원래 값으로 되돌리려면 초안 초기화를 누르세요.'}
+                ? '지난번에 적어 둔 영상 구간과 수업 메모를 불러왔어요.'
+                : '이전 내용으로 돌아가려면 초안을 초기화하세요.'}
             </span>
           </p>
           <button
@@ -1009,43 +706,62 @@ const MovementDetails: React.FC<{
           </button>
         </div>
       )}
-      {previewStep === 1 && (
-        <div ref={step1Ref} data-detail-step1-section className="pf-detail-step1-stack">
-          <ExercisePracticeGuide exercise={exercise}>
-            <Studio3DMotionHeroCard exercise={exercise} practiceView />
-          </ExercisePracticeGuide>
-          <AtelierGlbApparatusViewport
+      {previewStep === 'theory' && (
+        <Suspense fallback={<p role="status">그림을 불러오는 중이에요.</p>}>
+          <ExerciseTheory
+            key={exercise.id}
             exercise={exercise}
-            compact
-            dataTestId="movement-card-atelier-glb-viewport"
+            onPractice={() => navigatePreviewStep(1)}
           />
-          <div className="button-row pf-unified-preview-cta-row">
-            <button
-              type="button"
-              className="btn-secondary"
-              data-testid="detail-open-realtime-ai-coach-btn"
-              onClick={() => setAiCoachOpen(true)}
-            >
-              <Activity size={16} strokeWidth={1.5} aria-hidden="true" /> 실시간 AI 코치로 자세·호흡·템포 따라 하기
-            </button>
-          </div>
+          <ExerciseReferences exercise={exercise} />
+        </Suspense>
+      )}
+      {previewStep === 1 && (
+        <div data-detail-step1-section className="pf-detail-step1-stack">
+          <ExercisePracticeGuide
+            showDemo
+            exercise={exercise}
+            lesson={lesson}
+            onTheory={() => navigatePreviewStep('theory')}
+          />
+          {showEquipmentTools && (
+            <>
+              <details className="practice-equipment-view">
+                <summary>
+                  {exercise.apparatus === 'mat' ? '매트와 소도구 보기' : '기구 자세히 보기'}
+                </summary>
+                <AtelierGlbApparatusViewport
+                  exercise={demo}
+                  compact
+                  dataTestId="movement-card-atelier-glb-viewport"
+                />
+              </details>
+              <div className="button-row pf-unified-preview-cta-row">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="detail-open-realtime-ai-coach-btn"
+                  onClick={() => setAiCoachOpen(true)}
+                >
+                  <Activity size={16} strokeWidth={1.5} aria-hidden="true" />{' '}
+                  {demo !== exercise ? '카메라로 기본 동작 보기' : '카메라로 내 동작 보기'}
+                </button>
+              </div>
+            </>
+          )}
           {busySwapCandidate && (
             <div className="pf-preview-busy-swap-bar" data-testid="preview-busy-apparatus-swap">
               <div>
-                <span className="pf-preview-busy-swap-kicker">기구 만석 · 홈트 동일 자극 대체</span>
-                <strong>
-                  [{APPARATUS_LABELS[busySwapCandidate.apparatus].ko}] {busySwapCandidate.nameKo}
-                </strong>
+                <span className="pf-preview-busy-swap-kicker">기구가 없을 땐 매트에서</span>
+                <strong>{busySwapCandidate.nameKo}</strong>
               </div>
               {onAddToSequence && (
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() => {
-                    ensureWorldExercisesInStore([busySwapCandidate]);
-                    onAddToSequence(busySwapCandidate.id);
-                    onClose();
-                  }}
+                  disabled={hasUnsavedReview}
+                  aria-describedby={hasUnsavedReview ? unsavedDescriptionId : undefined}
+                  onClick={() => addToLesson(busySwapCandidate)}
                 >
                   + 대체 동작으로 담기
                 </button>
@@ -1054,178 +770,196 @@ const MovementDetails: React.FC<{
           )}
         </div>
       )}
-      {aiCoachOpen && (
+      {showEquipmentTools && aiCoachOpen && (
         <Suspense fallback={null}>
           <LazyRealTimeAiCoachDialog
             open={aiCoachOpen}
             onClose={() => setAiCoachOpen(false)}
-            initialExercise={exercise}
+            initialExercise={demo}
           />
         </Suspense>
       )}
-      <details
-        ref={step2Ref}
-        className="optional-review-details pf-detail-progressive-drawer"
-        open={previewStep === 2 ? true : undefined}
-      >
-        <summary>내 검토 기록 (선택)</summary>
+      <div hidden={previewStep !== 2}>
+        {savedMessage && (
+          <p role="status" className="exercise-memo-saved">
+            {savedMessage}
+          </p>
+        )}
         <LocalInstructorReview
           key={`${currentRevision}-${draftResetVersion}`}
           exercise={exercise}
           initialRestoredDraft={restoredDraft}
           reviewerAlias={reviewerAlias}
           onReviewerAliasChange={setReviewerAlias}
-          editorOpen={previewStep === 2 || reviewEditorOpen}
-          onEditorOpenChange={(open) => {
-            setReviewEditorOpen(open);
-            if (open) {
-              setPreviewStep(2);
-            }
-          }}
+          editorOpen={reviewEditorOpen}
+          onEditorOpenChange={setReviewEditorOpen}
           canAddToSequence={
             Boolean(onAddToSequence) && !alreadyInSequence && !additionError && !hasUnsavedReview
           }
-          onDraftStatusChange={onDraftStatusChange}
-          onDraftSaved={() => {
+          onDraftStatusChange={(status, draft) => {
+            latestDraft.current = draft;
+            setSavedMessage('');
+            onDraftStatusChange(status);
+          }}
+          onDraftSaved={(approved) => {
+            latestDraft.current = null;
+            setSavedMessage(approved ? '메모와 검토 기록을 저장했어요.' : '메모를 저장했어요.');
             setRestoredDraft(null);
             setDraftRestoredNotice(false);
           }}
         />
-      </details>
-      <section
-        ref={videoSectionRef}
-        id={videoSectionId}
-        tabIndex={-1}
-        aria-label="영상 자료 모음"
-        className="pf-preview-video-jump-target"
-      >
-        <ExerciseVideoGallery
-          initialVisible={3}
-          exercise={exercise}
-          onUseForNoteDraft={(video) => {
-            const base = restoredDraft ?? makeInitialDraft(exercise);
-            const nextDraft: PilatesExercise = {
-              ...base,
-              youtube: {
-                ...base.youtube,
-                url: video.watchUrl,
-                videoId: video.videoId,
-                channelName: video.authorName,
-                videoTitle: video.title,
-                startSec: video.startSec ?? 0,
-                ...(video.endSec !== undefined ? { endSec: video.endSec } : { endSec: undefined }),
-              },
-            };
-            const isDirty =
-              exerciseRevision(nextDraft) !== exerciseRevision(makeInitialDraft(exercise));
-            if (isDirty) {
-              writePreviewEditDraft(exercise.id, currentRevision, nextDraft);
-            } else {
-              clearPreviewEditDraft(exercise.id);
-            }
-            setRestoredDraft(nextDraft);
-            setDraftRestoredNotice(false);
-            setDraftResetVersion((v) => v + 1);
-            onDraftStatusChange({ baseRevision: currentRevision, dirty: isDirty });
-            navigatePreviewStep(2);
-          }}
-        />
-      </section>
+      </div>
+      {previewStep === 'videos' && (
+        <section
+          ref={videoSectionRef}
+          tabIndex={-1}
+          aria-label="영상 자료 모음"
+          className="pf-preview-video-jump-target"
+        >
+          <Suspense fallback={null}>
+            <ExerciseReferences exercise={exercise} />
+          </Suspense>
+          <ExerciseVideoGallery
+            initialVisible={3}
+            exercise={exercise}
+            onUseForNoteDraft={(video) => {
+              const base = (hasUnsavedReview && latestDraft.current) || makeInitialDraft(exercise);
+              const nextDraft: PilatesExercise = {
+                ...base,
+                youtube: {
+                  ...base.youtube,
+                  url: video.watchUrl,
+                  videoId: video.videoId,
+                  channelName: video.authorName,
+                  videoTitle: video.title,
+                  startSec: video.startSec ?? 0,
+                  ...(video.endSec !== undefined
+                    ? { endSec: video.endSec }
+                    : { endSec: undefined }),
+                },
+              };
+              const isDirty =
+                exerciseRevision(nextDraft) !== exerciseRevision(makeInitialDraft(exercise));
+              if (isDirty) {
+                writePreviewEditDraft(exercise.id, currentRevision, nextDraft);
+              } else {
+                clearPreviewEditDraft(exercise.id);
+              }
+              latestDraft.current = nextDraft;
+              setSavedMessage('');
+              setRestoredDraft(nextDraft);
+              setDraftRestoredNotice(false);
+              setDraftResetVersion((v) => v + 1);
+              onDraftStatusChange({ baseRevision: currentRevision, dirty: isDirty });
+              navigatePreviewStep(2);
+            }}
+          />
+        </section>
+      )}
       <div className="pf-preview-secondary-group" aria-label="보조 학습 및 출처 자료">
         <p className="pf-preview-secondary-group__heading pf-shift-left-audit-only">
           상세 가이드 · 내 검토 기록 (필요할 때 펼쳐보기)
         </p>
-        <details
-          className="pf-detail-progressive-drawer"
-          data-testid="detail-clinical-diagram-drawer"
-        >
-          <summary>
-            <span>기구 준비와 수업 지도 팁</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </summary>
-          <div style={{ display: 'grid', gap: '10px', paddingTop: '8px' }}>
-            <div className="movement-detail-topline">
-              <span className="library-badge">
-                {getExerciseEquipment(exercise)
-                  .requiredEquipment.map(
-                    (id) => EQUIPMENT_OPTIONS.find((item) => item.id === id)?.labelKo || id,
-                  )
-                  .join(' · ') || APPARATUS_LABELS[exercise.apparatus].ko}
-              </span>
-              {exercise.springs && <SpringVisualPills springs={exercise.springs} />}
-              <span className="library-badge">{PREVIEW_LEVEL_LABELS[exercise.level]}</span>
-              <span className="library-badge">
-                <Clock3 size={12} /> 계획 {exercise.defaultDurationMin}분
-                {exercise.isUnilateral ? ' · 양쪽 포함' : ''}
-              </span>
-              <span className={`library-badge provenance-${source.kind}`}>
-                {primarySource ? '공개 자료를 참고한 내 계획 노트 · 원출처 보존' : source.label}
-              </span>
-            </div>
-            <StudioClinicalBriefCard exercise={exercise} />
-            <MovementDiagramReference exercise={exercise} />
-            {approved ? (
-              <ExercisePlanningNotes exercise={exercise} pending={false} />
-            ) : (
-              <ExercisePlanningNotes exercise={exercise} pending />
-            )}
-          </div>
-        </details>
-        <details
-          className="pf-detail-progressive-drawer"
-          data-testid="detail-posture-anatomy-drawer"
-        >
-          <summary>
-            <span>움직이는 부위와 비슷한 동작</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </summary>
-          <div style={{ display: 'grid', gap: '10px', paddingTop: '8px' }}>
-            <IntuitiveAnatomyGuideCard exercise={exercise} />
-            <PostureAnatomyGuide exercise={exercise} />
-            <ProgressionTreeCard
-              exercise={exercise}
-              onAddExercise={(target) => {
-                ensureWorldExercisesInStore([target]);
-                usePilatesStore
-                  .getState()
-                  .appendExerciseToSequence(target.id, target.blockCategory);
-              }}
-            />
-          </div>
-        </details>
-        <details
-          className="pf-detail-progressive-drawer"
-          data-testid="detail-voice-media-drawer"
-          onToggle={(event) => setVoiceGuideOpen(event.currentTarget.open)}
-        >
-          <summary>
-            <span>소리로 동작 듣기</span>
-            <ChevronDown size={14} aria-hidden="true" />
-          </summary>
-          {voiceGuideOpen && (
-            <div style={{ display: 'grid', gap: '10px', paddingTop: '8px' }}>
-              <MovementMediaGuidancePanel key={exercise.id} exercise={exercise} voiceOnly />
-              <MotionReferencePlayer
-                exercise={exercise}
-                exerciseId={exercise.id}
-                exerciseName={exercise.nameKo}
-              />
-            </div>
-          )}
-        </details>
-        <details
-          className="pending-instruction-notes pf-detail-progressive-drawer pf-shift-left-audit-only"
-          onToggle={(event) => setMotionLabOpen(event.currentTarget.open)}
-        >
-          <summary>
-            <span>
-              <Info size={15} />
-              교차 검증 모션 설계 예시 · 패턴 참고용
-            </span>
-            <ChevronDown size={15} />
-          </summary>
-          <MotionReferencePlayer mode="prototype-lab" active={motionLabOpen} />
-        </details>
+        {showEquipmentTools && (
+          <>
+            <details
+              className="pf-detail-progressive-drawer"
+              data-testid="detail-clinical-diagram-drawer"
+            >
+              <summary>
+                <span>
+                  {demo !== exercise ? '기본 동작 준비와 수업 지도 팁' : '기구 준비와 수업 지도 팁'}
+                </span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <div style={{ display: 'grid', gap: '10px', paddingTop: '8px' }}>
+                {exercise.nameEn && exercise.nameKo !== exercise.nameEn && (
+                  <p lang="en">{exercise.nameEn}</p>
+                )}
+                <div className="movement-detail-topline">
+                  <span className="library-badge">
+                    {getExerciseEquipment(demo)
+                      .requiredEquipment.map(
+                        (id) => EQUIPMENT_OPTIONS.find((item) => item.id === id)?.labelKo || id,
+                      )
+                      .join(' · ') || APPARATUS_LABELS[exercise.apparatus].ko}
+                  </span>
+                  {demo.springs && <SpringVisualPills springs={demo.springs} />}
+                  <span className="library-badge">{PREVIEW_LEVEL_LABELS[exercise.level]}</span>
+                  <span className="library-badge">
+                    <Clock3 size={12} /> 계획 {formatPlannedMinutes(exercise.defaultDurationMin)}
+                    {exercise.isUnilateral ? ' · 양쪽 포함' : ''}
+                  </span>
+                  <span className={`library-badge provenance-${source.kind}`}>
+                    {primarySource ? '공개 자료를 참고한 내 계획 노트 · 원출처 보존' : source.label}
+                  </span>
+                </div>
+                <StudioClinicalBriefCard exercise={demo} />
+                <MovementDiagramReference exercise={demo} />
+                {approved ? (
+                  <ExercisePlanningNotes exercise={demo} pending={false} />
+                ) : (
+                  <ExercisePlanningNotes exercise={demo} pending />
+                )}
+              </div>
+            </details>
+            <details
+              className="pf-detail-progressive-drawer"
+              data-testid="detail-posture-anatomy-drawer"
+            >
+              <summary>
+                <span>움직이는 부위와 비슷한 동작</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <div style={{ display: 'grid', gap: '10px', paddingTop: '8px' }}>
+                <IntuitiveAnatomyGuideCard exercise={demo} />
+                <PostureAnatomyGuide exercise={demo} />
+                <ProgressionTreeCard
+                  exercise={demo}
+                  onAddExercise={(target) => {
+                    ensureWorldExercisesInStore([target]);
+                    usePilatesStore
+                      .getState()
+                      .appendExerciseToSequence(target.id, target.blockCategory);
+                  }}
+                />
+              </div>
+            </details>
+            <details
+              className="pf-detail-progressive-drawer"
+              data-testid="detail-voice-media-drawer"
+              onToggle={(event) => setVoiceGuideOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>{demo !== exercise ? '기본 동작 소리로 듣기' : '소리로 동작 듣기'}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              {voiceGuideOpen && (
+                <div style={{ display: 'grid', gap: '10px', paddingTop: '8px' }}>
+                  <MovementMediaGuidancePanel key={demo.id} exercise={demo} voiceOnly />
+                  <MotionReferencePlayer
+                    exercise={demo}
+                    exerciseId={demo.id}
+                    exerciseName={demo.nameKo}
+                  />
+                </div>
+              )}
+            </details>
+            <details
+              className="pending-instruction-notes pf-detail-progressive-drawer pf-shift-left-audit-only"
+              onToggle={(event) => setMotionLabOpen(event.currentTarget.open)}
+            >
+              <summary>
+                <span>
+                  <Info size={15} />
+                  교차 검증 모션 설계 예시 · 패턴 참고용
+                </span>
+                <ChevronDown size={15} />
+              </summary>
+              <MotionReferencePlayer mode="prototype-lab" active={motionLabOpen} />
+            </details>
+          </>
+        )}
         <details className="optional-source-details pf-detail-progressive-drawer">
           <summary>출처·검토 상태 자세히 보기</summary>
           <ExerciseEvidencePanel exercise={exercise} />
@@ -1340,8 +1074,7 @@ const MovementDetails: React.FC<{
         <div className="library-modal-footer">
           {hasUnsavedReview && (
             <p id={unsavedDescriptionId} className="movement-add-feedback" role="status">
-              저장하지 않은 수정 내용이 있어요. ‘수정 메모만 저장’ 또는 전체 검토·승인을 마친 뒤
-              추가해 주세요.
+              메모를 먼저 저장하면 수업안에 추가할 수 있어요.
             </p>
           )}
           {alreadyInSequence && !hasUnsavedReview && (
@@ -1361,18 +1094,7 @@ const MovementDetails: React.FC<{
             className="btn-primary"
             disabled={alreadyInSequence || hasUnsavedReview}
             aria-describedby={hasUnsavedReview ? unsavedDescriptionId : undefined}
-            onClick={() => {
-              if (alreadyInSequence || hasUnsavedReview) return;
-              setAdditionError('');
-              const result = onAddToSequence(exercise.id);
-              if (result && !result.success) {
-                setAdditionError(
-                  result.message || '동작을 추가하지 못했습니다. 현재 수업 조건을 확인해 주세요.',
-                );
-                return;
-              }
-              onClose();
-            }}
+            onClick={() => addToLesson(exercise)}
           >
             <Plus size={16} />{' '}
             {hasUnsavedReview
@@ -1412,6 +1134,9 @@ const MovementDetailDialog: React.FC<
   const focusReview = (save: boolean) => {
     setDismissalRevision(null);
     deferredClose.current = null;
+    contentRef.current
+      ?.querySelector<HTMLButtonElement>('.practice-guide-nav [data-to="2"]')
+      ?.click();
     scheduleRaf(() => {
       const saveButton = contentRef.current?.querySelector<HTMLElement>(
         '[data-review-action="save-memo"]',
@@ -1436,8 +1161,8 @@ const MovementDetailDialog: React.FC<
       open
       onClose={onClose}
       onBeforeClose={beforeClose}
-      title={exercise.nameKo}
-      subtitle={exercise.nameEn || '내가 등록한 참고 동작'}
+      title={currentExercise.nameKo}
+      subtitle={`${teachingView(currentExercise).setup?.name ?? APPARATUS_LABELS[currentExercise.apparatus].ko} · ${POSITION_LABELS[currentExercise.bodyPosition].ko} · ${PREVIEW_LEVEL_LABELS[currentExercise.level]} · ${formatPlannedMinutes(currentExercise.defaultDurationMin)}${currentExercise.isUnilateral ? ' (양쪽)' : ''}`}
       className="exercise-practice-dialog"
       maxWidth="1000px"
     >
@@ -1464,20 +1189,22 @@ const MovementDetailDialog: React.FC<
           >
             <h3 id={decisionTitleId}>수정 내용을 어떻게 할까요?</h3>
             <p id={decisionDescriptionId}>
-              저장하지 않은 동작 정보가 있어요. 계속 편집하거나 기존 메모 저장·전체 검토로
-              이동하세요. 버리고 닫으면 이번 수정 내용은 남지 않습니다.
+              메모를 아직 저장하지 않았어요. ‘버리고 닫기’를 누르면 이번에 고친 내용이 사라져요.
             </p>
             <div className="movement-dismissal-actions">
               <button type="button" className="btn-primary" onClick={() => focusReview(false)}>
                 계속 편집
               </button>
               <button type="button" className="btn-secondary" onClick={() => focusReview(true)}>
-                저장·검토로 이동
+                메모 저장으로 이동
               </button>
               <button
                 type="button"
                 className="text-button"
-                onClick={() => deferredClose.current?.()}
+                onClick={() => {
+                  clearPreviewEditDraft(currentExercise.id);
+                  deferredClose.current?.();
+                }}
               >
                 수정 내용 버리고 닫기
               </button>

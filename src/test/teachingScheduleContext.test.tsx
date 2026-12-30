@@ -204,15 +204,15 @@ it('bridges saved original -> cross-venue copy -> dated snapshot -> draft -> loc
   const view = render(<Planner />);
   const detail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
   expect(detail.getByText(/장소 준비물 부족: 리포머/)).toBeVisible();
-  fireEvent.click(detail.getByRole('button', { name: '작업 사본으로 편집' }));
-  const confirmation = within(screen.getByRole('group', { name: '작업 사본 열기 확인' }));
+  fireEvent.click(detail.getByRole('button', { name: '사본 편집' }));
+  const confirmation = within(screen.getByRole('group', { name: '사본 열기 확인' }));
   expect(
     confirmation.getByText(
-      /수업 진행 화면에 이 회차의 날짜·장소와 기구·시간 확인 사항을 표시합니다/,
+      /수업을 시작하면 날짜와 장소, 기구, 시간을 확인할 수 있어요/,
     ),
   ).toBeVisible();
   expect(confirmation.getByText(/리포머/)).toBeVisible();
-  fireEvent.click(confirmation.getByRole('button', { name: '새 작업 사본 열기 확인' }));
+  fireEvent.click(confirmation.getByRole('button', { name: '사본 열기' }));
   view.unmount();
   const loaded = store.getState();
   expect(loaded.activeSequenceId).toMatch(/^draft-dated-/);
@@ -331,7 +331,7 @@ it('keeps venue, date and current equipment/time warnings visible after Start no
   expect(header()).toHaveTextContent('계획 운동 55:00 · 휴식 05:00');
   expect(screen.getByText(/장소 준비물 부족/)).toBeVisible();
   expect(
-    screen.queryByText(/수업 진행 화면에 이 회차의 날짜·장소와 기구·시간 확인 사항을 표시합니다/),
+    screen.queryByText(/수업을 시작하면 날짜와 장소, 기구, 시간을 확인할 수 있어요/),
   ).not.toBeInTheDocument();
   expect(screen.getByText(/가상 B 매트룸/)).toBeVisible();
   expect(screen.getByRole('region', { name: '수업 장소와 일정' })).toHaveTextContent(

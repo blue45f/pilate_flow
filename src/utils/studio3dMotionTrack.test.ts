@@ -35,6 +35,42 @@ describe('3D motion interpolation', () => {
     }
   });
 
+  it.each(['crawled-mat-pilates-pushup', 'crawled-mat-boomerang'])(
+    'preserves the phase handles of the slower multistage preview for %s',
+    (id) => {
+      const timing = getStudioMotionTiming(id);
+      expect(getStudioMotionDuration(timing)).toBe(12000);
+      for (const t of [0.12, 0.225, 0.42, 0.5, 0.58, 0.77, 0.88, 1]) {
+        const actual = sampleStudioMotionCycle(t, timing);
+        const normal = sampleStudioMotionCycle(t);
+        expect(actual.id).toBe(normal.id);
+        expect(actual.pose).toBeCloseTo(normal.pose, 12);
+      }
+    },
+  );
+
+  it.each([
+    'crawled-mat-double-leg-stretch',
+    'crawled-mat-corkscrew',
+    'crawled-mat-neck-pull',
+    'crawled-mat-boomerang',
+  ])('selects the return arc for %s even at the cached atlas time', (id) => {
+    const exercise = catalog.find((e) => e.id === id)!;
+    for (const t of [0, 1]) {
+      expect(sampleStudio3DMotionRig(exercise, t, true)).toEqual(
+        sampleStudio3DMotionRig(exercise, t, false),
+      );
+    }
+    for (const t of [0.31, PHASE_3D_RAW_T.end, 0.53]) {
+      const back = sampleStudio3DMotionRig(exercise, t, true);
+      const out = sampleStudio3DMotionRig(exercise, t);
+      expect(back).toEqual(sampleUniversal3DExerciseRig(exercise, t, true));
+      expect(out).toEqual(sampleUniversal3DExerciseRig(exercise, t, false));
+      expect(back).not.toEqual(out);
+      expect(sampleStudio3DMotionRig(exercise, t, true)).toEqual(back);
+    }
+  });
+
   it('follows the hold, pulse and shortened-range instructions in saved variations', () => {
     const poseAtMs = (variation: string, ms: number) => {
       const timing = getStudioMotionTiming('original-mat-bridge--var-' + variation);

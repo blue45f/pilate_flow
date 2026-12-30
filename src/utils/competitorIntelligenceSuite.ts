@@ -1,23 +1,30 @@
-import { APPARATUS_LABELS, POSITION_LABELS, SPINAL_PLANE_LABELS } from '../data/pilatesCatalog';
+import { APPARATUS_LABELS, POSITION_LABELS } from '../data/pilatesCatalog';
 import {
   ANATOMY_VISUAL_ZONE_META,
   getExerciseAnatomyInsight,
   type AnatomyVisualZone,
 } from '../data/worldPilatesRepertoire1000';
-import {
-  ALL_INTERNALIZED_BY_ID,
-  ALL_INTERNALIZED_PILATES_EXERCISES,
-  inferMovementCareTags,
-  type MovementCareTag,
-} from '../data/completePilatesSpecialtyRepertoire';
+import { inferMovementCareTags } from '../data/completePilatesSpecialtyRepertoire';
 import type {
   ApparatusType,
+  AutoGenerateCriteria,
   DifficultyLevel,
   PilatesExercise,
   SequenceStep,
   SpinalPlane,
 } from '../types/pilates';
-import { isRestStep } from './sequenceEngine';
+import { getExerciseEquipment } from '../data/equipmentCatalog';
+import { matchesRegisteredInstructions } from '../features/exerciseTheory/demonstration';
+import { isAutomaticMovement } from './exerciseAuthoring';
+import { isHighRpeExtensionOrInversionStep } from './sequenceFlowAnalytics';
+import { studioMovementAllowed, type StudioMovementOptions } from './competitorStudioOpsAndMastery';
+import {
+  exerciseMatchesCriteria,
+  getMovementKey,
+  getSequenceDurations,
+  getStepTiming,
+  isRestStep,
+} from './sequenceEngine';
 
 export interface MuscleDistributionSlice {
   readonly zone: AnatomyVisualZone;
@@ -33,9 +40,21 @@ export interface FlowRibbonSegment {
   readonly durationMin: number;
   readonly widthPct: number;
   readonly springsLabel: string;
+  readonly springSource: 'manual' | 'exercise' | 'none';
+  readonly apparatusKo: string;
   readonly positionLabelKo: string;
   readonly isUnilateral: boolean;
   readonly sidePaired: boolean;
+  readonly zone: AnatomyVisualZone;
+}
+
+export interface StudioTimeSlot {
+  readonly stepId: string;
+  readonly startSec: number;
+  readonly durationSec: number;
+  readonly kind: 'exercise' | 'rest' | 'missing';
+  readonly title: string;
+  readonly movement?: FlowRibbonSegment;
 }
 
 export interface CareSwapSuggestion {
@@ -47,6 +66,10 @@ export interface CareSwapSuggestion {
 }
 
 export interface CompetitorSequenceTelemetry {
+  readonly timeline: readonly StudioTimeSlot[];
+  readonly totalSec: number;
+  readonly restSec: number;
+  readonly hasNeutral: boolean;
   readonly totalActiveMinutes: number;
   readonly exerciseStepCount: number;
   readonly springChangeCount: number;
@@ -70,13 +93,14 @@ export interface FreshRemixAngle {
   readonly targetAudienceKo: string;
   readonly remixedTitleKo: string;
   readonly remixedSubtitleKo: string;
-  readonly applyMode: 'optimize-flow' | 'gentle-care' | 'eccentric-sculpt' | 'cardio-pulse' | 'home-bridge';
+  readonly applyMode:
+    'optimize-flow' | 'gentle-care' | 'eccentric-sculpt' | 'cardio-pulse' | 'home-bridge';
 }
 
 export type AdvisorVerdictVote = 'approve' | 'caution';
 
 export interface AdvisorPerspectiveCard {
-  readonly id: 'operator' | 'skeptic' | 'visionary' | 'customer' | 'finance';
+  readonly id: 'time' | 'sides' | 'directions' | 'changes' | 'catalog';
   readonly roleBadgeKo: string;
   readonly personaTitleKo: string;
   readonly vote: AdvisorVerdictVote;
@@ -99,20 +123,40 @@ function resolveStepExercise(
   step: SequenceStep,
   exerciseMap: ReadonlyMap<string, PilatesExercise>,
 ): PilatesExercise | undefined {
-  return exerciseMap.get(step.exerciseId) ?? ALL_INTERNALIZED_BY_ID.get(step.exerciseId);
+  return exerciseMap.get(step.exerciseId);
 }
 
-/**
- * Tummee + Forme + Sequence Wiz inspired real-time biomechanical telemetry:
- * computes 6-zone muscle distribution, proportional spring/posture ribbon,
- * 5-plane spinal coverage, unilateral L/R balance, and joint-care readiness.
- */
+export function formatPlanTime(seconds: number): string {
+  const rounded = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(rounded / 60);
+  const remaining = rounded % 60;
+  return remaining ? (minutes ? minutes + '분 ' : '') + remaining + '초' : minutes + '분';
+}
+
+/** A spring label is a planned setting, never a measured force or effort level. */
+function springPlan(
+  step: SequenceStep,
+  exercise: PilatesExercise,
+): Pick<FlowRibbonSegment, 'springsLabel' | 'springSource'> {
+  const manual = step.customSpringOverride?.trim();
+  const label = manual || exercise.springs?.trim();
+  if (
+    !label ||
+    exercise.apparatus === 'mat' ||
+    exercise.apparatus === 'barrel' ||
+    /^(?:bodyweight|맨몸|스프링 사용 없음|강사가 기구별 설정|없음|[-–—])$/i.test(label)
+  ) {
+    return { springsLabel: '', springSource: 'none' };
+  }
+  return { springsLabel: label, springSource: manual ? 'manual' : 'exercise' };
+}
+
 export function analyzeSequenceCompetitorTelemetry(
   steps: readonly SequenceStep[],
   exercises: readonly PilatesExercise[],
 ): CompetitorSequenceTelemetry {
   const exMap = new Map(exercises.map((ex) => [ex.id, ex]));
-  const zoneMinutes: Record<AnatomyVisualZone, number> = {
+  const zoneSeconds: Record<AnatomyVisualZone, number> = {
     core: 0,
     glutes: 0,
     spine: 0,
@@ -121,515 +165,457 @@ export function analyzeSequenceCompetitorTelemetry(
     hip: 0,
   };
   const planeSet = new Set<SpinalPlane>();
+  const timeline: StudioTimeSlot[] = [];
+  const flowRibbon: FlowRibbonSegment[] = [];
+  const totalSec = getSequenceDurations(steps).totalSec;
+  let cursor = 0,
+    activeSec = 0,
+    restSec = 0;
+  let springChangeCount = 0,
+    postureChangeCount = 0,
+    boxChangeCount = 0;
+  let unilateralTotalCount = 0,
+    unilateralUnpairedCount = 0;
+  const careCoverageCounts = { wrist: 0, neck: 0, lumbar: 0 };
+  let previous: { equipment: string; spring: string; posture: string; box: string } | undefined;
 
-  let totalActiveMinutes = 0;
-  let exerciseStepCount = 0;
-  let springChangeCount = 0;
-  let postureChangeCount = 0;
-  let boxChangeCount = 0;
-  let unilateralTotalCount = 0;
-  let unilateralUnpairedCount = 0;
-
-  let wristFriendlyCount = 0;
-  let neckFriendlyCount = 0;
-  let lumbarNeutralCount = 0;
-
-  let prevSpring: string | null = null;
-  let prevPosture: string | null = null;
-  let prevBox: string | null = null;
-
-  const rawRibbon: Array<Omit<FlowRibbonSegment, 'widthPct'>> = [];
-
-  steps.forEach((step, idx) => {
-    if (isRestStep(step)) return;
+  for (const [index, step] of steps.entries()) {
+    const durationSec = getStepTiming(step).totalSec;
+    const slot = { stepId: step.stepId, startSec: cursor, durationSec };
+    cursor += durationSec;
+    if (isRestStep(step)) {
+      restSec += durationSec;
+      timeline.push({ ...slot, kind: 'rest', title: '휴식' });
+      continue;
+    }
     const ex = resolveStepExercise(step, exMap);
-    if (!ex) return;
-
-    const dur = Math.max(0.5, step.durationMin);
-    totalActiveMinutes += dur;
-    exerciseStepCount += 1;
-
-    const insight = getExerciseAnatomyInsight(ex);
-    zoneMinutes[insight.anatomyVisualZone] += dur;
-
-    for (const pl of ex.spinalPlanes) {
-      planeSet.add(pl);
+    if (!ex) {
+      timeline.push({
+        ...slot,
+        kind: 'missing',
+        title:
+          ('historicalStepLabel' in step &&
+            typeof step.historicalStepLabel === 'string' &&
+            step.historicalStepLabel.trim()) ||
+          '찾을 수 없는 동작',
+      });
+      previous = undefined;
+      continue;
     }
-
-    const effectiveSpring = (step.customSpringOverride ?? ex.springs ?? 'Bodyweight').trim();
-    const effectiveBox = step.boxOverride ?? ex.box ?? 'none';
-    const posture = ex.bodyPosition;
-
-    if (prevSpring !== null && effectiveSpring !== prevSpring && ex.apparatus !== 'mat') {
-      springChangeCount += 1;
+    const zone = getExerciseAnatomyInsight(ex).anatomyVisualZone;
+    zoneSeconds[zone] += durationSec;
+    activeSec += durationSec;
+    for (const plane of ex.spinalPlanes) planeSet.add(plane);
+    const { springsLabel, springSource } = springPlan(step, ex);
+    const equipment = getExerciseEquipment(ex).requiredEquipment.join('|');
+    const box = step.boxOverride ?? ex.box;
+    if (previous) {
+      if (
+        springsLabel &&
+        previous.spring &&
+        equipment === previous.equipment &&
+        previous.spring !== springsLabel
+      )
+        springChangeCount++;
+      if (previous.posture !== ex.bodyPosition) postureChangeCount++;
+      if (previous.box !== box) boxChangeCount++;
     }
-    if (prevPosture !== null && posture !== prevPosture) {
-      postureChangeCount += 1;
-    }
-    if (prevBox !== null && effectiveBox !== prevBox) {
-      boxChangeCount += 1;
-    }
-
-    prevSpring = effectiveSpring;
-    prevPosture = posture;
-    prevBox = effectiveBox;
-
+    previous = { equipment, spring: springsLabel, posture: ex.bodyPosition, box };
     const sidePaired =
       !ex.isUnilateral ||
       step.sideMode === 'left-then-right' ||
-      step.sideMode === 'right-then-left' ||
-      /좌.*우|양쪽|교대/.test(step.instructorNote ?? '');
-
+      step.sideMode === 'right-then-left';
     if (ex.isUnilateral) {
-      unilateralTotalCount += 1;
-      if (!sidePaired) {
-        unilateralUnpairedCount += 1;
-      }
+      unilateralTotalCount++;
+      if (!sidePaired) unilateralUnpairedCount++;
     }
-
-    const careTags = inferMovementCareTags(ex);
-    if (careTags.includes('wrist-friendly')) wristFriendlyCount += 1;
-    if (careTags.includes('neck-friendly')) neckFriendlyCount += 1;
-    if (careTags.includes('low-back-neutral')) lumbarNeutralCount += 1;
-
-    rawRibbon.push({
+    const tags = inferMovementCareTags(ex);
+    if (tags.includes('wrist-friendly')) careCoverageCounts.wrist++;
+    if (tags.includes('neck-friendly')) careCoverageCounts.neck++;
+    if (tags.includes('low-back-neutral')) careCoverageCounts.lumbar++;
+    const movement: FlowRibbonSegment = {
       stepId: step.stepId,
-      order: idx + 1,
+      order: index + 1,
       exerciseNameKo: ex.nameKo,
-      durationMin: Number(dur.toFixed(1)),
-      springsLabel: effectiveSpring === 'Bodyweight' ? '맨몸' : effectiveSpring,
-      positionLabelKo: POSITION_LABELS[posture].ko.split(' ')[0] ?? posture,
+      durationMin: durationSec / 60,
+      widthPct: totalSec ? (durationSec * 100) / totalSec : 0,
+      springsLabel,
+      springSource,
+      apparatusKo: APPARATUS_LABELS[ex.apparatus].ko,
+      positionLabelKo: POSITION_LABELS[ex.bodyPosition].ko,
       isUnilateral: ex.isUnilateral,
       sidePaired,
-    });
-  });
-
-  const safeTotal = Math.max(0.5, totalActiveMinutes);
-  const zones: AnatomyVisualZone[] = ['core', 'glutes', 'spine', 'shoulder', 'lateral', 'hip'];
-  const muscleDistribution: MuscleDistributionSlice[] = zones.map((zone) => {
-    const mins = Number(zoneMinutes[zone].toFixed(1));
-    return {
       zone,
-      labelKo: ANATOMY_VISUAL_ZONE_META[zone].labelKo,
-      minutes: mins,
-      percentage: totalActiveMinutes > 0 ? Math.round((zoneMinutes[zone] / safeTotal) * 100) : 0,
     };
-  });
-
-  const allPlanes: SpinalPlane[] = ['neutral', 'flexion', 'extension', 'lateral', 'rotation'];
-  const coveredPlanes = allPlanes.filter((pl) => planeSet.has(pl));
-  const missingPlanes = allPlanes.filter((pl) => !planeSet.has(pl));
-
-  const flowRibbon: FlowRibbonSegment[] = rawRibbon.map((seg) => ({
-    ...seg,
-    widthPct: Number(((seg.durationMin / safeTotal) * 100).toFixed(1)),
+    flowRibbon.push(movement);
+    timeline.push({ ...slot, kind: 'exercise', title: ex.nameKo, movement });
+  }
+  const zones: AnatomyVisualZone[] = ['core', 'glutes', 'spine', 'shoulder', 'lateral', 'hip'];
+  const muscleDistribution = zones.map((zone) => ({
+    zone,
+    labelKo: ANATOMY_VISUAL_ZONE_META[zone].labelKo,
+    minutes: zoneSeconds[zone] / 60,
+    percentage: activeSec ? Math.round((zoneSeconds[zone] * 100) / activeSec) : 0,
   }));
-
+  const directions: SpinalPlane[] = ['flexion', 'extension', 'lateral', 'rotation'];
   return {
-    totalActiveMinutes: Number(totalActiveMinutes.toFixed(1)),
-    exerciseStepCount,
+    timeline,
+    totalSec,
+    restSec,
+    totalActiveMinutes: activeSec / 60,
+    exerciseStepCount: flowRibbon.length,
     springChangeCount,
     postureChangeCount,
     boxChangeCount,
     unilateralTotalCount,
     unilateralUnpairedCount,
     muscleDistribution,
-    coveredPlanes,
-    missingPlanes,
+    coveredPlanes: directions.filter((plane) => planeSet.has(plane)),
+    missingPlanes: directions.filter((plane) => !planeSet.has(plane)),
+    hasNeutral: planeSet.has('neutral'),
     flowRibbon,
-    careCoverageCounts: {
-      wrist: wristFriendlyCount,
-      neck: neckFriendlyCount,
-      lumbar: lumbarNeutralCount,
-    },
+    careCoverageCounts,
   };
 }
 
-/**
- * 1-Tap Unilateral Left/Right Symmetry Auto-Pairing:
- * Ensures every unlocked unilateral exercise step explicitly pairs left-then-right
- * with balanced per-side timing guidance in instructorNote.
- */
+/** Preserve all explicit side choices. The stored duration already includes both sides. */
 export function buildAutoBalancedUnilateralSteps(
   steps: readonly SequenceStep[],
   exercises: readonly PilatesExercise[],
 ): { nextSteps: SequenceStep[]; updatedCount: number } {
-  const exMap = new Map(exercises.map((ex) => [ex.id, ex]));
+  const byId = new Map(exercises.map((ex) => [ex.id, ex]));
   let updatedCount = 0;
-
   const nextSteps = steps.map((step) => {
-    if (step.locked || isRestStep(step)) return step;
-    const ex = resolveStepExercise(step, exMap);
-    if (!ex || !ex.isUnilateral) return step;
-
-    const alreadyPaired =
-      step.sideMode === 'left-then-right' || step.sideMode === 'right-then-left';
-    if (alreadyPaired) return step;
-
-    updatedCount += 1;
-    const halfMin = Number((step.durationMin / 2).toFixed(1));
-    const sideNote = `좌·우 대칭 진행 (각 ${halfMin}분 동일 카운트)`;
-    const mergedNote = step.instructorNote?.trim()
-      ? step.instructorNote.includes('좌·우 대칭')
-        ? step.instructorNote
-        : `${step.instructorNote.trim()} · ${sideNote}`
-      : sideNote;
-
-    return {
-      ...step,
-      sideMode: 'left-then-right' as const,
-      instructorNote: mergedNote,
-    };
+    if (step.locked || isRestStep(step) || step.sideMode || step.timeEstimate) return step;
+    const exercise = byId.get(step.exerciseId);
+    if (
+      !exercise?.isUnilateral ||
+      !isAutomaticMovement(exercise) ||
+      !matchesRegisteredInstructions(exercise)
+    )
+      return step;
+    updatedCount++;
+    return { ...step, sideMode: 'left-then-right' as const };
   });
-
   return { nextSteps, updatedCount };
 }
 
-/**
- * Finds joint-friendly replacement movements from the 2,110+ internalized repertoire
- * for steps that challenge a requested care constraint (wrist, neck, or low-back).
- */
+export type SwapCare = 'wrist-friendly' | 'neck-friendly' | 'low-back-neutral';
+
 export function findJointCareSwapsForSequence(
   steps: readonly SequenceStep[],
   exercises: readonly PilatesExercise[],
-  careFocus: 'wrist-friendly' | 'neck-friendly' | 'low-back-neutral',
+  careFocus: SwapCare,
+  options: StudioMovementOptions & {
+    maxLevel?: DifficultyLevel;
+    criteria?: AutoGenerateCriteria;
+  } = {},
 ): readonly CareSwapSuggestion[] {
-  const exMap = new Map(exercises.map((ex) => [ex.id, ex]));
-  const usedIds = new Set(steps.map((s) => s.exerciseId));
-  const suggestions: CareSwapSuggestion[] = [];
+  const byId = new Map(exercises.map((ex) => [ex.id, ex]));
+  const used = new Set(steps.map((step) => step.exerciseId));
+  const families = new Set(
+    steps.flatMap((step) => {
+      const current = byId.get(step.exerciseId);
+      return current && !isRestStep(step) ? [getMovementKey(current)] : [];
+    }),
+  );
+  const changes: CareSwapSuggestion[] = [];
+  const label = {
+    'wrist-friendly': '손목을 짚는 자세 줄이기',
+    'neck-friendly': '머리를 드는 자세 줄이기',
+    'low-back-neutral': '허리 중립 유지',
+  }[careFocus];
 
-  const focusNameKo =
-    careFocus === 'wrist-friendly'
-      ? '손목 체중 부하 완화'
-      : careFocus === 'neck-friendly'
-        ? '경추 컬업 긴장 완화'
-        : '요추 중립 보호';
-
-  steps.forEach((step, idx) => {
-    if (step.locked || isRestStep(step)) return;
-    const current = resolveStepExercise(step, exMap);
-    if (!current) return;
-
-    const tags = inferMovementCareTags(current);
-    if (tags.includes(careFocus)) return;
-
-    // Find best matching care-compliant alternative on the same apparatus & blockCategory
-    const replacement = ALL_INTERNALIZED_PILATES_EXERCISES.find(
-      (cand) =>
-        !usedIds.has(cand.id) &&
-        cand.apparatus === current.apparatus &&
-        cand.blockCategory === current.blockCategory &&
-        Number(cand.level) <= Number(current.level) &&
-        (cand as { careTags?: readonly MovementCareTag[] }).careTags?.includes(careFocus),
-    ) ??
-      ALL_INTERNALIZED_PILATES_EXERCISES.find(
-        (cand) =>
-          !usedIds.has(cand.id) &&
-          cand.apparatus === current.apparatus &&
-          cand.blockCategory === current.blockCategory &&
-          Number(cand.level) <= Number(current.level) &&
-          inferMovementCareTags(cand).includes(careFocus),
+  steps.forEach((step, index) => {
+    if (
+      step.locked ||
+      isRestStep(step) ||
+      step.instructorNote?.trim() ||
+      step.customSpringOverride ||
+      step.boxOverride ||
+      step.headrestOverride ||
+      step.footbarOverride ||
+      step.propOverride ||
+      step.motionStudy ||
+      step.timeEstimate ||
+      step.selectedLayer === 'hard' ||
+      step.repetitions ||
+      step.sets ||
+      step.sideMode === 'left' ||
+      step.sideMode === 'right'
+    )
+      return;
+    const current = byId.get(step.exerciseId);
+    if (
+      !current ||
+      !isAutomaticMovement(current) ||
+      !matchesRegisteredInstructions(current) ||
+      inferMovementCareTags(current).includes(careFocus)
+    )
+      return;
+    const equipment = getExerciseEquipment(current).requiredEquipment;
+    const replacement = exercises.find((candidate) => {
+      if (
+        used.has(candidate.id) ||
+        candidate.apparatus !== current.apparatus ||
+        candidate.blockCategory !== current.blockCategory ||
+        candidate.level === '2.0' ||
+        Number(candidate.level) > Number(current.level) ||
+        candidate.id.includes('--') ||
+        candidate.blockCategory === 'extension' ||
+        candidate.isUnilateral !== current.isUnilateral ||
+        families.has(getMovementKey(candidate)) ||
+        isHighRpeExtensionOrInversionStep({ ...step, exerciseId: candidate.id }, candidate) ||
+        !studioMovementAllowed(candidate, options, options.maxLevel ?? current.level, careFocus)
+      )
+        return false;
+      const selected = getExerciseEquipment(candidate).requiredEquipment;
+      return (
+        selected.length === equipment.length &&
+        selected.every((id) => equipment.includes(id)) &&
+        (!options.criteria || exerciseMatchesCriteria(candidate, options.criteria))
       );
-
-    if (replacement) {
-      usedIds.add(replacement.id);
-      suggestions.push({
-        stepIndex: idx,
-        currentExerciseId: current.id,
-        currentNameKo: current.nameKo,
-        replacementExercise: replacement,
-        reasonKo: `${focusNameKo} 기준에 맞춰 같은 ${APPARATUS_LABELS[current.apparatus].ko} 구간 동작으로 대체합니다.`,
-      });
-    }
+    });
+    if (!replacement) return;
+    used.add(replacement.id);
+    families.add(getMovementKey(replacement));
+    changes.push({
+      stepIndex: index,
+      currentExerciseId: current.id,
+      currentNameKo: current.nameKo,
+      replacementExercise: replacement,
+      reasonKo: label,
+    });
   });
-
-  return suggestions;
+  return changes;
 }
 
-/**
- * @generate-fresh-ideas Skill Integration:
- * Generates 5 genuinely orthogonal class remix angles (never repetitive summaries).
- */
 export function generateFiveOrthogonalClassAngles(
   title: string,
   apparatus: ApparatusType | 'mixed',
   level: DifficultyLevel,
   telemetry: CompetitorSequenceTelemetry,
 ): readonly FreshRemixAngle[] {
-  const appKo = apparatus === 'mixed' ? '혼합 기구' : APPARATUS_LABELS[apparatus].ko;
-  const baseName = title.trim() || `${appKo} 50분 시퀀스`;
-
+  const group = apparatus === 'mixed' ? '여러 기구' : APPARATUS_LABELS[apparatus].ko;
+  function choice(
+    id: string,
+    applyMode: FreshRemixAngle['applyMode'],
+    titleKo: string,
+    summary: string,
+  ): FreshRemixAngle {
+    return {
+      id,
+      applyMode,
+      titleKo,
+      angleBadgeKo: group,
+      hookKo: summary,
+      transformationSummaryKo: summary,
+      targetAudienceKo: group,
+      remixedTitleKo: title,
+      remixedSubtitleKo: summary,
+    };
+  }
   return [
-    {
-      id: 'angle-zero-transition',
-      angleBadgeKo: '각도 01 · 무전환 미니멀 동선',
-      titleKo: '스프링·자세 전환을 절반으로 줄인 몰입 플로우',
-      hookKo: `현재 스프링 변경 ${telemetry.springChangeCount}회·자세 변경 ${telemetry.postureChangeCount}회를 압축해 흐름 끊김을 없앱니다.`,
-      transformationSummaryKo:
-        '오프닝과 마무리 호흡은 고정한 채 동일 스프링·동일 자세 블록끼리 묶어 회원의 집중도와 실제 운동 밀도를 높입니다.',
-      targetAudienceKo: '6:1 그룹 수업 전환 지연을 줄이고 싶은 강사',
-      remixedTitleKo: `${baseName} · 무전환 몰입 플로우`,
-      remixedSubtitleKo: `${appKo} Lv ${level} · 스프링·자세 동선 최소화 리믹스`,
-      applyMode: 'optimize-flow',
-    },
-    {
-      id: 'angle-joint-gentle',
-      angleBadgeKo: '각도 02 · 손목·목·허리 제로 부담',
-      titleKo: '직장인 손목·거북목 배려 중립 척추 리셋',
-      hookKo: '전완 지지·헤드다운·중립 힌지 변형으로 관절 불편 없이 심부 안정화근만 선명하게 깨웁니다.',
-      transformationSummaryKo:
-        '손바닥 지지 플랭크와 지속 컬업 구간을 전완 박스·천골 지지 동작으로 치환하고 전체 레이어를 완화(Easy) 기준으로 정돈합니다.',
-      targetAudienceKo: '손목·목 피로를 자주 호소하는 오피스 저녁반·입문반',
-      remixedTitleKo: `${baseName} · 관절 편안 중립 리셋`,
-      remixedSubtitleKo: `${appKo} · 손목·목·허리 부담 완화 리믹스`,
-      applyMode: 'gentle-care',
-    },
-    {
-      id: 'angle-eccentric-sculpt',
-      angleBadgeKo: '각도 03 · 4초 편심성 슬로우 스컬프',
-      titleKo: '반동을 완전히 지운 4-2-4 심부 타임 언더 텐션',
-      hookKo: '횟수를 늘리는 대신 복귀 구간을 4초로 늦춰 가벼운 저항에서도 속근육 떨림을 극대화합니다.',
-      transformationSummaryKo:
-        '메인 블록에 정점 2초 유지와 4초 편심성 복귀 큐를 주입하고 심화(Hard) 레이어 제어 포인트를 활성화합니다.',
-      targetAudienceKo: '정체기를 겪는 중·상급 장기 수강생 그룹',
-      remixedTitleKo: `${baseName} · 4초 편심성 딥 스컬프`,
-      remixedSubtitleKo: `${appKo} · 정점 홀드 & 편심성 브레이크 강화`,
-      applyMode: 'eccentric-sculpt',
-    },
-    {
-      id: 'angle-boutique-interval',
-      angleBadgeKo: '각도 04 · 부티크 리듬 앤 엔드레인지 펄스',
-      titleKo: '정점 마이크로 3펄스와 호흡 비트를 결합한 활력 클래스',
-      hookKo: '차분한 정렬 워밍업 위에 하체·코어 정점 3펄스 웨이브를 얹어 수업 직후 개운한 성취감을 남깁니다.',
-      transformationSummaryKo:
-        '하체·둔근·코어 메인 구간의 마지막 30초를 2cm 엔드레인지 펄스 피니시로 구성해 탄력과 심박 리듬을 동시에 끌어올립니다.',
-      targetAudienceKo: '운동감과 땀 나는 성취감을 선호하는 주말·저녁 부티크 클래스',
-      remixedTitleKo: `${baseName} · 엔드레인지 리듬 스컬프`,
-      remixedSubtitleKo: `${appKo} · 정점 3펄스 & 호흡 리듬 업그레이드`,
-      applyMode: 'cardio-pulse',
-    },
-    {
-      id: 'angle-home-retention',
-      angleBadgeKo: '각도 05 · 수업 후 10분 홈케어 연결팩',
-      titleKo: '센터 수업을 집까지 이어 주는 자율 AI 코치 숙제 루틴',
-      hookKo: '오늘 수업의 핵심 타겟 근육을 집에서 매트 하나로 복습하도록 연결해 재등록 체감 가치를 높입니다.',
-      transformationSummaryKo:
-        '수업 핵심 움직임과 짝을 이루는 매트·소도구 동작 자막(.srt) 및 1페이지 큐시트를 생성해 회원 자율 연습과 연결합니다.',
-      targetAudienceKo: '1:1 프라이빗 관리 및 주 1~2회 수강생 홈케어 연계',
-      remixedTitleKo: `${baseName} · 홈케어 브릿지 에디션`,
-      remixedSubtitleKo: `${appKo} · 수업-홈케어 자율 AI 코치 연동`,
-      applyMode: 'home-bridge',
-    },
+    choice(
+      'angle-zero-transition',
+      'optimize-flow',
+      '동작 순서 다듬기',
+      '기구와 자세를 바꾸는 순서를 조정하고 목표 시간에 맞춰요.',
+    ),
+    choice(
+      'angle-joint-gentle',
+      'gentle-care',
+      '쉬운 설명으로 바꾸기',
+      '잠그지 않은 본운동에 쉬운 단계의 설명을 써요.',
+    ),
+    choice(
+      'angle-eccentric-sculpt',
+      'eccentric-sculpt',
+      '심화 설명으로 바꾸기',
+      level === '2.0'
+        ? '준비 운동 뒤에 오는 본운동에서만 심화 설명을 써요.'
+        : '상급 수업에서만 선택할 수 있어요.',
+    ),
+    choice(
+      'angle-boutique-interval',
+      'cardio-pulse',
+      '작게 반복하는 동작 표시',
+      '작은 범위에서 반복하는 동작에만 메모를 더해요.',
+    ),
+    choice(
+      'angle-home-retention',
+      'home-bridge',
+      '수업 순서 복사',
+      `${telemetry.exerciseStepCount}개 동작과 쉬는 시간을 순서대로 복사해요.`,
+    ),
   ];
 }
 
-/**
- * @get-more-perspectives Skill Integration:
- * Stress-tests the active sequence across 5 distinct committed lenses
- * with an explicit Vote Split, Core Fault Line, Quantitative Decision-Flip Threshold, and Verdict.
- */
+/** Five transparent checks on the plan. No simulated opinions or safety rating. */
 export function evaluateFiveAdvisorSequencePanel(
   targetMinutes: number,
   level: DifficultyLevel,
   telemetry: CompetitorSequenceTelemetry,
 ): FiveAdvisorPanelEvaluation {
-  const deltaMin = Number((telemetry.totalActiveMinutes - targetMinutes).toFixed(1));
-  const transitionLoad =
-    telemetry.springChangeCount + telemetry.boxChangeCount * 2 + Math.floor(telemetry.postureChangeCount * 0.7);
-
-  // 1. Operator (현장 수석 강사)
-  const operatorApprove = transitionLoad <= 11 && Math.abs(deltaMin) <= 4;
-  const operator: AdvisorPerspectiveCard = {
-    id: 'operator',
-    roleBadgeKo: '01 현장 수석 강사',
-    personaTitleKo: '그룹 동선 · 세팅 마찰 검증',
-    vote: operatorApprove ? 'approve' : 'caution',
-    headlineKo: operatorApprove
-      ? '기구 세팅 전환이 매끄러워 그룹 수업에서도 큐잉 여유가 충분합니다'
-      : '스프링·박스·자세 전환이 잦아 실제 수업에서 3~5분 지연될 수 있습니다',
-    rationaleKo: operatorApprove
-      ? '동작 간 기구 변경 횟수가 적정 범위 안에 있어 강사가 기구 세팅 대신 회원 자세 관찰에 집중할 수 있습니다.'
-      : '그룹 수업에서 박스 이동과 잦은 스프링 변경은 흐름을 끊기 쉽습니다. 동일 스프링 블록끼리 묶어 전환을 줄이세요.',
-    metricEvidenceKo: `스프링 변경 ${telemetry.springChangeCount}회 · 박스 변경 ${telemetry.boxChangeCount}회 · 자세 전환 ${telemetry.postureChangeCount}회`,
+  const { totalSec, restSec, exerciseStepCount, unilateralUnpairedCount, missingPlanes, timeline } =
+    telemetry;
+  const gap = totalSec - Math.round(targetMinutes * 60);
+  const missing = timeline.filter((slot) => slot.kind === 'missing').length;
+  const timeLabel = formatPlanTime(totalSec);
+  const gapLabel =
+    gap === 0
+      ? '목표 시간과 같아요.'
+      : formatPlanTime(Math.abs(gap)) + (gap > 0 ? ' 길어요.' : ' 짧아요.');
+  const directionNames = {
+    flexion: '굽히기',
+    extension: '펴기',
+    lateral: '옆으로 굽히기',
+    rotation: '돌리기',
+    neutral: '중립',
   };
-
-  // 2. Skeptic (생체역학·안전 검증)
-  const skepticApprove =
-    telemetry.missingPlanes.length <= 2 && telemetry.unilateralUnpairedCount === 0;
-  const missingPlanesKo =
-    telemetry.missingPlanes.map((p) => SPINAL_PLANE_LABELS[p].ko.split(' ')[0]).join('·') || '없음';
-  const skeptic: AdvisorPerspectiveCard = {
-    id: 'skeptic',
-    roleBadgeKo: '02 생체역학 검증',
-    personaTitleKo: '척추 평면 · 좌우 대칭 감사',
-    vote: skepticApprove ? 'approve' : 'caution',
-    headlineKo: skepticApprove
-      ? '척추 다평면 자극과 편측 좌우 대칭 배분이 균형 있게 설계되었습니다'
-      : '편측 좌우 미배분 또는 누락된 척추 움직임 평면을 보완하면 완성도가 올라갑니다',
-    rationaleKo:
-      telemetry.unilateralUnpairedCount > 0
-        ? `편측 동작 ${telemetry.unilateralUnpairedCount}개의 좌우 대칭 진행 메모가 비어 있어 한쪽 시간이 짧아질 위험이 있습니다.`
-        : `누락 평면(${missingPlanesKo}) 동작을 워밍업이나 쿨다운에 1개 추가하면 3차원 척추 균형이 완성됩니다.`,
-    metricEvidenceKo: `누락 척추 평면: ${missingPlanesKo} · 좌우 미지정 편측 ${telemetry.unilateralUnpairedCount}개`,
-  };
-
-  // 3. Visionary (부티크 프로그램 디렉터)
-  const sortedZones = [...telemetry.muscleDistribution].sort((a, b) => b.percentage - a.percentage);
-  const topZone = sortedZones[0];
-  const visionaryApprove = telemetry.exerciseStepCount >= 6 && (topZone?.percentage ?? 0) <= 58;
-  const visionary: AdvisorPerspectiveCard = {
-    id: 'visionary',
-    roleBadgeKo: '03 프로그램 디렉터',
-    personaTitleKo: '수업 기승전결 · 시그니처 몰입도',
-    vote: visionaryApprove ? 'approve' : 'caution',
-    headlineKo: visionaryApprove
-      ? '주력 타겟 부위와 보조 안정화 부위의 강약 리듬이 선명합니다'
-      : '특정 부위에 비중이 편중되거나 단계 구성이 단조로워 피로가 빨리 올 수 있습니다',
-    rationaleKo: visionaryApprove
-      ? `${topZone?.labelKo ?? '핵심 부위'}(${topZone?.percentage ?? 0}%)를 중심으로 전신 협응 흐름이 자연스럽게 이어집니다.`
-      : '주력 부위 직후 반대 사슬이나 호흡 가동성 블록을 배치해 근육 피로를 분산하고 클라이맥스 집중도를 높이세요.',
-    metricEvidenceKo: `최다 비중: ${topZone?.labelKo ?? '코어'} ${topZone?.percentage ?? 0}% · 총 ${telemetry.exerciseStepCount}단계`,
-  };
-
-  // 4. Customer (수강 회원 체감)
-  const gentleRatio =
-    telemetry.exerciseStepCount > 0
-      ? Math.round((telemetry.careCoverageCounts.wrist / telemetry.exerciseStepCount) * 100)
-      : 100;
-  const customerApprove = gentleRatio >= 50 || level === '2.0';
-  const customer: AdvisorPerspectiveCard = {
-    id: 'customer',
-    roleBadgeKo: '04 수강 회원 체감',
-    personaTitleKo: '관절 편안함 · 따라 하기 난이도',
-    vote: customerApprove ? 'approve' : 'caution',
-    headlineKo: customerApprove
-      ? '손목·목 부담이 과도하지 않아 회원이 목표 근육 자극에 온전히 집중할 수 있습니다'
-      : '손목 지지나 목 긴장 동작 비중이 높아 컨디션 저하 회원을 위한 완화 옵션이 필요합니다',
-    rationaleKo: customerApprove
-      ? '지지 자세가 고르게 분산되어 초중급 회원도 관절 불편보다 개운한 코어·둔근 사용감을 먼저 느끼는 구조입니다.'
-      : '연속 플랭크나 컬업 구간 중 1~2개를 전완 지지·헤드다운 완화 변형으로 안내하면 회원 만족도가 크게 높아집니다.',
-    metricEvidenceKo: `손목 편안 동작 ${telemetry.careCoverageCounts.wrist}/${telemetry.exerciseStepCount}개 · 목 편안 ${telemetry.careCoverageCounts.neck}개`,
-  };
-
-  // 5. Finance / Studio Ops (센터 운영·회전율)
-  const financeApprove = deltaMin <= 1.5 && deltaMin >= -5 && telemetry.boxChangeCount <= 2;
-  const finance: AdvisorPerspectiveCard = {
-    id: 'finance',
-    roleBadgeKo: '05 센터 운영 · 회전율',
-    personaTitleKo: '정시 종료 · 10분 기구 정돈 마진',
-    vote: financeApprove ? 'approve' : 'caution',
-    headlineKo: financeApprove
-      ? '목표 수업 시간 안에 여유 있게 종료되어 다음 타임 기구 정돈과 피드백 시간이 확보됩니다'
-      : '계획 시간이 목표 시간을 넘기거나 박스 정돈이 많아 다음 타임 입장 지연 위험이 있습니다',
-    rationaleKo: financeApprove
-      ? '50분 정시 종료와 10분 회전 마진이 지켜져 강사 피로도를 낮추고 회원 출석·재등록 접점 대화를 나눌 수 있습니다.'
-      : '수업 종료 후 소독 및 스프링 원위치 시간 3분을 고려해 총 계획 시간을 목표 시간 이하로 맞추는 것을 권장합니다.',
-    metricEvidenceKo: `계획 ${telemetry.totalActiveMinutes}분 / 목표 ${targetMinutes}분 (차이 ${deltaMin > 0 ? `+${deltaMin}` : deltaMin}분)`,
-  };
-
-  const advisors: readonly AdvisorPerspectiveCard[] = [
-    operator,
-    skeptic,
-    visionary,
-    customer,
-    finance,
+  const missingLabels = missingPlanes.map((plane) => directionNames[plane]).join(' · ');
+  function check(
+    id: AdvisorPerspectiveCard['id'],
+    topic: string,
+    ok: boolean,
+    headlineKo: string,
+    details: string,
+  ): AdvisorPerspectiveCard {
+    return {
+      id,
+      roleBadgeKo: topic,
+      personaTitleKo: topic,
+      vote: ok && exerciseStepCount ? 'approve' : 'caution',
+      headlineKo,
+      rationaleKo: details,
+      metricEvidenceKo: details,
+    };
+  }
+  const advisors = [
+    check(
+      'time',
+      '수업 시간',
+      gap === 0,
+      timeLabel,
+      `목표 ${formatPlanTime(targetMinutes * 60)} · ${gapLabel}${restSec ? ' 휴식 ' + formatPlanTime(restSec) + ' 포함' : ''}`,
+    ),
+    check(
+      'sides',
+      '한쪽씩 하는 동작',
+      !unilateralUnpairedCount,
+      unilateralUnpairedCount
+        ? `좌우 설정 ${unilateralUnpairedCount}개 확인`
+        : telemetry.unilateralTotalCount
+          ? '모두 양쪽으로 설정했어요.'
+          : '한쪽씩 하는 동작이 없어요.',
+      '한쪽만 따로 연습한다면 설정을 유지하세요.',
+    ),
+    check(
+      'directions',
+      '등의 움직임',
+      !missingLabels,
+      missingLabels ? '빠진 방향 · ' + missingLabels : '네 방향이 모두 들어 있어요.',
+      '수업 목표에 필요한 방향을 골라요. 중립을 유지하는 동작은 따로 셉니다.',
+    ),
+    check(
+      'changes',
+      '기구와 자세',
+      !telemetry.springChangeCount && !telemetry.postureChangeCount && !telemetry.boxChangeCount,
+      `스프링 설정 ${telemetry.springChangeCount}회 · 자세 ${telemetry.postureChangeCount}회 · 박스 ${telemetry.boxChangeCount}회 변경`,
+      '같은 기구에서 설정이 적힌 두 동작이 이어질 때만 스프링 변경을 세요.',
+    ),
+    check(
+      'catalog',
+      '동작 목록',
+      !missing,
+      missing ? `찾을 수 없는 동작 ${missing}개` : `동작 ${exerciseStepCount}개`,
+      missing
+        ? '빠진 동작을 다시 선택해야 해요.'
+        : level === '2.0'
+          ? '준비 운동과 기구 설정을 먼저 확인해 주세요.'
+          : '회원이 연습한 동작인지 확인해 주세요.',
+    ),
   ];
-  const approveCount = advisors.filter((a) => a.vote === 'approve').length;
-  const cautionCount = advisors.length - approveCount;
-
-  const faultLineKo =
-    '고강도 다변화 자극(프로그램 몰입도) vs 그룹 수업 세팅 전환 마찰·정시 종료 안정성 사이의 균형';
-
-  const decisionFlipThresholdKo =
-    '스프링 변경 7회 초과, 박스 변경 2회 초과, 또는 편측 좌우 미배분 동작이 1개 이상 남을 경우 즉시 [동선 최적화 + 편측 자동 대칭] 보완 후 진행으로 판단이 전환됩니다.';
-
-  const synthesizedVerdictKo =
-    approveCount >= 4
-      ? `5인 자문단 중 ${approveCount}인이 즉시 수업 투입 적합으로 평가했습니다. 현장 회원 컨디션에 맞춰 실시간 AI 코치의 완화·심화 레이어만 유연하게 적용하세요.`
-      : `자문단 ${cautionCount}인이 전환 동선 또는 좌우·평면 균형 보완을 제안했습니다. 아래 원클릭 [편측 좌우 자동 대칭] 또는 [동선 최적화]를 적용하면 안정적인 50분 진행이 가능합니다.`;
-
+  const cautionCount = advisors.filter((row) => row.vote === 'caution').length;
+  const summary = !exerciseStepCount
+    ? '수업에 동작을 먼저 담아 주세요.'
+    : missing
+      ? '동작 목록을 먼저 확인해 주세요.'
+      : gap
+        ? '수업 시간을 확인해 주세요.'
+        : unilateralUnpairedCount
+          ? '좌우 설정을 확인해 주세요.'
+          : '수업 전에 확인할 내용';
   return {
-    approveCount,
-    cautionCount,
-    voteSplitLabelKo: `즉시 투입 ${approveCount} : 보완 권장 ${cautionCount}`,
-    faultLineKo,
-    decisionFlipThresholdKo,
-    synthesizedVerdictKo,
     advisors,
+    approveCount: advisors.length - cautionCount,
+    cautionCount,
+    voteSplitLabelKo: `확인할 항목 ${cautionCount}개`,
+    faultLineKo: summary,
+    decisionFlipThresholdKo: gapLabel,
+    synthesizedVerdictKo: summary,
   };
 }
 
-function formatSrtTimestamp(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const hrs = Math.floor(safe / 3600);
-  const mins = Math.floor((safe % 3600) / 60);
-  const secs = safe % 60;
-  const pad = (n: number, len = 2) => String(n).padStart(len, '0');
-  return `${pad(hrs)}:${pad(mins)}:${pad(secs)},000`;
+function formatSrtTimestamp(seconds: number): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)},000`;
 }
 
-/**
- * Generates downloadable SubRip (.srt) voice-coaching captions for solo member practice,
- * studio widescreen TV display, or instructor Reels/Shorts video guides.
- */
+function subtitleLines(step: SequenceStep, exercise?: PilatesExercise): string[] {
+  if (isRestStep(step)) return ['잠시 쉬어 갈게요.'];
+  if (!exercise) return ['동작 확인 필요'];
+  if (!isAutomaticMovement(exercise))
+    return [exercise.nameKo + ' · 담당 강사의 안내를 확인하세요.'];
+  const side =
+    step.sideMode === 'left'
+      ? '왼쪽'
+      : step.sideMode === 'right'
+        ? '오른쪽'
+        : step.sideMode === 'left-then-right'
+          ? '왼쪽부터 양쪽'
+          : step.sideMode === 'right-then-left'
+            ? '오른쪽부터 양쪽'
+            : '';
+  return [
+    [exercise.nameKo, side].filter(Boolean).join(' · '),
+    exercise.cues[0],
+    exercise.breathPattern,
+  ]
+    .filter(Boolean)
+    .map((text) => text.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+}
+
+/** A missing movement still occupies its recorded time span. */
 export function buildSequenceSrtSubtitles(
-  title: string,
+  _title: string,
   steps: readonly SequenceStep[],
   exercises: readonly PilatesExercise[],
 ): string {
-  const exMap = new Map(exercises.map((ex) => [ex.id, ex]));
-  const blocks: string[] = [];
-  let cursorSec = 0;
-  let index = 1;
-
-  if (steps.length === 0) {
-    return `1\n00:00:00,000 --> 00:00:05,000\n${title || '필라테스 플로우'} · 동작을 추가하면 타임스탬프 자막이 생성됩니다.\n`;
-  }
-
+  const byId = new Map(exercises.map((item) => [item.id, item]));
+  const captions: string[] = [];
+  let cursor = 0;
   for (const step of steps) {
-    const stepTotalSec = Math.max(10, Math.round(step.durationMin * 60));
-    if (isRestStep(step)) {
-      blocks.push(
-        `${index}\n${formatSrtTimestamp(cursorSec)} --> ${formatSrtTimestamp(cursorSec + stepTotalSec)}\n호흡을 고르며 기구 세팅을 정돈하고 수분을 보충합니다.\n`,
+    const duration = getStepTiming(step).totalSec;
+    const lines = subtitleLines(step, byId.get(step.exerciseId)).slice(0, duration);
+    lines.forEach((text, i) => {
+      const start = cursor + Math.floor((i * duration) / lines.length);
+      const end = cursor + Math.floor(((i + 1) * duration) / lines.length);
+      captions.push(
+        [
+          String(captions.length + 1),
+          formatSrtTimestamp(start) + ' --> ' + formatSrtTimestamp(end),
+          text,
+          '',
+        ].join('\n'),
       );
-      index += 1;
-      cursorSec += stepTotalSec;
-      continue;
-    }
-
-    const ex = resolveStepExercise(step, exMap);
-    if (!ex) continue;
-
-    const springText = (step.customSpringOverride ?? ex.springs) || '기본 세팅';
-    const segLen = Math.max(4, Math.floor(stepTotalSec / 3));
-
-    // Segment 1: Setup & Spring
-    blocks.push(
-      `${index}\n${formatSrtTimestamp(cursorSec)} --> ${formatSrtTimestamp(cursorSec + segLen)}\n[${ex.nameKo}] ${APPARATUS_LABELS[ex.apparatus].ko} (${springText}) 세팅 · ${ex.cues[0] ?? '시작 정렬을 맞춥니다.'}\n`,
-    );
-    index += 1;
-
-    // Segment 2: Breath & Primary Cue
-    blocks.push(
-      `${index}\n${formatSrtTimestamp(cursorSec + segLen)} --> ${formatSrtTimestamp(cursorSec + segLen * 2)}\n호흡: ${ex.breathPattern || '내쉬는 숨에 중심을 연결합니다'} · ${ex.cues[1] ?? '반동 없이 일정한 속도로 움직이세요.'}\n`,
-    );
-    index += 1;
-
-    // Segment 3: Eccentric Control & Precaution
-    blocks.push(
-      `${index}\n${formatSrtTimestamp(cursorSec + segLen * 2)} --> ${formatSrtTimestamp(cursorSec + stepTotalSec)}\n마무리 제어: ${ex.cues[2] ?? ex.precautions ?? '목과 어깨 긴장을 내려놓고 시작 위치로 돌아옵니다.'}\n`,
-    );
-    index += 1;
-
-    cursorSec += stepTotalSec;
+    });
+    cursor += duration;
   }
-
-  return blocks.join('\n');
+  return captions.join('\n');
 }
 
-/**
- * Builds a clean, studio-printable Markdown 1-Page Cue Sheet (Forme / Pilates Plans style).
- */
 export function buildStudioPrintableCueSheetMarkdown(
   title: string,
   subtitle: string,
@@ -637,33 +623,55 @@ export function buildStudioPrintableCueSheetMarkdown(
   steps: readonly SequenceStep[],
   exercises: readonly PilatesExercise[],
 ): string {
-  const exMap = new Map(exercises.map((ex) => [ex.id, ex]));
-  const telemetry = analyzeSequenceCompetitorTelemetry(steps, exercises);
-  const lines: string[] = [
-    `# ${title || '필라테스 수업 큐시트'}`,
-    subtitle ? `> ${subtitle}` : '',
+  const byId = new Map(exercises.map((ex) => [ex.id, ex]));
+  const plan = analyzeSequenceCompetitorTelemetry(steps, exercises);
+  const lines = [
+    '# ' + (title.trim() || '필라테스 수업'),
+    subtitle ? '> ' + subtitle : '',
     '',
-    `- 계획 시간: ${telemetry.totalActiveMinutes}분 / 목표 ${targetMinutes}분`,
-    `- 총 단계: ${telemetry.exerciseStepCount}개 동작 · 스프링 변경 ${telemetry.springChangeCount}회 · 자세 전환 ${telemetry.postureChangeCount}회`,
+    `수업 ${formatPlanTime(plan.totalSec)} · 목표 ${formatPlanTime(targetMinutes * 60)} · 휴식 ${formatPlanTime(plan.restSec)} 포함`,
     '',
-    '| 순서 | 동작명 | 기구 · 스프링 | 자세 | 시간 | 핵심 호흡 · 정렬 큐 |',
+    '| 순서 | 동작 | 기구와 설정 | 자세 | 시간 | 강사 메모 |',
     '| --- | --- | --- | --- | --- | --- |',
-  ].filter((l) => l !== undefined);
-
-  steps.forEach((step, i) => {
-    if (isRestStep(step)) {
-      lines.push(`| ${i + 1} | 휴식 · 전환 정돈 | - | - | ${step.durationMin}분 | 호흡 정리 및 다음 세팅 확인 |`);
-      return;
-    }
-    const ex = resolveStepExercise(step, exMap);
-    if (!ex) return;
-    const sp = step.customSpringOverride ?? ex.springs ?? '-';
-    const pos = POSITION_LABELS[ex.bodyPosition].ko.split(' ')[0] ?? ex.bodyPosition;
-    const cue = (step.instructorNote?.trim() || ex.cues[0] || ex.breathPattern).replace(/\|/g, '·');
+  ];
+  const line = (cells: string[]) =>
+    '| ' +
+    cells.map((cell) => cell.replace(/\|/g, '·').replace(/\s+/g, ' ').trim() || '–').join(' | ') +
+    ' |';
+  for (const [index, slot] of plan.timeline.entries()) {
+    const step = steps[index];
+    const exercise = byId.get(step.exerciseId);
+    const item = slot.movement;
+    const side =
+      step.sideMode === 'left'
+        ? '왼쪽'
+        : step.sideMode === 'right'
+          ? '오른쪽'
+          : item?.isUnilateral && item.sidePaired
+            ? '양쪽'
+            : '';
+    const spring = item?.springsLabel
+      ? item.springsLabel + (item.springSource === 'manual' ? ' (직접 입력)' : ' (동작 안내)')
+      : '';
+    const note =
+      step.instructorNote?.trim() ||
+      (slot.kind === 'missing'
+        ? '동작 확인 필요'
+        : slot.kind === 'rest'
+          ? ''
+          : exercise && isAutomaticMovement(exercise)
+            ? exercise.cues[0]
+            : '강사 확인 필요');
     lines.push(
-      `| ${i + 1} | ${ex.nameKo}${ex.isUnilateral ? ' (좌·우)' : ''} | ${APPARATUS_LABELS[ex.apparatus].ko} · ${sp} | ${pos} | ${step.durationMin}분 | ${cue} |`,
+      line([
+        String(index + 1),
+        [slot.title, side].filter(Boolean).join(' · '),
+        [item?.apparatusKo, spring].filter(Boolean).join(' · '),
+        item?.positionLabelKo ?? '',
+        formatPlanTime(slot.durationSec),
+        note ?? '',
+      ]),
     );
-  });
-
+  }
   return lines.join('\n');
 }

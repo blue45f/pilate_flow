@@ -1,4 +1,5 @@
-import { isExerciseAuthoringEligible } from './exerciseAuthoring';
+import { describePositionChange } from './positionLanguage';
+import { isExerciseAuthoringEligible, isAutomaticMovement } from './exerciseAuthoring';
 import {
   DEFAULT_OWNED_EQUIPMENT,
   EQUIPMENT_OPTIONS,
@@ -10,7 +11,6 @@ import { parseReferenceTime, parseYouTubeReference } from '../schemas/pilatesSch
 import {
   APPARATUS_LABELS,
   CANONICAL_BLOCKS,
-  POSITION_LABELS,
   PROP_LABELS,
   REFORMER_BRAND_META,
 } from '../data/pilatesCatalog';
@@ -273,9 +273,7 @@ export function analyzeSequence(
         }
         if (prevEx.bodyPosition !== ex.bodyPosition) {
           positionChangeCount += 1;
-          reasons.push(
-            `포지션 전환 (${POSITION_LABELS[prevEx.bodyPosition].ko.split(' ')[0]} → ${POSITION_LABELS[ex.bodyPosition].ko.split(' ')[0]})`,
-          );
+          reasons.push(describePositionChange(prevEx.bodyPosition, ex.bodyPosition));
         }
 
         let severity: 'smooth' | 'minor' | 'major' = 'smooth';
@@ -512,7 +510,7 @@ function getEligibleExercises(
   validateCriteria(criteria);
   const eligible = exercises.filter(
     (exercise) =>
-      isExerciseAuthoringEligible(exercise) && exerciseMatchesCriteria(exercise, criteria),
+      isAutomaticMovement(exercise) && exerciseMatchesCriteria(exercise, criteria),
   );
   if (!eligible.length)
     throw new Error(
@@ -1061,7 +1059,7 @@ export function proposeBlockAlternatives(
   );
   const allowedExercises = exercises.filter(
     (exercise) =>
-      isExerciseAuthoringEligible(exercise) &&
+      isAutomaticMovement(exercise) &&
       (!criteria || exerciseMatchesCriteria(exercise, criteria)) &&
       !usedKeys.has(getMovementKey(exercise)),
   );
@@ -1199,7 +1197,7 @@ export function swapDuplicateStepsWithFresh(
     if (step.locked || isRestStep(step) || !recentIds.has(step.exerciseId)) return step;
 
     const original = exercises.find((exercise) => exercise.id === step.exerciseId);
-    const approvedExercises = exercises.filter(isExerciseAuthoringEligible);
+    const approvedExercises = exercises.filter(isAutomaticMovement);
     const allowed = criteria
       ? approvedExercises.filter((exercise) => exerciseMatchesCriteria(exercise, criteria))
       : approvedExercises.filter(

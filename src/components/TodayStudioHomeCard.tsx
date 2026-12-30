@@ -1,112 +1,119 @@
-import { History, ListChecks, Play, Sparkles } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { ArrowRight, ChevronDown, History, ListChecks, ListPlus, Play, SlidersHorizontal, X } from 'lucide-react';
 import type { ApparatusType } from '../types/pilates';
 import { getApparatusEditorialHero } from '../utils/instructorUxHelpers';
 import { EditorialApparatusImage } from './EditorialApparatusCard';
+import illustrationSmall from '../assets/atelier/class-intro-640.webp';
+import illustration from '../assets/atelier/class-intro-1280.webp';
+import illustrationWide from '../assets/atelier/class-intro-1792.webp';
+import matSmall from '../assets/atelier/mat-practice-640.webp';
+import matWide from '../assets/atelier/mat-practice-1280.webp';
+import reformerSmall from '../assets/atelier/apparatus-practice-640.webp';
+import reformerWide from '../assets/atelier/apparatus-practice-1280.webp';
 
-export interface TodayStudioHomeCardProps {
+interface TodayStudioHomeCardProps {
   readonly apparatus: ApparatusType | 'mixed';
+  readonly apparatusLabel: string;
+  readonly levelLabel: string;
   readonly activeTitle: string;
   readonly plannedMinutes: number;
   readonly targetMinutes: number;
   readonly exerciseCount: number;
   readonly canStartNow: boolean;
-  readonly recentSaved?: {
-    readonly id: string;
-    readonly title: string;
-    readonly durationMinutes: number;
-  } | null;
+  readonly hasSteps: boolean;
+  readonly recentSaved?: { title: string; durationMinutes: number } | null;
   readonly onStartOrQuickPrepare: () => void;
-  readonly onAutoGenerate50m: () => void;
+  readonly onAutoGenerate: () => void;
   readonly onResumeRecent: () => void;
+  readonly onToggleBrief: () => void;
+  readonly expanded: boolean;
+  readonly children: ReactNode;
 }
 
-export const TodayStudioHomeCard: React.FC<TodayStudioHomeCardProps> = ({
-  apparatus,
-  activeTitle,
-  plannedMinutes,
-  targetMinutes,
-  exerciseCount,
-  canStartNow,
-  recentSaved,
-  onStartOrQuickPrepare,
-  onAutoGenerate50m,
-  onResumeRecent,
-}) => {
-  const hero = getApparatusEditorialHero(apparatus);
-  const hasDraft = exerciseCount > 0;
-  const PrimaryIcon = canStartNow ? Play : ListChecks;
-  const status = canStartNow ? '진행 준비 완료' : hasDraft ? '계획 확인 필요' : '새 수업';
+const portraitSources = {
+  mat: [matSmall, matWide],
+  reformer: [reformerSmall, reformerWide],
+} as const;
 
+function ClassPhotograph({ apparatus }: Pick<TodayStudioHomeCardProps, 'apparatus'>) {
+  const [failed, setFailed] = useState(false);
+  const sources = apparatus === 'mat' || apparatus === 'reformer' ? portraitSources[apparatus] : null;
+  if (!sources || failed) return <EditorialApparatusImage apparatus={apparatus} preferPortrait eager alt="" />;
   return (
-    <section
-      className="pf-today-home-card"
-      data-testid="today-studio-home-card"
-      aria-label="현재 수업 빠른 작업"
-    >
-      <div className="pf-today-home-card__top">
-        <div className="pf-today-home-card__copy">
-          <span className="pf-today-home-card__eyebrow">현재 작업 중인 수업</span>
-          <h2 className="pf-today-home-card__title">
-            {activeTitle.trim() || `${hero.labelKo} 수업`}
-          </h2>
-          <p className="pf-today-home-card__meta">
-            {hero.labelKo} · {plannedMinutes} / {targetMinutes}분 · 동작 {exerciseCount}개
-          </p>
-          <span className="pf-today-home-card__status" data-ready={canStartNow}>
-            {status}
-          </span>
+    <picture>
+      <source type="image/webp" srcSet={`${sources[0]} 640w, ${sources[1]} 1280w`}
+        sizes="(max-width: 620px) 100vw, (max-width: 1199px) 47vw, 640px" />
+      <img src={getApparatusEditorialHero(apparatus).portraitWebpSrc} decoding="async"
+        fetchPriority="high" alt="" onError={() => setFailed(true)} />
+    </picture>
+  );
+}
+
+export function TodayStudioHomeCard({
+  apparatus, apparatusLabel, levelLabel, activeTitle, plannedMinutes, targetMinutes,
+  exerciseCount, canStartNow, recentSaved, hasSteps, onStartOrQuickPrepare,
+  onAutoGenerate, onResumeRecent, onToggleBrief, expanded, children,
+}: TodayStudioHomeCardProps) {
+  const PrimaryIcon = canStartNow ? Play : ListChecks;
+  return (
+    <section className="class-cover" data-draft={hasSteps} data-apparatus={apparatus}
+      data-testid="today-studio-home-card" aria-label="현재 수업 빠른 작업">
+      <div className="class-cover__body">
+        <div className="class-cover__intro">
+          <button type="button" className="class-cover__settings" onClick={onToggleBrief}
+            aria-expanded={expanded} aria-controls="flow-class-brief"
+            aria-label={`수업 설정 · ${apparatusLabel} · ${levelLabel} · ${targetMinutes}분`}>
+            <SlidersHorizontal size={16} aria-hidden />
+            {apparatusLabel} · {levelLabel} · {targetMinutes}분
+            <ChevronDown size={16} aria-hidden />
+          </button>
+          <h2>{activeTitle.trim() || `${apparatusLabel} 수업`}</h2>
+          {hasSteps && (plannedMinutes !== targetMinutes) && (
+            <p className="class-cover__progress">
+              동작 {exerciseCount}개 <span aria-hidden>·</span> {plannedMinutes}분 구성
+            </p>
+          )}
+          <div className="class-cover__actions">
+            {hasSteps ? (
+              <button type="button" className="class-cover__go" data-testid="today-home-start-btn"
+                onClick={onStartOrQuickPrepare}>
+                <PrimaryIcon size={17} aria-hidden /> {canStartNow ? '바로 진행' : '시작 전 확인'}
+              </button>
+            ) : (
+              <>
+                <button type="button" className="class-cover__go" data-testid="today-home-autogen-50m-btn"
+                  onClick={onAutoGenerate}>
+                  자동으로 만들기 <ArrowRight size={18} aria-hidden />
+                </button>
+                <button type="button" className="class-cover__pick" data-testid="today-home-start-btn"
+                  onClick={onStartOrQuickPrepare}>
+                  <ListPlus size={18} aria-hidden /> 직접 고르기
+                </button>
+              </>
+            )}
+          </div>
+          <button type="button" className="class-cover__recent" data-testid="today-home-resume-recent-btn"
+            title={recentSaved ? `${recentSaved.title} (${recentSaved.durationMinutes}분)` : '수업 템플릿'}
+            onClick={onResumeRecent}>
+            <History size={16} aria-hidden /> {recentSaved ? '최근 수업 열기' : '템플릿 보기'}
+          </button>
         </div>
-        <div
-          className="pf-today-home-card__media"
-          data-testid="today-home-visual-frame"
-          aria-hidden="true"
-        >
-          <EditorialApparatusImage
-            apparatus={apparatus}
-            preferPortrait
-            eager
-            alt=""
-            className="pf-today-home-card__img"
-          />
+        <div className="class-cover__photo" aria-hidden="true" data-testid="today-home-visual-frame">
+          {hasSteps ? <ClassPhotograph key={apparatus} apparatus={apparatus} /> : (
+            <picture>
+              <img src={illustration} srcSet={`${illustrationSmall} 640w, ${illustration} 1280w, ${illustrationWide} 1792w`}
+                sizes="(max-width: 620px) 100vw, (max-width: 1300px) 65vw, 810px"
+                fetchPriority="high" alt="" />
+            </picture>
+          )}
         </div>
       </div>
-
-      <div className="pf-today-home-card__actions">
-        <button
-          type="button"
-          className="pf-today-home-btn pf-today-home-btn--primary"
-          data-testid="today-home-start-btn"
-          onClick={onStartOrQuickPrepare}
-        >
-          <PrimaryIcon size={16} strokeWidth={1.75} aria-hidden="true" />
-          <span>
-            {canStartNow ? '현재 수업 진행' : hasDraft ? '수업 계획 확인' : '동작 골라 수업 만들기'}
-          </span>
-        </button>
-        <button
-          type="button"
-          className="pf-today-home-btn pf-today-home-btn--secondary"
-          data-testid="today-home-autogen-50m-btn"
-          onClick={onAutoGenerate50m}
-        >
-          <Sparkles size={15} strokeWidth={1.65} aria-hidden="true" />
-          <span>50분 자동 생성</span>
-        </button>
-        <button
-          type="button"
-          className="pf-today-home-btn pf-today-home-btn--quiet"
-          data-testid="today-home-resume-recent-btn"
-          onClick={onResumeRecent}
-          title={
-            recentSaved
-              ? `${recentSaved.title} (${recentSaved.durationMinutes}분)`
-              : '추천 템플릿 열기'
-          }
-        >
-          <History size={15} strokeWidth={1.65} aria-hidden="true" />
-          <span>{recentSaved ? `최근 수업 불러오기` : '추천 템플릿 보기'}</span>
+      <div id="flow-class-brief" className="flow-class-brief" data-expanded={expanded}>
+        {children}
+        <button type="button" className="flow-button class-cover__done" onClick={onToggleBrief}>
+          <X size={16} aria-hidden /> 설정 닫기
         </button>
       </div>
     </section>
   );
-};
+}

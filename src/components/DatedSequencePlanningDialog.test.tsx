@@ -195,11 +195,11 @@ describe('dated occurrence revision', () => {
   };
 
   function reviewRevision() {
-    fireEvent.click(screen.getByText('이 회차에 저장한 수정본 연결'));
-    fireEvent.change(screen.getByLabelText('이 회차에 연결할 저장 수정본'), {
+    fireEvent.click(screen.getByText('수정한 수업으로 교체'));
+    fireEvent.change(screen.getByLabelText('수정한 수업 선택'), {
       target: { value: revised.id },
     });
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
     return within(screen.getByRole('group', { name: '이 회차 계획 수정 미리보기' }));
   }
 
@@ -222,12 +222,12 @@ describe('dated occurrence revision', () => {
     ).toBeVisible();
     expect(preview.getByText(/준비 표시는 작성 중으로 돌아갑니다/)).toBeVisible();
     expect(
-      preview.getByText(/다른 회차·저장 시퀀스·실제 수업 기록은 변경하지 않습니다/),
+      preview.getByText(/다른 날짜와 저장한 원본, 진행 기록은 바뀌지 않아요/),
     ).toBeVisible();
-    fireEvent.click(preview.getByRole('button', { name: '수정본 연결 취소' }));
+    fireEvent.click(preview.getByRole('button', { name: '교체 취소' }));
     expect(input.onReplaceSnapshot).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
-    fireEvent.click(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
+    fireEvent.click(screen.getByRole('button', { name: '이번 수업만 교체' }));
     expect(input.onReplaceSnapshot).toHaveBeenCalledWith({
       assignmentId: saved.id,
       sequenceId: revised.id,
@@ -253,11 +253,11 @@ describe('dated occurrence revision', () => {
       ),
     };
     rerender(<DatedSequencePlanningDialog {...input} savedSequences={[sequence, changed]} />);
-    expect(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '이번 수업만 교체' })).toBeDisabled();
     expect(screen.getByText(/ 수정본 차이를 다시 확인해 주세요/)).toBeVisible();
     expect(input.onReplaceSnapshot).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
-    fireEvent.click(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
+    fireEvent.click(screen.getByRole('button', { name: '이번 수업만 교체' }));
     expect(input.onReplaceSnapshot).toHaveBeenCalledWith(
       expect.objectContaining({
         expectedSourceFingerprint: getDatedPlanSourceFingerprint(changed),
@@ -283,7 +283,7 @@ describe('dated occurrence revision', () => {
         }}
       />,
     );
-    expect(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '이번 수업만 교체' })).toBeDisabled();
     expect(input.onReplaceSnapshot).not.toHaveBeenCalled();
   });
 
@@ -317,15 +317,15 @@ describe('dated occurrence revision', () => {
       savedSequences: [sequence, revised],
     });
     render(<DatedSequencePlanningDialog {...input} />);
-    expect(screen.getByRole('button', { name: '작업 사본으로 편집' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '사본 편집' })).toBeDisabled();
     const preview = reviewRevision();
     expect(
       preview.getByRole('row', {
         name: /회차 날짜·시각·장소 2026-11-02 09:00–09:50 · 내 스튜디오 2026-11-03 14:00–14:50 · 변경 공간/,
       }),
     ).toBeVisible();
-    expect(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    expect(screen.getByRole('button', { name: '이번 수업만 교체' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '이번 수업만 교체' }));
     expect(input.onReplaceSnapshot).toHaveBeenCalledWith(
       expect.objectContaining({
         assignmentId: saved.id,
@@ -381,7 +381,7 @@ describe('dated occurrence revision', () => {
     });
     render(<DatedSequencePlanningDialog {...input} />);
     reviewRevision();
-    fireEvent.click(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '이번 수업만 교체' }));
     expect(screen.getByRole('alert')).toHaveTextContent('다른 곳에서 계획이 변경되었습니다.');
     expect(screen.getByRole('group', { name: '이 회차 계획 수정 미리보기' })).toBeVisible();
     expect(input.onClose).not.toHaveBeenCalled();
@@ -393,7 +393,7 @@ describe('bounded dated sequence planning dialog', () => {
   it('provides month/week/day navigation without expanding the default schedule page', () => {
     const input = props();
     render(<DatedSequencePlanningDialog {...input} />);
-    expect(screen.getByRole('dialog', { name: '주·월 시퀀스 계획' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: '주간·월간 수업 계획' })).toBeVisible();
     expect(screen.getByRole('button', { name: '주간' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('2026-11-02 – 2026-11-08 · 예정 3회')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '월간' }));
@@ -414,16 +414,16 @@ describe('bounded dated sequence planning dialog', () => {
     const input = props();
     render(<DatedSequencePlanningDialog {...input} />);
     const moved = within(screen.getByRole('article', { name: '2026-11-04 반복 수업 이동' }));
-    expect(moved.queryByRole('button', { name: '회차 계획 지정' })).not.toBeInTheDocument();
+    expect(moved.queryByRole('button', { name: '수업안 선택' })).not.toBeInTheDocument();
     fireEvent.click(moved.getByRole('button', { name: '변경 날짜로 보기' }));
     expect(screen.getByLabelText('계획 기준 날짜')).toHaveValue('2026-11-06');
     const details = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
-    expect(details.getByText(/원래 회차 2026-11-04 · 현재 2026-11-06/)).toBeVisible();
-    fireEvent.change(details.getByLabelText('이 회차에 사용할 저장 시퀀스'), {
+    expect(details.getByText(/11월 6일.*변경 전 2026-11-04/)).toBeVisible();
+    fireEvent.change(details.getByLabelText('저장한 수업 선택'), {
       target: { value: sequence.id },
     });
     expect(input.onAssign).not.toHaveBeenCalled();
-    fireEvent.click(details.getByRole('button', { name: '이 회차에 계획 사본 저장' }));
+    fireEvent.click(details.getByRole('button', { name: '이 날짜에 사본 저장' }));
     expect(input.onAssign).toHaveBeenCalledWith({
       sequenceId: sequence.id,
       classId: 'weekly',
@@ -437,7 +437,7 @@ describe('bounded dated sequence planning dialog', () => {
     render(<DatedSequencePlanningDialog {...input} />);
     for (const name of ['2026-11-04 취소된 수업 취소', '2026-11-05 휴무 수업 휴무']) {
       const row = within(screen.getByRole('article', { name }));
-      expect(row.getByRole('button', { name: '계획 연결 불가' })).toBeDisabled();
+      expect(row.getByRole('button', { name: '선택 불가' })).toBeDisabled();
     }
     expect(input.onAssign).not.toHaveBeenCalled();
   });
@@ -455,12 +455,12 @@ describe('bounded dated sequence planning dialog', () => {
     const detail = screen.getByRole('region', { name: '선택한 회차 계획' });
     expect(within(detail).getByRole('heading', { name: sequence.title })).toBeVisible();
     expect(within(detail).getByText(/계획 50:00 · 그 안의 휴식 05:00/)).toBeVisible();
-    expect(within(detail).getByText(/원본 시퀀스가 이후 수정되었습니다/)).toBeVisible();
+    expect(within(detail).getByText(/원본을 나중에 수정했어요/)).toBeVisible();
     fireEvent.click(within(detail).getByText('저장한 계획 단계 2개 보기'));
     expect(within(detail).getByText(/왼쪽 → 오른쪽 · 8회 × 2세트/)).toBeVisible();
     expect(within(detail).getByText('독립 사본의 메모')).toBeVisible();
     rerender(<DatedSequencePlanningDialog {...input} savedSequences={[]} />);
-    expect(within(detail).getByText(/저장 원본을 찾을 수 없어도/)).toBeVisible();
+    expect(within(detail).getByText(/원본을 찾지 못했어요/)).toBeVisible();
     expect(saved.sequenceSnapshot.title).toBe(sequence.title);
   });
 
@@ -470,9 +470,9 @@ describe('bounded dated sequence planning dialog', () => {
     render(<DatedSequencePlanningDialog {...input} />);
     const detail = within(screen.getByRole('region', { name: '선택한 회차 계획' }));
     expect(
-      detail.getByText(/전문가 검수·동작 적합성·리허설 가능 여부·실제 수업 완료/),
+      detail.getByText(/동작의 적합성과 리허설 가능 여부는 따로 확인하고, 수업을 마친 뒤 진행 기록/),
     ).toBeVisible();
-    fireEvent.click(detail.getByRole('button', { name: '준비 표시로 바꾸기' }));
+    fireEvent.click(detail.getByRole('button', { name: '준비 완료' }));
     expect(input.onSetState).toHaveBeenCalledWith(saved.id, 'prepared', saved.updatedAt);
   });
 
@@ -484,22 +484,22 @@ describe('bounded dated sequence planning dialog', () => {
       exercises: [{ ...exercise, requiredEquipment: ['cadillac'] }],
     });
     render(<DatedSequencePlanningDialog {...input} />);
-    fireEvent.click(screen.getByRole('button', { name: '작업 사본으로 편집' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 편집' }));
     expect(input.onLoadDraft).not.toHaveBeenCalled();
-    expect(screen.getByRole('group', { name: '작업 사본 열기 확인' })).toHaveTextContent(
-      '이전 초안은 실행 취소로 복원',
+    expect(screen.getByRole('group', { name: '사본 열기 확인' })).toHaveTextContent(
+      '이전 초안은 ‘되돌리기’로 복구',
     );
-    const confirmation = within(screen.getByRole('group', { name: '작업 사본 열기 확인' }));
+    const confirmation = within(screen.getByRole('group', { name: '사본 열기 확인' }));
     expect(
       confirmation.getByText(
-        '수업 진행 화면에 이 회차의 날짜·장소와 기구·시간 확인 사항을 표시합니다. 초안 변경은 원래 일정이나 저장 계획을 바꾸지 않습니다.',
+        '수업을 시작하면 날짜와 장소, 기구, 시간을 확인할 수 있어요. 초안을 편집해도 원래 일정과 수업안, 진행 기록은 그대로예요.',
       ),
     ).toBeVisible();
     expect(confirmation.getByText('장소 준비물 부족: 캐딜락')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '돌아가기' }));
     expect(input.onLoadDraft).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '작업 사본으로 편집' }));
-    fireEvent.click(screen.getByRole('button', { name: '새 작업 사본 열기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 편집' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 열기' }));
     expect(input.onLoadDraft).toHaveBeenCalledWith(saved.id, saved.updatedAt);
     expect(input.onClose).toHaveBeenCalledTimes(1);
   });
@@ -521,8 +521,8 @@ describe('bounded dated sequence planning dialog', () => {
       onLoadSuccess: vi.fn(() => events.push('navigate')),
     });
     const { container } = render(<DatedSequencePlanningDialog {...input} />);
-    fireEvent.click(screen.getByRole('button', { name: '작업 사본으로 편집' }));
-    fireEvent.click(screen.getByRole('button', { name: '새 작업 사본 열기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 편집' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 열기' }));
     expect(events).toEqual(['native-close', 'parent-close', 'navigate']);
     fireEvent(container.querySelector('dialog')!, new Event('close'));
     expect(input.onClose).toHaveBeenCalledTimes(1);
@@ -561,8 +561,8 @@ describe('bounded dated sequence planning dialog', () => {
       planning: { assignments: [saved] },
     });
     render(<DatedSequencePlanningDialog {...input} />);
-    expect(screen.getByRole('button', { name: '준비 표시로 바꾸기' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '작업 사본으로 편집' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '준비 완료' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '사본 편집' })).toBeDisabled();
     expect(screen.getByText(/저장 후 회차의 날짜·시각·장소가 변경/)).toBeVisible();
     expect(input.onLoadDraft).not.toHaveBeenCalled();
   });
@@ -578,9 +578,9 @@ describe('bounded dated sequence planning dialog', () => {
     fireEvent.click(
       screen.getByRole('button', { name: `2026-11-02 · ${sequence.title} · 사본 확인` }),
     );
-    expect(screen.getByRole('heading', { name: '원본 수업을 찾을 수 없는 계획' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: '원래 일정이 없는 수업안' })).toBeVisible();
     expect(screen.getByRole('heading', { name: sequence.title })).toBeVisible();
-    expect(screen.getByRole('button', { name: '작업 사본으로 편집' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '사본 편집' })).toBeDisabled();
   });
 
   it('previews finite next-week candidates and every skip/conflict before an insert-only commit', () => {
@@ -649,8 +649,8 @@ describe('bounded dated sequence planning dialog', () => {
       onLoadDraft: vi.fn(() => ({ success: false, message: '현재 일정이 바뀌었습니다.' })),
     });
     render(<DatedSequencePlanningDialog {...input} />);
-    fireEvent.click(screen.getByRole('button', { name: '작업 사본으로 편집' }));
-    fireEvent.click(screen.getByRole('button', { name: '새 작업 사본 열기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 편집' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 열기' }));
     expect(screen.getByRole('alert')).toHaveTextContent('현재 일정이 바뀌었습니다.');
     expect(input.onClose).not.toHaveBeenCalled();
     expect(getDatedPlanKey(saved.classId, saved.originalDate)).toBe('["weekly","2026-11-02"]');

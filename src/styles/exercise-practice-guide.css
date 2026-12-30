@@ -1,12 +1,15 @@
 .exercise-practice-dialog .practice-guide-nav {
   display: flex;
   border-bottom: 1px solid #d9ddd3;
-  gap: 24px;
-  margin-bottom: 6px;
+  gap: clamp(8px, 3vw, 24px);
 }
 
 .exercise-practice-dialog .practice-guide-nav button {
-  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
   min-height: 44px;
   padding: 8px 2px;
   border: 0;
@@ -15,7 +18,8 @@
   background: transparent;
   color: #5e665e;
   font: inherit;
-  font-weight: 500;
+  font-size: .95rem;
+  font-weight: 550;
   word-break: keep-all;
   cursor: pointer;
 }
@@ -29,8 +33,8 @@
 .practice-guide {
   display: grid;
   min-width: 0;
-  gap: 20px;
-  padding: 8px 0 4px;
+  gap: 12px;
+  padding: 0;
   color: #232d25;
   word-break: keep-all;
   overflow-wrap: break-word;
@@ -38,9 +42,9 @@
 
 .practice-guide-benefit {
   max-width: 64ch;
-  margin: 0;
+  margin: 0 0 16px;
   color: #334d3b;
-  font-size: clamp(1.05rem, 2vw, 1.35rem);
+  font-size: clamp(1.05rem, 1.45vw, 1.18rem);
   font-weight: 500;
   letter-spacing: -0.025em;
   line-height: 1.55;
@@ -48,8 +52,17 @@
   overflow-wrap: break-word;
 }
 
-.practice-guide-skip {
-  display: none;
+.practice-guide .practice-guide-skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+
+.practice-guide .practice-guide-skip:focus {
+  grid-column: 1 / -1;
+  min-height: 44px;
 }
 
 .practice-guide-layout {
@@ -128,10 +141,55 @@
   box-shadow: none !important;
 }
 
-.exercise-practice-dialog .practice-guide-figure .pf-unslop-hero3d .pf-studio3d-hero-card__top {
-  flex-direction: row;
+.practice-guide-figure .practice-guide-scope {
+  color: #4f584e;
+  margin: 0;
+  font-size: .88rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.practice-guide-figure .practice-show-poses {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dadfd7;
+  background: #fffdf9;
+  border-radius: 10px;
+  color: #204f3d;
+  font: inherit;
+  font-size: .89rem;
+  cursor: pointer;
+}
+
+.practice-guide .pf-orbit3d-canvas-wrap {
+  position: relative;
+}
+
+.class-flow-player .class-player .pf-orbit3d-canvas-wrap > .pf-orbit3d-play-btn,
+dialog.exercise-practice-dialog .practice-guide .pf-orbit3d-canvas-wrap > .pf-orbit3d-play-btn {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
+  z-index: 3;
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #fff9eb;
+  border-radius: 50% !important;
+  color: #fff;
+  background: #1e4d3b;
+  box-shadow: 0 2px 6px #17312326;
+}
+
+.practice-guide .pf-orbit3d-canvas-wrap > .pf-orbit3d-play-btn svg {
+  fill: currentColor;
 }
 
 .practice-guide-figure .pf-studio3d-hero-card > details,
@@ -186,9 +244,6 @@
     font-size: 0.88rem;
     cursor: pointer;
   }
-  .practice-guide-intro {
-    margin-bottom: -8px;
-  }
   .practice-guide-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
@@ -196,4 +251,255 @@
   .practice-guide {
     gap: 16px;
   }
+}
+
+.exercise-practice-dialog .pf-unified-preview-sheet {
+  gap: 14px;
+}
+
+.exercise-practice-dialog .pf-unified-preview-sheet > [hidden] {
+  display: none;
+}
+
+.exercise-practice-dialog .practice-guide-question {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 17px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  margin-top: 14px;
+  border-radius: 12px;
+  border: 1px solid #f1d8ca;
+  gap: 10px;
+  padding: 12px 14px;
+  background: #fff4ea;
+  font: inherit;
+  color: #873d30;
+  text-align: left;
+  font-size: .95rem;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -.01em;
+  cursor: pointer;
+}
+
+.practice-guide-question:hover {
+  background: #fbe8df;
+}
+
+.practice-guide .practice-phase-cue {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: .95rem;
+  font-weight: 520;
+  color: #224b39;
+  margin: 0;
+  line-height: 1.45;
+  padding: 4px 6px;
+  text-wrap: balance;
+}
+
+.practice-equipment-view {
+  border-top: 1px solid #dde2d7;
+}
+
+.practice-equipment-view summary {
+  min-height: 44px;
+  padding: 12px 0;
+  font-size: .9rem;
+  color: #344d3f;
+  cursor: pointer;
+}
+
+.exercise-practice-dialog .atelier-modal-body {
+  padding-top: 6px;
+}
+
+.practice-guide .pf-orbit3d-viewport .pf-orbit3d-toolbar {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.class-player .pf-orbit3d-toolbar .pf-orbit3d-scrubber-row,
+.practice-guide .pf-orbit3d-toolbar .pf-orbit3d-scrubber-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  gap: 9px;
+  align-items: center;
+}
+
+.practice-guide .pf-orbit3d-toolbar .pf-orbit3d-scrubber-row > * {
+  grid-column: auto;
+  grid-row: auto;
+  order: initial;
+}
+
+.class-player .pf-orbit3d-toolbar .pf-orbit3d-pct,
+.practice-guide .pf-orbit3d-toolbar .pf-orbit3d-pct {
+  display: none;
+}
+
+.practice-guide .pf-orbit3d-toolbar .pf-orbit3d-slider {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+}
+
+.practice-guide .pf-orbit3d-viewport .pf-orbit3d-pose-snap-strip {
+  margin: 0;
+}
+
+.exercise-practice-dialog .practice-guide .pf-orbit3d-viewport {
+  gap: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .practice-phase-cue > span {
+    animation: practice-cue-in .23s ease-out;
+  }
+}
+
+@keyframes practice-cue-in {
+  from { opacity: .25; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 780px) {
+  dialog.exercise-practice-dialog .atelier-modal-body {
+    padding: 0 4px 0;
+  }
+  dialog.exercise-practice-dialog .atelier-modal-header {
+    padding: 12px 4px;
+  }
+  .exercise-practice-dialog .practice-guide-nav {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .exercise-practice-dialog .practice-guide-nav button {
+    font-size: .94rem;
+    flex: 1 1 auto;
+    text-align: center;
+    padding: 7px 4px;
+  }
+  dialog.exercise-practice-dialog .practice-guide .pf-orbit3d-viewport[data-practice] .pf-orbit3d-canvas-wrap {
+    min-height: 168px !important;
+    height: clamp(172px, 31dvh, 270px) !important;
+  }
+  dialog.exercise-practice-dialog .practice-guide .pf-orbit3d-canvas-wrap canvas {
+    min-height: 0 !important;
+    height: 100% !important;
+  }
+  .exercise-practice-dialog .practice-guide .pf-orbit3d-viewport .pf-orbit3d-pose-snap-btn {
+    padding-inline: 5px;
+    font-size: .9rem;
+    min-height: 44px;
+  }
+}
+
+.practice-guide-instructions li:has(> button) {
+  padding: 0;
+  align-items: center;
+  background: none;
+  border-color: transparent;
+  border-radius: 10px;
+}
+
+.practice-guide-instructions li:has(> button)::before {
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.exercise-practice-dialog .practice-guide-instructions li > button {
+  display: block;
+  padding: 10px 8px 10px 0;
+  border: 0;
+  background: transparent;
+  color: #3f493f;
+  font: inherit;
+  line-height: 1.6;
+  text-align: start;
+  cursor: pointer;
+  word-break: keep-all;
+  min-height: 48px;
+  text-wrap: pretty;
+}
+
+.practice-guide-instructions li:has(> button:hover) {
+  background: #f9f6ef;
+}
+
+.practice-guide-instructions li[data-current] {
+  background: #edf4eb;
+}
+
+.exercise-practice-dialog .practice-guide-instructions li > button[aria-pressed="true"] {
+  color: #224a38;
+  font-weight: 550;
+}
+
+.practice-guide-instructions li[data-current]::before {
+  color: #21553d;
+  font-weight: 650;
+}
+
+@media (min-width: 781px) {
+  .practice-guide .pf-orbit3d-viewport[data-linked-stages="true"] :is(.practice-phase-cue, .pf-orbit3d-pose-snap-strip) {
+    display: none;
+  }
+  .practice-guide-instructions ol {
+    margin-bottom: 12px;
+  }
+  dialog.exercise-practice-dialog .practice-guide .pf-orbit3d-viewport[data-practice] .pf-orbit3d-canvas-wrap {
+    height: clamp(270px, 40dvh, 430px) !important;
+  }
+}
+
+dialog.exercise-practice-dialog .practice-guide-figure :is(.pf-unslop-hero3d, .pf-orbit3d-viewport) {
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+@media (max-width: 780px) {
+  .practice-guide .pf-orbit3d-viewport[data-linked-stages="true"] .practice-phase-cue {
+    min-height: 3.6em;
+  }
+}
+
+.exercise-practice-dialog .practice-kit {
+  border-inline-start: 3px solid #b45d4d;
+  margin: 0 0 16px;
+  padding-inline-start: 12px;
+  font-size: .92rem;
+  line-height: 1.55;
+  color: #423e34;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.practice-kit strong { color: #8b3d31; display: block; padding-bottom: 3px }
+.practice-illustration .practice-guide-scope { margin: 0 0 10px }
+.practice-illustration .theory-compare button {
+  justify-content: center;
+  text-align: center;
+  border-radius: 9px;
+  padding-inline: 8px;
+}
+.exercise-theory.practice-illustration .practice-guide-points {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+  font-size: .92rem;
+}
+.practice-guide-points > div { display: grid; grid-template-columns: 4em minmax(0, 1fr); }
+.practice-guide-points dt { color: #214c3c; font-weight: 650 }
+.practice-guide-points > div + div dt { color: #9e4239 }
+@media (max-width: 780px) {
+  .exercise-theory.practice-illustration .practice-guide-points { display: none }
+  .practice-illustration .theory-figure svg { max-height: 168px }
 }

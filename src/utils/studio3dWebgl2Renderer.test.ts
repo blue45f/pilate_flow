@@ -69,6 +69,97 @@ function createMockWebGL2Context() {
   } as unknown as WebGL2RenderingContext;
 }
 
+function createSurfaceHarness() {
+  const gl = Object.assign(createMockWebGL2Context(), {
+    TEXTURE0: 0x84c0, TEXTURE_2D: 0x0de1,
+    TEXTURE_WRAP_S: 0x2802, TEXTURE_WRAP_T: 0x2803,
+    TEXTURE_MIN_FILTER: 0x2801, TEXTURE_MAG_FILTER: 0x2800,
+    REPEAT: 0x2901, LINEAR: 0x2601, LINEAR_MIPMAP_LINEAR: 0x2703,
+    UNPACK_ALIGNMENT: 0x0cf5, NO_ERROR: 0, UNSIGNED_BYTE: 0x1401,
+    RG8: 0x822b, RG: 0x8227,
+    createTexture: vi.fn(() => ({})),
+    bindTexture: vi.fn(), activeTexture: vi.fn(), texParameteri: vi.fn(),
+    texImage2D: vi.fn(), pixelStorei: vi.fn(), getParameter: vi.fn(() => 4),
+    getError: vi.fn(() => 0), deleteTexture: vi.fn(),
+  });
+  const canvas = document.createElement('canvas');
+  vi.spyOn(canvas, 'getContext').mockImplementation((kind) => {
+    if (kind !== 'webgl2') throw new Error('Canvas2D unavailable');
+    return gl;
+  });
+  return { gl, canvas, create: () => Studio3DWebGL2Renderer.create(canvas) };
+}
+
+const sampleFrame = {
+  quads: [{
+    materialRole: 'wood', alpha: 1, baseRgb: [180, 145, 104], spec: 0.2,
+    verts: [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]],
+  }],
+  camera: {
+    camPos: [0, -2, 1], camFwd: [0, 1, -0.25], camRight: [1, 0, 0], camUp: [0, 0.25, 1],
+    focal: 520, width: 640, height: 400, dpr: 1,
+  },
+  keyDir: [-0.48, -0.56, 0.82], fillDir: [0.66, -0.38, 0.54], shader: 'studio-pbr',
+} as const;
+
+describe('WebGL2 studio surface lifetime', () => {
+  it('uploads RG8 once, restores unpacking, then recreates all handles on context restoration', () => {
+    const { gl, canvas, create } = createSurfaceHarness();
+    const renderer = create()!;
+    expect(renderer.hasSurfaceDetail()).toBe(true);
+    expect(gl.texImage2D).toHaveBeenCalledTimes(9);
+    expect(gl.texImage2D).toHaveBeenNthCalledWith(
+      1, gl.TEXTURE_2D, 0, gl.RG8, 256, 64, 0, gl.RG, gl.UNSIGNED_BYTE, expect.any(Uint8Array),
+    );
+    expect(gl.texParameteri).toHaveBeenCalledWith(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    expect(gl.pixelStorei).toHaveBeenLastCalledWith(gl.UNPACK_ALIGNMENT, 4);
+    expect(renderer.render(sampleFrame).ok).toBe(true);
+    expect(renderer.render(sampleFrame).ok).toBe(true);
+    expect(gl.createTexture).toHaveBeenCalledTimes(1);
+    expect(gl.getError).toHaveBeenCalledTimes(1);
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    expect(renderer.render(sampleFrame).ok).toBe(false);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(renderer.hasSurfaceDetail()).toBe(true);
+    expect(renderer.render(sampleFrame).ok).toBe(true);
+    expect(gl.createTexture).toHaveBeenCalledTimes(2);
+    expect(gl.createVertexArray).toHaveBeenCalledTimes(2);
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+    renderer.dispose();
+    renderer.dispose();
+    expect(gl.deleteTexture).toHaveBeenCalledTimes(1);
+    expect(renderer.hasSurfaceDetail()).toBe(false);
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(gl.createTexture).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['upload', 'driver', 'fragment', 'link'])('keeps the sampler-free PBR program after %s failure', (fault) => {
+    const { gl, create } = createSurfaceHarness();
+    if (fault === 'upload') gl.texImage2D.mockImplementationOnce(() => { throw new Error('Blocked'); });
+    if (fault === 'driver') gl.getError.mockReturnValueOnce(0x0505);
+    if (fault === 'fragment') vi.mocked(gl.getShaderParameter).mockReturnValueOnce(true).mockReturnValueOnce(false);
+    if (fault === 'link') vi.mocked(gl.getProgramParameter).mockReturnValueOnce(false);
+    const renderer = create()!;
+    expect(renderer.hasSurfaceDetail()).toBe(false);
+    expect(gl.deleteTexture).toHaveBeenCalledTimes(1);
+    expect(gl.pixelStorei).toHaveBeenLastCalledWith(gl.UNPACK_ALIGNMENT, 4);
+    const finalFragment = vi.mocked(gl.shaderSource).mock.calls.at(-1)![1];
+    expect(finalFragment).not.toMatch(/sampler2D|textureGrad/);
+    expect(finalFragment).toContain('ggxSpecular');
+    expect(renderer.render(sampleFrame).ok).toBe(true);
+    renderer.dispose();
+    expect(gl.deleteTexture).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns no renderer if both the textured and plain programs fail', () => {
+    const { gl, create } = createSurfaceHarness();
+    vi.mocked(gl.getProgramParameter).mockReturnValue(false);
+    expect(create()).toBeNull();
+    expect(gl.deleteTexture).toHaveBeenCalledTimes(1);
+    expect(gl.deleteProgram).toHaveBeenCalledTimes(2);
+  });
+});
+
 function createMock2DContext(): CanvasRenderingContext2D {
   const grad = { addColorStop: vi.fn() };
   return {

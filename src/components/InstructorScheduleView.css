@@ -38,7 +38,7 @@
 }
 
 /* Clear, non-overlapping keyboard focus outlines */
-.instructor-schedule :is(button, input, select, textarea, summary, [tabindex="-1"]):focus-visible,
+.instructor-schedule :is(button, input, select, textarea, summary, [tabindex='-1']):focus-visible,
 .schedule-form :is(button, input, select, textarea):focus-visible,
 .schedule-location-list button:focus-visible {
   outline: 3px solid var(--pf-color-focus-ring, #22796d);
@@ -95,28 +95,53 @@
   background: #2f7a62;
 }
 
-.instructor-schedule .schedule-week-strip > button[aria-pressed='true'] .schedule-week-prep-dot-needs-prep {
+.instructor-schedule
+  .schedule-week-strip
+  > button[aria-pressed='true']
+  .schedule-week-prep-dot-needs-prep {
   background: #ffd3a8;
 }
 
-.instructor-schedule .schedule-week-strip > button[aria-pressed='true'] .schedule-week-prep-dot-ready {
+.instructor-schedule
+  .schedule-week-strip
+  > button[aria-pressed='true']
+  .schedule-week-prep-dot-ready {
   background: #a9edd3;
 }
 
 /* Compact preparation status, filter, and next-prep jump bar */
-.instructor-schedule .schedule-prep-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  padding: 12px 16px;
-  margin: 0 0 18px;
-  border: 1px solid var(--pf-color-border-default, #d5ddd0);
-  border-radius: 14px;
-  background: var(--pf-color-bg-surface-subtle, #f3f5ee);
+#root .instructor-schedule .schedule-prep-bar {
+  display: block;
+  background: transparent;
+  margin: 4px 0 8px;
+  padding: 0;
+  border: 0;
+  border-top: 1px solid #dedfd5;
+  border-radius: 0;
 }
-
+#root .instructor-schedule .schedule-prep-bar summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding-block: 10px;
+}
+#root .instructor-schedule .schedule-prep-bar summary svg {
+  margin-inline-start: auto;
+}
+#root .instructor-schedule .schedule-prep-bar[open] summary svg {
+  transform: rotate(180deg);
+}
+#root .instructor-schedule .schedule-prep-bar summary:focus-visible {
+  outline: 2px solid #193f32;
+  outline-offset: 2px;
+}
+#root .instructor-schedule .schedule-prep-controls {
+  padding-bottom: 8px;
+}
+#root .instructor-schedule .schedule-prep-counts .pf-schedule-readiness-meter {
+  flex: 1 1 32px;
+  min-width: 24px;
+  max-width: 144px;
+}
 .instructor-schedule .schedule-prep-counts {
   display: flex;
   flex-wrap: wrap;
@@ -399,11 +424,6 @@
     gap: 8px;
   }
 
-  .instructor-schedule .schedule-prep-bar {
-    padding: 12px;
-    gap: 10px;
-  }
-
   .instructor-schedule .schedule-prep-controls {
     width: 100%;
   }
@@ -492,4 +512,575 @@
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* The cover owns the menu. Let its popover cross the photo edge. */
+#root
+  .instructor-schedule.flow-schedule
+  .movement-workspace-cover:has(.flow-schedule-manage[open]) {
+  overflow: visible !important;
+  z-index: 6;
+  isolation: isolate;
+}
+#root .instructor-schedule.flow-schedule .movement-workspace-cover__photo {
+  border-radius: inherit;
+  overflow: hidden;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-manage-menu {
+  min-width: 184px;
+  text-shadow: none;
+  background: #fff;
+  color: #193f32;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-manage-menu button {
+  color: #193f32 !important;
+  background: transparent !important;
+  border: 0 !important;
+  justify-content: flex-start;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-manage-menu button:hover {
+  background: #edf2ec !important;
+}
+#root .instructor-schedule.flow-schedule :is(.schedule-summary, .flow-schedule-today)[hidden] {
+  display: none !important;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-overview {
+  display: flex;
+  align-items: center;
+  margin: 0 0 18px;
+  padding: 16px 0;
+  gap: 14px;
+  border-bottom: 1px solid #dde1d7;
+}
+html
+  body
+  #root
+  .instructor-schedule.flow-schedule
+  .flow-schedule-overview
+  > :is(.flow-schedule-next, .flow-schedule-today) {
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  border-radius: 0;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  align-items: center;
+  flex: 1;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-next :is(.flow-schedule-next-label, h2, p) {
+  grid-column: 1;
+  margin: 0 !important;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-next h2 {
+  font-size: clamp(18px, 2vw, 23px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.4;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-next[data-phase='setup'] h2 {
+  font-size: 16px;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-next-actions {
+  grid-area: 1 / 2 / 4;
+  gap: 8px;
+  justify-content: flex-start;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-today {
+  flex: none;
+  gap: 6px 12px;
+}
+#root .instructor-schedule.flow-schedule .schedule-toolbar {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-view-toggle button {
+  min-height: 44px !important;
+  white-space: nowrap;
+}
+#root .instructor-schedule.flow-schedule .schedule-date-nav {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+  align-items: center;
+  min-width: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-date-nav > :is(button, label) {
+  grid-column: auto;
+  margin: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-date-nav > button {
+  min-width: 44px;
+  min-height: 44px;
+}
+#root .instructor-schedule.flow-schedule .schedule-date-nav > label {
+  min-width: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-date-nav input {
+  width: 100%;
+  min-width: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-selector {
+  margin: 10px 0 6px;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(44px, 1fr));
+  gap: 4px !important;
+  padding: 4px 0 !important;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-strip > button {
+  min-width: 44px;
+  width: 100%;
+  min-height: 66px !important;
+  gap: 2px !important;
+  padding: 4px 1px !important;
+  color: #355441;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-strip > button[aria-pressed='true'] {
+  background: #193f32;
+  color: #fff;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-strip > button:focus-visible {
+  outline-offset: -3px;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-strip strong {
+  font-weight: 600;
+  font-size: 21px;
+  line-height: 1.2;
+}
+#root .instructor-schedule.flow-schedule .schedule-week-count {
+  font-size: 13px;
+}
+#root .instructor-schedule.flow-schedule .schedule-day-empty {
+  padding: 14px 8px;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-day > header {
+  margin: 0 0 10px;
+  padding: 0;
+}
+#root .instructor-schedule.flow-schedule .schedule-day {
+  padding: 12px 0;
+  border: 0;
+  border-top: 1px solid #dfe4da;
+  border-radius: 0;
+  background: transparent;
+}
+#root
+  .instructor-schedule.flow-schedule
+  :is(.schedule-week-strip, .flow-schedule-agenda, .schedule-week-selector) {
+  min-width: 0;
+}
+#root .instructor-schedule.flow-schedule .flow-schedule-agenda {
+  overflow: visible;
+}
+.class-lesson-length {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #355441;
+  font-variant-numeric: tabular-nums;
+}
+.class-lesson-length span {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.schedule-form :is(.pf-step-guide-list, .pf-step-guide-bar) {
+  width: 100%;
+  min-width: 0;
+}
+.schedule-form .pf-step-guide-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.schedule-form .pf-step-guide-chip {
+  min-height: 44px;
+  width: 100%;
+  border-radius: 8px;
+  padding: 6px;
+}
+@media (max-width: 780px) {
+  #root .instructor-schedule.flow-schedule .flow-schedule-overview {
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 14px;
+    padding: 8px 4px 12px;
+    gap: 12px;
+  }
+  #root
+    .instructor-schedule.flow-schedule
+    .flow-schedule-next[data-phase='upcoming']
+    .flow-schedule-next-actions {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  #root
+    .instructor-schedule.flow-schedule
+    .flow-schedule-next[data-phase='upcoming']
+    .flow-schedule-next-status {
+    padding-block: 2px;
+    font-size: 13px;
+  }
+  #root
+    .instructor-schedule.flow-schedule
+    .flow-schedule-next[data-phase='upcoming']
+    .flow-schedule-next-actions
+    button {
+    padding-inline: 10px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+  #root .instructor-schedule.flow-schedule .flow-schedule-today {
+    align-items: center;
+    flex-direction: row;
+    justify-content: flex-start;
+  }
+  html body #root .flow-app .instructor-schedule.flow-schedule .flow-schedule-agenda {
+    padding: 0;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+  }
+  #root .instructor-schedule.flow-schedule .schedule-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 420px) {
+  #root .instructor-schedule.flow-schedule .schedule-week-strip {
+    gap: 3px !important;
+  }
+  #root .instructor-schedule.flow-schedule .schedule-date-nav > button:last-child {
+    padding: 6px 8px;
+  }
+  #root .instructor-schedule.flow-schedule .schedule-date-nav input {
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 355px) {
+  #root
+    .instructor-schedule.flow-schedule
+    .flow-schedule-next[data-phase='setup']
+    .flow-schedule-next-actions {
+    grid-area: auto / 1 / auto / -1;
+  }
+  #root .instructor-schedule.flow-schedule .schedule-week-strip {
+    gap: 2px !important;
+  }
+}
+
+.schedule-location-list:empty {
+  display: none;
+}
+#root .class-location-edit .schedule-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+}
+#root .class-location-edit .equipment-choice-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr)) !important;
+  gap: 6px;
+}
+#root .class-location-edit .equipment-choice-grid .equipment-choice {
+  min-height: 56px;
+  padding: 6px;
+  grid-template-columns: 36px minmax(0, 1fr) 18px;
+  gap: 6px;
+}
+#root .class-location-edit :is(.equipment-choice__picture, .equipment-illustration) {
+  width: 36px;
+  height: 36px;
+}
+#root .class-location-edit .equipment-choice__name {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+#root .class-location-edit .equipment-choice__description {
+  display: none;
+}
+#root .class-location-extra > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+#root .class-location-extra > summary span {
+  color: #476251;
+  font-size: 13px;
+}
+#root .class-location-extra > summary svg {
+  margin-left: auto;
+}
+#root .class-location-extra[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+#root .schedule-form .pf-step-guide-list {
+  padding: 0;
+  margin: 0;
+  border-radius: 10px;
+  list-style: none;
+  background: #efebe3;
+}
+#root .schedule-form .pf-step-guide-chip {
+  border: 0;
+  background: transparent;
+  color: #4b554d;
+  font-size: 13px;
+  font-weight: 600;
+}
+#root .schedule-form .pf-step-guide-chip[aria-current='step'] {
+  color: white;
+  background: #193f32;
+}
+#root .schedule-form .class-time-inputs {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#root .schedule-form .class-time-inputs :is(input, label) {
+  min-width: 0;
+}
+#root .class-weekly-report > summary,
+#root .class-briefing > summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 2px;
+  color: #355441;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+#root .class-briefing > summary span {
+  color: #54625a;
+  font-size: 13px;
+  font-weight: 500;
+}
+#root :is(.class-weekly-report, .class-briefing) > summary svg {
+  margin-left: auto;
+}
+#root :is(.class-weekly-report, .class-briefing)[open] > summary svg {
+  transform: rotate(180deg);
+}
+#root .instructor-schedule.flow-schedule .schedule-class {
+  gap: 10px;
+  min-width: 0;
+  scroll-margin-block: 120px 88px;
+}
+#root .instructor-schedule.flow-schedule .schedule-class[data-prep-highlighted='true'] {
+  outline: 2px solid #355441;
+  outline-offset: 2px;
+}
+#root .instructor-schedule.flow-schedule .pf-schedule-card-3d-row .pf-schedule-card-3d-body {
+  grid-area: 1 / 2;
+  min-width: 0;
+}
+#root .instructor-schedule.flow-schedule .pf-schedule-card-3d-row .pf-schedule-3d-thumb {
+  grid-area: 1 / 1;
+}
+#root
+  .instructor-schedule.flow-schedule
+  .schedule-class
+  :is(.schedule-prep-zone, .schedule-card-actions) {
+  margin-block: 0;
+  padding: 4px 0;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+}
+#root
+  .instructor-schedule.flow-schedule
+  .schedule-class
+  :is(.schedule-prep-actions, .schedule-card-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#root
+  .instructor-schedule.flow-schedule
+  .schedule-class
+  :is(.schedule-prep-actions, .schedule-card-actions)
+  > button {
+  flex: 1 0 auto;
+  width: auto;
+  max-width: 100%;
+  padding-inline: 9px;
+  min-height: 44px;
+  font-size: 13px;
+}
+#root .instructor-schedule.flow-schedule .schedule-card-actions > button {
+  border-color: transparent;
+  color: #355441;
+  background: transparent;
+}
+#root .instructor-schedule.flow-schedule .schedule-class-top {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#root .instructor-schedule.flow-schedule .schedule-class-time {
+  font-size: 15px;
+  font-weight: 600;
+}
+@media (max-width: 500px) {
+  #root .instructor-schedule.flow-schedule .pf-schedule-card-3d-row {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    gap: 12px;
+  }
+  #root .instructor-schedule.flow-schedule .pf-schedule-3d-thumb {
+    width: 72px;
+    height: 72px;
+  }
+}
+
+@media (max-width: 359px) {
+  #root
+    .instructor-schedule.flow-schedule
+    .flow-schedule-next[data-phase='upcoming']
+    .flow-schedule-next-actions {
+    grid-area: auto / 1 / auto / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+
+#root .flow-schedule .pf-studio-care-disclosure {
+  margin-block: 12px;
+  border-block: 1px solid #eadfd8;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+#root .flow-schedule .pf-studio-care-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 52px;
+  gap: 8px;
+  padding: 8px 6px;
+  color: #285245;
+  cursor: pointer;
+  list-style: none;
+}
+#root .flow-schedule .pf-studio-care-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+#root .flow-schedule .pf-studio-care-disclosure > summary > span:last-of-type {
+  margin-left: auto;
+  font-size: 0.875rem;
+}
+#root .flow-schedule .pf-studio-care-disclosure > summary::after {
+  content: '';
+  width: 8px;
+  height: 8px;
+  margin: 0 8px;
+  transform: rotate(45deg);
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+}
+#root .flow-schedule .pf-studio-care-disclosure[open] > summary::after {
+  transform: rotate(225deg);
+}
+#root .flow-schedule .pf-studio-care-body,
+#root .flow-schedule .pf-studio-care-card,
+#root .flow-schedule .pf-studio-care-draft-box {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  padding: 8px;
+  color: #202f2b;
+  background: transparent;
+  border: 0;
+}
+#root .flow-schedule .pf-studio-care-card {
+  background: #fff;
+  padding: 16px;
+  border-radius: 12px;
+}
+#root .flow-schedule .pf-studio-care-card p {
+  margin: 0;
+  line-height: 1.55;
+}
+#root .flow-schedule .pf-studio-care-card > header,
+#root .flow-schedule .pf-studio-care-draft-box > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: space-between;
+  align-items: center;
+}
+#root .flow-schedule .pf-studio-care-draft-box {
+  border-top: 1px solid #eadfd8;
+  padding: 12px 0 0;
+}
+#root .flow-schedule .pf-studio-care-body :is(summary, button) {
+  min-height: 44px;
+  min-width: 44px;
+  font-size: 0.9375rem;
+  color: #285245;
+  cursor: pointer;
+}
+#root .flow-schedule .pf-studio-care-body button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+#root .flow-schedule .pf-studio-care-body summary {
+  line-height: 44px;
+}
+#root .flow-schedule .pf-studio-care-body :is(select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid #d9cfc8;
+  border-radius: 10px;
+  background-color: white;
+  color: #202f2b;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+#root .flow-schedule .pf-studio-care-body small {
+  font-size: 0.8125rem;
 }

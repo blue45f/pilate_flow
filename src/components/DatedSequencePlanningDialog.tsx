@@ -251,6 +251,14 @@ const SKIP_LABELS = {
   'already-assigned': '기존 계획 있음 · 그대로 유지',
 };
 
+function focusLessonDetails(detail: HTMLElement) {
+  const target = detail.querySelector<HTMLElement>(
+    'select:not(:disabled), button.dated-planning-primary-btn:not(:disabled), button:not(.dated-planning-close-detail):not(:disabled), summary',
+  );
+  (target ?? detail).focus({ preventScroll: true });
+  detail.scrollIntoView?.({ behavior: getScrollBehavior(), block: 'start' });
+}
+
 function getScrollBehavior(): ScrollBehavior {
   if (
     typeof window !== 'undefined' &&
@@ -328,22 +336,22 @@ function ReadonlyPlanSnapshot({
       </ol>
       {snapshot.criteriaSnapshot && (
         <details>
-          <summary>저장 당시의 계획 조건 보기</summary>
+          <summary>저장한 수업 조건</summary>
           <dl className="dated-planning-condition-record">
             {Object.entries(snapshot.criteriaSnapshot)
               .filter(([, value]) => value !== undefined)
               .map(([key, value]) => {
                 const labels: Record<string, string> = {
                   apparatus: '기구 분류',
-                  ownedApparatus: '보유 기구 분류',
+                  ownedApparatus: '보유 기구',
                   availableEquipment: '사용 가능 기구',
-                  planningGoals: '계획 목표 태그',
-                  instructorObservations: '강사가 저장한 관찰 태그',
+                  planningGoals: '수업 목표',
+                  instructorObservations: '강사 관찰 항목',
                   level: '선택 난이도',
-                  focusPreset: '중점 기준',
+                  focusPreset: '운동 부위',
                   preferredProps: '선택 소도구',
                   excludeDaysWindow: '최근 수업 제외 일수',
-                  targetGroupId: '저장된 그룹 연결',
+                  targetGroupId: '연결한 반',
                   targetMinutes: '목표 시간(분)',
                   restMinutes: '휴식 시간(분)',
                   defaultLayer: '기본 변형',
@@ -525,8 +533,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
     const restored = readDatedPlanningDraft(target, savedSequences);
     if (!restored) return null;
     const hasExistingAssignment = assignments.some(
-      (item) =>
-        item.classId === target.classId && item.originalDate === target.originalDate,
+      (item) => item.classId === target.classId && item.originalDate === target.originalDate,
     );
     const nextSequenceId = !hasExistingAssignment ? restored.sequenceId : '';
     const nextRevisionSequenceId = hasExistingAssignment ? restored.revisionSequenceId : '';
@@ -558,7 +565,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
   const [lastCopyOutcome, setLastCopyOutcome] = useState<LastWeekCopyOutcome | null>(null);
   const [lastReplaceOutcome, setLastReplaceOutcome] = useState<LastReplaceOutcome | null>(null);
   const hasUserChangedDraftRef = useRef(false);
-  const pendingDetailFocusRef = useRef(false);
+  const pendingDetailFocusRef = useRef(!!props.initialOccurrence);
   const inFlightActionRef = useRef(false);
   const lastCommittedKeyRef = useRef<string | null>(null);
   const occurrenceTriggerRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -610,10 +617,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
   useEffect(() => {
     if (!pendingDetailFocusRef.current || !identity || !detailRef.current) return;
     pendingDetailFocusRef.current = false;
-    const target = detailRef.current.querySelector<HTMLElement>(
-      'select:not(:disabled), button.dated-planning-primary-btn:not(:disabled), button:not(.dated-planning-close-detail):not(:disabled), summary',
-    );
-    (target ?? detailRef.current).focus({ preventScroll: true });
+    focusLessonDetails(detailRef.current);
   }, [identity]);
 
   const closing = useRef(false);
@@ -704,10 +708,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
   );
   const copyPreviewWeeklyAnalytics = useMemo(() => {
     if (!copyPreview || !copyPreview.result.success) return null;
-    return summarizeWeekCopyProposalsChainEfficiency(
-      copyPreview.result.proposals,
-      exercisesById,
-    );
+    return summarizeWeekCopyProposalsChainEfficiency(copyPreview.result.proposals, exercisesById);
   }, [copyPreview, exercisesById]);
   const occurrenceCarryover = useMemo(() => {
     if (!identity || !occurrence) return null;
@@ -820,17 +821,15 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
     () =>
       sourceWeekRows.filter(
         (row) =>
-          row.status === 'scheduled' &&
-          byKey.has(getDatedPlanKey(row.classId, row.originalDate)),
+          row.status === 'scheduled' && byKey.has(getDatedPlanKey(row.classId, row.originalDate)),
       ).length,
     [sourceWeekRows, byKey],
   );
   const targetWeekExistingCount = useMemo(() => {
     if (!copyRangeValid) return 0;
     const targetRows = expandInstructorSchedule(schedule, targetStart, targetEnd);
-    return targetRows.filter((row) =>
-      byKey.has(getDatedPlanKey(row.classId, row.originalDate)),
-    ).length;
+    return targetRows.filter((row) => byKey.has(getDatedPlanKey(row.classId, row.originalDate)))
+      .length;
   }, [copyRangeValid, schedule, targetStart, targetEnd, byKey]);
 
   const shownRows = mode === 'month' ? rows.filter((row) => row.date === selectedDate) : rows;
@@ -838,8 +837,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
     () =>
       shownRows.filter(
         (row) =>
-          row.status === 'scheduled' &&
-          !byKey.has(getDatedPlanKey(row.classId, row.originalDate)),
+          row.status === 'scheduled' && !byKey.has(getDatedPlanKey(row.classId, row.originalDate)),
       ).length,
     [shownRows, byKey],
   );
@@ -1084,9 +1082,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
       }
       if (toolbarRef.current) {
         toolbarRef.current.scrollIntoView?.({ behavior, block: 'nearest' });
-        const focusTarget = toolbarRef.current.querySelector<HTMLElement>(
-          'input[type="date"], button[aria-pressed="true"], button',
-        );
+        const focusTarget = toolbarRef.current.querySelector<HTMLElement>('input[type="date"]');
         (focusTarget ?? toolbarRef.current).focus();
       }
       return;
@@ -1095,18 +1091,19 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
       if (occurrencesRef.current) {
         occurrencesRef.current.scrollIntoView?.({ behavior, block: 'nearest' });
         const firstOccurrenceBtn =
-          occurrencesRef.current.querySelector<HTMLButtonElement>('article button:not(:disabled)') ??
+          occurrencesRef.current.querySelector<HTMLButtonElement>(
+            `article[data-date="${selectedDate}"] button:not(:disabled)`,
+          ) ??
+          occurrencesRef.current.querySelector<HTMLButtonElement>(
+            'article button:not(:disabled)',
+          ) ??
           occurrencesRef.current.querySelector<HTMLButtonElement>('button:not(:disabled)');
         (firstOccurrenceBtn ?? occurrencesRef.current).focus();
       }
       return;
     }
     if (detailRef.current) {
-      detailRef.current.scrollIntoView?.({ behavior, block: 'nearest' });
-      const detailControl = detailRef.current.querySelector<HTMLElement>(
-        'select:not(:disabled), button:not(:disabled), summary',
-      );
-      (detailControl ?? detailRef.current).focus();
+      focusLessonDetails(detailRef.current);
       return;
     }
     if (copyRef.current) {
@@ -1130,6 +1127,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
     lastCommittedKeyRef.current = null;
     setDraftRestored(false);
     setSelectedDate(date);
+    setPlanningStep(2);
     setOccurrenceFilter('all');
     setIdentity(null);
     setSequenceId('');
@@ -1230,77 +1228,72 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
 
   const nextActionText =
     planningStep === 1
-      ? '지금 할 일: 상단에서 보기 방식과 기준 날짜를 고른 뒤 다음 단계로 이동하세요.'
+      ? '기간과 날짜를 고르세요.'
       : planningStep === 2
-        ? '지금 할 일: 아래 목록에서 시퀀스를 지정하거나 확인할 수업 회차를 고르세요.'
-        : identity && !assignment
-          ? '지금 할 일: 시퀀스 목록에서 사용할 구성을 고르고 사본 저장을 완료하세요.'
-          : identity && assignment
-            ? '지금 할 일: 연결된 계획 사본을 검토하거나 수정본 교체·주간 복사를 진행하세요.'
-            : '지금 할 일: 회차를 선택해 시퀀스를 배정하거나 아래에서 주간 복사를 진행하세요.';
+        ? '준비할 수업을 고르세요.'
+        : identity
+          ? assignment
+            ? '이 날짜에 저장한 수업안을 확인하세요.'
+            : '저장한 수업을 선택해 사본을 만드세요.'
+          : '다음 주로 복사할 내용을 확인하세요.';
 
   return (
     <LightDismissDialog
       open
       onClose={closeOnce}
-      title="주·월 시퀀스 계획"
-      subtitle="날짜별 수업 회차에 사용할 시퀀스 사본을 미리 배정하고 주간 일정을 준비합니다."
-      maxWidth="1020px"
+      title="주간·월간 수업 계획"
+      maxWidth="920px"
       className="dated-planning-dialog"
     >
       <div className="dated-planning" ref={contentRef}>
         <nav
-          className="pf-step-guide-bar dated-planning-step-guide"
-          aria-label="날짜별 계획 진행 단계"
+          className="dated-planning-step-guide"
+          aria-label="수업 준비 순서"
           data-testid="dated-planning-step-guide"
         >
+          <button
+            type="button"
+            className="pf-step-nav-btn"
+            aria-label="이전 단계"
+            disabled={planningStep === 1}
+            onClick={() => navigatePlanningStep(planningStep === 3 ? 2 : 1)}
+          >
+            <ChevronLeft size={18} aria-hidden />
+          </button>
           <ol className="pf-step-guide-list">
             {(
               [
-                { step: 1 as const, label: '1 기간·날짜 선택' },
-                { step: 2 as const, label: '2 수업 회차 선택' },
-                { step: 3 as const, label: '3 시퀀스 배정·주간 복사' },
+                { step: 1, label: '날짜' },
+                { step: 2, label: '수업' },
+                { step: 3, label: identity ? '수업안' : '주간 복사' },
               ] as const
             ).map((item) => (
               <li key={item.step}>
                 <button
                   type="button"
                   aria-current={planningStep === item.step ? 'step' : undefined}
-                  className={`pf-step-guide-chip ${planningStep === item.step ? 'is-active' : ''}`}
+                  aria-label={item.step + ' ' + item.label}
+                  className="pf-step-guide-chip"
                   onClick={() => navigatePlanningStep(item.step)}
                 >
+                  <span aria-hidden>{item.step}</span>
                   {item.label}
                 </button>
               </li>
             ))}
           </ol>
-          <div className="pf-step-guide-subrow">
-            <p
-              className="pf-step-guide-focus"
-              data-testid="dated-planning-next-action"
-              aria-live="polite"
-            >
-              {nextActionText}
-            </p>
-            <div className="pf-step-guide-nav">
-              <button
-                type="button"
-                className="pf-step-nav-btn"
-                disabled={planningStep === 1}
-                onClick={() => navigatePlanningStep(planningStep === 3 ? 2 : 1)}
-              >
-                이전 단계
-              </button>
-              <button
-                type="button"
-                className="pf-step-nav-btn"
-                disabled={planningStep === 3}
-                onClick={() => navigatePlanningStep(planningStep === 1 ? 2 : 3)}
-              >
-                다음 단계
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            className="pf-step-nav-btn"
+            aria-label="다음 단계"
+            disabled={planningStep === 3}
+            onClick={() => navigatePlanningStep(planningStep === 1 ? 2 : 3)}
+          >
+            <ChevronRight size={18} aria-hidden />
+          </button>
+          <span className="sr-only" data-testid="dated-planning-next-action" aria-live="polite">
+            {nextActionText}
+          </span>
         </nav>
 
         <div className="dated-planning-toolbar" ref={toolbarRef} tabIndex={-1}>
@@ -1316,12 +1309,22 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
               </button>
             ))}
           </div>
+          <select
+            className="planning-view-picker"
+            aria-label="보기 단위"
+            value={mode}
+            onChange={(event) => switchMode(event.target.value as ViewMode)}
+          >
+            <option value="day">일간</option>
+            <option value="week">주간</option>
+            <option value="month">월간</option>
+          </select>
           <div className="dated-planning-date-nav">
             <button type="button" aria-label="계획 이전 기간" onClick={() => navigate(-1)}>
               <ChevronLeft size={18} />
             </button>
             <label>
-              계획 기준 날짜
+              <span className="sr-only">계획 기준 날짜</span>
               <input
                 type="date"
                 min="1900-01-01"
@@ -1345,7 +1348,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
         )}
 
         {mode === 'month' && (
-          <p id={calendarHelpId} className="planning-calendar-help">
+          <p id={calendarHelpId} className="sr-only">
             날짜에서 방향키로 이동하고 Home·End로 주의 처음·끝, PageUp·PageDown으로 월을 바꿉니다.
           </p>
         )}
@@ -1444,7 +1447,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
           tabIndex={-1}
         >
           <div className="planning-selected-date-heading">
-            <h3>{mode === 'month' ? formatScheduleDate(selectedDate) : '선택 기간의 수업'}</h3>
+            <h3>{mode === 'month' ? formatScheduleDate(selectedDate) : '수업 목록'}</h3>
             <div className="dated-planning-occurrence-controls">
               {showOccurrenceFilter && (
                 <div
@@ -1470,7 +1473,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
               )}
               {props.onOpenScheduleDate && (
                 <button type="button" onClick={openSelectedScheduleDate}>
-                  선택 날짜 일정 열기
+                  일정 보기
                 </button>
               )}
             </div>
@@ -1484,7 +1487,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
           )}
           {!shownRows.length && (
             <div className="dated-planning-empty">
-              <p>이 기간에 등록된 수업 회차가 없습니다. 일정 화면에서 수업을 먼저 등록해 주세요.</p>
+              <p>예정된 수업이 없어요. 수업 일정에서 먼저 등록하세요.</p>
               {mode === 'day' && sourceWeekScheduledCount > 0 && (
                 <button type="button" onClick={() => switchMode('week')}>
                   이번 주 수업 보기 ({sourceWeekScheduledCount}회)
@@ -1494,9 +1497,9 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
           )}
           {shownRows.length > 0 && visibleRows.length === 0 && (
             <div className="dated-planning-empty">
-              <p>이 기간의 예정 수업은 모두 계획 사본이 연결되어 있습니다.</p>
+              <p>이 기간에 예정된 수업은 모두 사본이 있어요.</p>
               <button type="button" onClick={() => setOccurrenceFilter('all')}>
-                전체 회차 보기
+                전체 수업 보기
               </button>
             </div>
           )}
@@ -1508,6 +1511,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
             return (
               <article
                 className={`dated-planning-occurrence dated-planning-occurrence-${row.status}`}
+                data-date={row.date}
                 data-selected={isSelected ? 'true' : undefined}
                 key={row.id}
                 aria-label={`${row.date} ${row.title} ${STATUS_LABELS[row.status]}`}
@@ -1515,19 +1519,19 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                 <div>
                   <div className="dated-planning-title-row">
                     <h4>{row.title}</h4>
-                    {isSelected && (
-                      <span className="dated-planning-selected-badge">선택됨</span>
-                    )}
+                    {isSelected && <span className="dated-planning-selected-badge">선택됨</span>}
                   </div>
                   <p>
                     {formatScheduleDate(row.date)} · {formatScheduleTime(row.startTime)}–
                     {formatScheduleTime(row.endTime)} · {locationName(row.locationId)}
                   </p>
-                  <p>
-                    {STATUS_LABELS[row.status]}
-                    {row.movedFrom ? ` · 원래 ${row.originalDate} 회차` : ''}
-                    {row.reason ? ` · ${row.reason}` : ''}
-                  </p>
+                  {(row.status !== 'scheduled' || row.movedFrom || row.reason) && (
+                    <p>
+                      {STATUS_LABELS[row.status]}
+                      {row.movedFrom ? ` · 원래 ${row.originalDate} 회차` : ''}
+                      {row.reason ? ` · ${row.reason}` : ''}
+                    </p>
+                  )}
                   <p className="dated-planning-occurrence-plan-line">
                     <span
                       className={`dated-planning-state-pill dated-planning-state-pill-${
@@ -1538,7 +1542,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                         ? existing.state === 'prepared'
                           ? '준비 표시'
                           : '작성 중'
-                        : '날짜별 계획 미지정'}
+                        : '수업안 미정'}
                     </span>
                     {existing ? ` · ${existing.sequenceSnapshot.title}` : ''}
                   </p>
@@ -1568,10 +1572,10 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     onClick={() => selectOccurrence(row)}
                   >
                     {existing
-                      ? '저장 계획 보기'
+                      ? '사본 보기'
                       : row.status === 'scheduled'
-                        ? '회차 계획 지정'
-                        : '계획 연결 불가'}
+                        ? '수업안 선택'
+                        : '선택 불가'}
                   </button>
                 )}
               </article>
@@ -1587,20 +1591,22 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
             tabIndex={-1}
           >
             <div className="dated-planning-detail-header">
-              <h3>{occurrence?.title ?? '원본 수업을 찾을 수 없는 계획'}</h3>
+              <h3>{occurrence?.title ?? '원래 일정이 없는 수업안'}</h3>
               <button
                 type="button"
                 className="dated-planning-close-detail"
                 onClick={closeOccurrenceDetail}
               >
-                회차 선택 닫기
+                목록으로
               </button>
             </div>
             <p>
-              원래 회차 {identity.originalDate}
               {occurrence
-                ? ` · 현재 ${occurrence.date} ${occurrence.startTime}–${occurrence.endTime} · ${locationName(occurrence.locationId)}`
-                : ''}
+                ? `${formatScheduleDate(occurrence.date)} · ${occurrence.startTime}–${occurrence.endTime} · ${locationName(occurrence.locationId)}`
+                : identity.originalDate}
+              {occurrence &&
+                identity.originalDate !== occurrence.date &&
+                ` · 변경 전 ${identity.originalDate}`}
             </p>
             {draftRestored && (
               <p
@@ -1608,7 +1614,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                 data-testid="dated-planning-draft-restored"
                 aria-live="polite"
               >
-                선택 초안 복원됨 · 저장 전 선택한 시퀀스를 불러왔습니다.
+                저장하기 전에 고른 수업을 불러왔어요.
               </p>
             )}
             {activeReplaceOutcome && (
@@ -1616,27 +1622,27 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                 className="dated-planning-replace-outcome"
                 data-testid="dated-planning-replace-outcome"
               >
-                <strong>이 회차 계획 교체됨</strong>
+                <strong>수업안을 바꿨어요</strong>
                 <p>
                   ‘{activeReplaceOutcome.previousTitle}’ → ‘
                   {assignment?.sequenceSnapshot.title ?? activeReplaceOutcome.requestedTitle}’ ·
-                  이전 계획은 변경 이력에 보존했고 현재 상태는{' '}
+                  이전 수업안은 변경 기록에 남아 있어요. 현재 상태는{' '}
                   {assignment?.state === 'prepared' ? '준비 표시' : '작성 중'}입니다.
                   {activeReplaceOutcome.wasContextRebound
-                    ? ' 변경된 회차 일정·장소 기준으로 다시 연결했습니다.'
+                    ? ' 바뀐 시간과 장소에 맞춰 다시 연결했어요.'
                     : ''}
                 </p>
               </div>
             )}
             {resolved?.status !== 'scheduled' && (
               <p className="dated-planning-warning">
-                현재 회차는{' '}
+                이 수업은{' '}
                 {resolved?.status === 'cancelled'
                   ? '취소'
                   : resolved?.status === 'closed'
                     ? '휴무'
                     : '확인 불가'}{' '}
-                상태입니다. 새 계획 연결·준비 표시·작업 사본 열기를 진행하지 않습니다.
+                상태여서 수업안을 수정할 수 없어요.
               </p>
             )}
             {!assignment && resolved?.status === 'scheduled' && (
@@ -1673,18 +1679,14 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       padding: '9px 12px',
                       borderRadius: '10px',
                       background:
-                        occurrenceCarryover.todayFocusChain !== 'balanced'
-                          ? '#FDF7F4'
-                          : '#EEF3ED',
+                        occurrenceCarryover.todayFocusChain !== 'balanced' ? '#FDF7F4' : '#EEF3ED',
                       border:
                         occurrenceCarryover.todayFocusChain !== 'balanced'
                           ? '1px solid rgba(156, 74, 50, 0.28)'
                           : '1px solid rgba(30, 70, 54, 0.22)',
                       fontSize: '0.82rem',
                       color:
-                        occurrenceCarryover.todayFocusChain !== 'balanced'
-                          ? '#9C4A32'
-                          : '#1E4636',
+                        occurrenceCarryover.todayFocusChain !== 'balanced' ? '#9C4A32' : '#1E4636',
                       fontWeight: 600,
                       fontVariantNumeric: 'tabular-nums',
                     }}
@@ -1693,7 +1695,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   </div>
                 )}
                 <label>
-                  이 회차에 사용할 저장 시퀀스
+                  저장한 수업 선택
                   <select
                     ref={assignSelectRef}
                     required
@@ -1711,7 +1713,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       });
                     }}
                   >
-                    <option value="">저장 시퀀스 선택</option>
+                    <option value="">수업을 고르세요</option>
                     {savedSequences.map((sequence) => (
                       <option key={sequence.id} value={sequence.id}>
                         {sequence.title} ({sequence.targetMinutes}분 ·{' '}
@@ -1724,7 +1726,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   <div
                     data-testid="dated-planning-sequence-fit-list"
                     role="group"
-                    aria-label="직전 수업 체인 편중 대비 저장 시퀀스 보완 적합도"
+                    aria-label="지난 수업과 비교한 동작 구성"
                     style={{
                       display: 'flex',
                       flexDirection: 'column',
@@ -1807,7 +1809,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   </div>
                 )}
                 {!savedSequences.length && (
-                  <p className="dated-planning-note">먼저 작업대에서 시퀀스를 저장해 주세요.</p>
+                  <p className="dated-planning-note">수업 만들기에서 수업을 먼저 저장하세요.</p>
                 )}
                 {selectedSequence && (
                   <div
@@ -1856,15 +1858,12 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                         </p>
                       ))
                     ) : (
-                      <p className="dated-planning-note">
-                        현재 회차 시각·장소 준비물 기준 추가 확인 항목이 없습니다.
-                      </p>
+                      <p className="dated-planning-note">등록한 시간과 준비물에 맞아요.</p>
                     )}
                   </div>
                 )}
                 <p className="dated-planning-note">
-                  선택한 시퀀스의 독립 사본을 작성 중으로 저장합니다. 원본을 나중에 수정해도 이 회차
-                  사본은 바뀌지 않습니다.
+                  원본을 수정해도 이 날짜에 저장한 사본은 그대로 남아요.
                 </p>
                 <div className="dated-planning-form-actions">
                   <button
@@ -1872,7 +1871,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     className="dated-planning-primary-btn"
                     disabled={!sequenceId}
                   >
-                    이 회차에 계획 사본 저장
+                    이 날짜에 사본 저장
                   </button>
                   {sequenceId && (
                     <button type="button" onClick={cancelSequenceDraftSelection}>
@@ -1912,8 +1911,8 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   </p>
                 )}
                 <p className="dated-planning-note">
-                  준비 표시는 개인적인 정리 상태입니다. 전문가 검수·동작 적합성·리허설 가능
-                  여부·실제 수업 완료를 뜻하지 않습니다.
+                  준비 완료는 강사가 남긴 표시예요. 동작의 적합성과 리허설 가능 여부는 따로
+                  확인하고, 수업을 마친 뒤 진행 기록을 남기세요.
                 </p>
                 {!contextMatches && (
                   <p>
@@ -1925,7 +1924,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                 )}
                 {!savedSequences.some((sequence) => sequence.id === assignment.sourceSequenceId) ? (
                   <p className="dated-planning-note">
-                    저장 원본을 찾을 수 없어도 이 회차 계획 사본은 유지됩니다.
+                    원본을 찾지 못했어요. 이 날짜의 사본은 그대로 남아 있어요.
                   </p>
                 ) : (
                   savedSequences.some(
@@ -1934,8 +1933,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       sequence.updatedAt !== assignment.sourceSequenceUpdatedAt,
                   ) && (
                     <p className="dated-planning-note">
-                      원본 시퀀스가 이후 수정되었습니다. 이곳에는 연결 당시의 계획 사본을
-                      표시합니다.
+                      원본을 나중에 수정했어요. 여기서는 연결할 때 저장한 사본을 보여 줘요.
                     </p>
                   )
                 )}
@@ -1962,7 +1960,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       if (result) setFeedback(result);
                     }}
                   >
-                    {assignment.state === 'prepared' ? '작성 중으로 표시' : '준비 표시로 바꾸기'}
+                    {assignment.state === 'prepared' ? '작성 중으로 변경' : '준비 완료'}
                   </button>
                   <button
                     type="button"
@@ -1971,14 +1969,14 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     onClick={() => setLoadConfirmed((value) => !value)}
                     aria-expanded={loadConfirmed}
                   >
-                    작업 사본으로 편집
+                    사본 편집
                   </button>
                 </div>
                 {loadConfirmed && canUseAssignment && (
                   <div
                     className="dated-planning-confirm"
                     role="group"
-                    aria-label="작업 사본 열기 확인"
+                    aria-label="사본 열기 확인"
                     onKeyDown={(event) => {
                       if (event.key !== 'Escape') return;
                       event.preventDefault();
@@ -1988,13 +1986,12 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     }}
                   >
                     <p>
-                      현재 작업대 내용을 새 작업 사본으로 전환합니다. 이전 초안은 실행 취소로 복원할
-                      수 있습니다. 이 회차 사본·저장 원본·다른 회차 계획·실제 수업 기록은 그대로
-                      유지됩니다.
+                      작성 중인 초안이 이 수업으로 바뀌어요. 이전 초안은 ‘되돌리기’로 복구할 수
+                      있어요.
                     </p>
                     <p>
-                      수업 진행 화면에 이 회차의 날짜·장소와 기구·시간 확인 사항을 표시합니다.
-                      초안 변경은 원래 일정이나 저장 계획을 바꾸지 않습니다.
+                      수업을 시작하면 날짜와 장소, 기구, 시간을 확인할 수 있어요. 초안을 편집해도
+                      원래 일정과 수업안, 진행 기록은 그대로예요.
                     </p>
                     {warnings.length > 0 && (
                       <div aria-label="현재 장소·시간 확인 사항">
@@ -2023,7 +2020,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                         }
                       }}
                     >
-                      새 작업 사본 열기 확인
+                      사본 열기
                     </button>
                     <button
                       type="button"
@@ -2058,16 +2055,16 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                     ))}
                   </ol>
                   <p className="dated-planning-note">
-                    단계 값은 저장 사본이며, 동작 이름은 현재 동작 목록에 연결해 표시합니다.
+                    시간과 횟수는 저장 당시 기준이에요. 동작 이름은 현재 목록에서 가져왔어요.
                   </p>
                 </details>
                 <details className="dated-planning-version-history">
                   <summary>계획 변경 이력 {priorVersions.length}개 · 실제 수업 기록과 별개</summary>
                   <p className="dated-planning-note">
-                    현재 계획은 버전 {priorVersions.length + 1}입니다. 아래는 보존한 이전 계획
-                    사본이며, 당시의 준비 표시도 일정 정리용 상태입니다.
+                    현재 수업안은 {priorVersions.length + 1}번째 사본이에요. 이전에 저장한 내용과
+                    당시의 준비 상태를 확인할 수 있어요.
                   </p>
-                  {!priorVersions.length && <p>보존된 이전 버전이 없습니다.</p>}
+                  {!priorVersions.length && <p>이전 수업안이 없어요.</p>}
                   {priorVersions.map((version, index) => (
                     <details
                       key={`${version.id}-${version.updatedAt}-${index}`}
@@ -2103,14 +2100,13 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   ))}
                 </details>
                 <details className="dated-planning-revision">
-                  <summary>이 회차에 저장한 수정본 연결</summary>
+                  <summary>수정한 수업으로 교체</summary>
                   <p className="dated-planning-note">
-                    작업 사본에서 직접 수정하거나 일부 구간을 다시 만든 뒤 시퀀스를 직접 저장해
-                    주세요. 아래에서는 그 저장본을 선택해 이 회차에만 연결합니다. 작업대 내용은 자동
-                    저장하지 않습니다.
+                    수업 만들기에서 수정한 내용을 먼저 저장하세요. 아래에서 저장본을 고르면 이번
+                    수업만 바꿀 수 있어요.
                   </p>
                   <label>
-                    이 회차에 연결할 저장 수정본
+                    수정한 수업 선택
                     <select
                       value={revisionSequenceId}
                       disabled={!canReviseAssignment || savedSequences.length === 0}
@@ -2128,7 +2124,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                         });
                       }}
                     >
-                      <option value="">저장 수정본 선택</option>
+                      <option value="">수정한 수업을 고르세요</option>
                       {savedSequences.map((sequence) => (
                         <option value={sequence.id} key={sequence.id}>
                           {sequence.title} ({sequence.targetMinutes}분 ·{' '}
@@ -2168,7 +2164,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   )}
                   {!savedSequences.length && (
                     <p className="dated-planning-note">
-                      연결할 저장 시퀀스가 없습니다. 작업대에서 수정본을 먼저 저장해 주세요.
+                      수업 만들기에서 수정한 수업을 먼저 저장하세요.
                     </p>
                   )}
                   {priorVersions.length >= DATED_PLAN_PRIOR_VERSION_LIMIT && (
@@ -2179,8 +2175,8 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   )}
                   {!contextMatches && resolved?.status === 'scheduled' && (
                     <p className="dated-planning-warning">
-                      현재 회차의 날짜·시각·장소가 저장 당시와 다릅니다. 아래 미리보기에서 변경된
-                      회차를 확인한 뒤 명시적으로 다시 연결할 수 있습니다.
+                      저장한 뒤 날짜나 시간, 장소가 바뀌었어요. 바뀐 일정을 확인한 뒤 다시
+                      연결하세요.
                     </p>
                   )}
                   <button
@@ -2220,13 +2216,12 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                       } catch {
                         setFeedback({
                           success: false,
-                          message:
-                            '선택한 저장 수정본의 형식을 확인해 주세요. 기존 회차 계획은 유지했습니다.',
+                          message: '수정한 수업을 읽지 못했어요. 기존 수업안은 그대로예요.',
                         });
                       }
                     }}
                   >
-                    수정본 차이 확인
+                    변경 내용 비교
                   </button>
                   {revisionPreview && (
                     <div
@@ -2368,9 +2363,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                           </p>
                         ))
                       ) : (
-                        <p className="dated-planning-note">
-                          등록 정보 기준의 추가 표시 항목이 없습니다.
-                        </p>
+                        <p className="dated-planning-note">추가로 확인할 항목이 없어요.</p>
                       )}
                       <h4>선택한 수정본의 장소·시간 확인 사항</h4>
                       {revisionPreview.warnings.length ? (
@@ -2380,19 +2373,17 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                           </p>
                         ))
                       ) : (
-                        <p className="dated-planning-note">
-                          등록 정보 기준의 추가 표시 항목이 없습니다.
-                        </p>
+                        <p className="dated-planning-note">추가로 확인할 항목이 없어요.</p>
                       )}
                       <p className="dated-planning-note">
-                        수업 전 실제 장소의 기구·소도구를 직접 확인하세요.
+                        수업 전 기구와 소도구를 직접 확인하세요.
                       </p>
                       <p>
                         <strong>
                           원래 회차 {assignment.originalDate}의 이 계획만 수정본으로 바꿉니다.
                         </strong>{' '}
-                        이전 전체 버전은 계획 변경 이력에 보존하고, 준비 표시는 작성 중으로
-                        돌아갑니다. 다른 회차·저장 시퀀스·실제 수업 기록은 변경하지 않습니다.
+                        이전 수업안은 변경 기록에 남겨요. 준비 표시는 작성 중으로 돌아갑니다. 다른
+                        날짜와 저장한 원본, 진행 기록은 바뀌지 않아요.
                       </p>
                       {revisionStale && (
                         <p className="dated-planning-warning">
@@ -2438,7 +2429,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                           }
                         }}
                       >
-                        이 회차만 수정본으로 바꾸기 확인
+                        이번 수업만 교체
                       </button>
                       <button
                         type="button"
@@ -2447,7 +2438,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                           revisionDiffBtnRef.current?.focus();
                         }}
                       >
-                        수정본 연결 취소
+                        교체 취소
                       </button>
                     </div>
                   )}
@@ -2479,14 +2470,12 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
               {targetWeekExistingCount > 0
                 ? ` · 다음 주 기존 계획 ${targetWeekExistingCount}개 그대로 유지`
                 : ' · 다음 주 연결된 계획 없음'}
-              {sourceWeekPlannedCount === 0
-                ? ' — 이번 주 회차에 계획을 먼저 연결하면 다음 주로 복사할 수 있습니다.'
-                : ''}
+              {sourceWeekPlannedCount === 0 ? ' · 이번 주에 수업안을 먼저 저장하세요.' : ''}
             </p>
           )}
           <p className="dated-planning-note">
-            이어지는 두 7일만 처리합니다. 기존 계획은 덮어쓰지 않고, 대상 회차가 없거나
-            취소·휴무이면 제외합니다. 새 사본은 모두 작성 중으로 시작합니다.
+            다음 주에 같은 수업이 있을 때만 사본을 만들어요. 이미 수업안이 있거나 취소·휴무인 날짜는
+            건너뛰어요. 새 사본은 ‘작성 중’으로 저장해요.
           </p>
           <button
             type="button"
@@ -2579,7 +2568,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                                 : '#9C4A32',
                           }}
                         >
-                          복사 대상 주간 평균 ({copyPreviewWeeklyAnalytics.proposalCount}회) · 평균
+                          다음 주 수업 구성 ({copyPreviewWeeklyAnalytics.proposalCount}회) · 평균
                           전·후면 {copyPreviewWeeklyAnalytics.avgAnteriorPct}:
                           {copyPreviewWeeklyAnalytics.avgPosteriorPct} (
                           {copyPreviewWeeklyAnalytics.weeklyBalanceLabelKo})
@@ -2633,7 +2622,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   )}
                   {copyPreview.result.proposals.length === 0 && (
                     <p className="dated-planning-note">
-                      새로 복사할 빈 회차가 없습니다. 기존 계획과 취소·휴무 회차는 변경하지 않습니다.
+                      다음 주에 복사할 빈 수업이 없어요. 기존 수업안과 취소·휴무 일정은 그대로예요.
                     </p>
                   )}
                   {copyPreview.result.proposals.length > 0 && (
@@ -2678,9 +2667,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                   )}
                   {copyPreview.result.skipped.length > 0 && (
                     <div className="dated-planning-copy-group">
-                      <strong>
-                        제외·유지 항목 ({copyPreview.result.skipped.length}개)
-                      </strong>
+                      <strong>제외·유지 항목 ({copyPreview.result.skipped.length}개)</strong>
                       <ul>
                         {copyPreview.result.skipped.map((skip) => (
                           <li key={`${skip.key}-${skip.code}`}>
@@ -2701,15 +2688,15 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                         const preCopyAssignments = assignments;
                         const preCopyIds = new Set(assignments.map((item) => item.id));
                         const preCopyKeys = new Set(
-                          assignments.map((item) => getDatedPlanKey(item.classId, item.originalDate)),
+                          assignments.map((item) =>
+                            getDatedPlanKey(item.classId, item.originalDate),
+                          ),
                         );
                         const committedProposals = copyPreview.result.proposals;
                         const skipped = copyPreview.result.skipped;
                         const source = copyPreview.source;
                         const target = copyPreview.target;
-                        const result = runSingleCommit(commitKey, () =>
-                          onCopyWeek(source, target),
-                        );
+                        const result = runSingleCommit(commitKey, () => onCopyWeek(source, target));
                         if (!result) return;
                         setFeedback(result);
                         if (result.success) {
@@ -2759,22 +2746,22 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
             >
               <strong>
                 {effectiveCopySummary.status === 'pending-props'
-                  ? `복사 반영 확인 중 · 확인된 새 사본 0개 (요청 후보 ${activeCopyOutcome.committedProposals.length}개) · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개`
+                  ? `복사 확인 중 · 저장된 사본 0개 (선택한 수업 ${activeCopyOutcome.committedProposals.length}개) · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개`
                   : effectiveCopySummary.status === 'zero-copied'
-                    ? `복사 후 추가된 계획 없음 · 확인된 새 사본 0개 · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개${effectiveCopySummary.unconfirmed.length > 0 ? ` · 미반영 후보 ${effectiveCopySummary.unconfirmed.length}개` : ''}`
+                    ? `추가한 수업안 없음 · 새 사본 0개 · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개${effectiveCopySummary.unconfirmed.length > 0 ? ` · 저장 안 됨 ${effectiveCopySummary.unconfirmed.length}개` : ''}`
                     : effectiveCopySummary.status === 'partial-copied'
-                      ? `일부만 복사됨 · 새 사본 ${effectiveCopySummary.copied.length}개 (요청 후보 ${activeCopyOutcome.committedProposals.length}개 중) · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개${effectiveCopySummary.unconfirmed.length > 0 ? ` · 미반영 후보 ${effectiveCopySummary.unconfirmed.length}개` : ''}`
-                      : `복사 완료 요약 · 새 사본 ${effectiveCopySummary.copied.length}개 · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개`}
+                      ? `일부만 복사됨 · 새 사본 ${effectiveCopySummary.copied.length}개 (선택한 수업 ${activeCopyOutcome.committedProposals.length}개 중) · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개${effectiveCopySummary.unconfirmed.length > 0 ? ` · 저장 안 됨 ${effectiveCopySummary.unconfirmed.length}개` : ''}`
+                      : `복사 완료 · 새 사본 ${effectiveCopySummary.copied.length}개 · 건너뜀·유지 ${effectiveCopySummary.skipped.length}개`}
               </strong>
               <p className="dated-planning-note">
                 {effectiveCopySummary.status === 'pending-props'
-                  ? '계획 목록 갱신 전에는 미리보기 후보를 실제 완료 건수로 확정하지 않습니다.'
+                  ? '목록에 저장된 사본만 집계해요.'
                   : effectiveCopySummary.status === 'zero-copied'
                     ? effectiveCopySummary.unconfirmed.length > 0
-                      ? `${activeCopyOutcome.message} · 아직 실제 계획 목록에서 복사 후보 반영이 확인되지 않았습니다.`
-                      : `${activeCopyOutcome.message} · 새로 추가된 다음 주 계획은 0개이며 기존 계획은 그대로 유지했습니다.`
+                      ? `${activeCopyOutcome.message} · 목록에서 새 사본을 확인하고 있어요.`
+                      : `${activeCopyOutcome.message} · 다음 주 수업안은 바뀌지 않았어요.`
                     : effectiveCopySummary.status === 'partial-copied'
-                      ? `${activeCopyOutcome.message} · 요청 후보 ${activeCopyOutcome.committedProposals.length}개 중 실제 반영이 확인된 ${effectiveCopySummary.copied.length}개만 새 사본으로 표시합니다.`
+                      ? `${activeCopyOutcome.message} · 선택한 수업 ${activeCopyOutcome.committedProposals.length}개 중 저장된 ${effectiveCopySummary.copied.length}개만 새 사본으로 표시해요.`
                       : activeCopyOutcome.message}
               </p>
               {effectiveCopySummary.copied.length > 0 && (
@@ -2795,8 +2782,8 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                 <div className="dated-planning-copy-group">
                   <span>
                     {effectiveCopySummary.status === 'pending-props'
-                      ? '반영 확인 대기 중인 후보'
-                      : '실제 계획 목록 미반영 후보'}
+                      ? '저장 여부를 확인 중인 수업'
+                      : '저장되지 않은 수업'}
                   </span>
                   <ul>
                     {effectiveCopySummary.unconfirmed.map((item) => (
@@ -2805,7 +2792,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
                         {item.date} {item.startTime} · {locationName(item.locationId)} ·{' '}
                         {item.sequenceTitle}{' '}
                         {effectiveCopySummary.status === 'pending-props'
-                          ? '(반영 확인 대기)'
+                          ? '(저장 확인 중)'
                           : '(실제 추가 미확인)'}
                       </li>
                     ))}
@@ -2849,9 +2836,7 @@ export function DatedSequencePlanningDialog(props: DatedSequencePlanningDialogPr
             </div>
           )}
         </details>
-        <p className="dated-planning-note muted">
-          날짜별 계획과 준비 표시는 수업 전 준비용 사본이며, 실제 완료 기록은 수업 후 따로 남깁니다.
-        </p>
+        <p className="dated-planning-note muted">수업을 마친 뒤 진행 기록을 따로 남기세요.</p>
       </div>
     </LightDismissDialog>
   );

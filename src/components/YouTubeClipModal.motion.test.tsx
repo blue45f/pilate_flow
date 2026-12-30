@@ -145,15 +145,14 @@ describe('movement detail motion reference boundary', () => {
       ];
       const onAdd = vi.fn();
       render(<YouTubePreviewModal exercise={exercise} onClose={vi.fn()} onAddToSequence={onAdd} />);
-      fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+      fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+      fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
       fireEvent.click(screen.getByText('출처·검토 상태 자세히 보기'));
       const modal = within(screen.getByRole('dialog', { name: exercise.nameKo }));
       const evidence = modal.getByRole('region', { name: `${exercise.nameKo} 근거와 검토 상태` });
       const summary = evidence.querySelector('summary')!;
       expect(summary.closest('details')).not.toHaveAttribute('open');
-      expect(
-        modal.getByRole('button', { name: '수정 내용을 저장하고 내 강사 검토로 승인' }),
-      ).toBeDisabled();
+      expect(modal.getByRole('button', { name: '메모와 검토 기록 저장' })).toBeDisabled();
       expect(modal.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
       fireEvent.click(summary);
       const research = within(
@@ -171,9 +170,7 @@ describe('movement detail motion reference boundary', () => {
         'noopener noreferrer',
       );
       expect(modal.getByRole('heading', { name: '자료의 출처와 검토 상태' })).toBeVisible();
-      expect(
-        modal.getByRole('button', { name: '수정 내용을 저장하고 내 강사 검토로 승인' }),
-      ).toBeDisabled();
+      expect(modal.getByRole('button', { name: '메모와 검토 기록 저장' })).toBeDisabled();
       expect(modal.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
       expect(usePilatesStore.getState()).toBe(before);
       expect(INITIAL_EXERCISES.filter(isExerciseAutoEligible)).toHaveLength(0);
@@ -219,7 +216,8 @@ describe('movement detail motion reference boundary', () => {
     const storage = vi.spyOn(Storage.prototype, 'setItem');
     const write = vi.spyOn(usePilatesStore, 'setState');
     render(<YouTubePreviewModal exercise={exercise} onClose={vi.fn()} onAddToSequence={vi.fn()} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     fireEvent.click(screen.getByText('출처·검토 상태 자세히 보기'));
     const modal = within(screen.getByRole('dialog', { name: exercise.nameKo }));
     const evidence = modal.getByRole('region', { name: `${exercise.nameKo} 근거와 검토 상태` });
@@ -247,10 +245,8 @@ describe('movement detail motion reference boundary', () => {
       'href',
       exercise.sourceReference!.url,
     );
-    expect(modal.getByRole('button', { name: '수정 메모만 저장' })).toBeVisible();
-    expect(
-      modal.getByRole('button', { name: '수정 내용을 저장하고 내 강사 검토로 승인' }),
-    ).toBeDisabled();
+    expect(modal.getByRole('button', { name: '메모 저장' })).toBeVisible();
+    expect(modal.getByRole('button', { name: '메모와 검토 기록 저장' })).toBeDisabled();
     expect(modal.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
     expect(usePilatesStore.getState()).toBe(before);
     expect(JSON.stringify(VERIFIED_REFERENCES)).toBe(ledgerBefore);

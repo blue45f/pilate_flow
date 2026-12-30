@@ -86,12 +86,12 @@ describe('dated occurrence revision store wiring', () => {
 
   function reviewAndConfirm(revisedId: string) {
     fireEvent.click(screen.getByRole('button', { name: '날짜별 계획' }));
-    fireEvent.click(screen.getByText('이 회차에 저장한 수정본 연결'));
-    fireEvent.change(screen.getByLabelText('이 회차에 연결할 저장 수정본'), {
+    fireEvent.click(screen.getByText('수정한 수업으로 교체'));
+    fireEvent.change(screen.getByLabelText('수정한 수업 선택'), {
       target: { value: revisedId },
     });
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
-    fireEvent.click(screen.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
+    fireEvent.click(screen.getByRole('button', { name: '이번 수업만 교체' }));
   }
 
   it('updates only the confirmed occurrence, preserves its full prior version and leaves workbench/Binder/history untouched', () => {
@@ -166,19 +166,19 @@ describe('dated occurrence revision store wiring', () => {
     });
     render(<InstructorScheduleView today="2026-11-06" />);
     fireEvent.click(screen.getByRole('button', { name: '날짜별 계획' }));
-    expect(screen.getByRole('button', { name: '작업 사본으로 편집' })).toBeDisabled();
-    fireEvent.click(screen.getByText('이 회차에 저장한 수정본 연결'));
-    fireEvent.change(screen.getByLabelText('이 회차에 연결할 저장 수정본'), {
+    expect(screen.getByRole('button', { name: '사본 편집' })).toBeDisabled();
+    fireEvent.click(screen.getByText('수정한 수업으로 교체'));
+    fireEvent.change(screen.getByLabelText('수정한 수업 선택'), {
       target: { value: revised.id },
     });
-    fireEvent.click(screen.getByRole('button', { name: '수정본 차이 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '변경 내용 비교' }));
     const preview = within(screen.getByRole('group', { name: '이 회차 계획 수정 미리보기' }));
     expect(
       preview.getByRole('row', {
         name: /회차 날짜·시각·장소 2026-11-04 09:00–09:50 · 작은 공간 2026-11-06 13:00–13:50 · 다른 공간/,
       }),
     ).toBeVisible();
-    fireEvent.click(preview.getByRole('button', { name: '이 회차만 수정본으로 바꾸기 확인' }));
+    fireEvent.click(preview.getByRole('button', { name: '이번 수업만 교체' }));
     const changed = usePilatesStore.getState().datedSequencePlanning!.assignments[0];
     expect(changed.originalDate).toBe('2026-11-04');
     expect(changed.occurrenceSnapshot).toEqual({
@@ -202,7 +202,7 @@ describe('schedule dated-plan entry integration', () => {
     expect(screen.getByRole('button', { name: '휴무 등록' })).toBeVisible();
     expect(screen.getByRole('button', { name: '이번 수업 변경' })).toBeVisible();
     expect(screen.queryByRole('button', { name: '월간' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '주·월 시퀀스 계획' }));
+    fireEvent.click(screen.getByRole('button', { name: '주간 수업 계획' }));
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
     expect(screen.getByRole('button', { name: '월간' })).toBeVisible();
   });
@@ -212,12 +212,12 @@ describe('schedule dated-plan entry integration', () => {
     const beforeSequences = structuredClone(usePilatesStore.getState().savedSequences);
     render(<InstructorScheduleView today="2026-11-04" />);
     fireEvent.click(screen.getByRole('button', { name: '날짜별 계획' }));
-    const dialog = within(screen.getByRole('dialog', { name: '주·월 시퀀스 계획' }));
+    const dialog = within(screen.getByRole('dialog', { name: '주간·월간 수업 계획' }));
     const source = beforeSequences[0];
-    fireEvent.change(dialog.getByLabelText('이 회차에 사용할 저장 시퀀스'), {
+    fireEvent.change(dialog.getByLabelText('저장한 수업 선택'), {
       target: { value: source.id },
     });
-    fireEvent.click(dialog.getByRole('button', { name: '이 회차에 계획 사본 저장' }));
+    fireEvent.click(dialog.getByRole('button', { name: '이 날짜에 사본 저장' }));
     const state = usePilatesStore.getState();
     expect(state.datedSequencePlanning?.assignments).toHaveLength(1);
     expect(state.datedSequencePlanning?.assignments[0]).toMatchObject({
@@ -294,11 +294,11 @@ describe('schedule dated-plan entry integration', () => {
     });
     render(<InstructorScheduleView today="2026-11-04" />);
     fireEvent.click(screen.getByRole('button', { name: '날짜별 계획' }));
-    fireEvent.click(screen.getByRole('button', { name: '작업 사본으로 편집' }));
-    fireEvent.click(screen.getByRole('button', { name: '새 작업 사본 열기 확인' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 편집' }));
+    fireEvent.click(screen.getByRole('button', { name: '사본 열기' }));
     const after = usePilatesStore.getState();
     expect(close).toHaveBeenCalled();
-    expect(screen.queryByRole('dialog', { name: '주·월 시퀀스 계획' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '주간·월간 수업 계획' })).not.toBeInTheDocument();
     expect(after.activeTab).toBe('workbench');
     expect(after.activeSequenceId).not.toBe(source.id);
     expect(after.activeSequenceId).toMatch(/^draft-dated-/);

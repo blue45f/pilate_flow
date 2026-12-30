@@ -39,8 +39,8 @@ afterEach(() => {
 });
 
 const openMonth = () => {
-  fireEvent.click(screen.getByRole("button", { name: "월간 준비 보기" }));
-  return within(screen.getByRole("dialog", { name: "주·월 시퀀스 계획" }));
+  fireEvent.click(screen.getByRole("button", { name: "월간 수업 계획" }));
+  return within(screen.getByRole("dialog", { name: "주간·월간 수업 계획" }));
 };
 
 describe("existing monthly planner and schedule date handoff", () => {
@@ -91,7 +91,7 @@ describe("existing monthly planner and schedule date handoff", () => {
       this: HTMLDialogElement,
     ) {
       expect(this.querySelector(".dated-planning")).not.toBeNull();
-      const opener = screen.getByRole("button", { name: "월간 준비 보기" });
+      const opener = screen.getByRole("button", { name: "월간 수업 계획" });
       this.removeAttribute("open");
       // jsdom lacks native focus restoration, so model it before the next-view effect.
       opener.focus();
@@ -103,7 +103,7 @@ describe("existing monthly planner and schedule date handoff", () => {
       dialog.getByRole("button", { name: "2026-11-23 예정 1회 계획 0개" }),
     );
     fireEvent.click(
-      dialog.getByRole("button", { name: "선택 날짜 일정 열기" }),
+      dialog.getByRole("button", { name: "일정 보기" }),
     );
     expect(restored).toEqual([true]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

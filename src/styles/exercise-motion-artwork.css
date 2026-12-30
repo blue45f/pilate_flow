@@ -100,6 +100,22 @@
   cursor: pointer;
 }
 
+.exercise-motion-artwork[data-artwork-renderer="principle-svg"] {
+  background: #f8f4eb;
+}
+
+.exercise-motion-artwork .pf-concept-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 3%;
+  pointer-events: none;
+}
+
+.exercise-motion-artwork .pf-concept-preview text {
+  display: none;
+}
+
 @media print {
   .exercise-motion-artwork {
     break-inside: avoid;

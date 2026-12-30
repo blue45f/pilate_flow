@@ -393,7 +393,7 @@ describe('single-canvas sequence studio journeys', () => {
       '2번 항목 · 삭제되었거나 찾을 수 없는 동작이 있습니다.',
     );
     expect(explanation).not.toHaveTextContent('목표보다');
-    const mobileBar = screen.getByRole('region', { name: '모바일 시퀀스 빠른 실행 바' });
+    const mobileBar = screen.getByRole('region', { name: '수업 편집과 진행' });
     fireEvent.click(within(mobileBar).getByRole('button', { name: '모바일 시작 전 확인 열기' }));
     const mobilePreflight = screen.getByRole('region', { name: '모바일 시작 전 확인' });
     await waitFor(() => expect(mobilePreflight).toHaveFocus());
@@ -579,7 +579,8 @@ describe('single-canvas sequence studio journeys', () => {
     seedReformer([first]);
     showStudio();
     const rows = structuredClone(usePilatesStore.getState().activeSteps);
-    const remove = screen.getByRole('button', { name: `1번 ${first.nameKo} 삭제` });
+    fireEvent.click(screen.getByTestId(`step-quick-actions-btn-${rows[0].stepId}`));
+    const remove = screen.getByTestId('step-sheet-delete-btn');
     remove.focus();
     fireEvent.click(remove);
     const heading = screen.getByRole('heading', { name: '내 수업 순서' });
@@ -608,13 +609,21 @@ describe('single-canvas sequence studio journeys', () => {
 
     for (const exercise of [first, second, third]) searchAndAdd(exercise);
     expect(screen.getAllByTestId('sequence-studio-row')).toHaveLength(3);
-    const firstDown = screen.getByRole('button', { name: `1번 ${first.nameKo} 아래로` });
+    const openActions = (index: number) => {
+      const step = usePilatesStore.getState().activeSteps[index];
+      fireEvent.click(screen.getByTestId(`step-quick-actions-btn-${step.stepId}`));
+    };
+    openActions(0);
+    const firstDown = screen.getByTestId('step-sheet-move-down-btn');
     firstDown.focus();
     expect(firstDown).toHaveFocus();
     fireEvent.click(firstDown); // Activate the focusable alternative to dragging.
-    const thirdUp = screen.getByRole('button', { name: `3번 ${third.nameKo} 위로` });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '닫기' }));
+    openActions(2);
+    const thirdUp = screen.getByTestId('step-sheet-move-up-btn');
     thirdUp.focus();
     fireEvent.click(thirdUp);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '닫기' }));
     expect(usePilatesStore.getState().activeSteps.map((step) => step.exerciseId)).toEqual([
       second.id,
       third.id,
@@ -700,20 +709,21 @@ describe('single-canvas sequence studio journeys', () => {
   it('keeps locked rows and exposes move, edit and delete guards while allowing undo of an unlocked deletion', () => {
     seedReformer();
     showStudio();
-    fireEvent.click(screen.getByRole('button', { name: `${first.nameKo} 잠그기` }));
+    const [one, two] = usePilatesStore.getState().activeSteps;
+    fireEvent.click(screen.getByTestId(`step-quick-actions-btn-${one.stepId}`));
+    fireEvent.click(screen.getByTestId('step-sheet-lock-btn'));
     const before = structuredClone(usePilatesStore.getState().activeSteps);
-    for (const name of [
-      `1번 ${first.nameKo} 아래로`,
-      `1번 ${first.nameKo} 삭제`,
-      `${first.nameKo} 시간과 메모 편집`,
-      `2번 ${second.nameKo} 위로`,
-    ]) {
-      const control = screen.getByRole('button', { name });
+    for (const id of ['step-sheet-move-down-btn', 'step-sheet-delete-btn', 'step-sheet-detail-btn']) {
+      const control = screen.getByTestId(id);
       expect(control).toBeDisabled();
       fireEvent.click(control);
     }
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '닫기' }));
+    expect(screen.getByRole('button', { name: `${first.nameKo} 시간과 메모 편집` })).toBeDisabled();
+    fireEvent.click(screen.getByTestId(`step-quick-actions-btn-${two.stepId}`));
+    expect(screen.getByTestId('step-sheet-move-up-btn')).toBeDisabled();
     expect(usePilatesStore.getState().activeSteps).toEqual(before);
-    fireEvent.click(screen.getByRole('button', { name: `2번 ${second.nameKo} 삭제` }));
+    fireEvent.click(screen.getByTestId('step-sheet-delete-btn'));
     expect(usePilatesStore.getState().activeSteps).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '마지막 편집 되돌리기' }));
     expect(usePilatesStore.getState().activeSteps).toEqual(before);
@@ -745,8 +755,11 @@ describe('single-canvas sequence studio journeys', () => {
     expect(
       usePilatesStore.getState().savedSequences.find((item) => item.id === savedSource.id),
     ).toEqual(savedSource);
-    fireEvent.click(screen.getByRole('button', { name: /원본 매트 수업/ }));
+    fireEvent.click(screen.getByRole('button', { name: '최근 수업 열기' }));
+    const recents = within(await screen.findByRole('dialog', { name: '최근 수업 열기' }));
+    fireEvent.click(recents.getByRole('button', { name: /원본 매트 수업/ }));
     expect(usePilatesStore.getState().activeSequenceId).not.toBe(savedSource.id);
+    expect(usePilatesStore.getState().savedSequences).toHaveLength(2);
     expect(usePilatesStore.getState().activeTitle).toBe(`${savedSource.title} (복사)`);
     expect(usePilatesStore.getState().activeSteps).toEqual(savedSource.steps);
     expect(

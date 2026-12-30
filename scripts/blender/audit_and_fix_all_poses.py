@@ -109,6 +109,91 @@ def chair_pedal_tread_top(deg: float) -> tuple[float, float]:
     return (-0.20 + 0.54 * ax + 0.036 * ux, 0.088 + 0.54 * az + 0.036 * uz)
 
 
+# Only these tracks use a forefoot pivot. Other exercises still use the
+# original ankle/wrist contact checks below. Lanes are in studio coordinates,
+# so the left leg of a standing side pump presses the positive-Y pedal.
+CHAIR_FOREFOOT_LANES = {
+    "crawled-chair-standing-leg-pump": (("r", -0.090),),
+    "world-chair-chair-frog-facing-front": (("l", 0.109), ("r", -0.109)),
+    "crawled-chair-mountain-climber": (("r", -0.105),),
+    "crawled-chair-achilles-frogs": (("l", -0.081), ("r", 0.081)),
+    "expanded-chair-table": (("l", -0.081), ("r", 0.081)),
+    "world-chair-chair-footwork-toes": (("l", -0.104), ("r", 0.104)),
+    "world-chair-chair-footwork-pilates-v": (("l", -0.104), ("r", 0.104)),
+    "world-chair-chair-single-leg-pump-seated": (("r", 0.104),),
+    "world-chair-chair-standing-pump-side": (("l", 0.164),),
+    "world-chair-chair-standing-pump-back": (("r", 0.106),),
+    "world-chair-chair-achilles-stretch": (("l", -0.086), ("r", 0.086)),
+    "world-chair-chair-backward-step-down": (("r", -0.105),),
+    "world-chair-chair-side-lying-pedal-press": (("r", -0.104),),
+    "world-chair-chair-single-leg-squat": (("r", -0.105),),
+    "world-chair-chair-mountain-climber-handsfree": (("r", -0.105),),
+    "specialty-chair-split-chair-reciprocal-seated-footwork": (("l", -0.104), ("r", 0.104)),
+}
+
+
+# Floor-supported originals face away from the pedals. A missing pedal
+# contact is correct only if the intended floor, seat and grip contacts hold.
+CHAIR_SEATED_FEET_DOWN = {
+    "original-chair-seated-breath",
+    "original-chair-seated-pelvic-rock",
+    "original-chair-seated-knee-lift",
+    "original-chair-seated-arm-arc",
+    "original-chair-seated-back-reach",
+    "original-chair-seated-spine-twist",
+    "original-chair-seated-mermaid",
+}
+CHAIR_FIXED_SUPPORT = CHAIR_SEATED_FEET_DOWN | {
+    "original-chair-sit-to-stand", "original-chair-supported-calf-raise", "original-chair-incline-support",
+}
+CHAIR_SEAT_HANDS = {
+    # Studio Y of the right hand changes sign when the body turns.
+    "original-chair-seated-pelvic-rock": (-0.253, -0.219),
+    "original-chair-seated-knee-lift": (-0.253, -0.219),
+    "original-chair-seated-back-reach": (-0.204, -0.219),
+    "original-chair-incline-support": (-0.353, 0.179),
+    "crawled-chair-mountain-climber": (-0.273, -0.182),
+    "crawled-chair-achilles-frogs": (-0.067, 0.221),
+    "expanded-chair-table": (-0.336, 0.207),
+}
+CHAIR_PEDAL_HANDS = {
+    "crawled-chair-spine-stretch-forward": (("l", 0.113), ("r", -0.113)),
+    "expanded-chair-kneeling-push-down": (("l", -0.129), ("r", 0.129)),
+    "expanded-chair-single-arm-twist": (("r", -0.128),),
+    "crawled-chair-teaser-tricep-press": (("l", 0.128), ("r", -0.128)),
+}
+CHAIR_SUPPORT_TRACKS = CHAIR_FIXED_SUPPORT | CHAIR_SEAT_HANDS.keys() | CHAIR_PEDAL_HANDS.keys()
+
+
+CADILLAC_HAND_LANES = {
+    "world-cadillac-cadillac-reverse-pushthrough": (("l", 0.194), ("r", -0.194)),
+    "world-cadillac-pushthrough-press-up": (("l", 0.18), ("r", -0.18)),
+    "crawled-cadillac-monkey": (("l", -0.236), ("r", 0.236)),
+    "world-cadillac-pushthrough-cat-stretch": (("l", -0.158), ("r", 0.158)),
+    "world-cadillac-pushthrough-mermaid": (("r", 0.058),),
+    "world-cadillac-pushthrough-standing-squat": (("l", 0.154), ("r", -0.154)),
+    "world-cadillac-fusion-mobility-cadillac-spinal-wave": (("l", 0.154), ("r", -0.154)),
+}
+
+
+def forefoot_error(pose, side, ankle, reach, expected, sole_depth=0.0):
+    direction = pose.get(side + "FootForward")
+    if not isinstance(direction, (tuple, list)) or len(direction) != 3:
+        return math.inf
+    if not all(isinstance(x, (int, float)) and math.isfinite(x) for x in direction):
+        return math.inf
+    if abs(vlen(direction) - 1.0) > 1e-4:
+        return math.inf
+    contact = vadd(ankle, vmul(direction, reach))
+    if sole_depth:
+        # The arch grip rotates in this fixed sagittal plane.
+        if abs(direction[1]) > 1e-4:
+            return math.inf
+        up = (-direction[2], 0.0, direction[0])
+        contact = vsub(contact, vmul(up, sole_depth))
+    return math.dist(contact, expected)
+
+
 def resolve_node_bin() -> str:
     found = shutil.which("node")
     if found:
@@ -151,8 +236,9 @@ try {
   const { WORLD_PILATES_EXERCISES, WORLD_PILATES_BY_ID } = await server.ssrLoadModule('/src/data/worldPilatesRepertoire1000.ts');
   const { FEATURED_VARIATION_3D_IDS, PHASE_3D_RAW_T, sampleUniversal3DExerciseRig } = await server.ssrLoadModule('/src/data/universal3dExerciseRigs.ts');
 
+  const { demonstrationFor } = await server.ssrLoadModule('/src/features/exerciseTheory/demonstration.ts');
   const exportList = (list) =>
-    list.map((exercise) => sampleBlenderExercisePose(exercise, PHASE_3D_RAW_T, sampleUniversal3DExerciseRig));
+    list.map((exercise) => sampleBlenderExercisePose(exercise, PHASE_3D_RAW_T, sampleUniversal3DExerciseRig, demonstrationFor));
 
   const core218 = [...INITIAL_EXERCISES, ...GLOBAL_CRAWLED_REPERTOIRE_EXERCISES];
   const exported218 = exportList(core218);
@@ -209,6 +295,87 @@ try {
     return int(info["synced218"]), int(info["synced524"]), int(info["synced620"])
 
 
+def audit_chair_support(checks, eid, ph, track, r, wrists, knees, ankles, degrees):
+    """Check actual IK contacts, including the support that does not move."""
+    def check(kind, label, error):
+        if not math.isfinite(error) or error > 0.005:
+            checks[f"chair_{kind}_contact_miss"].append(f"{eid}/{ph}: {label} err={error:.4f}m")
+
+    pelvis = r["pelvis"]
+    if track in CHAIR_FIXED_SUPPORT and any(abs(a - 22.0) > 0.001 for a in degrees):
+        checks["chair_pedal_contact_miss"].append(f"{eid}/{ph}: unused pedal moved")
+    if track in CHAIR_SEAT_HANDS:
+        x, y = CHAIR_SEAT_HANDS[track]
+        for side, lane in (("l", -y), ("r", y)):
+            check("seat", side + " wrist", math.dist(wrists[side], (x, lane, 0.649)))
+    if track == "original-chair-seated-mermaid":
+        check("seat", "l wrist", math.dist(wrists["l"], (-0.267, 0.219, 0.649)))
+
+    if track in CHAIR_SEATED_FEET_DOWN or track == "original-chair-sit-to-stand":
+        if track != "original-chair-sit-to-stand" or ph == "start":
+            # The pelvic rock permits 11 mm of horizontal travel.
+            x = min(-0.347, max(-0.358, pelvis[0])) if track.endswith("pelvic-rock") else -0.358
+            check("seat", "pelvis", math.dist(pelvis, (x, 0, 0.707)))
+            right = r.get("pelvisRight") or (0, 0, 0)
+            check("seat", "hip line", 0.086 * math.dist(right, (0, -1, 0)))
+        for side, sign in (("l", 1), ("r", -1)):
+            ankle = ankles[side]
+            lift = 0.0
+            if side == "r" and track.endswith("knee-lift") and ph != "start":
+                lift = max(0.0, min(1.0, (ankle[2] - 0.067) / 0.064))
+            heel = (-0.704 - 0.009 * lift, sign * 0.111, 0.067 + 0.064 * lift)
+            ball = (-0.8364 - 0.009 * lift, sign * 0.117, 0.025 + 0.064 * lift)
+            check("floor", side + " ankle/forefoot",
+                  max(math.dist(ankle, heel), forefoot_error(r, side, ankle, 0.139, ball)))
+    elif track == "original-chair-supported-calf-raise":
+        if not r.get("withChairHandles"):
+            checks["chair_handle_grip_miss"].append(f"{eid}/{ph}: fixed handles missing")
+        for side, y in (("l", -0.109), ("r", 0.109)):
+            check("floor", side + " forefoot",
+                  forefoot_error(r, side, ankles[side], 0.139, (-0.459, y, 0.022)))
+    elif track == "original-chair-incline-support":
+        # One foot may be in transit, but the other must remain planted.
+        errors = []
+        for side, y in (("l", -0.111), ("r", 0.111)):
+            errors.append(min(forefoot_error(r, side, ankles[side], 0.139, (x, y, 0.022))
+                              for x in (-0.7505, -1.0065)))
+        check("floor", "supporting forefoot", min(errors) if ph == "end" else max(errors))
+    elif track == "crawled-chair-mountain-climber":
+        check("seat", "l ankle", math.dist(ankles["l"], (-0.062, 0.142, 0.676)))
+        check("seat", "l forefoot",
+              forefoot_error(r, "l", ankles["l"], 0.139, (-0.1915, 0.1702, 0.6342)))
+    elif track == "expanded-chair-kneeling-push-down":
+        for side, y in (("l", -0.086), ("r", 0.086)):
+            check("seat", side + " knee", math.dist(knees[side], (0.058, y, 0.666)))
+            # The distal shin also rests on the cushion. Rotating around a
+            # fixed knee can lift the ankle without changing the knee at all.
+            check("seat", side + " ankle", math.dist(ankles[side], (-0.332, y, 0.6715)))
+    elif track == "crawled-chair-spine-stretch-forward":
+        check("floor", "pelvis", math.dist(pelvis, (0.779, 0, 0.088)))
+        for side, y in (("l", 0.494), ("r", -0.494)):
+            check("floor", side + " heel", math.dist(ankles[side], (0.119, y, 0.052)))
+    elif track in ("expanded-chair-single-arm-twist", "crawled-chair-teaser-tricep-press"):
+        check("seat", "pelvis", math.dist(pelvis, (-0.064, 0, 0.707)))
+    elif track == "crawled-chair-achilles-frogs":
+        check("seat", "pelvis", math.dist(pelvis, (0.026, 0, 0.707)))
+
+    for side, lane in CHAIR_PEDAL_HANDS.get(track, ()):
+        deg = degrees[0 if lane < 0 else 1]
+        x, z = chair_pedal_tread_top(deg)
+        a = math.radians(deg)
+        # Compare the wrist plus a second point along the palm, so an
+        # inverted hand cannot pass solely because the wrist hits the pad.
+        wrist = (x - 0.035 * math.sin(a), lane, z + 0.035 * math.cos(a))
+        direction = r.get(side + "HandForward")
+        if not isinstance(direction, (tuple, list)) or len(direction) != 3 or not all(
+            isinstance(v, (float, int)) and math.isfinite(v) for v in direction
+        ):
+            direction = (0, 0, 0)
+        actual = vadd(wrists[side], vmul(direction, 0.055))
+        expected = vadd(wrist, vmul((-math.cos(a), 0, -math.sin(a)), 0.055))
+        check("pedal", side + " palm", max(math.dist(wrists[side], wrist), math.dist(actual, expected)))
+
+
 def audit_all_poses(poses: list[dict]) -> dict:
     checks = {
         "floor_penetration": [],
@@ -219,11 +386,14 @@ def audit_all_poses(poses: list[dict]) -> dict:
         "reformer_strap_body_clip": [],
         "chair_foot_in_seat": [],
         "chair_shin_clips_seat": [],
+        "chair_floor_contact_miss": [],
+        "chair_seat_contact_miss": [],
         "chair_pedal_contact_miss": [],
         "chair_handle_grip_miss": [],
         "barrel_foot_in_rung": [],
         "barrel_shin_in_rung": [],
         "barrel_arch_sink": [],
+        "barrel_arch_grip_miss": [],
         "barrel_prone_tpose_arm": [],
         "cadillac_rolldown_bar_miss": [],
         "cadillac_pushthrough_bar_miss": [],
@@ -310,9 +480,14 @@ def audit_all_poses(poses: list[dict]) -> dict:
                     u1 = vnorm(vsub(eb_pt, sh_pt))
                     u2 = vnorm(vsub(wr_pt, eb_pt))
                     bend_deg = math.degrees(math.acos(max(-1.0, min(1.0, vdot(u1, u2)))))
-                    if eb_pt[2] > max(sh_pt[2], wr_pt[2]) + 0.085 and bend_deg > 52.0:
+                    # A side bend raises the outside elbow with the whole
+                    # shoulder girdle. For a world-up spike to be a kink it
+                    # must also rise above both ends in the torso's frame.
+                    above = min(vdot(vsub(eb_pt, p), sp_up) for p in (sh_pt, wr_pt))
+                    raised = eb_pt[2] > max(sh_pt[2], wr_pt[2]) + 0.085
+                    if raised and above > 0.085 and bend_deg > 52.0:
                         checks["extreme_elbow_kink"].append(
-                            f"{eid}/{ph}: {sn} upward elbow kink sh.z={sh_pt[2]:.2f} elb.z={eb_pt[2]:.2f} wr.z={wr_pt[2]:.2f} bend={bend_deg:.0f}deg"
+                            f"{eid}/{ph}: {sn} raised elbow offset={above:.3f}m bend={bend_deg:.0f}deg"
                         )
 
             # Extreme anatomical knee hinge flip check (matches TS unslop test)
@@ -362,19 +537,77 @@ def audit_all_poses(poses: list[dict]) -> dict:
 
             # 1B) Mat supine/seated foot floating & grounded ischium/pelvis floating checks
             if app == "mat":
+                primary = eid.split("--", 1)[0]
+                pretzel = primary == "world-mat-fusion-barre-mat-pretzel-glute"
                 for sn, ank in [("L", l_ankle), ("R", r_ankle)]:
-                    if bp in ("supine", "seated") and 0.085 < ank[2] <= 0.145:
+                    if pretzel:
+                        # The bent front foot rests on its side. Its ankle
+                        # pivot is 63.5 mm above the 46 mm mat. The rear foot
+                        # intentionally rises by 63 mm along with the knee.
+                        expected = (0.1065, 0.1125) if sn == "L" else (0.094, 0.163)
+                        if not expected[0] <= ank[2] <= expected[1]:
+                            checks["mat_supine_foot_float"].append(
+                                f"{eid}/{ph}: {sn} ankle.z={ank[2]:.4f} outside {expected}"
+                            )
+                    elif primary == "world-mat-fusion-mobility-9090-hip-switch":
+                        # Both ankle centres stay 57 mm above the mat while
+                        # the bearing edge of each foot rotates. The mesh
+                        # sweep in check-seated-contact.mjs checks both feet.
+                        if not 0.101 <= ank[2] <= 0.105:
+                            checks["mat_supine_foot_float"].append(
+                                f"{eid}/{ph}: {sn} ankle.z={ank[2]:.4f} outside 0.101–0.105"
+                            )
+                    elif primary == "world-mat-fusion-athletic-sliders-hamstring-curl":
+                        # The heel slides on a 12.5 mm disc while the toes
+                        # lift 20–43 degrees. Check the moving support and
+                        # ankle together, calibrated to the skinned shoe.
+                        centers = r.get("sliderCenters") or []
+                        i = 0 if sn == "L" else 1
+                        t = (ank[0] - 0.342) / 0.22
+                        lane = (-0.127, 0.127)[i]
+                        target = (ank[0] - 0.020, lane, 0.052)
+                        angle = math.radians(20.0 + 23.0 * t)
+                        height = 0.1427 - 0.0033 * t + 0.00086 * math.sin(math.pi * t) ** 2
+                        toe = r.get(sn.lower() + "FootForward")
+                        if not (
+                            len(centers) == 2 and len(centers[i]) == 3
+                            and math.dist(centers[i], target) <= 0.001
+                            and -0.001 <= t <= 1.001
+                            and abs(ank[1] - lane) <= 0.001
+                            and abs(ank[2] - height) <= 0.001
+                            and toe and len(toe) == 3
+                            and math.dist(toe, (math.cos(angle), 0, math.sin(angle))) <= 0.002
+                        ):
+                            checks["mat_supine_foot_float"].append(
+                                f"{eid}/{ph}: {sn} heel/slider mismatch at x={ank[0]:.4f}"
+                            )
+                    elif bp in ("supine", "seated") and 0.085 < ank[2] <= 0.145:
                         checks["mat_supine_foot_float"].append(
                             f"{eid}/{ph}: {sn} foot floats above mat (ankle.z={ank[2]:.3f}m > 0.085m, matTop=0.046m)"
                         )
+                # Calibrated against the deformed guide surface. At setup
+                # the buttock-to-pivot distance is 108 mm in a ball and
+                # 84 mm in the asymmetric Z seat, before the 46 mm mat.
+                seat_limit = {
+                    "crawled-mat-rolling-like-a-ball": 0.165,
+                    "world-mat-crab": 0.165,
+                    "world-mat-fusion-barre-mat-pretzel-glute": 0.14,
+                    # Surface contact across the arc, including these pivot
+                    # heights, is tested against all three instructor meshes.
+                    "original-mat-band-row": 0.132,
+                    "world-mat-theraband-external-rotation": 0.132,
+                    "world-mat-miniball-oblique-twist": 0.132,
+                    "world-mat-fusion-mobility-9090-hip-switch": 0.137,
+                    "crawled-mat-neck-pull": 0.128,
+                }.get(primary, 0.118)
                 if (
                     bp in ("seated", "supine")
                     and sp_up[2] > 0.55
                     and ch[2] > 0.30
-                    and 0.118 < pel[2] < 0.22
+                    and seat_limit < pel[2] < 0.22
                 ):
                     checks["mat_seated_pelvis_float"].append(
-                        f"{eid}/{ph}: seated/teaser pelvis floats above mat (pelvis.z={pel[2]:.3f}m > 0.118m)"
+                        f"{eid}/{ph}: seated/teaser pelvis floats above mat (pelvis.z={pel[2]:.3f}m > {seat_limit:.3f}m)"
                     )
 
             # 2) Reformer checks
@@ -400,7 +633,7 @@ def audit_all_poses(poses: list[dict]) -> dict:
                             checks["reformer_shblock_arm_clip"].append(
                                 f"{eid}/{ph}: {sn} elbow clips ShBlock (dx={eb[0] - cx_ref:+.3f}, y={eb[1]:+.3f}, z={eb[2]:.3f})"
                             )
-                        if r.get("ropeToHands") and eb[2] < 0.65 and abs(eb[1]) > 0.275:
+                        if (r.get("ropeToHands") or r.get("ropeToHand")) and eb[2] < 0.65 and abs(eb[1]) > 0.275:
                             checks["reformer_shblock_arm_clip"].append(
                                 f"{eid}/{ph}: {sn} supine strap elbow off carriage (dx={eb[0] - cx_ref:+.3f}, y={eb[1]:+.3f}, z={eb[2]:.3f})"
                             )
@@ -416,14 +649,16 @@ def audit_all_poses(poses: list[dict]) -> dict:
                                         f"{eid}/{ph}: {sn} arm segment clips ShBlock at ({p_chk[0] - cx_ref:+.3f},{p_chk[1]:+.3f},{p_chk[2]:.3f})"
                                     )
                                     break
-                if bp == "supine" and not r.get("withLongbox") and not r.get("withShortbox") and not r.get("ropeToHands"):
+                if bp == "supine" and not r.get("withLongbox") and not r.get("withShortbox") and not r.get("ropeToHands") and not r.get("ropeToHand"):
                     for sn, eb in [("L", l_elb), ("R", r_elb)]:
                         if abs(eb[1]) > 0.265 or eb[2] < pad_top + 0.015:
                             checks["reformer_supine_elbow"].append(
                                 f"{eid}/{ph}: {sn} elbow=({eb[0]:.3f},{eb[1]:.3f},{eb[2]:.3f})"
                             )
-                if r.get("ropeToHands") and bp == "supine":
+                if (r.get("ropeToHands") or r.get("ropeToHand")) and bp == "supine":
                     for sn, wr in [("L", l_wr), ("R", r_wr)]:
+                        if r.get("ropeToHand") and sn != r["ropeToHand"][0].upper():
+                            continue
                         if wr[0] > pel[0] - 0.12 and abs(wr[1]) < 0.215:
                             checks["reformer_strap_body_clip"].append(
                                 f"{eid}/{ph}: {sn} wr=({wr[0]:.3f},{wr[1]:.3f},{wr[2]:.3f}) clips torso/pelvis"
@@ -462,7 +697,46 @@ def audit_all_poses(poses: list[dict]) -> dict:
                 }
                 base_eid = eid.split("--var-")[0]
                 is_chair_teaser = "chair-teaser-triceps" in rig_id
-                if base_eid not in non_pedal_seated and not is_chair_teaser:
+                pivot_id = eid if eid in CHAIR_FOREFOOT_LANES else rig_id
+                support_id = eid if eid in CHAIR_SUPPORT_TRACKS else rig_id
+                if support_id in CHAIR_SUPPORT_TRACKS:
+                    audit_chair_support(
+                        checks, eid, ph, support_id, r, {"l": l_wr, "r": r_wr},
+                        {"l": l_knee, "r": r_knee}, {"l": l_ankle, "r": r_ankle}, (l_deg, r_deg),
+                    )
+                if pivot_id in CHAIR_FOREFOOT_LANES:
+                    for side, lane in CHAIR_FOREFOOT_LANES[pivot_id]:
+                        if side == "l" and eid.endswith("--var-single-leg"):
+                            continue
+                        deg = l_deg if lane < 0 else r_deg
+                        px, pz = chair_pedal_tread_top(deg)
+                        height = 0.011 if pivot_id.endswith("achilles-stretch") else 0.013
+                        angle = math.radians(deg)
+                        expected = (px - height * math.sin(angle), lane, pz + height * math.cos(angle))
+                        ankle = l_ankle if side == "l" else r_ankle
+                        err = forefoot_error(r, side, ankle, 0.139, expected)
+                        if err > 0.005:
+                            checks["chair_pedal_contact_miss"].append(
+                                f"{eid}/{ph}: {side} forefoot misses pedal lane {lane:+.3f}, err={err:.4f}m"
+                            )
+                elif "specialty-chair-split-chair-supine-bridge-alternating-heel-press" in (eid, rig_id):
+                    # The supine bridge faces +X with the feet pointing -X.
+                    # Each ankle sits above the opposite world-space lane.
+                    for side, ankle, lane, deg in [
+                        ("l", l_ankle, 0.105, r_deg), ("r", r_ankle, -0.105, l_deg)
+                    ]:
+                        angle = math.radians(deg)
+                        px, pz = chair_pedal_tread_top(deg)
+                        expected = (px - 0.067 * math.sin(angle), lane, pz + 0.067 * math.cos(angle))
+                        err = math.dist(ankle, expected)
+                        if err > 0.005:
+                            checks["chair_pedal_contact_miss"].append(
+                                f"{eid}/{ph}: {side} heel misses split pedal {lane:+.3f}, err={err:.4f}m"
+                            )
+                elif (
+                    support_id not in CHAIR_SUPPORT_TRACKS
+                    and base_eid not in non_pedal_seated and not is_chair_teaser
+                ):
                     d_lf = math.hypot(l_ankle[0] - lpt[0], l_ankle[2] - (lpt[1] + 0.036))
                     d_rf = math.hypot(r_ankle[0] - rpt[0], r_ankle[2] - (rpt[1] + 0.036))
                     d_lh = math.hypot(l_wr[0] - lpt[0], l_wr[2] - (lpt[1] + 0.030))
@@ -511,8 +785,27 @@ def audit_all_poses(poses: list[dict]) -> dict:
                                     )
                                     break
                 d_pel_arch = math.hypot(pel[0] - (-0.30), pel[2] - 0.55) - 0.33
-                if d_pel_arch < -0.025 and pel[0] < 0.1:
+                # The vault is a finite cylinder, 0.56 m wide. Include the
+                # pelvic half-width in the lateral test. Side approaches can
+                # overlap the silhouette in XZ without entering the cushion.
+                if abs(pel[1]) <= 0.28 + 0.12 and d_pel_arch < -0.025 and pel[0] < 0.1:
                     checks["barrel_arch_sink"].append(f"{eid}/{ph}: pelvis sinks into barrel arch ({d_pel_arch:+.3f}m)")
+                side_grip = {
+                    "world-barrel-barrel-chest-opener-kneeling": ((23, 23), 0.038, -0.259),
+                    "world-barrel-fusion-mobility-barrel-pigeon-release": ((54, 42), 0.036, -0.223),
+                }
+                grip = side_grip.get(eid) or side_grip.get(rig_id)
+                if grip:
+                    angles, clearance, lane = grip
+                    radius = 0.33 + clearance
+                    # The front shin crosses the vault in pigeon. The
+                    # hand on the toes' side reaches farther down the arc.
+                    for sn, wrist, sign, degrees in [("L", l_wr, 1, angles[0]), ("R", r_wr, -1, angles[1])]:
+                        target = (-0.30 + sign * radius * math.sin(math.radians(degrees)),
+                                  lane, 0.55 + radius * math.cos(math.radians(degrees)))
+                        err = math.dist(wrist, target)
+                        if err > 0.005:
+                            checks["barrel_arch_grip_miss"].append(f"{eid}/{ph}: {sn} wrist misses arch by {err:.3f}m")
                 if bp == "prone":
                     for sn, eb in [("L", l_elb), ("R", r_elb)]:
                         if abs(eb[1]) > 0.38 and eb[2] > ch[2] - 0.05:
@@ -522,6 +815,37 @@ def audit_all_poses(poses: list[dict]) -> dict:
 
             # 5) Cadillac bar contact checks
             if app == "cadillac":
+                twist = "world-cadillac-rollback-single-arm-twist" in (eid, rig_id)
+                demonstration_id = ex.get("demonstrationId", eid)
+                footwork = (
+                    "world-cadillac-pushthrough-supine-footwork" in (eid, rig_id)
+                    or demonstration_id in {
+                        "crawled-cadillac-tower-prep",
+                        "world-cadillac-cadillac-guillotine",
+                        "world-cadillac-pushthrough-single-leg-tower",
+                    }
+                )
+                parakeet = (
+                    "world-cadillac-pushthrough-parakeet" in (eid, rig_id)
+                    or demonstration_id == "ex-bridging-02"
+                )
+                swan = "world-cadillac-pushthrough-swan-dive" in (eid, rig_id)
+                hand_lanes = (
+                    CADILLAC_HAND_LANES.get(demonstration_id)
+                    or CADILLAC_HAND_LANES.get(rig_id)
+                )
+                if swan:
+                    # The three Blender frames sample both grips, the left
+                    # support on the way back, and the right support at peak.
+                    hand_lanes = {
+                        "start": (("l", -0.148), ("r", 0.148)),
+                        "middle": (("r", 0.148),),
+                        "end": (("l", -0.148),),
+                    }[ph]
+                if twist and not r.get("rolldownBar"):
+                    checks["cadillac_rolldown_bar_miss"].append(f"{eid}/{ph}: missing roll-down bar")
+                if (footwork or parakeet or hand_lanes) and r.get("pushthroughDeg") is None:
+                    checks["cadillac_pushthrough_bar_miss"].append(f"{eid}/{ph}: missing push-through bar")
                 if r.get("rolldownBar"):
                     bx, bz = r["rolldownBar"]
                     is_single_arm_rdb = (
@@ -529,19 +853,57 @@ def audit_all_poses(poses: list[dict]) -> dict:
                         or "expanded-cadillac-roll-back-side-arm" in rig_id
                     )
                     grip_sides = [("L", l_wr)] if is_single_arm_rdb else [("L", l_wr), ("R", r_wr)]
+                    if twist:
+                        # Both hands start on the bar. The right hand holds
+                        # throughout while the left arm opens in the twist.
+                        grip_sides = [("R", r_wr)]
+                        if ph == "start":
+                            grip_sides.append(("L", l_wr))
+                        if ph == "middle" and math.hypot(l_wr[0] - bx, l_wr[2] - bz) < 0.15:
+                            checks["cadillac_rolldown_bar_miss"].append(
+                                f"{eid}/{ph}: free arm did not release the bar"
+                            )
                     for sn, wr in grip_sides:
                         err = math.hypot(wr[0] - bx, wr[2] - bz)
-                        if err > 0.025:
+                        if twist:
+                            err = math.hypot(err, wr[1] - (0.151 if sn == "R" else -0.151))
+                        if err > (0.005 if twist else 0.025):
                             checks["cadillac_rolldown_bar_miss"].append(
                                 f"{eid}/{ph}: {sn} wr=({wr[0]:.3f},{wr[2]:.3f}) misses rolldown bar ({bx:.3f},{bz:.3f}) err={err:.3f}m"
                             )
                 if r.get("pushthroughDeg") is not None:
                     rad = math.radians(r["pushthroughDeg"])
-                    ex_x = 0.62 - math.sin(rad) * 0.66
-                    ez_z = 1.94 - math.cos(rad) * 0.66
+                    hinge_x, hinge_z = r.get("pushthroughPivot", (0.62, 1.94))
+                    ex_x = hinge_x - math.sin(rad) * 0.66
+                    ez_z = hinge_z - math.cos(rad) * 0.66
                     min_h = min(math.hypot(l_wr[0] - ex_x, l_wr[2] - ez_z), math.hypot(r_wr[0] - ex_x, r_wr[2] - ez_z))
                     min_f = min(math.hypot(l_ankle[0] - ex_x, l_ankle[2] - ez_z), math.hypot(r_ankle[0] - ex_x, r_ankle[2] - ez_z))
-                    if min(min_h, min_f) > 0.055:
+                    if footwork:
+                        foot_lanes = [("r", r_ankle, 0.097)]
+                        if demonstration_id != "world-cadillac-pushthrough-single-leg-tower":
+                            foot_lanes.append(("l", l_ankle, -0.097))
+                        for side, ankle, lane in foot_lanes:
+                            err = forefoot_error(r, side, ankle, 0.151, (ex_x, lane, ez_z))
+                            if err > 0.008:
+                                checks["cadillac_pushthrough_bar_miss"].append(
+                                    f"{eid}/{ph}: {side} forefoot misses PTB, err={err:.4f}m"
+                                )
+                    elif parakeet:
+                        for side, ankle, lane in [("l", l_ankle, -0.112), ("r", r_ankle, 0.112)]:
+                            err = forefoot_error(r, side, ankle, 0.091, (ex_x, lane, ez_z), sole_depth=0.037)
+                            if err > 0.005:
+                                checks["cadillac_pushthrough_bar_miss"].append(
+                                    f"{eid}/{ph}: {side} arch misses PTB, err={err:.4f}m"
+                                )
+                    elif hand_lanes:
+                        for side, lane in hand_lanes:
+                            wrist = l_wr if side == "l" else r_wr
+                            err = math.dist(wrist, (ex_x, lane, ez_z))
+                            if err > 0.005:
+                                checks["cadillac_pushthrough_bar_miss"].append(
+                                    f"{eid}/{ph}: {side} hand misses PTB, err={err:.4f}m"
+                                )
+                    elif min(min_h, min_f) > 0.055:
                         checks["cadillac_pushthrough_bar_miss"].append(
                             f"{eid}/{ph}: min hand={min_h:.3f} foot={min_f:.3f} to PTB ({ex_x:.3f},{ez_z:.3f})"
                         )

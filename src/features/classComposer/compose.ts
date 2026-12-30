@@ -1,0 +1,148 @@
+import { getExerciseEquipment } from '../../data/equipmentCatalog';
+import type {
+  AutoGenerateCriteria, ClassHistoryLog, PilatesExercise, SequenceStep, SpinalPlane,
+} from '../../types/pilates';
+import { isAutomaticMovement } from '../../utils/exerciseAuthoring';
+import {
+  applyTransitionAllowances, exerciseMatchesCriteria, fitSequenceDuration,
+  generateOptimal50MinSequence, getMovementKey, getRecentlyTaughtExerciseIds, isRestStep,
+} from '../../utils/sequenceEngine';
+import {
+  isHighRpeExtensionOrInversionStep, isPreparationMovement,
+} from '../../utils/sequenceFlowAnalytics';
+
+export const classThemes = {
+  'full-body': '전신 균형',
+  'core-sculpt': '복부와 허리',
+  'glute-lower': '골반과 다리',
+  'posture-upper': '등과 어깨',
+  'mobility-rehab': '몸통 돌리기와 옆으로 굽히기',
+} satisfies Record<AutoGenerateCriteria['focusPreset'], string>;
+
+export type ClassTheme = keyof typeof classThemes;
+export interface ClassIdea {
+  theme: ClassTheme;
+  take: number;
+  /** A movement fixed by the instructor when trying another sequence. */
+  keepId?: string;
+}
+
+const planes: SpinalPlane[] = ['flexion', 'extension', 'lateral', 'rotation'];
+const opening = (e: PilatesExercise) => e.blockCategory === 'warmup' || e.blockCategory === 'footwork';
+const closing = (e: PilatesExercise) => e.blockCategory === 'cooldown';
+const phase = (e: PilatesExercise) => opening(e) ? 'open' : closing(e) ? 'close' : 'body';
+
+function themed(e: PilatesExercise, theme: ClassTheme) {
+  switch (theme) {
+    case 'core-sculpt': return e.blockCategory === 'core' || e.blockCategory === 'plank';
+    case 'glute-lower': return e.blockCategory === 'lower-body' || e.blockCategory === 'bridging';
+    case 'posture-upper': return e.blockCategory === 'upper-body' || e.blockCategory === 'extension';
+    case 'mobility-rehab': return e.spinalPlanes.some((p) => p === 'lateral' || p === 'rotation');
+    case 'full-body': return false;
+  }
+}
+
+function buildStep(ex: PilatesExercise, index: number, layer: SequenceStep['selectedLayer']): SequenceStep {
+  return {
+    stepId: `flow-${index + 1}-${ex.id}`, exerciseId: ex.id, order: index + 1,
+    blockCategory: ex.blockCategory, selectedLayer: layer, explanationSec: 20,
+    durationMin: ex.defaultDurationMin,
+  };
+}
+
+function hasOpeningBeforeChallenge(moves: PilatesExercise[], layer: SequenceStep['selectedLayer']) {
+  for (const move of moves) {
+    const step = buildStep(move, 0, layer);
+    if (isPreparationMovement(step, move)) return true;
+    if (isHighRpeExtensionOrInversionStep(step, move)) return false;
+  }
+  return true;
+}
+
+function movementCoverage(moves: PilatesExercise[]) {
+  const hits = new Set(moves.flatMap((m) => m.spinalPlanes));
+  return planes.filter((plane) => hits.has(plane)).length;
+}
+
+/** Build on the regular planner so equipment, rest and time constraints have one source. */
+export function composeClass(
+  request: AutoGenerateCriteria,
+  exercises: PilatesExercise[],
+  history: ClassHistoryLog[],
+  idea: ClassIdea,
+): SequenceStep[] {
+  const criteria = { ...request, focusPreset: idea.theme };
+  const pool = exercises.filter((e) => isAutomaticMovement(e) && exerciseMatchesCriteria(e, criteria));
+  const byId = new Map(pool.map((e) => [e.id, e]));
+  const recent = getRecentlyTaughtExerciseIds(history, criteria.excludeDaysWindow, criteria.targetGroupId);
+  const seed = generateOptimal50MinSequence(criteria, pool, history);
+  const selected = seed.flatMap((step) => {
+    const record = byId.get(step.exerciseId);
+    return record && !isRestStep(step) ? [record] : [];
+  });
+  const equipment = new Map(pool.map((move) => [
+    move.id, [...getExerciseEquipment(move).requiredEquipment].sort().join('|'),
+  ]));
+  const slots = selected.map((move, index) => ({ move, index }));
+  const matching = (move: PilatesExercise, reference: PilatesExercise) =>
+    phase(move) === phase(reference) && equipment.get(move.id) === equipment.get(reference.id);
+  if (idea.keepId && !selected.some((e) => e.id === idea.keepId)) {
+    const keep = byId.get(idea.keepId);
+    if (!keep) throw new Error('고정한 동작이 현재 조건과 맞지 않아요. 고정을 풀어 주세요.');
+    const same = selected.findIndex((e) => getMovementKey(e) === getMovementKey(keep));
+    const index = same >= 0 ? same : selected.findIndex((e) => matching(e, keep));
+    const at = selected[index];
+    if (!at || !matching(at, keep)) {
+      throw new Error('고정한 동작을 유지할 자리가 없어요. 고정을 풀거나 시간을 늘려 주세요.');
+    }
+    selected[index] = keep;
+  }
+
+  // Rotate compatible candidates without changing the selected equipment or class phase.
+  const take = Math.max(0, Math.floor(idea.take));
+  const ordered = [...slots].sort((a, b) => Number(themed(a.move, idea.theme)) - Number(themed(b.move, idea.theme)));
+  for (const { index, move } of ordered) {
+    if (selected[index].id === idea.keepId) continue;
+    const others = selected.filter((_, i) => i !== index);
+    const used = new Set(others.map(getMovementKey));
+    const candidates = pool.filter((e) => matching(e, move) && !used.has(getMovementKey(e)));
+    const scores = candidates.flatMap((candidate, i) => {
+      const proposal = [...selected];
+      proposal[index] = candidate;
+      if (!hasOpeningBeforeChallenge(proposal, criteria.defaultLayer)) return [];
+      const categories = new Set(proposal.map((e) => e.blockCategory)).size;
+      const highlights = proposal.filter((e) => themed(e, idea.theme)).length;
+      const variation = (i + 1 + take * (index + 1)) % candidates.length;
+      const neighbours = [selected[index-1], selected[index+1]].filter(Boolean);
+      const transitions = neighbours.reduce((sum, e) => sum +
+        Number(e.bodyPosition === candidate.bodyPosition) * 4 +
+        Number(e.springs === candidate.springs && e.box === candidate.box) * 5, 0);
+      // Planner preferences, never a score of the instructor or student.
+      const score = 130 * movementCoverage(proposal) + 17 * categories +
+        Math.min(3, highlights) * 27 + transitions -
+        (recent.has(candidate.id) ? 42 : 0) +
+        (take === 0 ? (candidate.id === move.id ? 12 : 0) : variation * 25 / candidates.length);
+      return [{ candidate, score }];
+    });
+    const best = scores.sort((a, b) => b.score - a.score || a.candidate.id.localeCompare(b.candidate.id))[0];
+    if (best) selected[index] = best.candidate;
+  }
+  if (!hasOpeningBeforeChallenge(selected, criteria.defaultLayer)) {
+    throw new Error('준비 운동이 부족해요. 수업 기구나 난이도를 바꿔 주세요.');
+  }
+  let next = 0;
+  const rearranged = seed.map((step, i) => {
+    if (isRestStep(step)) return step;
+    const move = selected[next++];
+    const result = buildStep(move, i, criteria.defaultLayer);
+    if (themed(move, idea.theme)) result.durationMin *= 1.25;
+    if (move.id === idea.keepId) result.locked = true;
+    return result;
+  });
+  // Apply locks only after distributing the available time and setup allowances.
+  const timed = fitSequenceDuration(
+    applyTransitionAllowances(rearranged.map((step) => ({ ...step, locked: false })), byId),
+    criteria.targetMinutes,
+  );
+  return timed.map((step, index) => ({ ...step, locked: rearranged[index].locked }));
+}

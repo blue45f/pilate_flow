@@ -163,6 +163,18 @@ afterEach(() => {
 });
 
 describe('skinnedHumanoidRetargeter (real Blender 5.3 instructor-skinned-v5.glb)', () => {
+  it('고정된 발 앞쪽을 향해 정강이가 반대로 돌아도 발등이 뒤집히지 않는다', () => {
+    for (const delta of [-.04, -.005, -.001, 0, .001, .005, .04]) {
+      const front = [-Math.cos(delta), Math.sin(delta), 0] as const;
+      const foot = resolveStudioFootFrame(.074, [0, 0, -1], front, [1, 0, 0]);
+      expect(foot.contact).toBe(1);
+      expect(foot.up).toEqual([0, 0, 1]);
+      const tilt = resolveStudioFootFrame(.074, [0, 0, -1], front, [1, 0, -.2]);
+      expect(tilt.up[2]).toBeGreaterThan(.97);
+      expect(tilt.up[0] - .2 * tilt.up[2]).toBeCloseTo(0, 8);
+    }
+  });
+
   it('발을 바닥에서 들어 올릴 때 접지와 발끝 방향이 끊기지 않는다', () => {
     const shin = [0, 0.6, -0.8] as const;
     const front = [0, -0.8, -0.6] as const;
@@ -508,7 +520,7 @@ describe('skinnedHumanoidRetargeter (real Blender 5.3 instructor-skinned-v5.glb)
     const viewport = screen.getByTestId('studio-interactive-3d-viewport');
     expect(viewport).toHaveAttribute('data-character-pipeline', 'skinned-glb');
     const badge = screen.getByTestId('studio-3d-skinned-badge');
-    expect(badge).toHaveTextContent('스킨드 3D');
+    expect(badge).toHaveTextContent('강사 시범');
   });
 
   it('computes 9 anatomically distinct, smooth Gaussian per-vertex muscle fields on real instructor-skinned-v5.glb with zero head/foot/hair leakage', () => {

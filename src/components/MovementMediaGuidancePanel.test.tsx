@@ -498,6 +498,8 @@ describe('MovementMediaGuidancePanel — reference video/materials & Korean voic
       const { rerender } = render(<YouTubePreviewModal exercise={exercise1} onClose={vi.fn()} />);
 
       const dialog = screen.getByRole('dialog', { name: exercise1.nameKo });
+      expect(within(dialog).queryByTestId('exercise-video-gallery')).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: '참고 영상' }));
       const gallery = within(dialog).getByTestId('exercise-video-gallery');
       expect(gallery).toBeVisible();
       expect(gallery.querySelectorAll('img').length).toBeGreaterThanOrEqual(2);
@@ -547,6 +549,8 @@ describe('MovementMediaGuidancePanel — reference video/materials & Korean voic
       expect(
         within(nextDialog).queryByTestId('movement-media-guidance-panel'),
       ).not.toBeInTheDocument();
+      expect(within(nextDialog).queryByTestId('exercise-video-gallery')).not.toBeInTheDocument();
+      fireEvent.click(within(nextDialog).getByRole('button', { name: '참고 영상' }));
       expect(within(nextDialog).getByTestId('exercise-video-gallery')).toBeVisible();
       expect(videoFrame).not.toBeInTheDocument();
       expect(mediaPanel).not.toBeInTheDocument();

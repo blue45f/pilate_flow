@@ -53,7 +53,7 @@ describe('schedule date strip and agenda hierarchy', () => {
     expect(next.getByRole('heading', { name: '오후 1:00 · 직접 작성 수업' })).toBeVisible();
     expect(next.getByText(/11월 5일.*다른 장소/)).toBeVisible();
     fireEvent.click(next.getByRole('button', { name: '이 수업 준비하기' }));
-    const dialog = within(screen.getByRole('dialog', { name: '주·월 시퀀스 계획' }));
+    const dialog = within(screen.getByRole('dialog', { name: '주간·월간 수업 계획' }));
     expect(dialog.getByLabelText('계획 기준 날짜')).toHaveValue('2026-11-05');
     expect(dialog.getByRole('region', { name: '선택한 회차 계획' })).toHaveTextContent(
       '직접 작성 수업',

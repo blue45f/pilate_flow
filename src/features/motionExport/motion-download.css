@@ -1,0 +1,41 @@
+.studio-motion-file {
+  min-width: 0;
+  flex: 1 0 160px;
+  color: #233c31;
+}
+.studio-motion-file[open] { flex-basis: 100% }
+.studio-motion-file summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 10px;
+  min-height: 44px;
+  font-size: .9rem;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.studio-motion-file summary::-webkit-details-marker { display: none }
+.studio-motion-file > div {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 8px 10px 12px;
+  font-size: .88rem;
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.studio-motion-file p { margin: 0 }
+.studio-motion-file button {
+  color: #fff;
+  background: #214c3c;
+  padding: 8px 14px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.studio-motion-file button:disabled { opacity: .62; cursor: default }
+.studio-motion-file [role=status]:empty { display: none }

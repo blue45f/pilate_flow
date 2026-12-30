@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { demonstrationFor } from '../features/exerciseTheory/demonstration';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Box, ExternalLink, Image, Layers, ShieldAlert, Target, Wind } from 'lucide-react';
 import { APPARATUS_LABELS, POSITION_LABELS } from '../data/pilatesCatalog';
@@ -12,7 +13,7 @@ import {
 import type { BoxState, FootbarState, HeadrestState, PilatesExercise } from '../types/pilates';
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
 import { SpringVisualPills } from './SpringVisualPills';
-import { StudioInteractive3DViewport } from './StudioInteractive3DViewport';
+import { StudioInteractive3DViewport, type PracticeStages } from './StudioInteractive3DViewport';
 import { getExerciseArtworkFrame, hasDirectExerciseArtwork } from '../utils/exerciseArtworkCache';
 import { formatDifficultyMeta } from '../utils/instructorUxHelpers';
 import '../styles/studio-motion-study.css';
@@ -23,6 +24,9 @@ export interface Studio3DMotionHeroCardProps {
   readonly exercise: PilatesExercise;
   readonly compact?: boolean;
   readonly practiceView?: boolean;
+  readonly practiceStages?: PracticeStages;
+  readonly segment?: string;
+  readonly observation?: boolean;
   readonly active?: boolean;
 }
 
@@ -81,7 +85,18 @@ export function formatExerciseSetupSummaryKo(exercise: PilatesExercise): string 
 
 export const Studio3DMotionHeroCard: React.FC<Studio3DMotionHeroCardProps> = (props) => {
   const identityKey = `${props.exercise.id}:${props.exercise.apparatus}:${props.exercise.bodyPosition}`;
-  return <Studio3DMotionHeroContent key={identityKey} {...props} />;
+  const demonstration = demonstrationFor(props.exercise);
+  const segment = demonstration === props.exercise || props.segment?.startsWith('기본 동작')
+    ? props.segment
+    : ['기본 동작 · ' + demonstration.nameKo, props.segment].filter(Boolean).join(' · ');
+  return (
+    <Studio3DMotionHeroContent
+      key={identityKey}
+      {...props}
+      exercise={demonstration}
+      segment={segment}
+    />
+  );
 };
 
 const POSTURE_FRAMES = [
@@ -424,6 +439,9 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
   exercise,
   compact = false,
   practiceView = false,
+  practiceStages,
+  segment,
+  observation,
   active = true,
 }) => {
   const motionAsset = useMemo(() => getCatalogContinuousMotionAsset(exercise), [exercise]);
@@ -462,6 +480,18 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
       aria-label={`${exercise.nameKo} 3D 동작 흐름과 자세 프레임`}
     >
       <style>{STUDIO_3D_HERO_UNSLOP_CSS}</style>
+      {(segment || (practiceView && !dedicated3d)) && (
+        <p className="practice-guide-scope">
+          {segment}
+          {!dedicated3d && (segment ? ' · 비슷한 자세를 보여 줘요.' : '비슷한 자세를 보여 줘요. 손발을 어디에 둘지는 아래 순서를 확인하세요.')}
+        </p>
+      )}
+      {practiceView && postureMode && (
+        <button className="practice-show-poses" type="button" onClick={() => setMode('motion')}>
+          <Box size={16} aria-hidden /> 움직임 보기
+        </button>
+      )}
+      {!practiceView && (
       <div className="pf-studio3d-hero-card__top">
         <div className="pf-studio3d-hero-card__badges">
           <span className="pf-studio3d-scope-pill">
@@ -479,7 +509,7 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
           <span className="pf-studio3d-honest-pill pf-shift-left-audit-only">
             {rigDescription} · {dedicated3d ? '실제 자세와 범위는 강사가 확인하세요.' : '동작 설명과 함께 확인하세요.'}
           </span>
-          {!practiceView && binding?.sourceUrl && (
+          {binding?.sourceUrl && (
             <a
               href={binding.sourceUrl}
               target="_blank"
@@ -512,7 +542,7 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
               ) : (
                 <span className="pf-seg-pill" aria-hidden="true" />
               ))}
-            <Box size={15} strokeWidth={1.5} aria-hidden="true" /> <span>{practiceView ? '움직임 보기' : '3D 모션'}</span>
+            <Box size={15} strokeWidth={1.5} aria-hidden="true" /> <span>3D 모션</span>
           </button>
           <button
             type="button"
@@ -531,12 +561,13 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
               ) : (
                 <span className="pf-seg-pill" aria-hidden="true" />
               ))}
-            <Image size={15} strokeWidth={1.5} aria-hidden="true" /> <span>{practiceView ? '자세별로 보기' : '3D 자세 프레임'}</span>
+            <Image size={15} strokeWidth={1.5} aria-hidden="true" /> <span>3D 자세 프레임</span>
           </button>
         </div>
       </div>
+      )}
 
-      {!dedicated3d && (
+      {!dedicated3d && !practiceView && (
         <div
           className="pf-motion-illustration-note"
           data-testid="studio-motion-study-player"
@@ -545,13 +576,20 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
           <h4 style={{ margin: 0, fontSize: '0.84rem', fontWeight: 500 }}>
             {rigSample.poseFeatureKo}
           </h4>
-          <span>{practiceView ? '비슷한 시작 자세를 보여주는 그림이에요. 세부 동작은 설명을 함께 보세요.' : '절차적 3D 재구성 · 이 동작의 세부 수행은 연결 영상에서 확인하세요.'}</span>
+          <span>비슷한 자세를 보여 줘요. 실제 순서는 동작 설명을 확인하세요.</span>
         </div>
       )}
 
       {mode === 'motion' && (
         <div className="pf-hero-3d-modeler-panel" data-testid="interactive-3d-modeler-panel">
-          <StudioInteractive3DViewport exercise={exercise} compact={compact} active={active} practiceView={practiceView} />
+          <StudioInteractive3DViewport
+            exercise={exercise}
+            compact={compact}
+            active={active}
+            practiceView={practiceView}
+            practiceStages={dedicated3d ? practiceStages : undefined}
+            onComparePoses={practiceView ? () => setMode('compare') : undefined}
+          />
         </div>
       )}
 
@@ -559,7 +597,7 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
         <div className="pf-motion-illustration-view">
           <p className="pf-motion-illustration-note">
             <strong>{inheritedStill ? '기본 동작 정지 그림' : exercise.nameKo}</strong>
-            <span>{inheritedStill ? '이 변형 동작과 기구·시작 자세가 같은 기본 동작을 그렸어요.' : '동작을 나눠서 한 자세씩 살펴보세요.'}</span>
+            <span>{inheritedStill ? '기본 자세를 그렸어요. 소도구나 움직이는 쪽은 아래 순서와 함께 보세요.' : '동작을 나눠서 한 자세씩 살펴보세요.'}</span>
           </p>
           <div
             className={`pf-native-posture-stage ${mode === 'compare' ? 'is-comparing' : ''}`}
@@ -614,25 +652,26 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
         </div>
       )}
 
-      {!compact && (
+      {!compact && !observation && (
         <TeachingNotes>
           {practiceView && <summary>기구 설정과 강도 조절</summary>}
           <div
             className="pf-detail-essential-3-strip"
             data-testid="detail-essential-3-strip"
             role="region"
-            aria-label="수업 직전 3초 핵심 세팅·호흡·타겟 요약"
+            aria-label="수업 전 기구와 호흡 확인"
           >
             <div className="pf-detail-essential-pill">
               <span className="pf-detail-essential-pill__label">
-                <Layers size={15} strokeWidth={1.5} aria-hidden="true" /> 권장 스프링 · 셋업
+                <Layers size={15} strokeWidth={1.5} aria-hidden="true" /> 기구와 시작 자세
               </span>
               <div className="pf-detail-essential-pill__val">
                 {exercise.springs ? (
                   <SpringVisualPills springs={exercise.springs} />
                 ) : (
-                  <strong>기구별 직접 설정</strong>
+                  <strong>기구에 맞춰 조절</strong>
                 )}
+                {practiceView && <small>{APPARATUS_LABELS[exercise.apparatus].ko} · {FRIENDLY_POSITION_KO[exercise.bodyPosition]}</small>}
                 <small>{setupSummaryKo}</small>
               </div>
             </div>
@@ -641,13 +680,13 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
                 <Wind size={15} strokeWidth={1.5} aria-hidden="true" /> 호흡 · 리듬
               </span>
               <div className="pf-detail-essential-pill__val">
-                <strong>{exercise.breathPattern || '자연스러운 흉곽 호흡 유지'}</strong>
-                <small>수업 계획의 호흡 안내</small>
+                <strong>{exercise.breathPattern || '숨이 끊기지 않게 이어 가요.'}</strong>
+                <small>수업안에 적어 둔 호흡이에요.</small>
               </div>
             </div>
             <div className="pf-detail-essential-pill">
               <span className="pf-detail-essential-pill__label">
-                <Target size={15} strokeWidth={1.5} aria-hidden="true" /> 주동근 · 계획 시간
+                <Target size={15} strokeWidth={1.5} aria-hidden="true" /> 주로 쓰는 곳과 시간
               </span>
               <div className="pf-detail-essential-pill__val">
                 <strong>{muscleLabel}</strong>
@@ -667,7 +706,7 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
             <div className="pf-detail-quick-cue-box" data-testid="detail-quick-cue-box">
               {topCues.length > 0 && (
                 <div className="pf-detail-quick-cue-box__cues">
-                  <strong>핵심 티칭 큐</strong>
+                  <strong>회원에게 건넬 말</strong>
                   <ul>
                     {topCues.map((cue, idx) => (
                       <li key={idx}>{cue}</li>
@@ -711,7 +750,7 @@ const Studio3DMotionHeroContent: React.FC<Studio3DMotionHeroCardProps> = ({
                 <p className="pf-detail-quick-cue-box__caution">
                   <ShieldAlert size={15} strokeWidth={1.5} aria-hidden="true" />
                   <span>
-                    <strong>주의 포인트:</strong>{' '}
+                    <strong>미리 확인할 점</strong>{' '}
                     {exercise.precautions.replace(/^강사 검토 전 계획 자료입니다\.\s*/u, '')}
                   </span>
                 </p>

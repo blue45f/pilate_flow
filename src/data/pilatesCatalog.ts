@@ -1,9 +1,9 @@
+import { newCatalogEntry } from './reviewedStudioLanguage';
 import { ORIGINAL_MOVEMENTS } from './originalMovements';
 import { EXPANDED_MOVEMENTS } from './expandedMovements';
 import type {
   ApparatusType,
   BlockMetadata,
-  BodyPosition,
   ClassGroupProfile,
   ClassHistoryLog,
   CuratedSequenceProgram,
@@ -91,15 +91,7 @@ export const SPINAL_PLANE_LABELS: Record<SpinalPlane, { ko: string; en: string; 
   neutral: {"ko":"중립 안정화 (Neutral)","en":"Neutral Spine","symbol":"━"},
 };
 
-export const POSITION_LABELS: Record<BodyPosition, { ko: string; en: string }> = {
-  supine: {"ko":"수파인 (누운 자세)","en":"Supine"},
-  prone: {"ko":"프론 (엎드린 자세)","en":"Prone"},
-  "side-lying": {"ko":"사이드 (옆으로 누운)","en":"Side-Lying"},
-  seated: {"ko":"시티드 (앉은 자세)","en":"Seated"},
-  kneeling: {"ko":"닐링 (무릎 선 자세)","en":"Kneeling"},
-  standing: {"ko":"스탠딩 (선 자세)","en":"Standing"},
-  quadruped: {"ko":"쿼드러페드 (네발기기)","en":"Quadruped"},
-};
+export { POSITION_LABELS } from '../utils/positionLanguage';
 
 export const FAVORITE_TAG_META: Record<FavoriteTag, { label: string; symbol: string; toneClass: string }> = {
   none: {"label":"일반 보관","symbol":"♡","toneClass":"tag-none"},
@@ -337,8 +329,8 @@ const LEGACY_CURATED_EXERCISES: PilatesExercise[] = [
     id: "ex-kr-reformer-01", nameKo: "[국내 시퀀스] 정혜선 원장 리포머 50분 오프닝 풋워크 & 브릿지 연결", nameEn: "KR Studio Reformer Footwork to Articulating Bridge Flow", apparatus: "reformer",
     props: ["mini-ball"], blockCategory: "footwork", spinalPlanes: ["neutral","flexion"], bodyPosition: "supine",
     level: "1.5", defaultDurationMin: 6, isUnilateral: false, springs: "2R 1B",
-    box: "none", footbar: "high", headrest: "up", targetMuscles: ["대퇴사두근","내전근","둔근","복횡근"],
-    breathPattern: "내쉬며 캐리지 밀어내고 골반 중립 유지 → 들쉬며 무릎 정렬 지켜 복귀", cues: ["무릎 사이 미니볼을 가볍게 조여 내전근부터 복부 코어까지 지퍼를 잠그듯 연결합니다.","풋워크 마지막 카운트에서 헤드레스트를 평평하게 내리고 즉시 분절 브릿지로 물 흐르듯 이어갑니다."], precautions: "브릿지 연결 시 반드시 헤드레스트를 Flat으로 내린 뒤 진행하세요.", layers: {"easy":"두 발 패럴렐(Parallel) 10회 + 미니볼 스퀴즈 호흡에만 집중","standard":"패럴렐 → 필라테스 V → 와이드 세컨드 → 카프레이즈 후 펠빅 리프트 연결","hard":"한 다리 테이블탑 싱글 레그 풋워크 8회 + 싱글 레그 브릿지 마칭 추가"},
+    box: "none", footbar: "high", headrest: "flat", targetMuscles: ["대퇴사두근","내전근","둔근","복횡근"],
+    breathPattern: "내쉬며 판을 밀고 들이쉬며 무릎을 접어요.", cues: ["무릎 사이에 작은 공을 끼우고 떨어지지 않을 만큼만 눌러요. 골반은 편안히 내려놓아요.","판이 완전히 멈추면 머리 받침이 평평한지 확인하세요. 골반부터 천천히 들어 올려요."], precautions: "시작하기 전에 머리 받침을 평평하게 내려 주세요. 골반을 드는 동안 고개를 돌리지 않아요.", layers: {"easy":"두 발 패럴렐(Parallel) 10회 + 미니볼 스퀴즈 호흡에만 집중","standard":"패럴렐 → 필라테스 V → 와이드 세컨드 → 카프레이즈 후 펠빅 리프트 연결","hard":"한 다리 테이블탑 싱글 레그 풋워크 8회 + 싱글 레그 브릿지 마칭 추가"},
     youtube: {"videoId":"9h__STRp5dA","channelName":"정혜선","videoTitle":"리포머 50분 풀시퀀스","startSec":0,"url":"https://www.youtube.com/watch?v=9h__STRp5dA","note":"공개 oEmbed 확인 완료 (정혜선 · 리포머 50분 풀시퀀스)","region":"kr"}, favoriteTag: "signature", tempo: "moderate-flow",
   },
   {
@@ -423,11 +415,14 @@ const LEGACY_CURATED_EXERCISES: PilatesExercise[] = [
   },
 ];
 
-export const INITIAL_EXERCISES: PilatesExercise[] = [
+/** Source names and cues still drive deterministic variation building and video matching. */
+export const INITIAL_MOVEMENT_SEEDS: readonly PilatesExercise[] = [
   ...ORIGINAL_MOVEMENTS,
   ...LEGACY_CURATED_EXERCISES,
   ...EXPANDED_MOVEMENTS,
 ];
+
+export const INITIAL_EXERCISES: PilatesExercise[] = INITIAL_MOVEMENT_SEEDS.map(newCatalogEntry);
 
 export const INITIAL_CLASS_GROUPS: ClassGroupProfile[] = [
   {
@@ -450,37 +445,37 @@ export const INITIAL_CLASS_GROUPS: ClassGroupProfile[] = [
 
 export const INITIAL_SAVED_SEQUENCES: SavedSequence[] = [
   {
-    id: "seq-reformer-signature-50", title: "리포머 Lv 1.5 전신 밸런스 & 힙업 시그니처 50분", subtitle: "미니볼 풋워크부터 스쿠터·롱스트레치·핏인스트랩까지 스프링 전환을 최소화한 황금 동선", apparatus: "reformer",
-    level: "1.5", focusTags: ["전신 밸런스","힙업/중둔근","스프링 동선 최적화","시그니처"], targetMinutes: 50, createdAt: "2026-10-25T10:00:00.000Z",
+    id: "seq-reformer-signature-50", title: "리포머로 익히는 한 발 균형과 하체 움직임", subtitle: "풋워크로 시작해 스쿠터와 런지에서 한 발로 지지하는 연습을 해요.", apparatus: "reformer",
+    level: "1.5", focusTags: ["한 발 균형","엉덩이","런지"], targetMinutes: 50, createdAt: "2026-10-25T10:00:00.000Z",
     updatedAt: "2026-11-02T19:00:00.000Z", lastTaughtAt: "2026-11-02T19:00:00.000Z", taughtCount: 6, steps: [{"stepId":"s-1","order":1,"blockCategory":"warmup","exerciseId":"ex-warmup-01","durationMin":4,"selectedLayer":"standard","instructorNote":"미니볼 내전근 30% 조임으로 시작"},{"stepId":"s-2","order":2,"blockCategory":"footwork","exerciseId":"ex-footwork-01","durationMin":6,"selectedLayer":"standard","instructorNote":"2R 1B 그대로 유지하고 헤드레스트만 Up"},{"stepId":"s-3","order":3,"blockCategory":"bridging","exerciseId":"ex-bridging-01","durationMin":5,"selectedLayer":"standard","instructorNote":"파랑 스프링 1개만 빼서 2R, 헤드레스트 Flat 확인!"},{"stepId":"s-4","order":4,"blockCategory":"core","exerciseId":"ex-core-01","durationMin":6,"selectedLayer":"standard","instructorNote":"1R 1B로 변경 후 수파인 스트랩 & 헌드레드 100카운트"},{"stepId":"s-5","order":5,"blockCategory":"upper-body","exerciseId":"ex-upper-01","durationMin":6,"selectedLayer":"standard","instructorNote":"1R 세팅 후 닐링 체스트 익스팬션 & 스파인 트위스트"},{"stepId":"s-6","order":6,"blockCategory":"lower-body","exerciseId":"ex-lower-01","durationMin":8,"selectedLayer":"standard","instructorNote":"1R 그대로 유지! 좌측 4분 / 우측 4분 스쿠터 & 런지"},{"stepId":"s-7","order":7,"blockCategory":"plank","exerciseId":"ex-plank-01","durationMin":4,"selectedLayer":"standard","instructorNote":"1R 1B 세팅 후 롱스트레치 & 엘리펀트"},{"stepId":"s-8","order":8,"blockCategory":"extension","exerciseId":"ex-extension-01","durationMin":4,"selectedLayer":"standard","instructorNote":"롱박스 올리고 1R 풀링 스트랩 스완"},{"stepId":"s-9","order":9,"blockCategory":"feet-in-straps","exerciseId":"ex-straps-01","durationMin":4,"selectedLayer":"standard","instructorNote":"박스 내리고 1R 1B 핏인스트랩 프로그 & 써클"},{"stepId":"s-10","order":10,"blockCategory":"cooldown","exerciseId":"ex-cooldown-01","durationMin":3,"selectedLayer":"standard","instructorNote":"1B 머메이드 측굴 및 호흡 정리"}],
   },
   {
-    id: "seq-reformer-posture-50", title: "리포머와 소도구로 익히는 골반 정렬 50분", subtitle: "써클링과 미니볼을 사용해 골반의 위치와 어깨의 움직임을 살피는 입문 수업", apparatus: "reformer",
-    level: "1.0", focusTags: ["골반 정렬","어깨 움직임","초급/입문","써클링/미니볼"], targetMinutes: 50, createdAt: "2026-10-20T09:00:00.000Z",
+    id: "seq-reformer-posture-50", title: "리포머와 소도구로 익히는 골반 정렬", subtitle: "폼롤러로 몸을 풀고, 링을 이용한 풋워크와 로잉을 연습해요.", apparatus: "reformer",
+    level: "1.0", focusTags: ["골반 정렬","어깨 움직임","폼롤러","링"], targetMinutes: 50, createdAt: "2026-10-20T09:00:00.000Z",
     updatedAt: "2026-11-03T11:30:00.000Z", lastTaughtAt: "2026-11-03T10:30:00.000Z", taughtCount: 4, steps: [{"stepId":"sp-1","order":1,"blockCategory":"warmup","exerciseId":"ex-warmup-03","durationMin":4,"selectedLayer":"easy"},{"stepId":"sp-2","order":2,"blockCategory":"footwork","exerciseId":"ex-footwork-02","durationMin":6,"selectedLayer":"standard"},{"stepId":"sp-3","order":3,"blockCategory":"bridging","exerciseId":"ex-bridging-01","durationMin":5,"selectedLayer":"easy"},{"stepId":"sp-4","order":4,"blockCategory":"core","exerciseId":"ex-core-04","durationMin":6,"selectedLayer":"standard"},{"stepId":"sp-5","order":5,"blockCategory":"upper-body","exerciseId":"ex-upper-02","durationMin":6,"selectedLayer":"standard"},{"stepId":"sp-6","order":6,"blockCategory":"lower-body","exerciseId":"ex-lower-04","durationMin":8,"selectedLayer":"standard"},{"stepId":"sp-7","order":7,"blockCategory":"plank","exerciseId":"ex-plank-01","durationMin":4,"selectedLayer":"easy"},{"stepId":"sp-8","order":8,"blockCategory":"extension","exerciseId":"ex-extension-01","durationMin":4,"selectedLayer":"standard"},{"stepId":"sp-9","order":9,"blockCategory":"feet-in-straps","exerciseId":"ex-straps-01","durationMin":4,"selectedLayer":"standard"},{"stepId":"sp-10","order":10,"blockCategory":"cooldown","exerciseId":"ex-cooldown-02","durationMin":3,"selectedLayer":"standard"}],
   },
   {
-    id: "seq-combo-sculpt-50", title: "리포머 & 체어 Lv 2.0 주말 불타는 코어·힙 스컬프 50분", subtitle: "체어 스탠딩 런지 & 파이크와 리포머 사이드 스플릿을 결합한 고강도 애슬레틱 시퀀스", apparatus: "mixed",
-    level: "2.0", focusTags: ["고강도 스컬프","리포머+체어 콤비","하체/복부 폭탄"], targetMinutes: 50, createdAt: "2026-10-28T14:00:00.000Z",
+    id: "seq-combo-sculpt-50", title: "체어 런지와 파이크로 익히는 몸통 지지", subtitle: "캐딜락에서 몸을 풀고 체어, 리포머, 바렐을 번갈아 사용해요.", apparatus: "mixed",
+    level: "2.0", focusTags: ["몸통 지지","런지","파이크"], targetMinutes: 50, createdAt: "2026-10-28T14:00:00.000Z",
     updatedAt: "2026-10-31T12:00:00.000Z", lastTaughtAt: "2026-10-31T11:00:00.000Z", taughtCount: 3, steps: [{"stepId":"sc-1","order":1,"blockCategory":"warmup","exerciseId":"ex-warmup-02","durationMin":4,"selectedLayer":"standard"},{"stepId":"sc-2","order":2,"blockCategory":"footwork","exerciseId":"ex-footwork-03","durationMin":6,"selectedLayer":"hard"},{"stepId":"sc-3","order":3,"blockCategory":"bridging","exerciseId":"ex-bridging-02","durationMin":5,"selectedLayer":"standard"},{"stepId":"sc-4","order":4,"blockCategory":"core","exerciseId":"ex-core-02","durationMin":6,"selectedLayer":"hard"},{"stepId":"sc-5","order":5,"blockCategory":"upper-body","exerciseId":"ex-upper-03","durationMin":6,"selectedLayer":"standard"},{"stepId":"sc-6","order":6,"blockCategory":"lower-body","exerciseId":"ex-lower-03","durationMin":8,"selectedLayer":"hard"},{"stepId":"sc-7","order":7,"blockCategory":"plank","exerciseId":"ex-plank-02","durationMin":4,"selectedLayer":"standard"},{"stepId":"sc-8","order":8,"blockCategory":"extension","exerciseId":"ex-extension-02","durationMin":4,"selectedLayer":"standard"},{"stepId":"sc-9","order":9,"blockCategory":"feet-in-straps","exerciseId":"ex-straps-02","durationMin":4,"selectedLayer":"standard"},{"stepId":"sc-10","order":10,"blockCategory":"cooldown","exerciseId":"ex-cooldown-01","durationMin":3,"selectedLayer":"standard"}],
   },
 ];
 
 export const INITIAL_HISTORY_LOGS: ClassHistoryLog[] = [
   {
-    id: "log-01", sequenceId: "seq-reformer-signature-50", sequenceTitle: "리포머 Lv 1.5 전신 밸런스 & 힙업 시그니처 50분", groupId: "grp-mon-wed-7pm",
+    id: "log-01", sequenceId: "seq-reformer-signature-50", sequenceTitle: "리포머로 익히는 한 발 균형과 하체 움직임", groupId: "grp-mon-wed-7pm",
     groupName: "월·수 저녁반", taughtAt: "2026-11-02T19:00:00.000Z", apparatus: "reformer", level: "1.5",
-    exerciseIds: ["ex-warmup-01","ex-footwork-01","ex-bridging-01","ex-core-01","ex-upper-01","ex-lower-01","ex-plank-01","ex-extension-01","ex-straps-01","ex-cooldown-01"], rating: 5, intensity: "intense", instructorReflection: "스쿠터+런지 8분 구간에서 회원님들 중둔근 자극 반응 최고였음! 다음 수요일 수업에는 스쿠터 대신 사이드 스플릿(ex-lower-02)이나 사이드 라잉 스트랩으로 변주 줄 것.",
+    exerciseIds: ["ex-warmup-01","ex-footwork-01","ex-bridging-01","ex-core-01","ex-upper-01","ex-lower-01","ex-plank-01","ex-extension-01","ex-straps-01","ex-cooldown-01"], rating: 5, intensity: "intense", instructorReflection: "스쿠터와 런지에 8분을 썼다. 다음에는 두 동작 사이에 발 위치를 다시 짚어 주기.",
   },
   {
-    id: "log-02", sequenceId: "seq-reformer-posture-50", sequenceTitle: "리포머와 소도구로 익히는 골반 정렬 50분", groupId: "grp-tue-thu-10am",
+    id: "log-02", sequenceId: "seq-reformer-posture-50", sequenceTitle: "리포머와 소도구로 익히는 골반 정렬", groupId: "grp-tue-thu-10am",
     groupName: "화·목 오전반", taughtAt: "2026-11-03T10:30:00.000Z", apparatus: "reformer", level: "1.0",
-    exerciseIds: ["ex-warmup-03","ex-footwork-02","ex-bridging-01","ex-core-04","ex-upper-02","ex-lower-04","ex-plank-01","ex-extension-01","ex-straps-01","ex-cooldown-02"], rating: 5, intensity: "moderate", instructorReflection: "예시 기록: 코어 구간의 설명 시간을 충분히 사용했습니다. 다음 수업은 동작 사이 전환을 다시 확인합니다.",
+    exerciseIds: ["ex-warmup-03","ex-footwork-02","ex-bridging-01","ex-core-04","ex-upper-02","ex-lower-04","ex-plank-01","ex-extension-01","ex-straps-01","ex-cooldown-02"], rating: 5, intensity: "moderate", instructorReflection: "복부 운동 설명에 시간을 넉넉히 뒀다. 다음에는 기구를 바꿀 시간도 남겨 두기.",
   },
   {
-    id: "log-03", sequenceId: "seq-combo-sculpt-50", sequenceTitle: "리포머 & 체어 Lv 2.0 주말 불타는 코어·힙 스컬프 50분", groupId: "grp-sat-11am",
+    id: "log-03", sequenceId: "seq-combo-sculpt-50", sequenceTitle: "체어 런지와 파이크로 익히는 몸통 지지", groupId: "grp-sat-11am",
     groupName: "토요일 심화반", taughtAt: "2026-10-31T11:00:00.000Z", apparatus: "mixed", level: "2.0",
-    exerciseIds: ["ex-warmup-02","ex-footwork-03","ex-bridging-02","ex-core-02","ex-upper-03","ex-lower-03","ex-plank-02","ex-extension-02","ex-straps-02","ex-cooldown-01"], rating: 5, intensity: "intense", instructorReflection: "체어 마운틴 클라이머에서 파이크로 넘어가는 흐름이 아주 타이트하고 좋았음. 다음 주에는 리포머 롱스트레치 싱글레그 버전 추가 예정.",
+    exerciseIds: ["ex-warmup-02","ex-footwork-03","ex-bridging-02","ex-core-02","ex-upper-03","ex-lower-03","ex-plank-02","ex-extension-02","ex-straps-02","ex-cooldown-01"], rating: 5, intensity: "intense", instructorReflection: "체어에서 런지와 파이크를 이어서 했다. 다음에는 파이크 전에 손을 짚을 위치부터 보여 주기.",
   },
 ];
 

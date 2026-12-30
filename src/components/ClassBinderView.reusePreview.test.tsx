@@ -234,7 +234,7 @@ describe('saved-class preview and deliberate copy reuse', () => {
 
     expect(within(preview).getByRole('button', { name: '사본으로 열기' })).toBeDisabled();
     fireEvent.click(within(preview).getByRole('button', { name: '다시 확인' }));
-    expect(within(preview).getByRole('alert')).toHaveTextContent('보관함에서 삭제되었어요');
+    expect(within(preview).getByRole('alert')).toHaveTextContent('저장한 수업에서 삭제됐어요');
     fireEvent(preview, new Event('cancel', { cancelable: true }));
     await waitFor(() => expect(screen.getByRole('textbox', { name: '저장한 수업 검색' })).toHaveFocus());
     expect(usePilatesStore.getState()).toBe(afterRemoval);

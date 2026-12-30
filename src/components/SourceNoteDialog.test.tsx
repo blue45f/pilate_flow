@@ -114,18 +114,21 @@ describe('public source to personal pending note', () => {
     cleanup();
     render(<YouTubePreviewModal exercise={note} onClose={vi.fn()} onAddToSequence={vi.fn()} />);
     const reviewDialog = within(screen.getByRole('dialog', { name: note.nameKo }));
+    fireEvent.click(reviewDialog.getByText('출처·검토 상태 자세히 보기'));
     expect(
       within(
         reviewDialog.getByRole('heading', { name: '자료의 출처와 검토 상태' }).closest('section')!,
       ).getByRole('link', { name: '보존된 원출처 열기' }),
     ).toHaveAttribute('href', reference.url);
+    fireEvent.click(reviewDialog.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(reviewDialog.getByText('내 검토 기록', { selector: 'summary' }));
     expect(reviewDialog.getByRole('region', { name: '내 강사 검토' })).toBeDefined();
     expect(
       reviewDialog.queryByText('유효한 영상 링크가 없어 원본을 열 수 없습니다.'),
     ).not.toBeInTheDocument();
     expect(reviewDialog.queryByText('참조 구간')).not.toBeInTheDocument();
     expect(reviewDialog.queryByTitle(/YouTube 원본 참조/)).not.toBeInTheDocument();
-    expect(reviewDialog.getByRole('button', { name: /내 강사 검토로 승인/ })).toBeDisabled();
+    expect(reviewDialog.getByRole('button', { name: /메모와 검토 기록 저장/ })).toBeDisabled();
   });
 
   it('registers an instructor-authored movement with explicit sides and no external source or URL', () => {

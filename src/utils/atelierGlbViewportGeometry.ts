@@ -1,3 +1,5 @@
+import { collectStudioSurfaceSpans, type StudioSurfaceSpan } from '../features/studioSurfaces/studioSurfaceFrame';
+import { packStudioSpecular } from '../features/studioSurfaces/characterShading';
 import type { MovementSnapshot } from '../types/hierarchy';
 import type { ApparatusType, PilatesExercise, SequenceStep } from '../types/pilates';
 import {
@@ -473,7 +475,8 @@ export function packQuadMaterialMetaForSimd(quads: readonly StudioQuadFace[]): F
     const off = qi * 4;
     meta[off] = q.alpha;
     meta[off + 1] = resolveGpuRoleIdForQuad(q);
-    meta[off + 2] = Math.min(0.92, (q.spec ?? 0.24) * 1.28 + 0.08);
+    const spec = Math.min(0.92, (q.spec ?? 0.24) * 1.28 + 0.08);
+    meta[off + 2] = packStudioSpecular(spec, q.characterSurface);
     meta[off + 3] = q.emissive ?? 0;
   }
   return meta;
@@ -516,6 +519,8 @@ export function unpackSimdTessellatedQuads(
         alpha: src.alpha,
         spec: enhancedSpec,
         materialRole: src.materialRole,
+        surfaceFrame: src.surfaceFrame,
+        characterSurface: src.characterSurface,
       });
     }
   }
@@ -638,6 +643,7 @@ export function buildViewportMeshPrefetchPayload(params: {
   readonly cacheKey: string;
   readonly packedQuadsIn: Float32Array;
   readonly quadMatIn: Float32Array;
+  readonly surfaceSpans?: readonly StudioSurfaceSpan[];
   readonly quadCount: number;
 } {
   const effectiveEx =
@@ -712,6 +718,7 @@ export function buildViewportMeshPrefetchPayload(params: {
     cacheKey,
     packedQuadsIn: packQuadsForSimdTessellation(builtQuads),
     quadMatIn: packQuadMaterialMetaForSimd(builtQuads),
+    surfaceSpans: collectStudioSurfaceSpans(builtQuads),
     quadCount: builtQuads.length,
   };
 }
@@ -803,6 +810,7 @@ export function prefetchSequenceLeadMeshesOffThread(params: {
         cacheKey: payload.cacheKey,
         packedQuadsIn: payload.packedQuadsIn,
         quadMatIn: payload.quadMatIn,
+        surfaceSpans: payload.surfaceSpans,
         quadCount: payload.quadCount,
         curvatureStrength: 0.76,
         aoIntensity: 0.52,

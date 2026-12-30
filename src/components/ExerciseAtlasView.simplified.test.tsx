@@ -63,6 +63,7 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /비교 담기/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '모션으로 살펴보기' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('연습 도구와 자료 더보기'));
     fireEvent.click(screen.getByRole('button', { name: '자료와 고급 도구' }));
     expect(screen.getByRole('tab', { name: '동작 노트 6' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: `${mat.nameKo} 비교 담기` })).toBeInTheDocument();
@@ -83,7 +84,7 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
       getExerciseArtworkFrame(native)!.src,
     );
     const preview = within(nativeCard).getByRole('button', { name: `${native.nameKo} 미리보기` });
-    expect(preview).toHaveAccessibleDescription('계획용 동작 도해');
+    expect(preview).toHaveAccessibleDescription('이 동작의 3D 시범');
     // One preview target, one favorite control, one add action. Artwork uses the title's hit area.
     expect(within(nativeCard).getAllByRole('button')).toHaveLength(3);
     expect(within(nativeCard).getAllByRole('button')[0]).toBe(preview);
@@ -107,7 +108,9 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
       within(sourceCard).getByRole('button', { name: `${sourceOnly.nameKo} 미리보기` }),
     );
     expect(onOpen).toHaveBeenLastCalledWith(sourceOnly);
-    expect(within(sourceCard).getByText('계획용 동작 도해')).toBeInTheDocument();
+        expect(within(sourceCard).getByRole('button', { name: `${sourceOnly.nameKo} 미리보기` })).toHaveAccessibleDescription(
+      '이 동작의 3D 시범',
+    );
     expect(document.querySelector('iframe')).toBeNull();
   });
 
@@ -192,12 +195,10 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
     const search = screen.getByRole('searchbox', { name: '동작 검색' });
     const filterButton = screen.getByRole('button', { name: /^필터/ });
     expect(filterButton).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('combobox', { name: '난이도' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '난이도 빠른 선택' })).toBeNull();
     fireEvent.click(filterButton);
     expect(filterButton).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.change(screen.getByRole('combobox', { name: '난이도' }), {
-      target: { value: '1.5' },
-    });
+    fireEvent.click(within(screen.getByRole('group', { name: '난이도 빠른 선택' })).getByRole('button', { name: '중급' }));
     fireEvent.change(screen.getByRole('combobox', { name: '동작 시간' }), {
       target: { value: 'short' },
     });
@@ -224,7 +225,7 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
     view.unmount();
     render(<ExerciseAtlasView onOpenYouTubePreview={vi.fn()} onOpenClipper={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: /^필터/ }));
-    expect(screen.getByRole('combobox', { name: '난이도' })).toHaveValue('1.5');
+    expect(within(screen.getByRole('group', { name: '난이도 빠른 선택' })).getByRole('button', { name: '중급' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('combobox', { name: '동작 시간' })).toHaveValue('short');
     expect(screen.getByRole('checkbox', { name: '내 보유 장비로 가능한 동작만' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: '조건 초기화' }));
@@ -299,6 +300,20 @@ describe('everyday Atlas catalog and preserved advanced workspace', () => {
     expect(
       usePilatesStore.getState().exercises.find((item) => item.id === mat.id)?.favoriteTag,
     ).toBe('none');
+  });
+
+  it('keeps the search term and focus when equipment filters have hidden the matches', async () => {
+    usePilatesStore.setState({ exerciseBrowseScope: 'owned' });
+    render(<ExerciseAtlasView onOpenYouTubePreview={vi.fn()} onOpenClipper={vi.fn()} />);
+    const search = screen.getByRole('searchbox', { name: '동작 검색' });
+    fireEvent.change(search, { target: { value: ladder.nameKo } });
+    expect(screen.queryByRole('article')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '전체 목록에서 찾기' }));
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(search).toHaveValue(ladder.nameKo);
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('article')).toHaveTextContent(ladder.nameKo);
+    expect(usePilatesStore.getState().exerciseBrowseScope).toBe('all');
   });
 
   it('recovers an empty owned-only search and returns directly to the existing class builder', async () => {

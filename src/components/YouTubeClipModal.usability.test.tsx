@@ -11,11 +11,11 @@ vi.mock('./MotionReferencePlayer', () => ({ MotionReferencePlayer: () => null })
 const initialState = usePilatesStore.getState();
 const canonicalBefore = JSON.stringify(INITIAL_EXERCISES);
 const canonicalIds = new Set(INITIAL_EXERCISES.map((exercise) => exercise.id));
-const aliasLabel = '검토한 강사 별칭';
-const precautionsLabel = '주의·제외·개인별 적용 메모 · 직접 작성';
-const cuesLabel = '티칭 큐 · 줄마다 하나 · 직접 작성';
-const approveLabel = '수정 내용을 저장하고 내 강사 검토로 승인';
-const editorLabel = '검토 전 메모 수정 · 근거 미확인 입력값';
+const aliasLabel = '강사 별칭';
+const precautionsLabel = '주의할 점';
+const cuesLabel = '수업에서 건넬 말';
+const approveLabel = '메모와 검토 기록 저장';
+const editorLabel = '참고 영상과 재생 구간';
 
 const syntheticNote = (id = 'synthetic-usability-own-note'): PilatesExercise => ({
   ...INITIAL_EXERCISES[0],
@@ -36,7 +36,7 @@ const syntheticNote = (id = 'synthetic-usability-own-note'): PilatesExercise => 
 const current = (id: string) =>
   usePilatesStore.getState().exercises.find((item) => item.id === id)!;
 const review = () => within(screen.getByRole('region', { name: '내 강사 검토' }));
-const consent = () => review().getByRole('checkbox', { name: /이 동작의 위 모든 조건/ });
+const consent = () => review().getByRole('checkbox', { name: /동작과 수업 조건을 모두/ });
 const editor = () => review().getByText(editorLabel).closest('details')!;
 const setValue = (label: string, value: string) =>
   fireEvent.change(review().getByLabelText(label), { target: { value } });
@@ -54,9 +54,9 @@ afterEach(() => {
   expect(JSON.stringify(INITIAL_EXERCISES)).toBe(canonicalBefore);
   expect(INITIAL_EXERCISES).toHaveLength(158);
   expect(INITIAL_EXERCISES.filter(isExerciseAutoEligible)).toHaveLength(0);
-  const storedBaseline = usePilatesStore.getState().exercises.filter((exercise) =>
-    canonicalIds.has(exercise.id),
-  );
+  const storedBaseline = usePilatesStore
+    .getState()
+    .exercises.filter((exercise) => canonicalIds.has(exercise.id));
   expect(JSON.stringify(storedBaseline)).toBe(canonicalBefore);
   expect(storedBaseline.filter(isExerciseAutoEligible)).toHaveLength(0);
   usePilatesStore.setState(initialState);
@@ -69,16 +69,18 @@ describe('local review guidance without weakening explicit review', () => {
     usePilatesStore.setState({ exercises: [...INITIAL_EXERCISES, note] });
     const add = vi.fn();
     render(<YouTubePreviewModal exercise={note} onClose={vi.fn()} onAddToSequence={add} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
-    expect(review().getByRole('status')).toHaveTextContent('주의·적용 메모를 먼저 작성');
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
+    expect(review().getByRole('status')).toHaveTextContent('주의할 점을 먼저 적어');
     expect(editor()).not.toHaveAttribute('open');
     expect(review().getByLabelText(aliasLabel)).toHaveValue('');
     expect(screen.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
     setValue(aliasLabel, 'Synthetic own reviewer · test only');
     fireEvent.click(consent());
-    fireEvent.click(review().getByRole('button', { name: '주의·적용 메모 작성' }));
+    fireEvent.click(review().getByRole('button', { name: '주의할 점 쓰기' }));
     await waitFor(() => expect(review().getByLabelText(precautionsLabel)).toHaveFocus());
-    expect(editor()).toHaveAttribute('open');
+    expect(review().getByLabelText(precautionsLabel)).toBeVisible();
+    expect(editor()).not.toHaveAttribute('open');
     expect(review().getByLabelText(aliasLabel)).toHaveValue('Synthetic own reviewer · test only');
     setValue(precautionsLabel, '합성 검증용 적용 메모 · 운동 처방 아님');
     expect(consent()).not.toBeChecked();
@@ -94,7 +96,7 @@ describe('local review guidance without weakening explicit review', () => {
     });
     expect(isExerciseAutoEligible(current(note.id))).toBe(true);
     expect(consent()).not.toBeChecked();
-    expect(review().getByRole('status')).toHaveTextContent('위의 ‘수업안에 추가’');
+    expect(review().getByRole('status')).toHaveTextContent('수업안에 추가할 수 있어요');
     expect(screen.getByRole('button', { name: '수업안에 추가' })).toBeEnabled();
     expect(add).not.toHaveBeenCalled();
   });
@@ -103,7 +105,8 @@ describe('local review guidance without weakening explicit review', () => {
     const note = { ...syntheticNote(), precautions: '합성 기존 적용 메모' };
     usePilatesStore.setState({ exercises: [...INITIAL_EXERCISES, note] });
     render(<YouTubePreviewModal exercise={note} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     openEditor();
     setValue(aliasLabel, '내가 직접 입력한 합성 별칭');
     fireEvent.click(consent());
@@ -111,16 +114,19 @@ describe('local review guidance without weakening explicit review', () => {
     expect(consent()).not.toBeChecked();
     fireEvent.click(consent());
     const priorRevision = exerciseRevision(current(note.id));
-    fireEvent.click(review().getByRole('button', { name: '수정 메모만 저장' }));
+    fireEvent.click(review().getByRole('button', { name: '메모 저장' }));
     expect(exerciseRevision(current(note.id))).not.toBe(priorRevision);
     expect(current(note.id).cues).toEqual(['수정된 합성 큐 · 실제 운동 지침 아님']);
     expect(review().getByLabelText(aliasLabel)).toHaveValue('내가 직접 입력한 합성 별칭');
-    expect(editor()).toHaveAttribute('open');
+    expect(
+      review().getByText('내 검토 기록', { selector: 'summary' }).closest('details'),
+    ).toHaveAttribute('open');
+    expect(review().getByLabelText(cuesLabel)).toBeVisible();
     expect(consent()).not.toBeChecked();
     expect(current(note.id).review).toBeUndefined();
     expect(isExerciseAutoEligible(current(note.id))).toBe(false);
     expect(review().getByRole('button', { name: approveLabel })).toBeDisabled();
-    expect(review().getByRole('status')).toHaveTextContent('전체 확인란');
+    expect(review().getByRole('status')).toHaveTextContent('확인을 마쳤다면 아래에 표시해 주세요');
   });
 
   it('never imports another reviewer alias and clears this session input on exercise change and close', () => {
@@ -141,22 +147,26 @@ describe('local review guidance without weakening explicit review', () => {
     const { rerender, unmount } = render(
       <YouTubePreviewModal exercise={imported} onClose={vi.fn()} />,
     );
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     expect(review().getByLabelText(aliasLabel)).toHaveValue('');
     expect(review().getByText('다른 사람이 기록한 별칭')).toBeInTheDocument();
-    expect(review().getByRole('status')).toHaveTextContent('창을 닫아도 됩니다');
+    expect(review().getByRole('status')).toHaveTextContent('검토를 마쳤어요');
     expect(review().getByRole('status')).not.toHaveTextContent('수업안에 추가');
-    openEditor();
+
     setValue(aliasLabel, '이번 창에서 직접 입력');
     fireEvent.click(consent());
     rerender(<YouTubePreviewModal exercise={second} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     expect(review().getByLabelText(aliasLabel)).toHaveValue('');
     expect(editor()).not.toHaveAttribute('open');
     expect(consent()).not.toBeChecked();
     setValue(aliasLabel, '닫기 전 합성 별칭');
     unmount();
     render(<YouTubePreviewModal exercise={second} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     expect(review().getByLabelText(aliasLabel)).toHaveValue('');
     expect(editor()).not.toHaveAttribute('open');
     expect(current(imported.id).review?.reviewerAlias).toBe('다른 사람이 기록한 별칭');
@@ -166,11 +176,12 @@ describe('local review guidance without weakening explicit review', () => {
     const note = { ...syntheticNote(), precautions: '합성 적용 메모' };
     usePilatesStore.setState({ exercises: [...INITIAL_EXERCISES, note] });
     render(<YouTubePreviewModal exercise={note} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByText('내 검토 기록 (선택)'));
+    fireEvent.click(screen.getByRole('button', { name: '수업 메모 편집' }));
+    fireEvent.click(screen.getByText('내 검토 기록', { selector: 'summary' }));
     openEditor();
     setValue(aliasLabel, '합성 직접 입력자');
     setValue(cuesLabel, '아직 저장하지 않은 합성 큐');
-    setValue('원본 영상 URL · 없으면 비워 두기', 'https://example.com/not-youtube');
+    setValue('유튜브 주소(선택)', 'https://example.com/not-youtube');
     editor().open = false;
     fireEvent(editor(), new Event('toggle'));
     openEditor();
@@ -178,7 +189,7 @@ describe('local review guidance without weakening explicit review', () => {
     expect(current(note.id).cues).toEqual(note.cues);
     fireEvent.click(consent());
     fireEvent.click(review().getByRole('button', { name: approveLabel }));
-    expect(review().getByRole('alert')).toHaveTextContent('유효한 YouTube 영상 주소');
+    expect(review().getByRole('alert')).toHaveTextContent('유튜브 영상 주소를 확인');
     expect(review().getByLabelText(aliasLabel)).toHaveValue('합성 직접 입력자');
     expect(editor()).toHaveAttribute('open');
     expect(current(note.id).review).toBeUndefined();

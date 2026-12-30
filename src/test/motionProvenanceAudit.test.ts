@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { INITIAL_MOVEMENT_SEEDS } from '../data/pilatesCatalog';
 import {
   ALL_STUDIO_GLB_ASSETS,
   STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META,
-  STUDIO_SKINNED_INSTRUCTOR_GLB_META,
+  STUDIO_INSTRUCTORS,
+  LEGACY_STUDIO_INSTRUCTOR_GLB_META,
 } from '../data/blenderStudioGlbManifest';
 import { PILATES_PROP_GLB_LIST } from '../data/pilatesPropGlbManifest';
 import coreAbdominalLedger from '../data/coreAbdominalSourceLedger.json';
@@ -202,7 +204,10 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
       ...ALL_STUDIO_GLB_ASSETS.map((meta) =>
         path.join(rootDir, 'public', meta.url.replace(/^\//, '')),
       ),
-      path.join(rootDir, 'public', STUDIO_SKINNED_INSTRUCTOR_GLB_META.url.replace(/^\//, '')),
+      ...Object.values(STUDIO_INSTRUCTORS).map(({ url }) =>
+        path.join(rootDir, 'public', url.slice(1)),
+      ),
+      path.join(rootDir, 'public', LEGACY_STUDIO_INSTRUCTOR_GLB_META.url.replace(/^\//, '')),
       path.join(rootDir, 'public', STUDIO_APPARATUS_DYNAMIC_PARTS_GLB_META.url.replace(/^\//, '')),
       path.join(rootDir, 'public/models/studio3d/atelier-reformer-v9.glb'),
       path.join(rootDir, 'public/models/atelier/pilates_atelier_apparatus_suite.glb'),
@@ -232,22 +237,24 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
       expect(meta.mobileHeroScore, meta.fileName).toBe(100);
       expect(meta.arkitCompatible, meta.fileName).toBe(true);
     }
-    const skinnedGlbPath = path.join(
-      rootDir,
-      'public',
-      STUDIO_SKINNED_INSTRUCTOR_GLB_META.url.replace(/^\//, ''),
-    );
-    expect(existsSync(skinnedGlbPath), STUDIO_SKINNED_INSTRUCTOR_GLB_META.fileName).toBe(true);
-    const skinnedBuf = readFileSync(skinnedGlbPath);
-    expect(skinnedBuf.readUInt32LE(0)).toBe(0x46546c67);
-    expect(skinnedBuf.readUInt32LE(8)).toBe(STUDIO_SKINNED_INSTRUCTOR_GLB_META.fileBytes);
-    expect(createHash('sha256').update(skinnedBuf).digest('hex')).toBe(
-      STUDIO_SKINNED_INSTRUCTOR_GLB_META.sha256,
-    );
-    expect(STUDIO_SKINNED_INSTRUCTOR_GLB_META.boneCount).toBe(21);
-    expect(STUDIO_SKINNED_INSTRUCTOR_GLB_META.drawCalls).toBe(1);
-    expect(STUDIO_SKINNED_INSTRUCTOR_GLB_META.glbForgeScore).toBe(100);
-    expect(STUDIO_SKINNED_INSTRUCTOR_GLB_META.mobileHeroScore).toBe(100);
+    expect(Object.keys(STUDIO_INSTRUCTORS)).toEqual(['rose', 'mint', 'oat']);
+    for (const meta of Object.values(STUDIO_INSTRUCTORS)) {
+      const glbPath = path.join(rootDir, 'public', meta.url.slice(1));
+      expect(existsSync(glbPath), meta.fileName).toBe(true);
+      const buffer = readFileSync(glbPath);
+      expect(buffer.readUInt32LE(0)).toBe(0x46546c67);
+      expect(buffer.readUInt32LE(8)).toBe(meta.fileBytes);
+      expect(buffer.length).toBe(meta.fileBytes);
+      expect(createHash('sha256').update(buffer).digest('hex')).toBe(meta.sha256);
+      const gltf = JSON.parse(buffer.toString('utf8', 20, 20 + buffer.readUInt32LE(12)));
+      expect(gltf.skins[0].joints).toHaveLength(21);
+      expect(gltf.meshes[0].primitives).toHaveLength(1);
+      expect(gltf.accessors[gltf.meshes[0].primitives[0].indices].count).toBe(meta.triangles * 3);
+      expect(meta.boneCount).toBe(21);
+      expect(meta.drawCalls).toBe(1);
+      expect(meta.glbForgeScore).toBe(100);
+      expect(meta.mobileHeroScore).toBe(100);
+    }
     const dynamicApparatusGlbPath = path.join(
       rootDir,
       'public',
@@ -569,7 +576,10 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
     expect(globalReformer02).toBeDefined();
     expect(globalReformer02.id).toContain('reformer');
     expect(globalReformer02.apparatus).toBe('mat');
-    expect(globalReformer02.nameKo).toContain('Flow with Mira');
+    const source = INITIAL_MOVEMENT_SEEDS.find((item) => item.id === globalReformer02.id);
+    expect(source?.nameKo).toContain('Flow with Mira');
+    expect(globalReformer02.youtube).toEqual(source?.youtube);
+    expect(globalReformer02.youtube.channelName).toContain('Flow with Mira');
     expect(getExerciseMotionReference('ex-global-reformer-02')?.exerciseId).toBe(
       'ex-global-reformer-02',
     );
@@ -610,6 +620,8 @@ describe('[P7/추가14] Pilates Flow motion provenance audit (read-only & synthe
         rig.antHint,
         rig.lFoot,
         rig.rFoot,
+        rig.lFootForward,
+        rig.rFootForward,
         rig.lKneePole,
         rig.rKneePole,
         rig.lHand,

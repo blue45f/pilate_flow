@@ -288,8 +288,10 @@ describe('Webcam Vision, Remote/Hybrid Tele-Pilates & Live Class Co-Pilot Engine
     unmount();
 
     const hubView = render(<AtelierStudioOsWorkspace />);
+    const tools = screen.getByTestId('studio-tools');
+    if (!tools.hasAttribute('open')) fireEvent.click(tools.querySelector('summary')!);
     const teleTabBtn = screen.getByTestId('os-tab-tele');
-    expect(teleTabBtn).toBeInTheDocument();
+    expect(teleTabBtn).toBeVisible();
     fireEvent.click(teleTabBtn);
     await waitFor(() => {
       expect(screen.getByTestId('tele-pilates-copilot-hub')).toBeInTheDocument();

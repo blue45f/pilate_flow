@@ -1,23 +1,15 @@
-import React, { useCallback, useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  BookmarkPlus,
-  CalendarCheck2,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Orbit,
-  Sparkles,
-  Wand2,
-} from 'lucide-react';
+import React, { useId, useRef, useState } from 'react';
+import { Check, Copy, Orbit, ArrowRight } from 'lucide-react';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
+import { groupComposition, groupSummary } from '../features/classJourney/weeklyGroup';
+import { scheduleMinutes } from '../utils/instructorSchedule';
 import {
   filterRemainingWeeklyOccurrenceSlots,
   type WeeklyGroupRecommendedSequenceCandidate,
   type WeeklyScheduledGroupChainReportEntry,
   type WeeklyScheduledGroupOccurrenceSlot,
 } from '../utils/sessionChainTransitionAnalytics';
+import '../features/classJourney/WeeklyGroup.css';
 
 export interface ScheduleWeeklyGroupDetailPanelProps {
   readonly entries: readonly WeeklyScheduledGroupChainReportEntry[];
@@ -87,1143 +79,353 @@ export const ScheduleWeeklyGroupDetailPanel: React.FC<ScheduleWeeklyGroupDetailP
   onGenerateSaveAndAssignCompensatingFiftyMin,
   onPrefetchSequenceSteps,
 }) => {
-  const [internalGroupKey, setInternalGroupKey] = useState<string | null>(null);
-  const [isExpanded, setIsExpanded] = useState<boolean>(true);
-  const [reportPreviewOpen, setReportPreviewOpen] = useState<boolean>(false);
-  const [copiedSnapshot, setCopiedSnapshot] = useState<{
-    readonly reportText: string;
-    readonly statusKo: string;
-  } | null>(null);
-  const [batchAssignFeedback, setBatchAssignFeedback] = useState<{
-    readonly groupKey: string;
-    readonly sequenceId: string;
-    readonly statusKo: string;
-  } | null>(null);
-
-  const effectiveKey = selectedGroupKey ?? internalGroupKey;
-  const activeEntry =
-    entries.find((entry) => entry.groupKey === effectiveKey) ?? entries[0] ?? null;
-
-  const summaryReportText = activeEntry?.summaryReportKo ?? '';
-  const activeGroupLabelKo = activeEntry?.groupLabelKo ?? '';
-  const copiedReport =
-    Boolean(summaryReportText) && copiedSnapshot?.reportText === summaryReportText;
-  const copyStatusMessageKo = copiedReport ? copiedSnapshot?.statusKo ?? null : null;
-
-  const remainingSlots = useMemo(
-    () =>
-      activeEntry
-        ? filterRemainingWeeklyOccurrenceSlots(
-            activeEntry.occurrences,
-            referenceToday,
-            referenceTodayMinute,
-          )
-        : [],
-    [activeEntry, referenceToday, referenceTodayMinute],
+  const id = useId();
+  const [selected, choose] = useState<string>();
+  const [result, setResult] = useState<{ report: string; ok: boolean }>();
+  const [batch, setBatch] = useState<{ key: string; status: string; saved?: string }>();
+  const tabs = useRef<Array<HTMLButtonElement | null>>([]);
+  const preview = useRef<HTMLDetailsElement>(null);
+  const output = useRef<HTMLTextAreaElement>(null);
+  const operation = useRef(0);
+  const entry = entries.find((e) => e.groupKey === (selectedGroupKey ?? selected)) ?? entries[0];
+  if (!entry) return null;
+  const { trend, groupKey, groupLabelKo, occurrences } = entry;
+  const summary = groupSummary(entry);
+  const composition = groupComposition(entry);
+  const compensationTarget = composition?.target;
+  const recommendations = recommendationsByGroupKey?.get(groupKey) ?? [];
+  const remainingSlots = filterRemainingWeeklyOccurrenceSlots(
+    occurrences,
+    referenceToday,
+    referenceTodayMinute,
+  ).filter(
+    (slot) =>
+      slot.date !== referenceToday || scheduleMinutes(slot.startTime) > referenceTodayMinute,
   );
+  const first = remainingSlots.find((slot) => !slot.assignedSequenceTitle) ?? remainingSlots[0];
+  const key = JSON.stringify([groupKey, weekRangeLabelKo, remainingSlots.map((s) => s.id)]);
+  const currentBatch = batch?.key === key ? batch : undefined;
+  const copied = result?.report === summary && result.ok;
 
-  const handleSelectGroup = useCallback(
-    (nextKey: string) => {
-      setInternalGroupKey(nextKey);
-      setIsExpanded(true);
-      onSelectGroupKey?.(nextKey);
-    },
-    [onSelectGroupKey],
-  );
-
-  const handleCopyFourWeekReport = useCallback(async () => {
-    if (!activeEntry) return;
-    let wroteClipboard = false;
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.writeText === 'function'
-    ) {
-      try {
-        await navigator.clipboard.writeText(activeEntry.summaryReportKo);
-        wroteClipboard = true;
-      } catch {
-        wroteClipboard = false;
+  function select(index: number, focus = false) {
+    const next = entries[index];
+    if (!next) return;
+    operation.current++;
+    setResult(undefined);
+    choose(next.groupKey);
+    onSelectGroupKey?.(next.groupKey);
+    if (focus) tabs.current[index]?.focus();
+  }
+  async function copy() {
+    const request = ++operation.current;
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summary);
+        ok = true;
       }
+    } catch {
+      /* Select the full report for manual copying below. */
     }
-    if (!wroteClipboard) {
-      setIsExpanded(true);
-      setReportPreviewOpen(true);
+    if (request !== operation.current || output.current?.value !== summary) return;
+    setResult({ report: summary, ok });
+    if (ok) {
+      onCopySummaryReport?.(summary, groupLabelKo);
+    } else {
+      if (preview.current) preview.current.open = true;
+      output.current.focus();
+      output.current.select();
     }
-    setCopiedSnapshot({
-      reportText: activeEntry.summaryReportKo,
-      statusKo: wroteClipboard
-        ? `'${activeEntry.groupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 클립보드에 복사했습니다.`
-        : `'${activeEntry.groupLabelKo}' 최근 4주 요약 리포트를 아래 미리보기에 펼쳤습니다. 직접 선택해 복사할 수 있습니다.`,
-    });
-    onCopySummaryReport?.(activeEntry.summaryReportKo, activeEntry.groupLabelKo);
-  }, [activeEntry, onCopySummaryReport]);
-
-  if (!activeEntry || entries.length === 0) return null;
-
-  const { trend } = activeEntry;
-  const hasHistory =
-    trend.totalSessionsInWindow > 0 &&
-    trend.overallAnteriorPct !== null &&
-    trend.overallPosteriorPct !== null &&
-    trend.overallEfficiencyScore !== null;
-
-  const chainFocusState: 'posterior-needed' | 'anterior-needed' | 'balanced' =
-    !hasHistory
-      ? 'balanced'
-      : (trend.overallAnteriorPct ?? 50) >= 62
-        ? 'posterior-needed'
-        : (trend.overallPosteriorPct ?? 50) >= 62
-          ? 'anterior-needed'
-          : 'balanced';
-
-  const compensationTarget: 'posterior' | 'anterior' =
-    chainFocusState === 'anterior-needed' ? 'anterior' : 'posterior';
-
-  const chainStatusLabelKo = !hasHistory
-    ? '최근 4주 완료 기록 대기'
-    : chainFocusState === 'posterior-needed'
-      ? '전면 우세 · 후면 보강 권장'
-      : chainFocusState === 'anterior-needed'
-        ? '후면 우세 · 전면 보강 권장'
-        : '전·후면 균형 안정';
-
-  const efficiencyDeltaLabelKo =
-    trend.efficiencyDeltaPt === null
-      ? null
-      : trend.efficiencyDeltaPt > 0
-        ? `+${trend.efficiencyDeltaPt}점 향상`
-        : trend.efficiencyDeltaPt < 0
-          ? `${trend.efficiencyDeltaPt}점 변화`
-          : '0점 유지';
-
-  const activeRecommendations =
-    recommendationsByGroupKey?.get(activeEntry.groupKey) ?? [];
-  const primarySlot = remainingSlots[0] ?? activeEntry.occurrences[0] ?? null;
-  const activeBatchFeedbackKo =
-    batchAssignFeedback?.groupKey === activeEntry.groupKey
-      ? batchAssignFeedback.statusKo
-      : null;
+  }
 
   return (
     <section
+      className="class-group-week"
       data-testid="schedule-weekly-group-detail-panel"
-      aria-label="주간 반별 상세 패널"
-      style={{
-        background: '#FAF8F3',
-        border: '1px solid rgba(30, 70, 54, 0.14)',
-        borderRadius: '14px',
-        padding: '13px 15px',
-        marginBottom: '12px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-        fontVariantNumeric: 'tabular-nums',
-      }}
+      aria-label="이번 주 수업과 반별 기록"
     >
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '8px 12px',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-          <span
-            style={{
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              color: '#1E4636',
-              wordBreak: 'keep-all',
-            }}
-          >
-            주간 반별 상세 · 최근 4주 체인 균형 & 전환 효율 ({weekRangeLabelKo} · {entries.length}개 반)
-          </span>
-          <strong
-            style={{
-              fontSize: '0.92rem',
-              fontWeight: 600,
-              color: '#1E2420',
-              wordBreak: 'keep-all',
-            }}
-          >
-            {activeGroupLabelKo} · {activeEntry.scheduleSummaryKo}
-          </strong>
-        </div>
-
-        <div
-          style={{
-            display: 'inline-flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            gap: '6px',
-          }}
-        >
-          <button
-            type="button"
-            data-testid="schedule-weekly-group-copy-report-btn"
-            aria-label={`${activeGroupLabelKo} 최근 4주 체인 균형·전환 효율 요약 리포트 복사`}
-            onClick={() => void handleCopyFourWeekReport()}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '5px',
-              fontSize: '0.78rem',
-              fontWeight: 600,
-              padding: '6px 11px',
-              borderRadius: '8px',
-              border: copiedReport
-                ? '1px solid rgba(30, 70, 54, 0.42)'
-                : '1px solid rgba(30, 70, 54, 0.24)',
-              background: copiedReport ? '#1E4636' : '#FFFFFF',
-              color: copiedReport ? '#FAF8F3' : '#1E4636',
-              cursor: 'pointer',
-              wordBreak: 'keep-all',
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            {copiedReport ? (
-              <Check size={13} strokeWidth={2} aria-hidden="true" />
-            ) : (
-              <Copy size={13} strokeWidth={1.75} aria-hidden="true" />
-            )}
-            <span>{copiedReport ? '4주 요약 리포트 복사됨' : '4주 요약 리포트 복사'}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="schedule-weekly-group-toggle-btn"
-            aria-expanded={isExpanded}
-            aria-label={isExpanded ? '주간 반별 상세 접기' : '주간 반별 상세 펼치기'}
-            onClick={() => setIsExpanded((prev) => !prev)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '3px',
-              fontSize: '0.76rem',
-              fontWeight: 500,
-              padding: '6px 9px',
-              borderRadius: '8px',
-              border: '1px solid rgba(30, 70, 54, 0.16)',
-              background: 'transparent',
-              color: '#4B554E',
-              cursor: 'pointer',
-              wordBreak: 'keep-all',
-            }}
-          >
-            {isExpanded ? (
-              <>
-                <span>상세 접기</span>
-                <ChevronUp size={13} aria-hidden="true" />
-              </>
-            ) : (
-              <>
-                <span>상세 펼치기</span>
-                <ChevronDown size={13} aria-hidden="true" />
-              </>
-            )}
-          </button>
-        </div>
+      <div className="group-week-head">
+        <span>
+          {weekRangeLabelKo} · {entries.length}개 반
+        </span>
       </div>
-
-      {copyStatusMessageKo && (
-        <p
-          role="status"
-          aria-live="polite"
-          data-testid="schedule-weekly-group-copy-report-status"
-          style={{
-            margin: 0,
-            padding: '7px 11px',
-            borderRadius: '8px',
-            background: '#EEF3ED',
-            border: '1px solid rgba(30, 70, 54, 0.22)',
-            color: '#1E4636',
-            fontSize: '0.78rem',
-            fontWeight: 600,
-            lineHeight: 1.45,
-            wordBreak: 'keep-all',
-          }}
-        >
-          {copyStatusMessageKo}
-        </p>
-      )}
-
-      <div
-        role="tablist"
-        aria-label="주간 반별 선택"
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '6px',
-        }}
-      >
-        {entries.map((entry) => {
-          const isSelected = entry.groupKey === activeEntry.groupKey;
-          const entryHasHistory =
-            entry.trend.totalSessionsInWindow > 0 &&
-            entry.trend.overallAnteriorPct !== null &&
-            entry.trend.overallPosteriorPct !== null &&
-            entry.trend.overallEfficiencyScore !== null;
+      <div className="group-week-tabs" role="tablist" aria-label="반 선택">
+        {entries.map((group, index) => {
+          const active = group.groupKey === groupKey;
           return (
             <button
-              key={entry.groupKey}
+              key={group.groupKey}
+              ref={(el) => {
+                tabs.current[index] = el;
+              }}
               type="button"
               role="tab"
-              aria-selected={isSelected}
-              data-testid={`schedule-weekly-group-tab-${entry.groupKey}`}
-              onClick={() => handleSelectGroup(entry.groupKey)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 10px',
-                borderRadius: '8px',
-                border: isSelected
-                  ? '1px solid rgba(30, 70, 54, 0.42)'
-                  : '1px solid rgba(30, 70, 54, 0.16)',
-                background: isSelected ? '#EEF3ED' : '#FFFFFF',
-                color: isSelected ? '#1E4636' : '#3C4740',
-                fontSize: '0.78rem',
-                fontWeight: isSelected ? 600 : 500,
-                cursor: 'pointer',
-                wordBreak: 'keep-all',
-                fontVariantNumeric: 'tabular-nums',
+              aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              id={id + '-' + index}
+              aria-controls={id}
+              data-testid={'schedule-weekly-group-tab-' + group.groupKey}
+              onClick={() => select(index)}
+              onKeyDown={(event) => {
+                const choice = {
+                  ArrowRight: (index + 1) % entries.length,
+                  ArrowLeft: (index + entries.length - 1) % entries.length,
+                  Home: 0,
+                  End: entries.length - 1,
+                }[event.key];
+                if (choice !== undefined) {
+                  event.preventDefault();
+                  select(choice, true);
+                }
               }}
             >
-              <span>{entry.groupLabelKo}</span>
-              <span
-                style={{
-                  fontSize: '0.75rem',
-                  color: isSelected ? '#1E4636' : '#6A716A',
-                }}
-              >
-                {entryHasHistory
-                  ? `${entry.trend.overallAnteriorPct}:${entry.trend.overallPosteriorPct} · ${entry.trend.overallEfficiencyScore}점`
-                  : `예정 ${entry.weeklyScheduledCount}회`}
-              </span>
+              {group.groupLabelKo}
+              <span>예정 {group.weeklyScheduledCount}회</span>
             </button>
           );
         })}
       </div>
-
-      {isExpanded && (
-        <div
-          data-testid="schedule-weekly-group-active-card"
-          data-group-key={activeEntry.groupKey}
-          style={{
-            background: '#FFFFFF',
-            border: '1px solid rgba(30, 70, 54, 0.12)',
-            borderRadius: '11px',
-            padding: '11px 13px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '9px',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '6px' }}>
-              <span
-                data-testid="schedule-weekly-group-chain-badge"
-                data-anterior-pct={
-                  hasHistory ? String(trend.overallAnteriorPct) : undefined
-                }
-                data-posterior-pct={
-                  hasHistory ? String(trend.overallPosteriorPct) : undefined
-                }
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.77rem',
-                  fontWeight: 600,
-                  padding: '4px 9px',
-                  borderRadius: '7px',
-                  background:
-                    chainFocusState === 'balanced' ? '#EEF3ED' : '#F6EAE4',
-                  color: chainFocusState === 'balanced' ? '#1E4636' : '#9C4A32',
-                  wordBreak: 'keep-all',
-                }}
-              >
-                {hasHistory
-                  ? `4주 평균 전·후면 ${trend.overallAnteriorPct}:${trend.overallPosteriorPct} · ${chainStatusLabelKo}`
-                  : chainStatusLabelKo}
-              </span>
-
-              <span
-                data-testid="schedule-weekly-group-efficiency-badge"
-                data-efficiency-score={
-                  hasHistory ? String(trend.overallEfficiencyScore) : undefined
-                }
-                data-total-sessions={String(trend.totalSessionsInWindow)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '5px',
-                  fontSize: '0.77rem',
-                  fontWeight: 600,
-                  padding: '4px 9px',
-                  borderRadius: '7px',
-                  background:
-                    hasHistory && (trend.overallEfficiencyScore ?? 0) >= 85
-                      ? '#EEF3ED'
-                      : '#F4F1EA',
-                  color:
-                    hasHistory && (trend.overallEfficiencyScore ?? 0) >= 85
-                      ? '#1E4636'
-                      : '#4D554F',
-                  wordBreak: 'keep-all',
-                }}
-              >
-                {hasHistory
-                  ? `4주 평균 전환 효율 ${trend.overallEfficiencyScore}점${efficiencyDeltaLabelKo ? ` (${efficiencyDeltaLabelKo})` : ''} · 완료 ${trend.totalSessionsInWindow}회`
-                  : '완료 수업 후 기구·스프링 전환 효율 자동 집계'}
-              </span>
-            </div>
-
-            {onJumpToOccurrence && activeEntry.occurrences.length > 0 && (
-              <div
-                style={{
-                  display: 'inline-flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: '4px',
-                }}
-              >
-                {activeEntry.occurrences.slice(0, 4).map((slot) => (
-                  <button
-                    key={slot.id}
-                    type="button"
-                    data-testid={`schedule-weekly-group-slot-${slot.id}`}
-                    data-assigned-chain-ratio={slot.assignedChainRatioKo}
-                    title={
-                      slot.assignedSequenceTitle
-                        ? `${slot.assignedSequenceTitle}${slot.assignedChainRatioKo ? ` (전·후면 ${slot.assignedChainRatioKo})` : ''}`
-                        : '해당 수업 카드로 이동'
-                    }
-                    onClick={() =>
-                      onJumpToOccurrence({ id: slot.id, date: slot.date })
-                    }
-                    style={{
-                      fontSize: '0.75rem',
-                      fontWeight: slot.assignedChainRatioKo ? 600 : 500,
-                      padding: '3px 8px',
-                      borderRadius: '6px',
-                      border: slot.assignedChainRatioKo
-                        ? '1px solid rgba(30, 70, 54, 0.28)'
-                        : '1px solid rgba(30, 70, 54, 0.16)',
-                      background: slot.assignedChainRatioKo ? '#EEF3ED' : '#FAF8F3',
-                      color: '#1E4636',
-                      cursor: 'pointer',
-                      fontVariantNumeric: 'tabular-nums',
-                    }}
-                  >
-                    {slot.weekdayLabelKo ? `${slot.weekdayLabelKo} ` : ''}
-                    {slot.startTime}{' '}
-                    {slot.assignedChainRatioKo
-                      ? `· 배정 ${slot.assignedChainRatioKo}`
-                      : '회차 보기'}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {hasHistory && (
-            <>
-              <div
-                aria-hidden="true"
-                style={{
-                  display: 'flex',
-                  width: '100%',
-                  height: '7px',
-                  borderRadius: '999px',
-                  overflow: 'hidden',
-                  background: '#E8E4DA',
-                }}
-              >
-                <span
-                  style={{
-                    width: `${trend.overallAnteriorPct}%`,
-                    background: '#9C4A32',
-                  }}
-                />
-                <span
-                  style={{
-                    width: `${trend.overallPosteriorPct}%`,
-                    background: '#1E4636',
-                  }}
-                />
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                  gap: '6px',
-                }}
-              >
-                {trend.buckets.map((bucket) => (
-                  <div
-                    key={bucket.weekKey}
-                    data-testid={`schedule-weekly-group-bucket-${bucket.weekKey}`}
-                    style={{
-                      padding: '6px 8px',
-                      borderRadius: '7px',
-                      background: '#FAF8F3',
-                      border: '1px solid rgba(30, 70, 54, 0.1)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '2px',
-                    }}
-                  >
-                    <span style={{ fontSize: '0.75rem', color: '#5E665F', fontWeight: 500 }}>
-                      {bucket.weekLabelKo} ({bucket.dateRangeLabelKo})
-                    </span>
-                    <strong style={{ fontSize: '0.77rem', color: '#1E2420', fontWeight: 600 }}>
-                      {bucket.sessionCount > 0 &&
-                      bucket.avgAnteriorPct !== null &&
-                      bucket.avgPosteriorPct !== null &&
-                      bucket.avgTransitionEfficiencyScore !== null
-                        ? `${bucket.avgAnteriorPct}:${bucket.avgPosteriorPct} · ${bucket.avgTransitionEfficiencyScore}점`
-                        : '기록 없음'}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-
-          {chainFocusState !== 'balanced' && (
-            <div
-              data-testid="schedule-weekly-group-recommendations"
-              data-compensation-target={compensationTarget}
-              style={{
-                background: '#FAF8F3',
-                border: '1px solid rgba(156, 74, 50, 0.22)',
-                borderRadius: '10px',
-                padding: '10px 11px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '8px',
-              }}
+      <div
+        id={id}
+        role="tabpanel"
+        data-testid="schedule-weekly-group-active-card"
+        data-group-key={groupKey}
+        aria-labelledby={id + '-' + entries.indexOf(entry)}
+      >
+        <div className="group-week-times" aria-label="수업 일정 바로가기" role="group">
+          {occurrences.map((slot) => (
+            <button
+              type="button"
+              key={slot.id}
+              data-testid={'schedule-weekly-group-slot-' + slot.id}
+              data-assigned-chain-ratio={slot.assignedChainRatioKo}
+              disabled={!onJumpToOccurrence}
+              onClick={() => onJumpToOccurrence?.({ id: slot.id, date: slot.date })}
+              title={slot.assignedSequenceTitle ?? '일정 보기'}
             >
+              <span>
+                {slot.weekdayLabelKo} {slot.startTime}
+              </span>
+              {slot.assignedSequenceTitle && <Check size={14} aria-label="수업안 연결됨" />}
+              {slot.assignedChainRatioKo && <small>앞뒤 {slot.assignedChainRatioKo}</small>}
+            </button>
+          ))}
+        </div>
+        {composition ? (
+          <>
+            <div className="group-week-results">
               <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '6px',
-                }}
+                data-testid="schedule-weekly-group-chain-badge"
+                data-anterior-pct={composition.front}
+                data-posterior-pct={composition.back}
               >
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    color: '#9C4A32',
-                    wordBreak: 'keep-all',
-                  }}
-                >
-                  <Sparkles size={14} strokeWidth={1.75} aria-hidden="true" />
-                  <span>
-                    {chainFocusState === 'posterior-needed'
-                      ? '4주 전면 우세 보완 추천 저장 시퀀스 (후면 신전·둔근 적합도 순)'
-                      : '4주 후면 우세 보완 추천 저장 시퀀스 (전면 심부 코어 적합도 순)'}
-                  </span>
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#5E665F', fontWeight: 500 }}>
-                  이번 주 남은 예정 {remainingSlots.length}회 · 보완 적합도 정렬
+                <strong>{composition.title}</strong>
+                <span>
+                  앞 {composition.front}% · 뒤 {composition.back}%
                 </span>
               </div>
-
-              {activeBatchFeedbackKo && (
-                <p
-                  role="status"
-                  aria-live="polite"
-                  data-testid="schedule-weekly-group-batch-assign-status"
-                  style={{
-                    margin: 0,
-                    padding: '6px 10px',
-                    borderRadius: '7px',
-                    background: '#EEF3ED',
-                    border: '1px solid rgba(30, 70, 54, 0.22)',
-                    color: '#1E4636',
-                    fontSize: '0.76rem',
-                    fontWeight: 600,
-                    lineHeight: 1.42,
-                    wordBreak: 'keep-all',
-                  }}
-                >
-                  {activeBatchFeedbackKo}
-                </p>
-              )}
-
-              {activeRecommendations.length > 0 ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '7px',
-                  }}
-                >
-                  {activeRecommendations.map((rec) => {
-                    const apparatusKo =
-                      rec.apparatus === 'mixed'
-                        ? '복합 기구'
-                        : APPARATUS_LABELS[rec.apparatus]?.ko ?? rec.apparatus;
-                    const triggerPrefetch = () =>
-                      onPrefetchSequenceSteps?.(rec.sequenceId);
-                    const isBatchAssigned =
-                      batchAssignFeedback?.groupKey === activeEntry.groupKey &&
-                      batchAssignFeedback.sequenceId === rec.sequenceId;
-                    return (
-                      <div
-                        key={rec.sequenceId}
-                        data-testid={`schedule-weekly-group-rec-card-${rec.sequenceId}`}
-                        data-fit-score={String(rec.fit.fitScore)}
-                        data-fit-grade={rec.fit.fitGrade}
-                        data-compensation-target={rec.compensationTarget}
-                        onPointerEnter={triggerPrefetch}
-                        style={{
-                          background: '#FFFFFF',
-                          border:
-                            rec.fit.fitGrade === 'optimal'
-                              ? '1px solid rgba(30, 70, 54, 0.28)'
-                              : '1px solid rgba(30, 70, 54, 0.14)',
-                          borderRadius: '9px',
-                          padding: '9px 11px',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px 12px',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '3px',
-                            minWidth: 0,
-                            flex: '1 1 240px',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'inline-flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              gap: '6px',
-                            }}
-                          >
-                            <strong
-                              style={{
-                                fontSize: '0.84rem',
-                                fontWeight: 600,
-                                color: '#1E2420',
-                                wordBreak: 'keep-all',
-                              }}
-                            >
-                              {rec.title}
-                            </strong>
-                            <span
-                              data-testid={`schedule-weekly-group-rec-fit-badge-${rec.sequenceId}`}
-                              style={{
-                                fontSize: '0.75rem',
-                                fontWeight: 600,
-                                padding: '2px 7px',
-                                borderRadius: '6px',
-                                background:
-                                  rec.fit.fitGrade === 'optimal' ? '#EEF3ED' : '#F6EAE4',
-                                color:
-                                  rec.fit.fitGrade === 'optimal' ? '#1E4636' : '#9C4A32',
-                              }}
-                            >
-                              {rec.fit.fitBadgeKo}
-                            </span>
-                            <span
-                              style={{
-                                fontSize: '0.75rem',
-                                fontWeight: 500,
-                                padding: '2px 7px',
-                                borderRadius: '6px',
-                                background: '#F4F1EA',
-                                color: '#4B554E',
-                              }}
-                            >
-                              {rec.projectedFourWeekBlendedRatioKo}
-                            </span>
-                          </div>
-                          <span
-                            style={{
-                              fontSize: '0.76rem',
-                              color: '#4B554E',
-                              lineHeight: 1.4,
-                              wordBreak: 'keep-all',
-                            }}
-                          >
-                            {apparatusKo} · Lv {rec.level} · {rec.targetMinutes}분 ({rec.moveCount}개 동작) · {rec.headlineReasonKo}
-                          </span>
+              <div
+                data-testid="schedule-weekly-group-efficiency-badge"
+                data-efficiency-score={composition.efficiency}
+                data-total-sessions={trend.totalSessionsInWindow}
+              >
+                <strong>기구·스프링 전환 {composition.efficiency}점</strong>
+                <span>
+                  진행 {trend.totalSessionsInWindow}회
+                  {trend.efficiencyDeltaPt !== null &&
+                    ` · 변화 ${trend.efficiencyDeltaPt > 0 ? '+' : ''}${trend.efficiencyDeltaPt}점`}
+                </span>
+              </div>
+            </div>
+            <ol className="group-week-chart" aria-label="주별 앞뒤 동작 비율과 기구 전환 점수">
+              {trend.buckets.map((row) => {
+                const front = row.avgAnteriorPct;
+                return (
+                  <li key={row.weekKey} data-testid={'schedule-weekly-group-bucket-' + row.weekKey}>
+                    <span title={row.dateRangeLabelKo}>{row.weekLabelKo}</span>
+                    {row.sessionCount && front !== null && row.avgPosteriorPct !== null ? (
+                      <>
+                        <div aria-hidden>
+                          <i style={{ width: front + '%' }} />
                         </div>
-
-                        <div
-                          style={{
-                            display: 'inline-flex',
-                            flexWrap: 'wrap',
-                            alignItems: 'center',
-                            gap: '5px',
-                          }}
-                        >
-                          {remainingSlots.length > 0 &&
-                            onAssignRecommendedToRemainingSlots && (
-                              <button
-                                type="button"
-                                data-testid={`schedule-weekly-group-rec-assign-all-remaining-${rec.sequenceId}`}
-                                data-remaining-count={String(remainingSlots.length)}
-                                aria-label={`${rec.title} 시퀀스를 ${activeGroupLabelKo} 이번 주 남은 예정 ${remainingSlots.length}회 전체에 일괄 배정`}
-                                onClick={() => {
-                                  const res = onAssignRecommendedToRemainingSlots({
-                                    candidate: rec,
-                                    remainingSlots,
-                                    entry: activeEntry,
-                                  });
-                                  if (res && res.statusKo) {
-                                    setBatchAssignFeedback({
-                                      groupKey: activeEntry.groupKey,
-                                      sequenceId: rec.sequenceId,
-                                      statusKo: res.statusKo,
-                                    });
-                                  }
-                                }}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  fontSize: '0.75rem',
-                                  fontWeight: 600,
-                                  padding: '5px 9px',
-                                  borderRadius: '7px',
-                                  border: '1px solid rgba(30, 70, 54, 0.36)',
-                                  background: '#1E4636',
-                                  color: '#FAF8F3',
-                                  cursor: 'pointer',
-                                  wordBreak: 'keep-all',
-                                  fontVariantNumeric: 'tabular-nums',
-                                }}
-                              >
-                                {isBatchAssigned ? (
-                                  <Check size={13} aria-hidden="true" />
-                                ) : (
-                                  <CalendarCheck2 size={13} aria-hidden="true" />
-                                )}
-                                <span>
-                                  {isBatchAssigned
-                                    ? `남은 ${remainingSlots.length}회 일괄 배정됨`
-                                    : `이번 주 남은 ${remainingSlots.length}회 일괄 배정`}
-                                </span>
-                              </button>
-                            )}
-
-                          {primarySlot && onAssignRecommendedToSlot && (
-                            <button
-                              type="button"
-                              data-testid={`schedule-weekly-group-rec-assign-${rec.sequenceId}`}
-                              aria-label={`${rec.title} 시퀀스를 ${activeGroupLabelKo} 다음 예정 회차에 연결`}
-                              onClick={() =>
-                                onAssignRecommendedToSlot({
-                                  candidate: rec,
-                                  slot: primarySlot,
-                                  entry: activeEntry,
-                                })
-                              }
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '0.75rem',
-                                fontWeight: 600,
-                                padding: '5px 9px',
-                                borderRadius: '7px',
-                                border: '1px solid rgba(30, 70, 54, 0.24)',
-                                background: '#EEF3ED',
-                                color: '#1E4636',
-                                cursor: 'pointer',
-                                wordBreak: 'keep-all',
-                              }}
-                            >
-                              <span>
-                                {primarySlot.weekdayLabelKo
-                                  ? `${primarySlot.weekdayLabelKo} `
-                                  : ''}
-                                {primarySlot.startTime} 회차 연결
-                              </span>
-                            </button>
-                          )}
-
-                          {onOpenRecommendedInWorkbench && (
-                            <button
-                              type="button"
-                              data-testid={`schedule-weekly-group-rec-workbench-${rec.sequenceId}`}
-                              aria-label={`${rec.title} 워크벤치에서 열기`}
-                              onClick={() =>
-                                onOpenRecommendedInWorkbench({
-                                  candidate: rec,
-                                  entry: activeEntry,
-                                })
-                              }
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '0.75rem',
-                                fontWeight: 600,
-                                padding: '5px 9px',
-                                borderRadius: '7px',
-                                border: '1px solid rgba(30, 70, 54, 0.22)',
-                                background: '#FAF8F3',
-                                color: '#1E4636',
-                                cursor: 'pointer',
-                                wordBreak: 'keep-all',
-                              }}
-                            >
-                              <span>워크벤치 열기</span>
-                              <ArrowRight size={13} aria-hidden="true" />
-                            </button>
-                          )}
-
-                          {onRehearseRecommended3D && (
-                            <button
-                              type="button"
-                              data-testid={`schedule-weekly-group-rec-rehearse-${rec.sequenceId}`}
-                              aria-label={`${rec.title} 3D 연속 리허설`}
-                              onPointerEnter={triggerPrefetch}
-                              onFocus={triggerPrefetch}
-                              onClick={() =>
-                                onRehearseRecommended3D({
-                                  candidate: rec,
-                                  entry: activeEntry,
-                                })
-                              }
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                fontSize: '0.75rem',
-                                fontWeight: 500,
-                                padding: '5px 9px',
-                                borderRadius: '7px',
-                                border: '1px solid rgba(30, 70, 54, 0.18)',
-                                background: '#FFFFFF',
-                                color: '#1E4636',
-                                cursor: 'pointer',
-                                wordBreak: 'keep-all',
-                              }}
-                            >
-                              <Orbit size={13} aria-hidden="true" />
-                              <span>3D 리허설</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-
-                  {(onGenerateCompensatingFiftyMinDraft ||
-                    (remainingSlots.length > 0 &&
-                      onGenerateSaveAndAssignCompensatingFiftyMin)) && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        justifyContent: 'flex-end',
-                        gap: '6px',
-                        paddingTop: '2px',
-                      }}
-                    >
-                      {remainingSlots.length > 0 &&
-                        onGenerateSaveAndAssignCompensatingFiftyMin && (
-                          <button
-                            type="button"
-                            data-testid="schedule-weekly-group-generate-save-assign-btn"
-                            data-remaining-count={String(remainingSlots.length)}
-                            aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 생성·보관함 저장 및 이번 주 남은 ${remainingSlots.length}회 일괄 배정`}
-                            onClick={() => {
-                              const res = onGenerateSaveAndAssignCompensatingFiftyMin({
-                                entry: activeEntry,
-                                compensationTarget,
-                                remainingSlots,
-                              });
-                              if (res && res.statusKo) {
-                                setBatchAssignFeedback({
-                                  groupKey: activeEntry.groupKey,
-                                  sequenceId: res.savedSequenceId,
-                                  statusKo: res.statusKo,
-                                });
-                              }
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px',
-                              fontSize: '0.75rem',
-                              fontWeight: 600,
-                              padding: '5px 10px',
-                              borderRadius: '7px',
-                              border: '1px solid rgba(30, 70, 54, 0.28)',
-                              background: '#EEF3ED',
-                              color: '#1E4636',
-                              cursor: 'pointer',
-                              wordBreak: 'keep-all',
-                              fontVariantNumeric: 'tabular-nums',
-                            }}
-                          >
-                            <BookmarkPlus size={13} aria-hidden="true" />
-                            <span>
-                              새 50분 보완 생성 · 저장 + 남은 {remainingSlots.length}회 일괄 배정
-                            </span>
-                          </button>
-                        )}
-                      {onGenerateCompensatingFiftyMinDraft && (
-                        <button
-                          type="button"
-                          data-testid="schedule-weekly-group-generate-compensating-draft-btn"
-                          aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
-                          onClick={() =>
-                            onGenerateCompensatingFiftyMinDraft({
-                              entry: activeEntry,
-                              compensationTarget,
-                            })
-                          }
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            padding: '5px 10px',
-                            borderRadius: '7px',
-                            border: '1px solid rgba(30, 70, 54, 0.22)',
-                            background: '#FFFFFF',
-                            color: '#1E4636',
-                            cursor: 'pointer',
-                            wordBreak: 'keep-all',
-                          }}
-                        >
-                          <Wand2 size={13} aria-hidden="true" />
-                          <span>
-                            새 50분{' '}
-                            {compensationTarget === 'posterior'
-                              ? '후면 보완'
-                              : '전면 코어 보완'}{' '}
-                            초안 자동 생성 → 워크벤치
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div
-                  data-testid="schedule-weekly-group-rec-empty"
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px 12px',
-                    background: '#FFFFFF',
-                    border: '1px solid rgba(156, 74, 50, 0.18)',
-                    borderRadius: '9px',
-                    padding: '9px 11px',
-                  }}
+                        <strong>
+                          {front}:{row.avgPosteriorPct}
+                        </strong>
+                        <span>
+                          {row.avgTransitionEfficiencyScore !== null
+                            ? row.avgTransitionEfficiencyScore + '점'
+                            : '–'}
+                        </span>
+                      </>
+                    ) : (
+                      <small>기록 없음</small>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+            <p>수업에 기록한 동작과 기구 설정을 기준으로 계산해요.</p>
+          </>
+        ) : (
+          <p>최근 4주간 분석할 수업 기록이 없어요.</p>
+        )}
+        {compensationTarget && (
+          <details
+            className="group-week-plans"
+            data-testid="schedule-weekly-group-recommendations"
+            data-compensation-target={compensationTarget}
+          >
+            <summary>다음 수업 준비 · {composition.next}</summary>
+            {!!remainingSlots.length && (
+              <p>시작 전 수업 {remainingSlots.length}회 · 이미 준비를 마친 수업은 그대로 둬요.</p>
+            )}
+            {!recommendations.length && (
+              <p data-testid="schedule-weekly-group-rec-empty">
+                저장한 수업 중 맞는 수업이 없어요.
+              </p>
+            )}
+            {recommendations.map((candidate) => {
+              const { sequenceId, title, fit } = candidate;
+              const prefetch = () => onPrefetchSequenceSteps?.(sequenceId);
+              return (
+                <details
+                  key={sequenceId}
+                  data-testid={'schedule-weekly-group-rec-card-' + sequenceId}
+                  data-fit-score={fit.fitScore}
+                  data-fit-grade={fit.fitGrade}
+                  data-compensation-target={candidate.compensationTarget}
+                  onPointerEnter={prefetch}
+                  onFocus={prefetch}
                 >
-                  <p
-                    style={{
-                      margin: 0,
-                      fontSize: '0.76rem',
-                      color: '#4B554E',
-                      lineHeight: 1.45,
-                      flex: '1 1 240px',
-                      wordBreak: 'keep-all',
-                    }}
-                  >
-                    보관함에 이 반의 부족 체인(
-                    {compensationTarget === 'posterior'
-                      ? '후면 신전·둔근'
-                      : '전면 심부 코어'}
-                    )을 보완할 적합한 저장 시퀀스가 없습니다. 부족 체인 비중과 동일 스프링 흐름을 맞춘 50분 초안을 바로 생성해 보관함 저장·일괄 배정하거나 워크벤치에서 확인해 보세요.
+                  <summary>
+                    {title} · {candidate.targetMinutes}분
+                  </summary>
+                  <p>
+                    {candidate.apparatus === 'mixed'
+                      ? '복합 기구'
+                      : APPARATUS_LABELS[candidate.apparatus].ko}
+                    {' · '}Lv {candidate.level} · 동작 {candidate.moveCount}개
                   </p>
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      flexWrap: 'wrap',
-                      alignItems: 'center',
-                      gap: '6px',
-                    }}
-                  >
-                    {remainingSlots.length > 0 &&
-                      onGenerateSaveAndAssignCompensatingFiftyMin && (
-                        <button
-                          type="button"
-                          data-testid="schedule-weekly-group-generate-save-assign-btn"
-                          data-remaining-count={String(remainingSlots.length)}
-                          aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 생성·보관함 저장 및 이번 주 남은 ${remainingSlots.length}회 일괄 배정`}
-                          onClick={() => {
-                            const res = onGenerateSaveAndAssignCompensatingFiftyMin({
-                              entry: activeEntry,
-                              compensationTarget,
-                              remainingSlots,
-                            });
-                            if (res && res.statusKo) {
-                              setBatchAssignFeedback({
-                                groupKey: activeEntry.groupKey,
-                                sequenceId: res.savedSequenceId,
-                                statusKo: res.statusKo,
-                              });
-                            }
-                          }}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            fontSize: '0.77rem',
-                            fontWeight: 600,
-                            padding: '7px 12px',
-                            borderRadius: '8px',
-                            border: '1px solid rgba(30, 70, 54, 0.36)',
-                            background: '#1E4636',
-                            color: '#FAF8F3',
-                            cursor: 'pointer',
-                            wordBreak: 'keep-all',
-                            fontVariantNumeric: 'tabular-nums',
-                          }}
-                        >
-                          <BookmarkPlus size={14} aria-hidden="true" />
-                          <span>
-                            50분 보완 생성 · 보관함 저장 + 남은 {remainingSlots.length}회 일괄 배정
-                          </span>
-                        </button>
-                      )}
-                    {onGenerateCompensatingFiftyMinDraft && (
+                  <p data-testid={'schedule-weekly-group-rec-fit-badge-' + sequenceId}>
+                    앞뒤 동작 {fit.candidateChainRatioKo} · 구성 적합도 {fit.fitScore}점
+                    <br />이 수업을 더하면 {candidate.projectedFourWeekBlendedRatioKo}
+                  </p>
+                  <div className="group-week-actions">
+                    {first && onAssignRecommendedToSlot && (
                       <button
                         type="button"
-                        data-testid="schedule-weekly-group-generate-compensating-draft-btn"
-                        aria-label={`${activeGroupLabelKo} 맞춤 50분 ${compensationTarget === 'posterior' ? '후면 보완' : '전면 코어 보완'} 시퀀스 초안 자동 생성 후 워크벤치 열기`}
-                        onClick={() =>
-                          onGenerateCompensatingFiftyMinDraft({
-                            entry: activeEntry,
-                            compensationTarget,
-                          })
-                        }
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          fontSize: '0.76rem',
-                          fontWeight: 600,
-                          padding: '7px 11px',
-                          borderRadius: '8px',
-                          border: '1px solid rgba(30, 70, 54, 0.24)',
-                          background: '#FAF8F3',
-                          color: '#1E4636',
-                          cursor: 'pointer',
-                          wordBreak: 'keep-all',
+                        data-testid={'schedule-weekly-group-rec-assign-' + sequenceId}
+                        onClick={() => onAssignRecommendedToSlot({ candidate, slot: first, entry })}
+                      >
+                        {first.weekdayLabelKo} {first.startTime}에 연결
+                      </button>
+                    )}
+                    {remainingSlots.length > 0 && onAssignRecommendedToRemainingSlots && (
+                      <button
+                        type="button"
+                        data-testid={'schedule-weekly-group-rec-assign-all-remaining-' + sequenceId}
+                        data-remaining-count={remainingSlots.length}
+                        onClick={() => {
+                          const change = onAssignRecommendedToRemainingSlots({
+                            candidate,
+                            remainingSlots,
+                            entry,
+                          });
+                          if (change) setBatch({ key, status: change.statusKo });
                         }}
                       >
-                        <Wand2 size={14} aria-hidden="true" />
-                        <span>
-                          50분{' '}
-                          {compensationTarget === 'posterior'
-                            ? '후면 신전·둔근 보완'
-                            : '전면 심부 코어 보완'}{' '}
-                          초안 자동 생성 → 워크벤치
-                        </span>
+                        남은 {remainingSlots.length}회에 연결
+                      </button>
+                    )}
+                    {onOpenRecommendedInWorkbench && (
+                      <button
+                        type="button"
+                        data-testid={'schedule-weekly-group-rec-workbench-' + sequenceId}
+                        onClick={() => onOpenRecommendedInWorkbench({ candidate, entry })}
+                      >
+                        편집하기 <ArrowRight size={16} aria-hidden />
+                      </button>
+                    )}
+                    {onRehearseRecommended3D && (
+                      <button
+                        type="button"
+                        data-testid={'schedule-weekly-group-rec-rehearse-' + sequenceId}
+                        onClick={() => onRehearseRecommended3D({ candidate, entry })}
+                      >
+                        <Orbit size={16} aria-hidden />
+                        3D 리허설
                       </button>
                     )}
                   </div>
-                </div>
+                </details>
+              );
+            })}
+            <div className="group-week-actions">
+              {onGenerateCompensatingFiftyMinDraft && (
+                <button
+                  type="button"
+                  data-testid="schedule-weekly-group-generate-compensating-draft-btn"
+                  onClick={() => onGenerateCompensatingFiftyMinDraft({ entry, compensationTarget })}
+                >
+                  {composition.next} 중심 50분 초안 열기
+                </button>
+              )}
+              {remainingSlots.length > 0 && onGenerateSaveAndAssignCompensatingFiftyMin && (
+                <button
+                  type="button"
+                  data-testid="schedule-weekly-group-generate-save-assign-btn"
+                  data-remaining-count={remainingSlots.length}
+                  disabled={!!currentBatch?.saved}
+                  onClick={() => {
+                    const change = onGenerateSaveAndAssignCompensatingFiftyMin({
+                      entry,
+                      compensationTarget,
+                      remainingSlots,
+                    });
+                    if (change)
+                      setBatch({ key, status: change.statusKo, saved: change.savedSequenceId });
+                  }}
+                >
+                  {currentBatch?.saved
+                    ? '50분 수업안 저장됨'
+                    : `50분 수업안 저장 후 ${remainingSlots.length}회에 연결`}
+                </button>
               )}
             </div>
-          )}
-
-          <p
-            style={{
-              margin: 0,
-              fontSize: '0.78rem',
-              color: '#4B554E',
-              lineHeight: 1.45,
-              wordBreak: 'keep-all',
-            }}
-          >
-            {trend.trendHeadlineKo}
-          </p>
-
-          <details
-            data-testid="schedule-weekly-group-report-preview-disclosure"
-            open={reportPreviewOpen}
-            onToggle={(e) =>
-              setReportPreviewOpen((e.currentTarget as HTMLDetailsElement).open)
-            }
-            style={{
-              background: '#FAF8F3',
-              border: '1px solid rgba(30, 70, 54, 0.14)',
-              borderRadius: '9px',
-              padding: '7px 10px',
-            }}
-          >
-            <summary
-              style={{
-                cursor: 'pointer',
-                fontSize: '0.77rem',
-                fontWeight: 600,
-                color: '#1E4636',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                wordBreak: 'keep-all',
-              }}
-            >
-              <span>4주 체인·전환 효율 요약 리포트 미리보기</span>
-              <span style={{ fontSize: '0.75rem', fontWeight: 500, color: '#646B62' }}>
-                강사 노트 · 주간 회고 공유용
-              </span>
-            </summary>
-            <pre
-              data-testid="schedule-weekly-group-report-preview-text"
-              style={{
-                margin: '8px 0 2px',
-                padding: '9px 11px',
-                borderRadius: '7px',
-                background: '#FFFFFF',
-                border: '1px solid rgba(30, 70, 54, 0.1)',
-                fontFamily: 'inherit',
-                fontSize: '0.76rem',
-                lineHeight: 1.52,
-                color: '#2B302C',
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'keep-all',
-                fontVariantNumeric: 'tabular-nums',
-              }}
-            >
-              {summaryReportText}
-            </pre>
+            {currentBatch && (
+              <p role="status" data-testid="schedule-weekly-group-batch-assign-status">
+                {currentBatch.status}
+              </p>
+            )}
           </details>
+        )}
+        <div className="group-week-footer">
+          <button type="button" data-testid="schedule-weekly-group-copy-report-btn" onClick={copy}>
+            {copied ? <Check size={16} aria-hidden /> : <Copy size={16} aria-hidden />}
+            {copied ? '4주 기록 복사됨' : '4주 기록 복사'}
+          </button>
+          {result?.report === summary && (
+            <span role="status" data-testid="schedule-weekly-group-copy-report-status">
+              {copied ? groupLabelKo + ' 기록을 복사했어요.' : '선택한 내용을 직접 복사하세요.'}
+            </span>
+          )}
         </div>
-      )}
+        <details
+          key={groupKey}
+          ref={preview}
+          data-testid="schedule-weekly-group-report-preview-disclosure"
+        >
+          <summary>복사할 내용 확인</summary>
+          <textarea
+            ref={output}
+            rows={8}
+            data-testid="schedule-weekly-group-report-preview-text"
+            aria-label={groupLabelKo + ' 4주 기록'}
+            readOnly
+            value={summary}
+          />
+        </details>
+      </div>
     </section>
   );
 };

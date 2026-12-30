@@ -4,6 +4,7 @@
  * and automatic inline fallback for SSR / jsdom.
  */
 
+import type { StudioSurfaceSpan } from '../features/studioSurfaces/studioSurfaceFrame';
 import {
   executeAtelierComputeJob,
   type AtelierWorkerRequest,
@@ -143,6 +144,7 @@ export async function prefetchSimdTessellatedMeshOffThread(params: {
   readonly cacheKey: string;
   readonly packedQuadsIn: Float32Array;
   readonly quadMatIn?: Float32Array;
+  readonly surfaceSpans?: readonly StudioSurfaceSpan[];
   readonly quadCount: number;
   readonly curvatureStrength?: number;
   readonly aoIntensity?: number;
@@ -177,6 +179,7 @@ export async function prefetchSimdTessellatedMeshOffThread(params: {
       cacheKey: params.cacheKey,
       packedQuadsIn: transferableIn,
       quadMatIn: transferableMat,
+      surfaceSpans: params.surfaceSpans,
       quadCount: params.quadCount,
       curvatureStrength: params.curvatureStrength,
       aoIntensity: params.aoIntensity,

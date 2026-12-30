@@ -9,11 +9,18 @@ import {
   getMotionPatternReferences,
 } from '../data/motionPatternReferences';
 import type { MotionPatternReference } from '../data/motionPatternReferences';
-import { SPECIALTY_PILATES_EXERCISES } from '../data/completePilatesSpecialtyRepertoire';
+import { resolveFullUnifiedExercisePool } from '../data/completePilatesSpecialtyRepertoire';
+import { hasOwnMotion, teachingView } from '../features/exerciseTheory/presentation';
+import { ALL_INTERNALIZED_BY_ID } from '../data/completePilatesSpecialtyRepertoire';
+import { formatPlannedMinutes } from '../utils/durationFormat';
+import { groupAtlasResults, optionName } from '../features/exerciseTheory/atlasFamilies';
+import '../styles/atlas-families.css';
+import { isReferenceClass } from '../utils/exerciseAuthoring';
 import { matchesDiscoverySearch } from '../utils/discoverySearch';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  MoreHorizontal,
   ArrowRight,
   ArrowUpRight,
   BookOpen,
@@ -92,8 +99,8 @@ import { getCatalogContinuousMotionAsset } from '../data/catalogMotionAssets';
 import { getExpandedMovementVisualBinding } from '../data/expandedMovementVisualBindings';
 import { CatalogMotionInteractivePlayer } from './CatalogMotionInteractivePlayer';
 import { ExerciseMotionArtwork } from './ExerciseMotionArtwork';
-import { getExerciseArtworkFrame } from '../utils/exerciseArtworkCache';
-import { getExercisePracticeGuide } from '../utils/exercisePracticeGuide';
+import { hasDirectExerciseArtwork } from '../utils/exerciseArtworkCache';
+
 import { PilatesVideoLibrary } from './PilatesVideoLibrary';
 import { VERIFIED_YOUTUBE_VIDEO_POOL } from '../data/exerciseYouTubeCatalog';
 import { ApparatusIconBadge } from './ApparatusStudioArtwork';
@@ -121,7 +128,7 @@ import {
 } from '../data/globalCrawledRepertoirePack';
 import {
   WORLD_PILATES_BY_ID,
-  WORLD_PILATES_EXERCISES,
+
   type WorldPilatesExercise,
 } from '../data/worldPilatesRepertoire1000';
 import {
@@ -455,7 +462,7 @@ const VerifiedReferenceCard: React.FC<{
           {reference.bodyFocusStatus === 'publisher-stated'
             ? '공식 본문 기재'
             : reference.bodyFocusStatus === 'unreviewed-name-classification'
-              ? '이름 기반 임시 분류 · 미검토'
+              ? '이름으로 추정한 부위'
               : '분류 근거 미확인'}
         </small>
       </dd>
@@ -955,16 +962,18 @@ const CATALOG_APPARATUS_FILTERS = CATALOG_APPARATUS_ORDER.map((apparatus) => ({
   ),
 }));
 
-type UnifiedAtlasScope = 'all' | '3d-precision' | 'atomic' | 'fusion' | 'programs';
+type UnifiedAtlasScope = 'all' | 'demonstration' | '3d-precision' | 'atomic' | 'fusion' | 'programs';
 
-const WORLD_EXERCISE_ID_SET = new Set(WORLD_PILATES_EXERCISES.map((item) => item.id));
+
 
 function isPrecision3dExercise(exercise: PilatesExercise): boolean {
-  return Boolean(getExerciseArtworkFrame(exercise));
+  if (!hasDirectExerciseArtwork(exercise)) return false;
+  const { demo, illustrate } = teachingView(exercise);
+  return demo === exercise && !illustrate;
 }
 
 function isAtomicExercise(exercise: PilatesExercise): boolean {
-  const world = WORLD_PILATES_BY_ID.get(exercise.id);
+  const world = ALL_INTERNALIZED_BY_ID.get(exercise.id);
   return world ? world.tier === 'atomic' : true;
 }
 
@@ -987,13 +996,15 @@ interface AtlasEverydayCatalogProps {
   fusionCount: number;
   programCount: number;
   resultCount: number;
+  matchCount: number;
+  variations: ReadonlyMap<string, readonly PilatesExercise[]>;
+  filterKey: string;
   totalCount: number;
   search: string;
   equipment: readonly string[];
   level: string;
   duration: string;
   favoritesOnly: boolean;
-  filterCount: number;
   activeFilters: readonly { key: string; label: string; onClear: () => void }[];
   ownedOnly: boolean;
   selectedCount: number;
@@ -1013,14 +1024,15 @@ interface AtlasEverydayCatalogProps {
   onToggleFavorites: () => void;
   onClearSearch: () => void;
   onReset: () => void;
-  onShowAll: () => void;
+  expandedSearchCount: number;
+  onShowAll: (keepSearch?: boolean) => void;
   onOpenTools: (filters?: boolean) => void;
   onReturnToClass: () => void;
   onOpenDetails: (exercise: PilatesExercise) => void;
   onAdd: (exercise: PilatesExercise) => void;
   onToggleFavorite: (exercise: PilatesExercise) => void;
   onPhotoError: (id: string) => void;
-  onLoadMore: () => void;
+  onLoadMore: (focus?: boolean) => void;
   getCardState: (exercise: PilatesExercise) => AtlasCatalogCardState;
   soaTier?: string;
   soaElapsedMs?: number;
@@ -1692,13 +1704,15 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
   fusionCount,
   programCount,
   resultCount,
+  matchCount,
+  variations,
+  filterKey,
   totalCount,
   search,
   equipment,
   level,
   duration,
   favoritesOnly,
-  filterCount,
   activeFilters,
   ownedOnly,
   selectedCount,
@@ -1718,6 +1732,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
   onToggleFavorites,
   onClearSearch,
   onReset,
+  expandedSearchCount,
   onShowAll,
   onOpenTools,
   onReturnToClass,
@@ -1735,6 +1750,10 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
     null | 'mastery' | 'fundamentals' | 'nfc' | 'ai-coach' | 'specialty'
   >(null);
   const [aiCoachTarget, setAiCoachTarget] = useState<PilatesExercise | null>(null);
+  const [choice, setChoice] = useState<{ filterKey: string; byId: Record<string, string> }>({
+    filterKey, byId: {},
+  });
+  const selectedById = choice.filterKey === filterKey ? choice.byId : {};
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
@@ -1751,7 +1770,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          onLoadMore();
+          onLoadMore(false);
         }
       },
       { rootMargin: '220px 0px' },
@@ -1800,9 +1819,14 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
       label: `전체 ${totalCount.toLocaleString('ko-KR')}`,
     },
     {
+      id: 'demonstration',
+      testId: 'atlas-scope-demo',
+      label: `전용 3D 시범 ${allUnifiedExercises.filter(hasOwnMotion).length.toLocaleString('ko-KR')}`,
+    },
+    {
       id: '3d-precision',
       testId: 'atlas-scope-3d',
-      label: `그림 있는 동작 ${precision3dCount.toLocaleString('ko-KR')}`,
+      label: `단계별 그림 ${precision3dCount.toLocaleString('ko-KR')}`,
     },
     {
       id: 'atomic',
@@ -1822,7 +1846,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
   ];
 
   const scopeLabel = scopeOptions.find((option) => option.id === unifiedScope)?.label;
-  const activeCount = filterCount + Number(ownedOnly) + Number(unifiedScope !== 'all');
+  const activeCount = activeFilters.filter((chip) => chip.key !== "search" && !chip.key.startsWith("eq-")).length + Number(ownedOnly) + Number(unifiedScope !== 'all');
 
   return (
     <section className="flow-atlas flow-atlas--unslop" aria-labelledby="workspace-main-heading">
@@ -1842,8 +1866,28 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           }}
         >
           <Activity size={16} strokeWidth={1.5} aria-hidden="true" />
-          <span>AI 자세 코치</span>
+          <span>카메라 분석</span>
         </button>
+
+        <details
+          className="atlas-resource-menu"
+          name="atelier-menu"
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary')?.focus();
+          }}
+        >
+          <summary aria-label="연습 도구와 자료 더보기" title="연습 도구와 자료 더보기">
+            <MoreHorizontal size={20} aria-hidden="true" />
+          </summary>
+          <nav
+            className="pf-smart-tools-rail pf-atlas-quick-hub"
+            aria-label="연습 도구와 자료"
+            data-testid="atlas-quick-hub"
+            onClick={(event) => { if ((event.target as HTMLElement).closest("button")) event.currentTarget.closest("details")?.removeAttribute("open"); }}
+          >
         <button
           className="flow-atlas__button flow-atlas__button--quiet"
           type="button"
@@ -1851,7 +1895,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           onClick={() => setQuickModal('specialty')}
         >
           <Layers size={16} strokeWidth={1.5} aria-hidden="true" />
-          <span>확장 도감 (+{SPECIALTY_PILATES_EXERCISES.length})</span>
+          <span>분야별 동작 찾기</span>
         </button>
         <button
           className="flow-atlas__button flow-atlas__button--quiet"
@@ -1860,21 +1904,6 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
         >
           <SlidersHorizontal size={16} strokeWidth={1.5} aria-hidden="true" /> 자료와 고급 도구
         </button>
-        <details
-          className="atlas-resource-menu"
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape') return;
-            event.preventDefault();
-            event.currentTarget.open = false;
-            event.currentTarget.querySelector('summary')?.focus();
-          }}
-        >
-          <summary>연습·프로그램 <ChevronDown size={15} aria-hidden="true" /></summary>
-          <nav
-            className="pf-smart-tools-rail pf-atlas-quick-hub"
-            aria-label="프로그램·숙지 훈련·기초 원리·기구 태그 빠른 열기"
-            data-testid="atlas-quick-hub"
-          >
             <button
               type="button"
               className={`pf-smart-tool-pill ${unifiedScope === 'programs' ? 'is-accent' : ''}`}
@@ -1937,7 +1966,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                   autoComplete="off"
                   value={search}
                   onChange={(event) => onSearch(event.target.value)}
-                  placeholder="예: 엉덩이, 옆구리, 브리지"
+                  placeholder="동작 이름이나 부위 검색"
                 />
                 {search ? (
                   <button
@@ -1963,6 +1992,20 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                   <span className="flow-atlas__count">{activeCount}</span>
                 ) : null}
                 <ChevronDown size={15} strokeWidth={1.5} aria-hidden="true" />
+              </button>
+              <button
+                className="flow-atlas__favorites" aria-label="즐겨찾기" title="즐겨찾기"
+                type="button"
+                aria-pressed={favoritesOnly}
+                onClick={onToggleFavorites}
+              >
+                <Heart
+                  size={15}
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                  fill={favoritesOnly ? 'currentColor' : 'none'}
+                />
+                <span>즐겨찾기</span>
               </button>
             </div>
             <div className="flow-atlas__browse-row">
@@ -1990,46 +2033,16 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                       <span className="flow-atlas__apparatus-visual" aria-hidden="true">
                         <EditorialApparatusImage apparatus={apparatus} preferPortrait eager alt="" />
                       </span>
-                      <span>{APPARATUS_LABELS[apparatus].ko}</span>
+                      <span aria-label={APPARATUS_LABELS[apparatus].ko}>{APPARATUS_LABELS[apparatus].short}</span>
                     </button>
                   );
                 })}
               </div>
-              <button
-                className="flow-atlas__favorites"
-                type="button"
-                aria-pressed={favoritesOnly}
-                onClick={onToggleFavorites}
-              >
-                <Heart
-                  size={15}
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                  fill={favoritesOnly ? 'currentColor' : 'none'}
-                />{' '}
-                즐겨찾기
-              </button>
+
             </div>
           </div>
 
-          <div
-            className="pf-difficulty-filter-row pf-atlas-difficulty-row"
-            role="group"
-            aria-label="난이도 빠른 선택"
-            data-testid="atlas-difficulty-filter-row"
-          >
-            {DIFFICULTY_FILTER_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                className={`pf-difficulty-filter-chip ${level === opt.id ? 'is-active' : ''}`}
-                aria-pressed={level === opt.id}
-                onClick={() => onSelectLevel(opt.id)}
-              >
-                {opt.labelKo}
-              </button>
-            ))}
-          </div>
+
         </div>
         <div
           id="flow-atlas-filters"
@@ -2064,17 +2077,24 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
             ))}
           </div>
           <div className="flow-atlas__filter-fields">
-            <label>
-              난이도
-              <select value={level} onChange={(event) => onSelectLevel(event.target.value)}>
-                <option value="all">전체 난이도</option>
-                {Object.entries(LEVEL_NAMES).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div
+            className="pf-difficulty-filter-row pf-atlas-difficulty-row"
+            role="group"
+            aria-label="난이도 빠른 선택"
+            data-testid="atlas-difficulty-filter-row"
+          >
+            {DIFFICULTY_FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                className={`pf-difficulty-filter-chip ${level === opt.id ? 'is-active' : ''}`}
+                aria-pressed={level === opt.id}
+                onClick={() => onSelectLevel(opt.id)}
+              >
+                {opt.id === 'all' ? '전체 난이도' : opt.labelKo.split(' ')[0]}
+              </button>
+            ))}
+          </div>
             <label>
               동작 시간
               <select value={duration} onChange={(event) => onSelectDuration(event.target.value)}>
@@ -2107,7 +2127,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
             </button>
           </div>
         </div>
-        {activeFilters.length > 0 || ownedOnly || unifiedScope !== 'all' ? (
+        {extraFilters.length > 0 || ownedOnly || unifiedScope !== 'all' ? (
           <div className="flow-atlas__active-filters" role="group" aria-label="적용된 검색·필터">
             {unifiedScope !== 'all' && (
               <button type="button" onClick={() => onSelectUnifiedScope('all')} aria-label={`${scopeLabel} 필터 해제`}>
@@ -2141,7 +2161,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
             <button
               type="button"
               className="flow-atlas__reset"
-              onClick={ownedOnly ? onShowAll : onReset}
+                  onClick={() => ownedOnly ? onShowAll() : onReset()}
             >
               조건 초기화
             </button>
@@ -2163,14 +2183,13 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           ) : (
             <>
               <strong>{resultCount.toLocaleString('ko-KR')}</strong>개 동작
-              {resultCount !== totalCount && <span>전체 {totalCount.toLocaleString('ko-KR')}개</span>}
+              {matchCount > resultCount && <span>변형 포함 {matchCount.toLocaleString('ko-KR')}개</span>}
             </>
           )}
         </p>
-        <button type="button" className="flow-atlas__class-link" onClick={onReturnToClass}>
-          {selectedCount > 0 ? `수업안 ${selectedCount}개 · ${plannedMinutes}분` : '수업 만들기'}
-          <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
-        </button>
+        {selectedCount === 0 && <button type="button" className="flow-atlas__class-link" onClick={onReturnToClass}>
+          수업 만들기 <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
+        </button>}
       </div>
 
       <div
@@ -2255,27 +2274,31 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
         )
       ) : exercises.length > 0 ? (
         <div className="flow-atlas__grid" ref={gridRef}>
-          {exercises.map((exercise) => {
+          {exercises.map((row) => {
+            const options = variations.get(row.id);
+            const exercise = options?.find(item => item.id === selectedById[row.id]) ?? row;
             const state = getCardState(exercise);
             const favorite = exercise.favoriteTag !== 'none';
             const idea = isMovementIdeaExercise(exercise) ? readMovementIdeaDraft(exercise) : null;
             const photo =
               idea?.photoDataUrl && !brokenPhotoIds[exercise.id] ? idea.photoDataUrl : null;
+            const { demo, dedicated, illustrate, observe, setup } = teachingView(exercise);
+            const base = demo !== exercise;
+            const cue = illustrate ? '원리 그림' : base ? '기본 동작' : dedicated ? '3D' : '참고 자세';
             const previewLabel = idea
-              ? photo
-                ? '내 사진과 메모'
-                : '내 동작 메모'
-              : getExerciseArtworkFrame(exercise)
-                ? '계획용 동작 도해'
-                : '3D 동작 설명';
+              ? photo ? '내 사진과 메모' : '내 동작 메모'
+              : illustrate ? '움직임의 원리 그림'
+              : base ? `기본 동작 시범 · ${demo.nameKo}`
+              : isReferenceClass(exercise) ? '여러 동작을 담은 수업 영상'
+              : dedicated ? '이 동작의 3D 시범'
+              : '비슷한 동작의 3D 예시';
             const previewHintId = `flow-atlas-preview-${exercise.id}`;
-            const quietSummary = idea
-              ? previewLabel
-              : getExercisePracticeGuide(exercise).benefit;
+            const shortTitle = setup && exercise.nameKo.startsWith(setup.name + ' ')
+              ? exercise.nameKo.slice(setup.name.length + 1) : exercise.nameKo;
             return (
               <article
                 className={`flow-atlas__card ${state.inSequence ? 'is-in-sequence' : ''}`}
-                key={exercise.id}
+                key={row.id}
                 aria-label={`${exercise.nameKo} 동작`}
                 data-exercise-id={exercise.id}
               >
@@ -2295,9 +2318,9 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                       ) : (
                         <ExerciseMotionArtwork exercise={exercise} hoverPreview />
                       )}
-                      <span className="pf-unified-card-preview-cue" aria-hidden="true">
-                        3D · 큐 보기
-                      </span>
+                        {!idea && <span className="pf-unified-card-preview-cue" aria-hidden="true">
+                          {dedicated && <Play size={11} fill="currentColor" />} {observe && dedicated ? '시범' : cue}
+                        </span>}
                     </div>
                     {state.inSequence ? (
                       <span className="flow-atlas__added-marker">
@@ -2308,22 +2331,15 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                   <div className="flow-atlas__card-content">
                     <div className="flow-atlas__card-meta-row">
                       <p className="flow-atlas__card-meta">
-                        <span>{APPARATUS_LABELS[exercise.apparatus].ko}</span>
+                        <span>{setup?.name ?? APPARATUS_LABELS[exercise.apparatus].ko}</span>
                         <span
                           className={`pf-difficulty-badge is-${formatDifficultyMeta(exercise.level).tone}`}
                           aria-label={formatDifficultyMeta(exercise.level).ariaLabel}
                         >
                           {formatDifficultyMeta(exercise.level).labelKo}
                         </span>
-                        <span>{exercise.defaultDurationMin}분</span>
-                        {exercise.springs && !exercise.springs.includes('기구별 설정') && (
-                          <span className="pf-unified-spring-pill">
-                            {exercise.springs === 'Bodyweight' ? '맨몸' : exercise.springs}
-                          </span>
-                        )}
-                        {!idea && isFusionExercise(exercise) && (
-                          <span className="flow-atlas__origin-tag is-fusion">퓨전</span>
-                        )}
+                        <span>{formatPlannedMinutes(exercise.defaultDurationMin)}</span>
+
                       </p>
                     </div>
                     <h2>
@@ -2334,17 +2350,17 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                         aria-label={`${exercise.nameKo} 미리보기`}
                         aria-describedby={previewHintId}
                       >
-                        {exercise.nameKo}
+                        {shortTitle}
                         <ArrowUpRight size={17} aria-hidden="true" />
                       </button>
                     </h2>
-                    <p className="flow-atlas__quiet-caption">
+                    <p className={idea || state.note ? "flow-atlas__quiet-caption" : "sr-only"}>
                       <span id={previewHintId} className={idea ? undefined : 'sr-only'}>
                         {previewLabel}
                       </span>
-                      {!idea ? <span>{quietSummary}</span> : null}
+
                       {state.note ? (
-                        <span className="flow-atlas__quiet-note"> · {state.note}</span>
+                        <span className="flow-atlas__quiet-note">{state.note}</span>
                       ) : null}
                     </p>
                   </div>
@@ -2367,7 +2383,23 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
                       fill={favorite ? 'currentColor' : 'none'}
                     />
                   </button>
-                  <div className="flow-atlas__card-actions">
+                  <div className="flow-atlas__card-actions" data-choices={options ? '' : undefined}>
+                    {options && (
+                      <label className="atlas-variation">
+                        <span aria-hidden="true">{options.some(o => !o.id.includes('--')) ? '변형 ' + (options.length - 1) : '선택 ' + options.length}</span>
+                        <ChevronDown size={14} aria-hidden />
+                        <select
+                          aria-label={row.nameKo + ' 동작 선택'}
+                          value={exercise.id}
+                          onChange={event => {
+                            const id = event.currentTarget.value;
+                            setChoice({ filterKey, byId: { ...selectedById, [row.id]: id } });
+                          }}
+                        >
+                          {options.map(item => <option key={item.id} value={item.id}>{optionName(item)}</option>)}
+                        </select>
+                      </label>
+                    )}
                     <button
                       type="button"
                       className={`flow-atlas__button flow-atlas__button--add ${state.inSequence ? 'is-added' : ''}`}
@@ -2402,10 +2434,11 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
         <div className="flow-atlas__empty" role="status">
           <Search size={28} strokeWidth={1.5} aria-hidden="true" />
           <h2>조건에 맞는 동작이 없어요.</h2>
-          <p>
-            {search.trim() ? `‘${search.trim()}’ 검색어` : '선택한 기구·필터'}
-            {ownedOnly ? '와 내 보유 장비 범위' : ''}를 확인해 보세요
-          </p>
+              <p>
+                {expandedSearchCount
+                  ? `전체 목록에 ‘${search.trim()}’ 검색 결과가 ${expandedSearchCount.toLocaleString('ko-KR')}개 있어요.`
+                  : search.trim() ? `‘${search.trim()}’ 대신 다른 이름으로 찾아보세요.` : '기구나 난이도 조건을 줄여 보세요.'}
+              </p>
           <div>
             {search ? (
               <button
@@ -2419,9 +2452,9 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
             <button
               className="flow-atlas__button flow-atlas__button--add"
               type="button"
-              onClick={onShowAll}
-            >
-              전체 동작 보기
+                  onClick={() => onShowAll(expandedSearchCount > 0)}
+                >
+                  {expandedSearchCount ? '전체 목록에서 찾기' : '전체 동작 보기'}
             </button>
           </div>
         </div>
@@ -2441,7 +2474,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           <button
             type="button"
             className="flow-atlas__button flow-atlas__button--quiet"
-            onClick={onLoadMore}
+            onClick={() => onLoadMore()}
           >
             동작 더 보기 <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
           </button>
@@ -2458,7 +2491,7 @@ const AtlasEverydayCatalog: React.FC<AtlasEverydayCatalogProps> = ({
           <div className="pf-atlas-sequence-dock__summary">
             <span className="pf-atlas-sequence-dock__dot" aria-hidden="true" />
             <strong>동작 {selectedCount}개 담김</strong>
-            <span>예상 {plannedMinutes}분</span>
+            <span>예상 {formatPlannedMinutes(plannedMinutes)}</span>
           </div>
           <button
             type="button"
@@ -2622,19 +2655,10 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
   const [sourceToPlan, setSourceToPlan] = useState<VerifiedPublicReference | null>(null);
   const [ownNoteOpen, setOwnNoteOpen] = useState(false);
 
-  // Merge store.exercises + WORLD_PILATES_EXERCISES (1,752) only when operating on
-  // the real catalog (>= 100 exercises). Small unit-test fixtures (< 100) stay untouched.
-  // Preserves stable ordering so hydrating a world exercise into the store never shifts card positions.
-  const isUnifiedCatalogMode = exercises.length >= 100;
-  const unifiedExercises = useMemo<PilatesExercise[]>(() => {
-    if (!isUnifiedCatalogMode) return exercises;
-    const storeById = new Map(exercises.map((item) => [item.id, item]));
-    const customOrExtra = exercises.filter((item) => !WORLD_EXERCISE_ID_SET.has(item.id));
-    return [
-      ...customOrExtra,
-      ...WORLD_PILATES_EXERCISES.map((worldEx) => storeById.get(worldEx.id) ?? worldEx),
-    ];
-  }, [exercises, isUnifiedCatalogMode]);
+  const unifiedExercises = useMemo(
+    () => resolveFullUnifiedExercisePool(exercises),
+    [exercises],
+  );
 
   const unifiedCatalogMetrics = useMemo(() => {
     let precision3dCount = 0;
@@ -2661,6 +2685,7 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
     update,
     recent,
     filtered,
+    expandedSearchCount,
     soaTelemetry,
     activeFilterCount,
     activeFilterChips,
@@ -2675,11 +2700,16 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
 
   const scopedFiltered = useMemo(() => {
     if (showAdvancedTools || unifiedScope === 'all') return filtered;
+    if (unifiedScope === 'demonstration') return filtered.filter(hasOwnMotion);
     if (unifiedScope === '3d-precision') return filtered.filter(isPrecision3dExercise);
     if (unifiedScope === 'atomic') return filtered.filter(isAtomicExercise);
     if (unifiedScope === 'fusion') return filtered.filter(isFusionExercise);
     return [];
   }, [filtered, showAdvancedTools, unifiedScope]);
+  const catalog = useMemo(
+    () => groupAtlasResults(scopedFiltered, filters.search),
+    [scopedFiltered, filters.search],
+  );
   const [notesVisible, setNotesVisible] = useState({
     signature: '',
     limit: 12,
@@ -3039,21 +3069,23 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
   if (!showAdvancedTools) {
     return (
       <AtlasEverydayCatalog
-        exercises={scopedFiltered.slice(0, notesVisibleCount)}
+        exercises={catalog.rows.slice(0, notesVisibleCount)}
+        variations={catalog.choices}
+        filterKey={notesSignature}
         allUnifiedExercises={unifiedExercises}
         unifiedScope={unifiedScope}
         precision3dCount={unifiedCatalogMetrics.precision3dCount}
         atomicCount={unifiedCatalogMetrics.atomicCount}
         fusionCount={unifiedCatalogMetrics.fusionCount}
         programCount={unifiedCatalogMetrics.programCount}
-        resultCount={scopedFiltered.length}
+        resultCount={catalog.rows.length}
+        matchCount={scopedFiltered.length}
         totalCount={unifiedCatalogMetrics.totalCount}
         search={filters.search}
         equipment={filters.equipment}
         level={filters.level}
         duration={filters.duration}
         favoritesOnly={filters.favorite !== 'all'}
-        filterCount={activeFilterCount}
         activeFilters={activeFilterChips.map((chip) => ({
           ...chip,
           onClear: () => {
@@ -3081,9 +3113,13 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
         onToggleFavorites={() => update('favorite', filters.favorite === 'all' ? 'saved' : 'all')}
         onClearSearch={clearSearch}
         onReset={resetFilters}
-        onShowAll={() => {
+        expandedSearchCount={expandedSearchCount}
+        onShowAll={(keepSearch) => {
           setExerciseBrowseScope('all');
-          resetFilters();
+          if (!keepSearch) return resetFilters();
+          setFilters({ ...INITIAL_FILTERS, search: filters.search });
+          setUnifiedScope('all');
+          focusSearch();
         }}
         onOpenTools={(openFilters = false) => {
           if (openFilters) {
@@ -3095,9 +3131,9 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
         }}
         onReturnToClass={() => setActiveTab('workbench')}
         onOpenDetails={(exercise) => {
-          ensureExercisePersisted(exercise);
           if (isMovementIdeaExercise(exercise) && onOpenIdeaSheet) onOpenIdeaSheet(exercise);
           else onOpenYouTubePreview(exercise);
+
         }}
         onAdd={addExercise}
         onToggleFavorite={(exercise) => {
@@ -3110,9 +3146,10 @@ export const ExerciseAtlasView: React.FC<ExerciseAtlasViewProps> = ({
         onPhotoError={(exerciseId) =>
           setBrokenPhotoIds((previous) => ({ ...previous, [exerciseId]: true }))
         }
-        onLoadMore={() => {
+        onLoadMore={(focus = true) => {
           const firstNewIndex = notesVisibleCount;
           setNotesVisible({ signature: notesSignature, limit: notesVisibleCount + 12 });
+          if (!focus) return;
           scheduleRaf(() => {
             const firstNewCard = cardGridRef.current
               ?.querySelectorAll<HTMLElement>('.flow-atlas__card')

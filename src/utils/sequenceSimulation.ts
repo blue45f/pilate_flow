@@ -1,6 +1,7 @@
 import { exerciseSchema, stepSchema } from '../schemas/cloudBackupSchema';
 import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { getExerciseReviewState } from './exerciseReview';
+import { isHighRpeExtensionOrInversionStep, isPreparationMovement } from './sequenceFlowAnalytics';
 import { getMovementKey, getStepSideLabels, getStepTiming, isRestStep } from './sequenceEngine';
 
 export type SimulationSegmentKind = 'teaching' | 'movement' | 'transition' | 'rest' | 'unavailable';
@@ -15,6 +16,7 @@ export type SimulationGateCode =
   | 'unreviewed-exercise'
   | 'duplicate-movement'
   | 'invalid-target'
+  | 'missing-warmup'
   | 'target-mismatch';
 
 export interface SimulationSegment {
@@ -130,6 +132,7 @@ export function buildSequenceSimulation(
     records.set(exercise.id, [...(records.get(exercise.id) ?? []), exercise]);
   }
   const movementKeys = new Map<string, number[]>();
+  let warmedUp = false;
   const stepIds = new Map<string, number[]>();
   let offset = 0;
   let nonRestCount = 0;
@@ -208,6 +211,14 @@ export function buildSequenceSimulation(
         else {
           title = record.nameKo || record.nameEn || '이름 없는 동작';
           reviewState = getExerciseReviewState(record);
+          if (!warmedUp && isHighRpeExtensionOrInversionStep(step, record)) {
+            reason(
+              'missing-warmup',
+              '강한 신전이나 거꾸로 드는 동작 앞에 준비 운동이나 가벼운 풋워크를 넣어 주세요.',
+              [stepIndex],
+            );
+          }
+          if (isPreparationMovement(step, record)) warmedUp = true;
           const key = getMovementKey(record);
           movementKeys.set(key, [...(movementKeys.get(key) ?? []), stepIndex]);
           const timing = getStepTiming(step, record);

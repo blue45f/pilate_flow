@@ -173,7 +173,7 @@ describe('saved classes and histories containing real rest steps', () => {
     vi.useRealTimers();
     const exported = await readBlob(exportedBlob!);
     expect(exported).toContain(printText);
-    expect(exported).toContain('휴식은 별도 항목으로 전체 시간에 포함');
+    expect(exported).toContain('전체 수업 시간에는 휴식도 포함돼요.');
 
     fireEvent.click(card.getByRole('button', { name: '복제' }));
     const saved = usePilatesStore.getState().savedSequences.find((item) => item.id === id)!;

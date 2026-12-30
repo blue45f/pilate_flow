@@ -1,3 +1,13 @@
+import {
+  resolveOccurrencePrepInfo,
+  type OccurrencePrepInfo,
+} from '../features/classJourney/lessonPreparation';
+import { takeStudioScheduleTarget } from '../features/classJourney/studioScheduleTarget';
+import { CalendarFileButton } from '../features/classJourney/CalendarFileButton';
+import { endAfter, durationLabel } from '../features/classJourney/lessonTime';
+import { getSequenceDurations, isRestStep } from '../utils/sequenceEngine';
+import { useLocalMinute } from '../features/classJourney/useLocalMinute';
+import { DayTimeline } from '../features/classJourney/DayTimeline';
 import { MovementWorkspaceCover } from './EditorialApparatusCard';
 import { ClassMotionArtwork } from './ClassMotionArtwork';
 import { useManagedTimeouts } from '../hooks/useManagedTimeouts';
@@ -18,7 +28,13 @@ import {
   Orbit,
   Plus,
 } from 'lucide-react';
-import { EQUIPMENT_OPTIONS, isEquipmentId, PROP_OPTIONS } from '../data/equipmentCatalog';
+import {
+  EQUIPMENT_OPTIONS,
+  getEquipmentFamilies,
+  getExerciseAvailability,
+  isEquipmentId,
+  PROP_OPTIONS,
+} from '../data/equipmentCatalog';
 import { INITIAL_HISTORY_LOGS } from '../data/pilatesCatalog';
 import { isImeComposing } from '../utils/imeGuard';
 import { useShallow } from 'zustand/react/shallow';
@@ -38,7 +54,6 @@ import {
   findInstructorScheduleConflicts,
   formatScheduleDate,
   formatScheduleTime,
-  getSchedulePlanWarnings,
   localScheduleDate,
   scheduleDateObject,
   scheduleDateRange,
@@ -48,24 +63,15 @@ import {
 } from '../utils/instructorSchedule';
 import { LightDismissDialog } from './LightDismissDialog';
 import { DatedSequencePlanningDialog } from './DatedSequencePlanningDialog';
-import {
-  getDatedPlanSourceFingerprint,
-  getDatedPlanWarnings,
-} from '../utils/datedSequencePlanning';
-import type { DatedSequencePlanAssignment } from '../types/datedSequencePlanning';
-import type {
-  ApparatusType,
-  PilatesExercise,
-  SavedSequence,
-  SequenceStep,
-} from '../types/pilates';
+import { getDatedPlanSourceFingerprint } from '../utils/datedSequencePlanning';
+import { lessonContext } from '../features/classJourney/lessonContext';
+import { groupComposition } from '../features/classJourney/weeklyGroup';
+import type { SavedSequence, SequenceStep } from '../types/pilates';
 import {
   buildCompensatingFiftyMinuteDraftForGroupTrend,
   buildSavedSequenceFromCompensatingGroupDraft,
 } from '../utils/fourWeekProgressionEngine';
-import { isExerciseAuthoringEligible } from '../utils/exerciseAuthoring';
-import { isRestStep } from '../utils/sequenceEngine';
-import { buildSequenceSimulation } from '../utils/sequenceSimulation';
+import { verifySequenceAiSafetyAndFidelity } from '../utils/aiSequenceSafetyVerifier';
 import { PfBadge } from '../design-system';
 import { SpringVisualPills } from './SpringVisualPills';
 import { AiSmartScheduleGeneratorCard } from './AiSmartScheduleGeneratorCard';
@@ -83,11 +89,13 @@ import {
   resolveScheduledGroupChainCarryoverBadge,
   type WeeklyGroupRecommendedSequenceCandidate,
   type WeeklyScheduledGroupChainReportEntry,
+  type WeeklyScheduledGroupOccurrenceSlot,
 } from '../utils/sessionChainTransitionAnalytics';
 import { prefetchSequenceLeadMeshesOffThread } from '../utils/atelierGlbViewportGeometry';
 import { copyTextToClipboardSafe } from '../utils/groupSessionSummaryNote';
 import {
   buildCoreBalance5MinMatPoint,
+  buildCoreBalance5MinMatPointFromRatios,
   formatInstructor5MinMatClosingBriefKo,
 } from '../utils/memberHomeCareRecap';
 import { buildStudioCareBriefing } from '../utils/studioCarePlaybookEngine';
@@ -134,178 +142,11 @@ const parseScheduleBrowseState = (
         : defaults.prepFilter,
   };
 };
-type OccurrencePrepStatus = 'unplanned' | 'draft' | 'needs-review' | 'ready';
-type StageCandidateSequence = {
-  readonly targetMinutes: number;
-  readonly steps: readonly unknown[];
-};
-type OccurrencePrepInfo = {
-  readonly status: OccurrencePrepStatus;
-  readonly label: string;
-  readonly needsPrep: boolean;
-  readonly datedAssignment?: DatedSequencePlanAssignment;
-  readonly datedContextMatches: boolean;
-  readonly linkedSequence?: SavedSequence;
-  readonly warnings: readonly string[];
-  readonly canStartDatedStage: boolean;
-  readonly canStartLinkedStage: boolean;
-};
-
 const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' &&
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const canStartStageFromSequence = (
-  sequence: StageCandidateSequence | undefined,
-  exercises: readonly PilatesExercise[],
-): boolean => {
-  if (!sequence || !Array.isArray(sequence.steps) || sequence.steps.length === 0) {
-    return false;
-  }
-  const steps = sequence.steps as readonly SequenceStep[];
-  const byId = new Map(exercises.map((exercise) => [exercise.id, exercise]));
-  let hasExerciseStep = false;
-  for (const step of steps) {
-    if (!step || typeof step !== 'object') return false;
-    if (isRestStep(step)) continue;
-    hasExerciseStep = true;
-    const exercise = byId.get(step.exerciseId);
-    if (!exercise || !isExerciseAuthoringEligible(exercise)) return false;
-  }
-  if (!hasExerciseStep) return false;
-  return buildSequenceSimulation(steps, exercises, sequence.targetMinutes).gate.canRehearse;
-};
-
-const resolveOccurrencePrepInfo = (input: {
-  row: InstructorScheduleOccurrence;
-  schedule: InstructorScheduleData;
-  assignments: readonly DatedSequencePlanAssignment[];
-  savedSequences: SavedSequence[];
-  exercises: PilatesExercise[];
-  hasTimeConflict: boolean;
-}): OccurrencePrepInfo => {
-  const { row, schedule, assignments, savedSequences, exercises, hasTimeConflict } = input;
-  const datedAssignment = assignments.find(
-    (item) => item.classId === row.classId && item.originalDate === row.originalDate,
-  );
-  const datedContextMatches =
-    !!datedAssignment &&
-    datedAssignment.occurrenceSnapshot.date === row.date &&
-    datedAssignment.occurrenceSnapshot.startTime === row.startTime &&
-    datedAssignment.occurrenceSnapshot.endTime === row.endTime &&
-    datedAssignment.occurrenceSnapshot.locationId === row.locationId;
-  const linkedSequence = row.linkSavedSequenceId
-    ? savedSequences.find((item) => item.id === row.linkSavedSequenceId)
-    : undefined;
-  const warnings =
-    row.status === 'scheduled'
-      ? datedAssignment
-        ? getDatedPlanWarnings({
-            assignment: datedAssignment,
-            schedule,
-            exercises,
-          })
-        : getSchedulePlanWarnings(row, schedule, savedSequences, exercises)
-      : [];
-  const canStartDatedStage =
-    row.status === 'scheduled' &&
-    !!datedAssignment &&
-    datedContextMatches &&
-    canStartStageFromSequence(datedAssignment.sequenceSnapshot, exercises);
-  const canStartLinkedStage =
-    row.status === 'scheduled' &&
-    !datedAssignment &&
-    !!linkedSequence &&
-    canStartStageFromSequence(linkedSequence, exercises);
-
-  if (datedAssignment) {
-    if (!datedContextMatches || warnings.length > 0 || hasTimeConflict) {
-      return {
-        status: 'needs-review',
-        label: '점검 필요',
-        needsPrep: true,
-        datedAssignment,
-        datedContextMatches,
-        linkedSequence,
-        warnings,
-        canStartDatedStage,
-        canStartLinkedStage,
-      };
-    }
-    if (datedAssignment.state === 'prepared') {
-      return {
-        status: 'ready',
-        label: '준비 완료',
-        needsPrep: false,
-        datedAssignment,
-        datedContextMatches,
-        linkedSequence,
-        warnings,
-        canStartDatedStage,
-        canStartLinkedStage,
-      };
-    }
-    return {
-      status: 'draft',
-      label: '사본 준비 전',
-      needsPrep: true,
-      datedAssignment,
-      datedContextMatches,
-      linkedSequence,
-      warnings,
-      canStartDatedStage,
-      canStartLinkedStage,
-    };
-  }
-
-  if (linkedSequence) {
-    if (warnings.length > 0 || hasTimeConflict) {
-      return {
-        status: 'needs-review',
-        label: '점검 필요',
-        needsPrep: true,
-        datedContextMatches: false,
-        linkedSequence,
-        warnings,
-        canStartDatedStage,
-        canStartLinkedStage,
-      };
-    }
-    return {
-      status: 'ready',
-      label: '준비 완료',
-      needsPrep: false,
-      datedContextMatches: false,
-      linkedSequence,
-      warnings,
-      canStartDatedStage,
-      canStartLinkedStage,
-    };
-  }
-
-  if (row.linkSavedSequenceId || warnings.length > 0 || hasTimeConflict) {
-    return {
-      status: 'needs-review',
-      label: '점검 필요',
-      needsPrep: true,
-      datedContextMatches: false,
-      warnings,
-      canStartDatedStage: false,
-      canStartLinkedStage: false,
-    };
-  }
-
-  return {
-    status: 'unplanned',
-    label: '시퀀스 미지정',
-    needsPrep: true,
-    datedContextMatches: false,
-    warnings,
-    canStartDatedStage: false,
-    canStartLinkedStage: false,
-  };
-};
 const newLocation = (): InstructorLocation => ({
   id: '',
   alias: '',
@@ -333,6 +174,8 @@ const exceptionLabel = (item: InstructorScheduleException) =>
 export const InstructorScheduleView: React.FC<{ today?: string }> = ({
   today = localScheduleDate(),
 }) => {
+  const [now] = useLocalMinute();
+  const todayMinute = today === localScheduleDate(now) ? now.getHours() * 60 + now.getMinutes() : 0;
   const { scheduleTimeout } = useManagedTimeouts();
   const prefersReduced = useReducedMotion();
   const {
@@ -417,6 +260,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
   const [formError, setFormError] = useState('');
   const [classDraft, setClassDraft] = useState<InstructorScheduledClass | null>(null);
   const [locationsOpen, setLocationsOpen] = useState(false);
+  const [locationForClassDate, setLocationForClassDate] = useState<string | null>(null);
   const [locationDraft, setLocationDraft] = useState(newLocation);
   const [moveDraft, setMoveDraft] = useState<MoveDraft | null>(null);
   const [closedDraft, setClosedDraft] = useState<{
@@ -568,6 +412,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         propIds: [...locationDraft.propIds],
       };
     }
+    setLocationForClassDate(null);
     closeNative(locationFormRef.current);
     setLocationsOpen(false);
   };
@@ -623,10 +468,11 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     readonly rowId: string;
     readonly classTitleKo: string;
     readonly sequenceTitleKo?: string;
+    readonly hasPlan: boolean;
     readonly dateLabelKo: string;
-    readonly chainBalance: ReturnType<typeof resolveClassCardVisualMeta>['memberChainBalance'];
+    readonly point: ReturnType<typeof buildCoreBalance5MinMatPoint>;
   }) => {
-    const point = buildCoreBalance5MinMatPoint(params.chainBalance, { exercises });
+    const point = params.point;
     const headlineTitleKo =
       params.sequenceTitleKo &&
       params.sequenceTitleKo.trim() &&
@@ -637,14 +483,15 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       sequenceTitleKo: headlineTitleKo,
       dateLabelKo: params.dateLabelKo,
       point,
+      showComposition: params.hasPlan,
     });
     const ok = await copyTextToClipboardSafe(text);
-    setCopiedScheduleHomeCareRowId(params.rowId);
+    setCopiedScheduleHomeCareRowId(ok ? params.rowId : null);
     setScheduleHomeCareFallbackText(ok ? null : text);
     setMessage(
       ok
-        ? `'${params.classTitleKo}' 수업 후 5분 매트 복습 안내문을 복사했습니다.`
-        : `'${params.classTitleKo}' 5분 매트 복습 안내문을 아래 미리보기 상자에 열었습니다.`,
+        ? `'${params.classTitleKo}' 수업 후 5분 매트 복습 안내를 복사했어요.`
+        : `'${params.classTitleKo}' 복습 안내를 아래에서 선택해 복사하세요.`,
     );
   };
   const setModeWithReset = (nextMode: 'day' | 'week') => {
@@ -722,21 +569,17 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     () => datedSequencePlanning?.assignments ?? [],
     [datedSequencePlanning],
   );
+  const weeklyReportRef = useRef<HTMLDetailsElement>(null);
   const [selectedWeeklyGroupKey, setSelectedWeeklyGroupKey] = useState<string | null>(null);
   const weeklyGroupReportEntries = useMemo(
     () =>
       buildWeeklyScheduledGroupChainReportEntries({
         occurrences: stripRows.map((row) => {
-          const matchedAssign = assignments.find(
-            (item) =>
-              item.classId === row.classId &&
-              item.originalDate === row.originalDate &&
-              item.occurrenceSnapshot.date === row.date,
-          );
-          const fallbackLinked = row.linkSavedSequenceId
-            ? savedSequences.find((seq) => seq.id === row.linkSavedSequenceId)
-            : undefined;
-          const activePlan = matchedAssign?.sequenceSnapshot ?? fallbackLinked;
+          const {
+            datedAssignment: matchedAssign,
+            datedContextMatches,
+            activeSequence: activePlan,
+          } = lessonContext(row, assignments, savedSequences);
           return {
             id: row.id,
             classId: row.classId,
@@ -746,8 +589,9 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             endTime: row.endTime,
             title: row.title,
             participantAlias: row.participantAlias,
-            linkSavedSequenceId: row.linkSavedSequenceId,
-            datedSequenceId: matchedAssign?.sequenceSnapshot.id,
+            linkSavedSequenceId:
+              matchedAssign && !datedContextMatches ? undefined : row.linkSavedSequenceId,
+            datedSequenceId: datedContextMatches ? matchedAssign?.sequenceSnapshot.id : undefined,
             assignedSequenceTitle: activePlan?.title,
             assignedSteps: activePlan?.steps,
             status: row.status,
@@ -771,10 +615,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     return map;
   }, [weeklyGroupReportEntries]);
   const weeklyGroupRecommendationsByKey = useMemo(() => {
-    const map = new Map<
-      string,
-      readonly WeeklyGroupRecommendedSequenceCandidate[]
-    >();
+    const map = new Map<string, readonly WeeklyGroupRecommendedSequenceCandidate[]>();
     for (const entry of weeklyGroupReportEntries) {
       const recs = recommendSavedSequencesForFourWeekGroupTrend({
         trend: entry.trend,
@@ -829,11 +670,16 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     [scheduledRows, prepByRowId],
   );
   const readyScheduledCount = scheduledRows.length - needsPrepRows.length;
-  const firstNeedsPrepRow = needsPrepRows[0] ?? null;
-  const jumpToNextPrepOccurrence = () => {
-    if (!firstNeedsPrepRow) return;
-    setHighlightedRowId(firstNeedsPrepRow.id);
-    const card = occurrenceCardRefs.current.get(firstNeedsPrepRow.id);
+  const firstNeedsPrepRow =
+    needsPrepRows.find(
+      (row) =>
+        row.date > today || (row.date === today && scheduleMinutes(row.endTime) > todayMinute),
+    ) ??
+    needsPrepRows[0] ??
+    null;
+  const jumpToOccurrence = React.useCallback((id: string) => {
+    setHighlightedRowId(id);
+    const card = occurrenceCardRefs.current.get(id);
     if (!card) return;
     if (typeof card.scrollIntoView === 'function') {
       card.scrollIntoView({
@@ -847,7 +693,25 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
     (primaryAction ?? card.querySelector<HTMLButtonElement>('button'))?.focus({
       preventScroll: true,
     });
-  };
+  }, []);
+  const [studioTarget, setStudioTarget] = useState<ReturnType<typeof takeStudioScheduleTarget>>();
+  useEffect(() => {
+    scheduleRaf(() => {
+      const target = takeStudioScheduleTarget();
+      if (!target) return;
+      setBrowse({ selectedDate: target.date, mode: 'day', prepFilter: 'all' });
+      setStudioTarget(target);
+    });
+  }, [scheduleRaf, setBrowse]);
+  useEffect(() => {
+    if (!studioTarget || (mode === 'day' && selectedDate !== studioTarget.date)) return;
+    // The day list can commit later than the first animation frame after a lazy navigation.
+    scheduleRaf(() => {
+      if (occurrenceCardRefs.current.has(studioTarget.id)) jumpToOccurrence(studioTarget.id);
+      else setMessage('수업 일정이 바뀌었어요. 선택한 날짜를 다시 확인하세요.');
+      setStudioTarget(undefined);
+    });
+  }, [jumpToOccurrence, mode, scheduleRaf, selectedDate, studioTarget]);
   const locationName = (id: string) =>
     data.locations.find((item) => item.id === id)?.alias ?? '장소 미상';
   const commit = (next: InstructorScheduleData, success: string) => {
@@ -860,10 +724,17 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
   const removeException = (id: string) =>
     commit(
       { ...data, exceptions: data.exceptions.filter((item) => item.id !== id) },
-      '원래 일정을 복원했습니다.',
+      '원래 일정으로 되돌렸어요.',
     );
   const savingScheduleRef = useRef(false);
-  const openClass = (date = selectedDate) => {
+  const openClass = (date = selectedDate, createdLocationId?: string) => {
+    if (!createdLocationId && !data.locations.length) {
+      setLocationForClassDate(date);
+      openLocations();
+      return;
+    }
+    const locationId =
+      createdLocationId ?? (data.locations.length === 1 ? data.locations[0].id : '');
     savingScheduleRef.current = false;
     setConfirmDelete('');
     setFormError('');
@@ -876,14 +747,13 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       setClassDraft({
         ...savedDraft,
         startDate: date || savedDraft.startDate,
-        locationId:
-          savedDraft.locationId || (data.locations.length === 1 ? data.locations[0].id : ''),
+        locationId: createdLocationId ?? (savedDraft.locationId || locationId),
         weekdays: [...savedDraft.weekdays],
       });
       return;
     }
     setClassStep(1);
-    setClassDraft(newClass(date, data.locations.length === 1 ? data.locations[0].id : ''));
+    setClassDraft(newClass(date, locationId));
   };
   const editClass = (item: InstructorScheduledClass) => {
     savingScheduleRef.current = false;
@@ -973,7 +843,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           ...data,
           classes: [...data.classes.filter((value) => value.id !== item.id), item],
         },
-        '수업 일정을 저장했습니다.',
+        '수업 일정을 저장했어요.',
       );
       if (saved) {
         selectDate(item.startDate);
@@ -1014,11 +884,15 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           ...data,
           locations: [...data.locations.filter((value) => value.id !== item.id), item],
         },
-        '장소와 준비물을 저장했습니다.',
+        '장소와 준비물을 저장했어요.',
       )
     ) {
       unsavedLocationDraftRef.current = null;
       setLocationDraft(newLocation());
+      if (locationForClassDate) {
+        closeLocations(true);
+        openClass(locationForClassDate, item.id);
+      }
     }
   };
   const cancelOccurrence = (row: InstructorScheduleOccurrence) => {
@@ -1042,7 +916,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           exception,
         ],
       },
-      '이번 회차만 취소했습니다. 반복 원본은 유지됩니다.',
+      '이번 수업만 취소했어요. 다음 일정은 그대로예요.',
     );
   };
   const saveMove = (event: React.FormEvent) => {
@@ -1069,7 +943,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             exception,
           ],
         },
-        '이번 회차의 날짜·시각·장소를 변경했습니다.',
+        '이번 수업의 일정을 변경했어요.',
       );
       if (saved) {
         selectDate(moveDraft.date);
@@ -1100,7 +974,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       };
       saved = commit(
         { ...data, exceptions: [...data.exceptions, exception] },
-        '휴무를 등록했습니다. 해당 회차는 시간 충돌 계산에서 제외됩니다.',
+        '휴무를 등록했어요. 이날은 시간이 겹쳐도 알리지 않아요.',
       );
       if (saved) {
         selectDate(closedDraft.date);
@@ -1116,11 +990,19 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       }
     }
   };
+  const connectedClass = classDraft?.linkSavedSequenceId
+    ? savedSequences.find((item) => item.id === classDraft.linkSavedSequenceId)
+    : undefined;
+  const plannedTime = connectedClass ? getSequenceDurations(connectedClass.steps) : null;
+  const matchingEnd =
+    classDraft && plannedTime
+      ? endAfter(classDraft.startTime, Math.ceil(plannedTime.totalSec / 60))
+      : null;
   const renderTimeFields = (
     draft: { startTime: string; endTime: string },
     onChange: (patch: { startTime?: string; endTime?: string }) => void,
   ) => (
-    <div className="schedule-form-grid">
+    <div className="schedule-form-grid class-time-inputs">
       <label>
         시작 시각
         <input
@@ -1130,7 +1012,6 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           value={draft.startTime}
           onChange={(e) => onChange({ startTime: e.target.value })}
         />
-        <span className="muted">{formatScheduleTime(draft.startTime)}</span>
       </label>
       <label>
         종료 시각
@@ -1141,7 +1022,6 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           value={draft.endTime}
           onChange={(e) => onChange({ endTime: e.target.value })}
         />
-        <span className="muted">{formatScheduleTime(draft.endTime)}</span>
       </label>
     </div>
   );
@@ -1155,8 +1035,6 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       ),
     [data, today, nextWindowEnd],
   );
-  const now = new Date();
-  const todayMinute = today === localScheduleDate() ? now.getHours() * 60 + now.getMinutes() : 0;
   const nextScheduledRow = upcomingRows.find(
     (row) => row.date > today || scheduleMinutes(row.endTime) > todayMinute,
   );
@@ -1204,48 +1082,184 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       })
     : null;
 
+  function makeGroupDraft(
+    entry: WeeklyScheduledGroupChainReportEntry,
+    slot?: WeeklyScheduledGroupOccurrenceSlot,
+  ) {
+    const stats = groupComposition(entry);
+    if (!stats?.target) return null;
+    const firstSlot =
+      slot ??
+      entry.occurrences.find(
+        (item) =>
+          item.date > today ||
+          (item.date === today && scheduleMinutes(item.startTime) > todayMinute),
+      ) ??
+      entry.occurrences[0];
+    const locationId = stripRows.find((row) => row.id === firstSlot?.id)?.locationId;
+    const location = data.locations.find((place) => place.id === locationId);
+    const group = classGroups.find((item) => item.id === entry.matchedGroupId);
+    if (!location) return null;
+    const usable = exercises.filter(
+      (exercise) =>
+        getExerciseAvailability(exercise, location.equipmentIds, location.propIds).possible,
+    );
+    const preferredApparatus = getEquipmentFamilies(location.equipmentIds).find((family) =>
+      usable.some(
+        (exercise) => exercise.apparatus === family && exercise.blockCategory === 'warmup',
+      ),
+    );
+    if (!preferredApparatus) return null;
+    const draft = buildCompensatingFiftyMinuteDraftForGroupTrend({
+      exercises: usable.filter((exercise) => exercise.apparatus === preferredApparatus),
+      groupLabelKo: entry.groupLabelKo,
+      trend: entry.trend,
+      preferredApparatus,
+      baseLevel: group?.defaultLevel ?? '1.0',
+      targetMinutes: 50,
+    });
+    if (
+      !draft ||
+      exercisesById.get(draft.steps[0]?.exerciseId ?? '')?.blockCategory !== 'warmup' ||
+      draft.steps.some((step) => !isRestStep(step) && !exercisesById.has(step.exerciseId)) ||
+      !verifySequenceAiSafetyAndFidelity(draft.steps, exercisesById).gates.every(
+        (gate) => gate.passed,
+      )
+    )
+      return null;
+    const generated = {
+      ...draft,
+      title: `${entry.groupLabelKo} · ${stats.next} 중심 50분 초안`,
+      subtitle: `예상 앞뒤 동작 비율 ${draft.chainAnalytics.anteriorRatioPct}:${draft.chainAnalytics.posteriorRatioPct}`,
+    };
+    return { generated, stats, firstSlot, group };
+  }
+
+  function assignGroupPlan(
+    plan: SavedSequence,
+    slots: readonly WeeklyScheduledGroupOccurrenceSlot[],
+  ) {
+    const fingerprint = getDatedPlanSourceFingerprint(plan);
+    let count = 0,
+      prepared = 0,
+      same = 0,
+      failed = 0;
+    let firstUpdated: string | undefined;
+    for (const slot of slots) {
+      const assignment = usePilatesStore
+        .getState()
+        .datedSequencePlanning?.assignments.find(
+          (item) => item.classId === slot.classId && item.originalDate === slot.originalDate,
+        );
+      if (assignment?.state === 'prepared') {
+        prepared++;
+        continue;
+      }
+      const row = stripRows.find((item) => item.id === slot.id);
+      if (
+        !row ||
+        row.status !== 'scheduled' ||
+        (assignment && !lessonContext(row, [assignment], []).datedContextMatches)
+      ) {
+        failed++;
+        continue;
+      }
+      if (assignment?.sequenceSnapshot.id === plan.id) {
+        same++;
+        continue;
+      }
+      const result = assignment
+        ? replaceDatedSequencePlanSnapshot({
+            assignmentId: assignment.id,
+            sequenceId: plan.id,
+            expectedUpdatedAt: assignment.updatedAt,
+            expectedOccurrenceSnapshot: assignment.occurrenceSnapshot,
+            expectedSourceFingerprint: fingerprint,
+          })
+        : assignSequenceToOccurrence({
+            sequenceId: plan.id,
+            classId: slot.classId,
+            originalDate: slot.originalDate,
+            state: 'draft',
+          });
+      if (!result.success) failed++;
+      else {
+        count++;
+        firstUpdated ??= slot.id;
+      }
+    }
+    if (firstUpdated) setHighlightedRowId(firstUpdated);
+    const summary = [
+      `남은 ${slots.length}회 중 ${count}회에 연결했어요.`,
+      prepared && `준비 완료 ${prepared}회 유지`,
+      same && `이미 연결된 수업 ${same}회`,
+      failed && `다시 확인할 수업 ${failed}회`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return { assignedCount: count, summary };
+  }
+
+  function showOccurrence(target: { id: string; date: string }) {
+    if (mode === 'day' && target.date !== selectedDate) selectDate(target.date);
+    setPrepFilter('all');
+    setStudioTarget({ id: target.id, date: target.date });
+  }
+
   return (
     <section
       className="instructor-schedule flow-schedule"
-      aria-label="강사 일정"
+      aria-label="수업 일정"
       style={{ minWidth: 0, paddingBottom: '24px' }}
     >
       <MovementWorkspaceCover
         apparatus="reformer"
-        title="강사 일정"
-        description="수업 날짜와 장소를 확인하고, 시간표에 새 수업을 추가하세요."
+        title="수업 일정"
+        description="시간표와 수업 준비"
       >
-          <button type="button" className="cover-primary-action" onClick={() => openClass()}>
-            <Plus size={16} strokeWidth={1.5} /> 수업 추가
-          </button>
-          <details
-            className="flow-schedule-manage"
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || !event.currentTarget.open) return;
-              event.preventDefault();
-              event.stopPropagation();
+        <button type="button" className="cover-primary-action" onClick={() => openClass()}>
+          <Plus size={16} strokeWidth={1.5} /> 수업 추가
+        </button>
+        <details
+          className="flow-schedule-manage"
+          onBlur={(event) => {
+            if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) {
               event.currentTarget.open = false;
-              event.currentTarget.querySelector('summary')?.focus();
-            }}
-          >
-            <summary>
-              일정 관리 <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
-            </summary>
-            <div className="flow-schedule-manage-menu">
-              <button type="button" className="btn-secondary" onClick={() => openLocations()}>
-                장소 관리
-              </button>
-              <button type="button" className="btn-secondary" onClick={() => openClosed()}>
-                휴무 등록
-              </button>
-            </div>
-          </details>
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.currentTarget.open = false;
+            event.currentTarget.querySelector('summary')?.focus();
+          }}
+        >
+          <summary>
+            일정 관리 <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" />
+          </summary>
+          <div className="flow-schedule-manage-menu">
+            <button type="button" className="btn-secondary" onClick={() => openLocations()}>
+              장소 관리
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => openClosed()}>
+              휴무 등록
+            </button>
+            <CalendarFileButton
+              key={`${start}-${end}`}
+              source={{ kind: 'instructor', rows: scheduledRows }}
+              className="btn-secondary"
+              label={mode === 'day' ? '하루 일정 저장' : '주간 일정 저장'}
+            />
+          </div>
+        </details>
       </MovementWorkspaceCover>
       <div className="flow-schedule-overview">
         <section
           className="flow-schedule-next"
           aria-label="다가오는 수업"
           data-testid="schedule-next-class"
+          data-phase={data.locations.length ? (nextScheduledRow ? 'upcoming' : 'empty') : 'setup'}
           data-pf-reveal=""
           data-pf-tilt=""
           style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -1253,30 +1267,23 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           <span className="flow-schedule-next-label">
             {!data.locations.length ? (
               <>
-                <MapPin size={16} strokeWidth={1.5} aria-hidden="true" /> 첫 시작 · 1단계
+                <MapPin size={16} strokeWidth={1.5} aria-hidden="true" /> 수업 장소
               </>
             ) : (
               <>
-                <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" /> 다음 수업
+                <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
+                {nextScheduledRow?.date === today &&
+                scheduleMinutes(nextScheduledRow.startTime) <= todayMinute
+                  ? '진행 중'
+                  : '다음 수업'}
               </>
             )}
           </span>
           {!data.locations.length ? (
             <>
               <h2>수업할 장소를 먼저 등록해 주세요</h2>
-              <p>
-                수업하는 룸·센터 이름과 보유 기구를 먼저 등록하면 바로 시간표를 추가하고 준비물을
-                점검할 수 있어요.
-              </p>
               <div className="flow-schedule-next-actions">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => {
-                    setFormError('');
-                    setLocationsOpen(true);
-                  }}
-                >
+                <button type="button" className="btn-primary" onClick={openLocations}>
                   첫 장소 등록 <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </div>
@@ -1316,43 +1323,28 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             </>
           ) : (
             <>
-              <h2>다음 수업을 계획해 보세요</h2>
-              <p>앞으로 6주 안에 예정된 수업이 없습니다.</p>
-              <button type="button" className="btn-secondary" onClick={() => openClass(today)}>
-                새 일정 만들기 <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
-              </button>
+              <h2>6주 안에 예정된 수업이 없어요</h2>
             </>
           )}
         </section>
         <div
           className="schedule-today-glance-strip flow-schedule-today"
           data-testid="schedule-today-glance-strip"
+          hidden={todayRows.length === 0}
           role="region"
           aria-label="오늘 수업 준비 요약"
           style={{ fontVariantNumeric: 'tabular-nums' }}
         >
-          <span
-            className="flow-schedule-today-label"
-            style={{ letterSpacing: '0', fontSize: '12px', fontWeight: 500 }}
-          >
-            오늘 요약
-          </span>
           <strong>오늘 예정 수업 {todayRows.length}건</strong>
-          <span>시퀀스 연결 {linkedTodayCount}건</span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => {
-              selectDate(today);
-              setMode('day');
-            }}
-          >
-            오늘 일정 보기 <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-          </button>
+          <span>수업안 연결 {linkedTodayCount}건</span>
         </div>
       </div>
       {message && (
-        <p className="status schedule-feedback" role="status" data-testid="schedule-feedback-banner">
+        <p
+          className="status schedule-feedback"
+          role="status"
+          data-testid="schedule-feedback-banner"
+        >
           {message}
         </p>
       )}
@@ -1424,9 +1416,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                   className="pf-seg-pill"
                   aria-hidden="true"
                   transition={
-                    prefersReduced
-                      ? { duration: 0 }
-                      : { type: 'spring', duration: 0.24, bounce: 0 }
+                    prefersReduced ? { duration: 0 } : { type: 'spring', duration: 0.24, bounce: 0 }
                   }
                 />
               )}
@@ -1443,9 +1433,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                   className="pf-seg-pill"
                   aria-hidden="true"
                   transition={
-                    prefersReduced
-                      ? { duration: 0 }
-                      : { type: 'spring', duration: 0.24, bounce: 0 }
+                    prefersReduced ? { duration: 0 } : { type: 'spring', duration: 0.24, bounce: 0 }
                   }
                 />
               )}
@@ -1464,9 +1452,9 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               <ChevronLeft size={16} strokeWidth={1.5} />
             </button>
             <label>
-              기준 날짜
               <input
                 type="date"
+                aria-label="기준 날짜"
                 min="1900-01-01"
                 max="2199-12-31"
                 value={selectedDate}
@@ -1499,16 +1487,6 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           </div>
         </div>
         <div className="schedule-week-selector">
-          <div className="schedule-week-caption" style={{ fontVariantNumeric: 'tabular-nums' }}>
-            <strong>
-              <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />{' '}
-              {Number(selectedDate.slice(0, 4))}년 {Number(selectedDate.slice(5, 7))}월
-            </strong>
-            <span>
-              날짜를 선택해 수업을 확인하세요
-              <span className="schedule-week-scroll-hint"> · 좌우로 넘겨보기</span>
-            </span>
-          </div>
           <div
             className="schedule-week-strip"
             role="group"
@@ -1561,6 +1539,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         </div>
         <p
           className="schedule-summary"
+          hidden={mode === 'day' && !conflicts.length}
           aria-live="polite"
           aria-atomic="true"
           style={{ fontVariantNumeric: 'tabular-nums' }}
@@ -1572,13 +1551,22 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
           {end !== start ? ` – ${formatScheduleDate(end)}` : ''} · 예정 {scheduledRows.length}회
           {conflicts.length > 0 && <strong role="status"> · 시간 겹침 {conflicts.length}건</strong>}
         </p>
+        {mode === 'day' && prepFilter === 'all' && (
+          <DayTimeline
+            rows={scheduledRows}
+            conflicts={conflictRowIds}
+            highlighted={highlightedRowId}
+            isReady={(row) => prepByRowId.get(row.id)?.needsPrep === false}
+            onSelect={jumpToOccurrence}
+          />
+        )}
         {scheduledRows.length > 0 && (
-          <div
+          <details
             className="schedule-prep-bar"
             data-testid="schedule-prep-bar"
             style={{ fontVariantNumeric: 'tabular-nums' }}
           >
-            <div className="schedule-prep-counts">
+            <summary className="schedule-prep-counts">
               <strong>수업 준비 현황</strong>
               <span>
                 준비 완료 {readyScheduledCount}회 · 준비 필요 {needsPrepRows.length}회
@@ -1591,7 +1579,9 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                   }}
                 />
               </span>
-            </div>
+              {prepFilter === 'needs-prep' && <span>준비할 수업만 표시</span>}
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
             <div className="schedule-prep-controls">
               <div
                 className="schedule-prep-filter"
@@ -1693,353 +1683,175 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                   type="button"
                   className="btn-secondary schedule-next-prep-btn"
                   data-testid="schedule-jump-next-prep"
-                  onClick={jumpToNextPrepOccurrence}
+                  onClick={() => jumpToOccurrence(firstNeedsPrepRow.id)}
                 >
                   다음 준비할 수업으로 이동
                 </button>
               )}
             </div>
-          </div>
+          </details>
         )}
         {weeklyGroupReportEntries.length > 0 && (
-          <ScheduleWeeklyGroupDetailPanel
-            entries={weeklyGroupReportEntries}
-            weekRangeLabelKo={`${formatScheduleDate(stripStart)} – ${formatScheduleDate(stripEnd)}`}
-            referenceToday={today}
-            referenceTodayMinute={todayMinute}
-            selectedGroupKey={selectedWeeklyGroupKey}
-            recommendationsByGroupKey={weeklyGroupRecommendationsByKey}
-            onSelectGroupKey={setSelectedWeeklyGroupKey}
-            onCopySummaryReport={(_reportText, groupLabelKo) =>
-              setMessage(
-                `'${groupLabelKo}' 최근 4주 체인 밸런스·전환 효율 요약 리포트를 복사했습니다.`,
-              )
-            }
-            onPrefetchSequenceSteps={(sequenceId) => {
-              const found = savedSequences.find((seq) => seq.id === sequenceId);
-              if (found && found.steps.length > 0) {
-                prefetchSequenceLeadMeshesOffThread({
-                  steps: found.steps,
-                  exercisesById,
-                });
+          <details className="class-weekly-report" ref={weeklyReportRef}>
+            <summary>
+              반별 4주 기록
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <ScheduleWeeklyGroupDetailPanel
+              entries={weeklyGroupReportEntries}
+              weekRangeLabelKo={`${formatScheduleDate(stripStart)} – ${formatScheduleDate(stripEnd)}`}
+              referenceToday={today}
+              referenceTodayMinute={todayMinute}
+              selectedGroupKey={selectedWeeklyGroupKey}
+              recommendationsByGroupKey={weeklyGroupRecommendationsByKey}
+              onSelectGroupKey={setSelectedWeeklyGroupKey}
+              onCopySummaryReport={(_reportText, groupLabelKo) =>
+                setMessage(`'${groupLabelKo}' 최근 4주 요약을 복사했어요.`)
               }
-            }}
-            onAssignRecommendedToSlot={({ candidate, slot }) => {
-              const result = assignSequenceToOccurrence({
-                sequenceId: candidate.sequenceId,
-                classId: slot.classId,
-                originalDate: slot.originalDate,
-                state: 'draft',
-              });
-              setMessage(result.message);
-              if (result.success) {
-                setHighlightedRowId(slot.id);
-              }
-            }}
-            onAssignRecommendedToRemainingSlots={({
-              candidate,
-              remainingSlots,
-              entry,
-            }) => {
-              const targetSequence = savedSequences.find(
-                (seq) => seq.id === candidate.sequenceId,
-              );
-              const targetFingerprint = targetSequence
-                ? getDatedPlanSourceFingerprint(targetSequence)
-                : '';
-              let assignedCount = 0;
-              let preservedPreparedCount = 0;
-              let keptSameCount = 0;
-              for (const slot of remainingSlots) {
-                const currentAssignments =
-                  usePilatesStore.getState().datedSequencePlanning?.assignments ?? [];
-                const existing = currentAssignments.find(
-                  (item) =>
-                    item.classId === slot.classId &&
-                    item.originalDate === slot.originalDate,
-                );
-                if (!existing) {
-                  const res = assignSequenceToOccurrence({
-                    sequenceId: candidate.sequenceId,
-                    classId: slot.classId,
-                    originalDate: slot.originalDate,
-                    state: 'draft',
+              onPrefetchSequenceSteps={(sequenceId) => {
+                const found = savedSequences.find((seq) => seq.id === sequenceId);
+                if (found && found.steps.length > 0) {
+                  prefetchSequenceLeadMeshesOffThread({
+                    steps: found.steps,
+                    exercisesById,
                   });
-                  if (res.success) assignedCount += 1;
-                } else if (existing.state === 'prepared') {
-                  preservedPreparedCount += 1;
-                } else if (existing.sequenceSnapshot.id === candidate.sequenceId) {
-                  keptSameCount += 1;
-                } else if (targetFingerprint) {
-                  const res = replaceDatedSequencePlanSnapshot({
-                    assignmentId: existing.id,
-                    sequenceId: candidate.sequenceId,
-                    expectedUpdatedAt: existing.updatedAt,
-                    expectedOccurrenceSnapshot: existing.occurrenceSnapshot,
-                    expectedSourceFingerprint: targetFingerprint,
-                  });
-                  if (res.success) assignedCount += 1;
                 }
-              }
-              const slotDesc = remainingSlots
-                .slice(0, 4)
-                .map((s) => `${s.weekdayLabelKo ? `${s.weekdayLabelKo} ` : ''}${s.startTime}`)
-                .join(' · ');
-              const preservedNote =
-                preservedPreparedCount > 0
-                  ? ` (준비 완료 ${preservedPreparedCount}회는 기존 계획 유지)`
-                  : keptSameCount > 0 && assignedCount === 0
-                    ? ` (이미 동일 시퀀스가 연결되어 있습니다)`
-                    : '';
-              const statusKo = `'${entry.groupLabelKo}' 이번 주 남은 예정 ${remainingSlots.length}회(${slotDesc}) 중 ${assignedCount}회에 '${candidate.title}' 시퀀스를 일괄 배정했습니다.${preservedNote}`;
-              setMessage(statusKo);
-              if (remainingSlots[0]) {
-                setHighlightedRowId(remainingSlots[0].id);
-              }
-              return { assignedCount, statusKo };
-            }}
-            onGenerateCompensatingFiftyMinDraft={({
-              entry,
-              compensationTarget,
-            }) => {
-              const firstSlot = entry.occurrences[0];
-              const matchedClass = firstSlot
-                ? data.classes.find((cls) => cls.id === firstSlot.classId)
-                : undefined;
-              const matchedLoc = matchedClass
-                ? data.locations.find((loc) => loc.id === matchedClass.locationId)
-                : undefined;
-              const locEquips = matchedLoc?.equipmentIds ?? [];
-              const apparatusCandidates: readonly ApparatusType[] = [
-                'reformer',
-                'cadillac',
-                'chair',
-                'barrel',
-                'mat',
-              ];
-              const preferredApparatus: ApparatusType =
-                apparatusCandidates.find((app) => locEquips.includes(app)) ??
-                'reformer';
-              const matchedGroup = entry.matchedGroupId
-                ? classGroups.find((g) => g.id === entry.matchedGroupId)
-                : undefined;
-              const generated = buildCompensatingFiftyMinuteDraftForGroupTrend({
-                exercises,
-                groupLabelKo: entry.groupLabelKo,
-                trend: {
-                  ...entry.trend,
-                  overallAnteriorPct:
-                    entry.trend.overallAnteriorPct ??
-                    (compensationTarget === 'posterior' ? 75 : 25),
-                  overallPosteriorPct:
-                    entry.trend.overallPosteriorPct ??
-                    (compensationTarget === 'posterior' ? 25 : 75),
-                },
-                preferredApparatus,
-                baseLevel: matchedGroup?.defaultLevel ?? '1.5',
-                targetMinutes: 50,
-              });
-              if (!generated) {
-                setMessage('보완 시퀀스 초안을 생성할 동작 데이터를 확인해 주세요.');
-                return;
-              }
-              const expected = usePilatesStore.getState();
-              const applied = applyPresetDraft(
-                {
-                  steps: generated.steps,
-                  title: generated.title,
-                  subtitle: generated.subtitle,
-                  targetMinutes: generated.targetMinutes,
-                },
-                'replace',
-                expected,
-              );
-              if (!applied.success) {
-                setMessage(applied.message);
-                return;
-              }
-              if (matchedGroup) {
-                setActiveTargetGroupId(matchedGroup.id);
-              }
-              setActiveTab('workbench');
-              setMessage(generated.summaryKo);
-              publishScheduleCarryoverWorkbenchRelay({
-                relayId: `4w-autodraft-${entry.groupKey}-${Date.now()}`,
-                classId: firstSlot?.classId ?? entry.groupKey,
-                classTitle: firstSlot?.title ?? entry.groupLabelKo,
-                scheduledDate: firstSlot?.date ?? selectedDate,
-                matchedGroupId: entry.matchedGroupId ?? entry.groupKey,
-                matchedGroupName: entry.groupLabelKo,
-                priorAnteriorPct: entry.trend.overallAnteriorPct ?? 75,
-                priorPosteriorPct: entry.trend.overallPosteriorPct ?? 25,
-                priorEfficiencyScore: entry.trend.overallEfficiencyScore ?? 85,
-                todayFocusChain: generated.compensationTarget,
-                badgeLabelKo: `4주 평균 전·후면 ${entry.trend.overallAnteriorPct ?? 75}:${entry.trend.overallPosteriorPct ?? 25}`,
-                loadedSequenceTitleKo: generated.title,
-              });
-            }}
-            onGenerateSaveAndAssignCompensatingFiftyMin={({
-              entry,
-              compensationTarget,
-              remainingSlots,
-            }) => {
-              const firstSlot = entry.occurrences[0];
-              const matchedClass = firstSlot
-                ? data.classes.find((cls) => cls.id === firstSlot.classId)
-                : undefined;
-              const matchedLoc = matchedClass
-                ? data.locations.find((loc) => loc.id === matchedClass.locationId)
-                : undefined;
-              const locEquips = matchedLoc?.equipmentIds ?? [];
-              const apparatusCandidates: readonly ApparatusType[] = [
-                'reformer',
-                'cadillac',
-                'chair',
-                'barrel',
-                'mat',
-              ];
-              const preferredApparatus: ApparatusType =
-                apparatusCandidates.find((app) => locEquips.includes(app)) ??
-                'reformer';
-              const matchedGroup = entry.matchedGroupId
-                ? classGroups.find((g) => g.id === entry.matchedGroupId)
-                : undefined;
-              const generated = buildCompensatingFiftyMinuteDraftForGroupTrend({
-                exercises,
-                groupLabelKo: entry.groupLabelKo,
-                trend: {
-                  ...entry.trend,
-                  overallAnteriorPct:
-                    entry.trend.overallAnteriorPct ??
-                    (compensationTarget === 'posterior' ? 75 : 25),
-                  overallPosteriorPct:
-                    entry.trend.overallPosteriorPct ??
-                    (compensationTarget === 'posterior' ? 25 : 75),
-                },
-                preferredApparatus,
-                baseLevel: matchedGroup?.defaultLevel ?? '1.5',
-                targetMinutes: 50,
-              });
-              if (!generated) {
-                const errKo = '보완 시퀀스 초안을 생성할 동작 데이터를 확인해 주세요.';
-                setMessage(errKo);
-                return { savedSequenceId: '', assignedCount: 0, statusKo: errKo };
-              }
-              const savedSeq = buildSavedSequenceFromCompensatingGroupDraft(generated);
-              usePilatesStore.setState((prev) => ({
-                savedSequences: [savedSeq, ...prev.savedSequences],
-                saveFeedback: `'${savedSeq.title}' 시퀀스를 보관함에 저장했습니다.`,
-              }));
-              const targetFingerprint = getDatedPlanSourceFingerprint(savedSeq);
-              let assignedCount = 0;
-              let preservedPreparedCount = 0;
-              for (const slot of remainingSlots) {
-                const currentAssignments =
-                  usePilatesStore.getState().datedSequencePlanning?.assignments ?? [];
-                const existing = currentAssignments.find(
-                  (item) =>
-                    item.classId === slot.classId &&
-                    item.originalDate === slot.originalDate,
-                );
-                if (!existing) {
-                  const res = assignSequenceToOccurrence({
-                    sequenceId: savedSeq.id,
-                    classId: slot.classId,
-                    originalDate: slot.originalDate,
-                    state: 'draft',
-                  });
-                  if (res.success) assignedCount += 1;
-                } else if (existing.state === 'prepared') {
-                  preservedPreparedCount += 1;
-                } else {
-                  const res = replaceDatedSequencePlanSnapshot({
-                    assignmentId: existing.id,
-                    sequenceId: savedSeq.id,
-                    expectedUpdatedAt: existing.updatedAt,
-                    expectedOccurrenceSnapshot: existing.occurrenceSnapshot,
-                    expectedSourceFingerprint: targetFingerprint,
-                  });
-                  if (res.success) assignedCount += 1;
+              }}
+              onAssignRecommendedToSlot={({ candidate, slot }) => {
+                const plan = savedSequences.find((seq) => seq.id === candidate.sequenceId);
+                if (!plan) {
+                  setMessage('저장한 수업을 다시 확인하세요.');
+                  return;
                 }
-              }
-              const slotDesc = remainingSlots
-                .slice(0, 4)
-                .map((s) => `${s.weekdayLabelKo ? `${s.weekdayLabelKo} ` : ''}${s.startTime}`)
-                .join(' · ');
-              const preservedNote =
-                preservedPreparedCount > 0
-                  ? ` (준비 완료 ${preservedPreparedCount}회는 기존 계획 유지)`
-                  : '';
-              const statusKo = `'${savedSeq.title}'을 보관함에 저장하고 이번 주 남은 예정 ${remainingSlots.length}회(${slotDesc}) 중 ${assignedCount}회에 일괄 배정했습니다.${preservedNote}`;
-              setMessage(statusKo);
-              if (remainingSlots[0]) {
-                setHighlightedRowId(remainingSlots[0].id);
-              }
-              return {
-                savedSequenceId: savedSeq.id,
-                assignedCount,
-                statusKo,
-              };
-            }}
-            onOpenRecommendedInWorkbench={({ candidate, entry }) => {
-              loadSequenceIntoWorkbench(candidate.sequenceId);
-              if (
-                entry.matchedGroupId &&
-                classGroups.some((g) => g.id === entry.matchedGroupId)
-              ) {
-                setActiveTargetGroupId(entry.matchedGroupId);
-              }
-              setActiveTab('workbench');
-              if (
-                entry.trend.overallAnteriorPct !== null &&
-                entry.trend.overallPosteriorPct !== null
-              ) {
-                const firstSlot = entry.occurrences[0];
+                const { assignedCount, summary } = assignGroupPlan(plan, [slot]);
+                setMessage(
+                  getLastStorageError() ??
+                    (assignedCount
+                      ? `‘${plan.title}’ 수업을 ${slot.weekdayLabelKo}요일 ${slot.startTime}에 연결했어요.`
+                      : summary),
+                );
+              }}
+              onAssignRecommendedToRemainingSlots={({ candidate, remainingSlots }) => {
+                const plan = savedSequences.find((seq) => seq.id === candidate.sequenceId);
+                if (!plan) return { assignedCount: 0, statusKo: '저장한 수업을 다시 확인하세요.' };
+                const { assignedCount, summary } = assignGroupPlan(plan, remainingSlots);
+                const statusKo = getLastStorageError() ?? `‘${candidate.title}’ · ${summary}`;
+                setMessage(statusKo);
+                return { assignedCount, statusKo };
+              }}
+              onGenerateCompensatingFiftyMinDraft={({ entry }) => {
+                const draft = makeGroupDraft(entry);
+                if (!draft) {
+                  setMessage('수업에 쓸 기구와 동작을 확인하세요.');
+                  return;
+                }
+                const { generated, group, stats, firstSlot } = draft;
+                const applied = applyPresetDraft(
+                  {
+                    steps: generated.steps,
+                    title: generated.title,
+                    subtitle: generated.subtitle,
+                    targetMinutes: generated.targetMinutes,
+                  },
+                  'replace',
+                  usePilatesStore.getState(),
+                );
+                if (!applied.success) {
+                  setMessage(applied.message);
+                  return;
+                }
+                if (group) setActiveTargetGroupId(group.id);
+                setActiveTab('workbench');
                 publishScheduleCarryoverWorkbenchRelay({
-                  relayId: `4w-rec-${entry.groupKey}-${Date.now()}`,
+                  relayId: `4w-autodraft-${entry.groupKey}-${Date.now()}`,
                   classId: firstSlot?.classId ?? entry.groupKey,
                   classTitle: firstSlot?.title ?? entry.groupLabelKo,
                   scheduledDate: firstSlot?.date ?? selectedDate,
                   matchedGroupId: entry.matchedGroupId ?? entry.groupKey,
                   matchedGroupName: entry.groupLabelKo,
-                  priorAnteriorPct: entry.trend.overallAnteriorPct,
-                  priorPosteriorPct: entry.trend.overallPosteriorPct,
-                  priorEfficiencyScore: entry.trend.overallEfficiencyScore ?? 85,
-                  todayFocusChain: candidate.compensationTarget,
-                  badgeLabelKo: `4주 평균 전·후면 ${entry.trend.overallAnteriorPct}:${entry.trend.overallPosteriorPct}`,
-                  loadedSequenceTitleKo: candidate.title,
+                  priorAnteriorPct: stats.front,
+                  priorPosteriorPct: stats.back,
+                  priorEfficiencyScore: stats.efficiency,
+                  todayFocusChain: generated.compensationTarget,
+                  badgeLabelKo: `4주 평균 앞뒤 동작 ${stats.front}:${stats.back}`,
+                  loadedSequenceTitleKo: generated.title,
                 });
-              }
-            }}
-            onRehearseRecommended3D={({ candidate, entry }) => {
-              const found = savedSequences.find((seq) => seq.id === candidate.sequenceId);
-              if (!found) return;
-              if (found.steps.length > 0) {
-                prefetchSequenceLeadMeshesOffThread({
+              }}
+              onGenerateSaveAndAssignCompensatingFiftyMin={({ entry, remainingSlots }) => {
+                const draft = makeGroupDraft(entry, remainingSlots[0]);
+                if (!draft || !remainingSlots.length) {
+                  const statusKo = '수업에 쓸 기구와 동작을 확인하세요.';
+                  setMessage(statusKo);
+                  return { savedSequenceId: '', assignedCount: 0, statusKo };
+                }
+                const plan = {
+                  ...buildSavedSequenceFromCompensatingGroupDraft(draft.generated),
+                  focusTags: [draft.stats.next],
+                };
+                usePilatesStore.setState((prev) => ({
+                  savedSequences: [plan, ...prev.savedSequences],
+                  saveFeedback: `‘${plan.title}’ 수업안을 저장했어요.`,
+                }));
+                const error = getLastStorageError();
+                if (error) {
+                  setMessage(error);
+                  return { savedSequenceId: '', assignedCount: 0, statusKo: error };
+                }
+                const { assignedCount, summary } = assignGroupPlan(plan, remainingSlots);
+                const statusKo = getLastStorageError() ?? `‘${plan.title}’ 저장 완료 · ${summary}`;
+                setMessage(statusKo);
+                return { savedSequenceId: plan.id, assignedCount, statusKo };
+              }}
+              onOpenRecommendedInWorkbench={({ candidate, entry }) => {
+                loadSequenceIntoWorkbench(candidate.sequenceId);
+                if (
+                  entry.matchedGroupId &&
+                  classGroups.some((g) => g.id === entry.matchedGroupId)
+                ) {
+                  setActiveTargetGroupId(entry.matchedGroupId);
+                }
+                setActiveTab('workbench');
+                if (
+                  entry.trend.overallAnteriorPct !== null &&
+                  entry.trend.overallPosteriorPct !== null &&
+                  entry.trend.overallEfficiencyScore !== null
+                ) {
+                  const firstSlot = entry.occurrences[0];
+                  publishScheduleCarryoverWorkbenchRelay({
+                    relayId: `4w-rec-${entry.groupKey}-${Date.now()}`,
+                    classId: firstSlot?.classId ?? entry.groupKey,
+                    classTitle: firstSlot?.title ?? entry.groupLabelKo,
+                    scheduledDate: firstSlot?.date ?? selectedDate,
+                    matchedGroupId: entry.matchedGroupId ?? entry.groupKey,
+                    matchedGroupName: entry.groupLabelKo,
+                    priorAnteriorPct: entry.trend.overallAnteriorPct,
+                    priorPosteriorPct: entry.trend.overallPosteriorPct,
+                    priorEfficiencyScore: entry.trend.overallEfficiencyScore,
+                    todayFocusChain: candidate.compensationTarget,
+                    badgeLabelKo: `4주 평균 전·후면 ${entry.trend.overallAnteriorPct}:${entry.trend.overallPosteriorPct}`,
+                    loadedSequenceTitleKo: candidate.title,
+                  });
+                }
+              }}
+              onRehearseRecommended3D={({ candidate, entry }) => {
+                const found = savedSequences.find((seq) => seq.id === candidate.sequenceId);
+                if (!found) return;
+                if (found.steps.length > 0) {
+                  prefetchSequenceLeadMeshesOffThread({
+                    steps: found.steps,
+                    exercisesById,
+                  });
+                }
+                setScheduleRehearsalTarget({
+                  sequenceTitle: found.title,
+                  sequenceSubtitle: `${entry.groupLabelKo} · ${candidate.fit.fitBadgeKo}`,
                   steps: found.steps,
-                  exercisesById,
+                  targetMinutes: found.targetMinutes,
                 });
-              }
-              setScheduleRehearsalTarget({
-                sequenceTitle: found.title,
-                sequenceSubtitle: `${entry.groupLabelKo} · ${candidate.fit.fitBadgeKo}`,
-                steps: found.steps,
-                targetMinutes: found.targetMinutes,
-              });
-            }}
-            onJumpToOccurrence={({ id, date }) => {
-              if (mode === 'day' && date !== selectedDate) {
-                selectDate(date);
-              }
-              setHighlightedRowId(id);
-              scheduleRaf(() => {
-                occurrenceCardRefs.current.get(id)?.scrollIntoView?.({
-                  behavior: prefersReducedMotion() ? 'instant' : 'smooth',
-                  block: 'center',
-                });
-              });
-            }}
-          />
+              }}
+              onJumpToOccurrence={showOccurrence}
+            />
+          </details>
         )}
         <div className="schedule-agenda-workspace" data-has-change-scope={!!changeTarget}>
           {changeTarget && (
@@ -2109,14 +1921,16 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                           이 날짜만 보기
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={`${formatScheduleDate(date)} 수업 추가`}
-                        onClick={() => openClass(date)}
-                      >
-                        <Plus size={16} />
-                      </button>
+                      {(dayRows.length > 0 || mode === 'week') && (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={`${formatScheduleDate(date)} 수업 추가`}
+                          onClick={() => openClass(date)}
+                        >
+                          <Plus size={16} />
+                        </button>
+                      )}
                     </div>
                   </header>
                   {data.exceptions
@@ -2143,11 +1957,6 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                     <div className="schedule-day-empty">
                       <CalendarDays size={25} aria-hidden="true" />
                       <p>등록한 수업이 없습니다.</p>
-                      <span>
-                        {data.locations.length
-                          ? '새 수업을 추가해 이 날짜의 일정을 채워보세요.'
-                          : '장소를 등록한 다음 수업을 추가할 수 있어요.'}
-                      </span>
                       {nextScheduledStripCandidate && (
                         <button
                           type="button"
@@ -2163,7 +1972,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                           {nextScheduledStripCount}회)
                         </button>
                       )}
-                      {!!data.locations.length && (
+                      {!!data.locations.length && mode === 'day' && (
                         <button
                           type="button"
                           className="text-button"
@@ -2213,25 +2022,33 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                     );
                     const base = data.classes.find((item) => item.id === row.classId);
                     const locationObj = data.locations.find((item) => item.id === row.locationId);
+                    const activeSeqForRow = prepInfo?.activeSequence;
                     const visualMeta = resolveClassCardVisualMeta({
-                      sequence:
-                        datedAssignment && datedContextMatches
-                          ? datedAssignment.sequenceSnapshot
-                          : linkedSequence,
+                      sequence: activeSeqForRow,
                       exercises,
                       locationEquipmentIds: locationObj?.equipmentIds,
                       title: row.title,
                       fallbackLevel: null,
                     });
-                    const levelBadgeTone = visualMeta.level === '2.0' ? 'warning' : 'neutral';
+                    const hasPlan = visualMeta.isSequenceLinked && !!visualMeta.firstExerciseId;
+                    const hasSpring = hasPlan && visualMeta.springSourceLabelKo === '연결 시퀀스';
+                    const levelBadgeTone =
+                      hasPlan && visualMeta.level === '2.0' ? 'warning' : 'neutral';
                     const isHighlighted = highlightedRowId === row.id;
-                    const activeSequenceForHomeCare =
-                      datedAssignment && datedContextMatches
-                        ? datedAssignment.sequenceSnapshot
-                        : linkedSequence;
+                    const point =
+                      row.status !== 'scheduled'
+                        ? null
+                        : hasPlan
+                          ? buildCoreBalance5MinMatPoint(visualMeta.memberChainBalance, {
+                              exercises,
+                            })
+                          : buildCoreBalance5MinMatPointFromRatios(
+                              { anteriorPct: 50, posteriorPct: 50 },
+                              { exercises },
+                            );
                     const scheduleHomeCarePoint =
-                      row.status === 'scheduled'
-                        ? buildCoreBalance5MinMatPoint(visualMeta.memberChainBalance, { exercises })
+                      point && exercisesById.get(point.matchedMatExerciseId)?.apparatus === 'mat'
+                        ? point
                         : null;
                     const isScheduleHomeCareCopied = copiedScheduleHomeCareRowId === row.id;
                     const renderScheduleHomeCareCopyBtn = () =>
@@ -2240,9 +2057,13 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                           type="button"
                           className="btn-secondary"
                           data-testid={`schedule-copy-homecare-btn-${row.id}`}
-                          data-chain-focus={scheduleHomeCarePoint.focusKind}
-                          data-anterior-pct={String(scheduleHomeCarePoint.anteriorPct)}
-                          data-posterior-pct={String(scheduleHomeCarePoint.posteriorPct)}
+                          data-chain-focus={hasPlan ? scheduleHomeCarePoint.focusKind : undefined}
+                          data-anterior-pct={
+                            hasPlan ? String(scheduleHomeCarePoint.anteriorPct) : undefined
+                          }
+                          data-posterior-pct={
+                            hasPlan ? String(scheduleHomeCarePoint.posteriorPct) : undefined
+                          }
                           data-copied={String(isScheduleHomeCareCopied)}
                           aria-label={`${row.title} 5분 매트 복습 안내 복사`}
                           style={{ fontVariantNumeric: 'tabular-nums', wordBreak: 'keep-all' }}
@@ -2250,9 +2071,10 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                             void copyScheduledRow5MinHomeCareBrief({
                               rowId: row.id,
                               classTitleKo: row.title,
-                              sequenceTitleKo: activeSequenceForHomeCare?.title,
+                              sequenceTitleKo: activeSeqForRow?.title,
+                              hasPlan,
                               dateLabelKo: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)}`,
-                              chainBalance: visualMeta.memberChainBalance,
+                              point: scheduleHomeCarePoint,
                             });
                           }}
                         >
@@ -2287,10 +2109,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                         aria-label={`${row.title} ${formatScheduleTime(row.startTime)}`}
                         onPointerEnter={() => {
                           if (row.status !== 'scheduled') return;
-                          const candidateSteps =
-                            datedAssignment && datedContextMatches
-                              ? datedAssignment.sequenceSnapshot.steps
-                              : linkedSequence?.steps;
+                          const candidateSteps = activeSeqForRow?.steps;
                           if (candidateSteps && candidateSteps.length > 0) {
                             prefetchSequenceLeadMeshesOffThread({
                               steps: candidateSteps,
@@ -2363,39 +2182,36 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                 shape="rect"
                                 data-testid="schedule-card-level-badge"
                               >
-                                {visualMeta.levelBadgeKo}
+                                {hasPlan ? visualMeta.levelBadgeKo : '난이도 미지정'}
                               </PfBadge>
-                              <span
-                                className="pf-class-spring-wrap"
-                                data-testid="schedule-card-spring-pills"
-                                style={{ borderRadius: '6px' }}
-                              >
-                                <small className="pf-class-spring-source">
-                                  {visualMeta.springSourceLabelKo}
-                                </small>
-                                <SpringVisualPills springs={visualMeta.springs} />
-                              </span>
+                              {hasSpring && (
+                                <span
+                                  className="pf-class-spring-wrap"
+                                  data-testid="schedule-card-spring-pills"
+                                  style={{ borderRadius: '6px' }}
+                                >
+                                  <small className="pf-class-spring-source">연결한 수업안</small>
+                                  <SpringVisualPills springs={visualMeta.springs} />
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
                         {row.status === 'scheduled' &&
                           (() => {
-                            const activeSeqForRow =
-                              datedAssignment && datedContextMatches
-                                ? datedAssignment.sequenceSnapshot
-                                : linkedSequence;
                             const moveCount = activeSeqForRow
                               ? activeSeqForRow.steps.filter((st) => !isRestStep(st)).length
                               : 0;
-                            const convertedSpring = visualMeta.springs
-                              ? formatBrandSpringEquivalent(
-                                  visualMeta.springs,
-                                  reformerBrand,
-                                  visualMeta.apparatus === 'mixed'
-                                    ? 'reformer'
-                                    : visualMeta.apparatus,
-                                )
-                              : null;
+                            const convertedSpring =
+                              hasSpring && visualMeta.springs
+                                ? formatBrandSpringEquivalent(
+                                    visualMeta.springs,
+                                    reformerBrand,
+                                    visualMeta.apparatus === 'mixed'
+                                      ? 'reformer'
+                                      : visualMeta.apparatus,
+                                  )
+                                : null;
                             const matchedHistoryLogs = historyLogs.filter(
                               (h) =>
                                 !sampleHistoryIds.has(h.id) &&
@@ -2419,209 +2235,238 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                               sampleHistoryIds,
                             });
                             return (
-                              <div
-                                className="pf-v70-preclass-briefing"
-                                data-testid="schedule-preclass-briefing-strip"
-                              >
-                                <span className="pf-v70-briefing-chip">
-                                  수업 전 브리핑 ·{' '}
-                                  {activeSeqForRow
-                                    ? `${moveCount}개 동작 (${activeSeqForRow.targetMinutes}분)`
-                                    : '연결된 시퀀스 미정'}
-                                </span>
-                                {convertedSpring && !convertedSpring.isNonSpringApparatus && (
-                                  <span className="pf-v70-briefing-chip is-spring">
-                                    첫 세팅 {convertedSpring.brandShortLabelKo}:{' '}
-                                    {convertedSpring.equivalentLabelKo}
+                              <details className="class-briefing">
+                                <summary>
+                                  수업 준비
+                                  {moveCount > 0 && <span>{moveCount}동작</span>}
+                                  {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (
+                                    <span>지난 메모 있음</span>
+                                  )}
+                                  <ChevronDown size={16} aria-hidden="true" />
+                                </summary>
+                                <div
+                                  className="pf-v70-preclass-briefing"
+                                  data-testid="schedule-preclass-briefing-strip"
+                                >
+                                  <span className="pf-v70-briefing-chip">
+                                    {activeSeqForRow
+                                      ? `${moveCount}개 동작 (${activeSeqForRow.targetMinutes}분)`
+                                      : '수업안 미정'}
                                   </span>
-                                )}
-                                {chainCarryoverBadge && (
-                                  <button
-                                    type="button"
-                                    className="pf-v70-briefing-chip"
-                                    data-testid="schedule-group-chain-carryover-badge"
-                                    data-prior-anterior-pct={String(
-                                      chainCarryoverBadge.priorAnteriorPct,
-                                    )}
-                                    data-prior-posterior-pct={String(
-                                      chainCarryoverBadge.priorPosteriorPct,
-                                    )}
-                                    data-today-focus-chain={chainCarryoverBadge.todayFocusChain}
-                                    aria-label={`${row.title} ${chainCarryoverBadge.fullLabelKo} · 탭하여 워크벤치에서 시퀀스 불러오기 및 보완 동작 제안`}
-                                    onClick={() => {
-                                      const hasMatchedGroup = classGroups.some(
-                                        (g) => g.id === chainCarryoverBadge.matchedGroupId,
-                                      );
-                                      let loadedTitle: string;
-                                      if (datedAssignment && datedContextMatches) {
-                                        const loaded = loadDatedSequencePlanAsDraft(
-                                          datedAssignment.id,
-                                          datedAssignment.updatedAt,
-                                        );
-                                        if (!loaded.success) {
-                                          setMessage(loaded.message);
-                                          return;
-                                        }
-                                        if (hasMatchedGroup) {
-                                          setActiveTargetGroupId(chainCarryoverBadge.matchedGroupId);
-                                        }
-                                        setActiveTab('workbench');
-                                        loadedTitle = datedAssignment.sequenceSnapshot.title;
-                                      } else if (linkedSequence) {
-                                        loadSequenceIntoWorkbench(linkedSequence.id);
-                                        if (hasMatchedGroup) {
-                                          setActiveTargetGroupId(chainCarryoverBadge.matchedGroupId);
-                                        }
-                                        setActiveTab('workbench');
-                                        loadedTitle = linkedSequence.title;
-                                      } else if (
-                                        chainCarryoverBadge.latestHistorySequenceId &&
-                                        savedSequences.some(
-                                          (seq) =>
-                                            seq.id === chainCarryoverBadge.latestHistorySequenceId,
-                                        )
-                                      ) {
-                                        const fallbackSaved = savedSequences.find(
-                                          (seq) =>
-                                            seq.id === chainCarryoverBadge.latestHistorySequenceId,
-                                        )!;
-                                        loadSequenceIntoWorkbench(fallbackSaved.id);
-                                        if (hasMatchedGroup) {
-                                          setActiveTargetGroupId(chainCarryoverBadge.matchedGroupId);
-                                        }
-                                        setActiveTab('workbench');
-                                        loadedTitle = fallbackSaved.title;
-                                      } else {
-                                        loadHistoryIntoWorkbench(
-                                          chainCarryoverBadge.latestHistoryLogId,
-                                        );
-                                        if (usePilatesStore.getState().activeSteps.length === 0) {
-                                          const slotMin = Math.max(
-                                            10,
-                                            Math.min(
-                                              120,
-                                              scheduleMinutes(row.endTime) -
-                                                scheduleMinutes(row.startTime),
-                                            ),
+                                  {convertedSpring && !convertedSpring.isNonSpringApparatus && (
+                                    <span className="pf-v70-briefing-chip is-spring">
+                                      스프링 {convertedSpring.brandShortLabelKo}:{' '}
+                                      {convertedSpring.equivalentLabelKo}
+                                    </span>
+                                  )}
+                                  {chainCarryoverBadge &&
+                                    (!datedAssignment || datedContextMatches) && (
+                                      <button
+                                        type="button"
+                                        className="pf-v70-briefing-chip"
+                                        data-testid="schedule-group-chain-carryover-badge"
+                                        data-prior-anterior-pct={String(
+                                          chainCarryoverBadge.priorAnteriorPct,
+                                        )}
+                                        data-prior-posterior-pct={String(
+                                          chainCarryoverBadge.priorPosteriorPct,
+                                        )}
+                                        data-today-focus-chain={chainCarryoverBadge.todayFocusChain}
+                                        aria-label={`${row.title} ${chainCarryoverBadge.fullLabelKo} · 수업안 열고 보완 동작 보기`}
+                                        onClick={() => {
+                                          const hasMatchedGroup = classGroups.some(
+                                            (g) => g.id === chainCarryoverBadge.matchedGroupId,
                                           );
-                                          startBlankSequence({
-                                            targetMinutes: slotMin,
-                                            ...(hasMatchedGroup
-                                              ? {
-                                                  targetGroupId:
-                                                    chainCarryoverBadge.matchedGroupId,
-                                                }
-                                              : {}),
-                                          });
-                                          usePilatesStore.setState({
-                                            activeTitle: row.title,
-                                            activeTab: 'workbench',
-                                          });
-                                        } else {
-                                          if (hasMatchedGroup) {
-                                            setActiveTargetGroupId(
-                                              chainCarryoverBadge.matchedGroupId,
+                                          let loadedTitle: string;
+                                          if (datedAssignment && datedContextMatches) {
+                                            const loaded = loadDatedSequencePlanAsDraft(
+                                              datedAssignment.id,
+                                              datedAssignment.updatedAt,
                                             );
-                                          }
-                                          setActiveTab('workbench');
-                                        }
-                                        loadedTitle = usePilatesStore.getState().activeTitle;
-                                      }
-                                      publishScheduleCarryoverWorkbenchRelay({
-                                        relayId: `${row.id}-${Date.now()}`,
-                                        classId: row.classId,
-                                        classTitle: row.title,
-                                        scheduledDate: row.date,
-                                        matchedGroupId: chainCarryoverBadge.matchedGroupId,
-                                        matchedGroupName: chainCarryoverBadge.matchedGroupName,
-                                        priorAnteriorPct: chainCarryoverBadge.priorAnteriorPct,
-                                        priorPosteriorPct: chainCarryoverBadge.priorPosteriorPct,
-                                        priorEfficiencyScore:
-                                          chainCarryoverBadge.priorEfficiencyScore,
-                                        todayFocusChain: chainCarryoverBadge.todayFocusChain,
-                                        badgeLabelKo: chainCarryoverBadge.fullLabelKo,
-                                        loadedSequenceTitleKo: loadedTitle,
-                                      });
-                                    }}
-                                    style={{
-                                      background:
-                                        chainCarryoverBadge.todayFocusChain !== 'balanced'
-                                          ? '#F6EAE4'
-                                          : '#EEF3ED',
-                                      color:
-                                        chainCarryoverBadge.todayFocusChain !== 'balanced'
-                                          ? '#9C4A32'
-                                          : '#1E4636',
-                                      border:
-                                        chainCarryoverBadge.todayFocusChain !== 'balanced'
-                                          ? '1px solid rgba(156, 74, 50, 0.32)'
-                                          : '1px solid rgba(30, 70, 54, 0.25)',
-                                      cursor: 'pointer',
-                                      fontWeight: 600,
-                                      fontVariantNumeric: 'tabular-nums',
-                                    }}
-                                  >
-                                    {chainCarryoverBadge.fullLabelKo} · 워크벤치 보완 →
-                                  </button>
-                                )}
-                                {(() => {
-                                  const matchedWeeklyGroup = weeklyGroupEntryByRowId.get(row.id);
-                                  if (!matchedWeeklyGroup) return null;
-                                  const has4w =
-                                    matchedWeeklyGroup.trend.totalSessionsInWindow > 0 &&
-                                    matchedWeeklyGroup.trend.overallAnteriorPct !== null &&
-                                    matchedWeeklyGroup.trend.overallPosteriorPct !== null;
-                                  return (
-                                    <button
-                                      type="button"
-                                      className="pf-v70-briefing-chip"
-                                      data-testid={`schedule-card-group-4week-report-chip-${row.id}`}
-                                      aria-label={`${matchedWeeklyGroup.groupLabelKo} 주간 반별 4주 요약 패널에서 보기`}
-                                      onClick={() => {
-                                        setSelectedWeeklyGroupKey(matchedWeeklyGroup.groupKey);
-                                        scheduleRaf(() => {
-                                          document
-                                            .querySelector(
-                                              '[data-testid="schedule-weekly-group-detail-panel"]',
+                                            if (!loaded.success) {
+                                              setMessage(loaded.message);
+                                              return;
+                                            }
+                                            if (hasMatchedGroup) {
+                                              setActiveTargetGroupId(
+                                                chainCarryoverBadge.matchedGroupId,
+                                              );
+                                            }
+                                            setActiveTab('workbench');
+                                            loadedTitle = datedAssignment.sequenceSnapshot.title;
+                                          } else if (!datedAssignment && linkedSequence) {
+                                            loadSequenceIntoWorkbench(linkedSequence.id);
+                                            if (hasMatchedGroup) {
+                                              setActiveTargetGroupId(
+                                                chainCarryoverBadge.matchedGroupId,
+                                              );
+                                            }
+                                            setActiveTab('workbench');
+                                            loadedTitle = linkedSequence.title;
+                                          } else if (
+                                            chainCarryoverBadge.latestHistorySequenceId &&
+                                            savedSequences.some(
+                                              (seq) =>
+                                                seq.id ===
+                                                chainCarryoverBadge.latestHistorySequenceId,
                                             )
-                                            ?.scrollIntoView?.({
-                                              behavior: prefersReducedMotion() ? 'instant' : 'smooth',
-                                              block: 'nearest',
-                                            });
-                                        });
-                                      }}
-                                      style={{
-                                        background: '#FAF8F3',
-                                        color: '#1E4636',
-                                        border: '1px solid rgba(30, 70, 54, 0.22)',
-                                        cursor: 'pointer',
-                                        fontWeight: 600,
-                                        fontVariantNumeric: 'tabular-nums',
-                                      }}
+                                          ) {
+                                            const fallbackSaved = savedSequences.find(
+                                              (seq) =>
+                                                seq.id ===
+                                                chainCarryoverBadge.latestHistorySequenceId,
+                                            )!;
+                                            loadSequenceIntoWorkbench(fallbackSaved.id);
+                                            if (hasMatchedGroup) {
+                                              setActiveTargetGroupId(
+                                                chainCarryoverBadge.matchedGroupId,
+                                              );
+                                            }
+                                            setActiveTab('workbench');
+                                            loadedTitle = fallbackSaved.title;
+                                          } else {
+                                            loadHistoryIntoWorkbench(
+                                              chainCarryoverBadge.latestHistoryLogId,
+                                            );
+                                            if (
+                                              usePilatesStore.getState().activeSteps.length === 0
+                                            ) {
+                                              const slotMin = Math.max(
+                                                10,
+                                                Math.min(
+                                                  120,
+                                                  scheduleMinutes(row.endTime) -
+                                                    scheduleMinutes(row.startTime),
+                                                ),
+                                              );
+                                              startBlankSequence({
+                                                targetMinutes: slotMin,
+                                                ...(hasMatchedGroup
+                                                  ? {
+                                                      targetGroupId:
+                                                        chainCarryoverBadge.matchedGroupId,
+                                                    }
+                                                  : {}),
+                                              });
+                                              usePilatesStore.setState({
+                                                activeTitle: row.title,
+                                                activeTab: 'workbench',
+                                              });
+                                            } else {
+                                              if (hasMatchedGroup) {
+                                                setActiveTargetGroupId(
+                                                  chainCarryoverBadge.matchedGroupId,
+                                                );
+                                              }
+                                              setActiveTab('workbench');
+                                            }
+                                            loadedTitle = usePilatesStore.getState().activeTitle;
+                                          }
+                                          publishScheduleCarryoverWorkbenchRelay({
+                                            relayId: `${row.id}-${Date.now()}`,
+                                            classId: row.classId,
+                                            classTitle: row.title,
+                                            scheduledDate: row.date,
+                                            matchedGroupId: chainCarryoverBadge.matchedGroupId,
+                                            matchedGroupName: chainCarryoverBadge.matchedGroupName,
+                                            priorAnteriorPct: chainCarryoverBadge.priorAnteriorPct,
+                                            priorPosteriorPct:
+                                              chainCarryoverBadge.priorPosteriorPct,
+                                            priorEfficiencyScore:
+                                              chainCarryoverBadge.priorEfficiencyScore,
+                                            todayFocusChain: chainCarryoverBadge.todayFocusChain,
+                                            badgeLabelKo: chainCarryoverBadge.fullLabelKo,
+                                            loadedSequenceTitleKo: loadedTitle,
+                                          });
+                                        }}
+                                        style={{
+                                          background:
+                                            chainCarryoverBadge.todayFocusChain !== 'balanced'
+                                              ? '#F6EAE4'
+                                              : '#EEF3ED',
+                                          color:
+                                            chainCarryoverBadge.todayFocusChain !== 'balanced'
+                                              ? '#9C4A32'
+                                              : '#1E4636',
+                                          border:
+                                            chainCarryoverBadge.todayFocusChain !== 'balanced'
+                                              ? '1px solid rgba(156, 74, 50, 0.32)'
+                                              : '1px solid rgba(30, 70, 54, 0.25)',
+                                          cursor: 'pointer',
+                                          fontWeight: 600,
+                                          fontVariantNumeric: 'tabular-nums',
+                                        }}
+                                      >
+                                        {chainCarryoverBadge.fullLabelKo} · 보완 동작 보기 →
+                                      </button>
+                                    )}
+                                  {(() => {
+                                    const matchedWeeklyGroup = weeklyGroupEntryByRowId.get(row.id);
+                                    if (!matchedWeeklyGroup) return null;
+                                    const has4w =
+                                      matchedWeeklyGroup.trend.totalSessionsInWindow > 0 &&
+                                      matchedWeeklyGroup.trend.overallAnteriorPct !== null &&
+                                      matchedWeeklyGroup.trend.overallPosteriorPct !== null;
+                                    return (
+                                      <button
+                                        type="button"
+                                        className="pf-v70-briefing-chip"
+                                        data-testid={`schedule-card-group-4week-report-chip-${row.id}`}
+                                        aria-label={`${matchedWeeklyGroup.groupLabelKo} 주간 반별 4주 요약 패널에서 보기`}
+                                        onClick={() => {
+                                          if (weeklyReportRef.current)
+                                            weeklyReportRef.current.open = true;
+                                          setSelectedWeeklyGroupKey(matchedWeeklyGroup.groupKey);
+                                          scheduleRaf(() => {
+                                            document
+                                              .querySelector(
+                                                '[data-testid="schedule-weekly-group-detail-panel"]',
+                                              )
+                                              ?.scrollIntoView?.({
+                                                behavior: prefersReducedMotion()
+                                                  ? 'instant'
+                                                  : 'smooth',
+                                                block: 'nearest',
+                                              });
+                                          });
+                                        }}
+                                        style={{
+                                          background: '#FAF8F3',
+                                          color: '#1E4636',
+                                          border: '1px solid rgba(30, 70, 54, 0.22)',
+                                          cursor: 'pointer',
+                                          fontWeight: 600,
+                                          fontVariantNumeric: 'tabular-nums',
+                                        }}
+                                      >
+                                        {has4w
+                                          ? `4주 평균 ${matchedWeeklyGroup.trend.overallAnteriorPct}:${matchedWeeklyGroup.trend.overallPosteriorPct} · 리포트`
+                                          : '반별 4주 리포트'}
+                                      </button>
+                                    );
+                                  })()}
+                                  {scheduleHomeCarePoint && (
+                                    <span
+                                      className="pf-v70-briefing-chip"
+                                      data-testid={`schedule-homecare-summary-pill-${row.id}`}
+                                      data-chain-focus={
+                                        hasPlan ? scheduleHomeCarePoint.focusKind : undefined
+                                      }
+                                      style={{ fontVariantNumeric: 'tabular-nums' }}
                                     >
-                                      {has4w
-                                        ? `4주 평균 ${matchedWeeklyGroup.trend.overallAnteriorPct}:${matchedWeeklyGroup.trend.overallPosteriorPct} · 리포트`
-                                        : '반별 4주 리포트'}
-                                    </button>
-                                  );
-                                })()}
-                                {scheduleHomeCarePoint && (
-                                  <span
-                                    className="pf-v70-briefing-chip"
-                                    data-testid={`schedule-homecare-summary-pill-${row.id}`}
-                                    data-chain-focus={scheduleHomeCarePoint.focusKind}
-                                    style={{ fontVariantNumeric: 'tabular-nums' }}
-                                  >
-                                    {scheduleHomeCarePoint.shortSummaryPillKo} ·{' '}
-                                    {scheduleHomeCarePoint.matchedMatExerciseNameKo}
-                                  </span>
-                                )}
-                                {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (
-                                  <span className="pf-v70-briefing-chip is-caution">
-                                    지난 메모: {recentSignal.cautionLabelsKo[0]}
-                                  </span>
-                                )}
-                              </div>
+                                      {hasPlan
+                                        ? scheduleHomeCarePoint.shortSummaryPillKo
+                                        : '5분 매트 복습 예시'}{' '}
+                                      · {scheduleHomeCarePoint.matchedMatExerciseNameKo}
+                                    </span>
+                                  )}
+                                  {recentSignal && recentSignal.cautionLabelsKo.length > 0 && (
+                                    <span className="pf-v70-briefing-chip is-caution">
+                                      지난 메모: {recentSignal.cautionLabelsKo[0]}
+                                    </span>
+                                  )}
+                                </div>
+                              </details>
                             );
                           })()}
                         {row.movedFrom && (
@@ -2740,7 +2585,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                                         sequenceTitle: datedAssignment.sequenceSnapshot.title,
                                         sequenceSubtitle: `${formatScheduleDate(row.date)} ${formatScheduleTime(row.startTime)} · ${row.title}`,
                                         steps: datedAssignment.sequenceSnapshot.steps,
-                                        targetMinutes: datedAssignment.sequenceSnapshot.targetMinutes,
+                                        targetMinutes:
+                                          datedAssignment.sequenceSnapshot.targetMinutes,
                                         onStartStage: prepInfo?.canStartDatedStage
                                           ? () => {
                                               setScheduleRehearsalTarget(null);
@@ -2857,12 +2703,12 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                               <>
                                 <p className="schedule-next-step-hint">
                                   {datedAssignment && !datedContextMatches
-                                    ? '일정이 변경된 회차입니다. 날짜별 계획에서 변경된 시각·장소를 확인해 주세요.'
+                                    ? '변경된 시간과 장소를 확인하세요.'
                                     : row.linkSavedSequenceId
-                                      ? '연결된 기본 시퀀스를 찾을 수 없습니다. 날짜별 계획에서 새 시퀀스를 지정해 주세요.'
+                                      ? '기본 수업안이 없어요. 다시 선택하세요.'
                                       : savedSequences.length > 0
-                                        ? '아직 연결된 시퀀스가 없습니다. 이 회차에 사용할 계획을 지정해 보세요.'
-                                        : '저장된 시퀀스가 없습니다. 시퀀스를 먼저 저장하거나 날짜별 계획을 확인하세요.'}
+                                        ? '이번 수업안을 선택하세요.'
+                                        : '수업안을 먼저 저장하세요.'}
                                 </p>
                                 <div className="schedule-prep-actions">
                                   <button
@@ -2999,10 +2845,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             (r) => r.classId === classId && r.originalDate === originalDate,
           );
           if (target) {
-            setHighlightedRowId(target.id);
-            document
-              .querySelector(`[data-schedule-row-id="${target.id}"]`)
-              ?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            showOccurrence(target);
           }
         }}
       />
@@ -3010,8 +2853,8 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         <div className="schedule-planning-copy">
           <CalendarDays size={20} aria-hidden="true" />
           <div>
-            <strong>일정 다음은, 수업 준비</strong>
-            <p>회차별 계획 사본과 준비 표시를 별도로 관리합니다.</p>
+            <strong>날짜별 수업안</strong>
+            <p>저장한 원본은 그대로 두고 날짜별 사본을 편집하세요.</p>
           </div>
         </div>
         <div className="schedule-planning-actions">
@@ -3020,20 +2863,20 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
             className="btn-secondary"
             onClick={() => setPlanningTarget({ date: selectedDate })}
           >
-            주·월 시퀀스 계획
+            주간 수업 계획
           </button>
           <button
             type="button"
             className="btn-secondary"
             onClick={() => setPlanningTarget({ date: selectedDate, mode: 'month' })}
           >
-            월간 준비 보기
+            월간 수업 계획
           </button>
         </div>
       </aside>
       {!!data.classes.length && (
         <details className="schedule-register">
-          <summary>등록한 일정 {data.classes.length}개 · 기간 밖 일정도 수정</summary>
+          <summary>전체 일정 관리 · {data.classes.length}개</summary>
           {data.classes.map((item) => (
             <div key={item.id}>
               <span>
@@ -3074,13 +2917,12 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
       <details className="flow-schedule-automation" data-testid="schedule-advanced-planning">
         <summary>
           <span>자동 편성·일정 안내</span>
-          <small>필요할 때 펼쳐보세요</small>
         </summary>
         <div className="flow-schedule-automation-body">
           <AiSmartScheduleGeneratorCard />
           <p className="schedule-storage-note">
-            <span>{persistenceError ? '기기 저장 확인 · 백업 권장' : '이 기기에 저장'}</span> 장소와
-            반 이름은 별칭으로 입력해도 됩니다. 외부 캘린더와 연결하지 않습니다.
+            <span>{persistenceError ? '저장 상태 확인 · 백업 권장' : '이 기기에 저장'}</span> 일정
+            파일은 날짜와 시간만 담아요. 변경한 뒤에는 새 파일을 받으세요.
           </p>
         </div>
       </details>
@@ -3117,7 +2959,11 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         open={!!classDraft}
         onClose={() => closeClass()}
         title="수업 일정"
-        subtitle="반복 수업의 변경은 전체 원본에 적용됩니다. 한 회차만 바꾸려면 이번 수업 변경을 사용해 주세요."
+        subtitle={
+          classDraft?.id && classDraft.recurrence !== 'once'
+            ? '저장하면 반복 일정 전체가 바뀝니다. 한 번만 바꾸려면 ‘이번 수업 변경’을 선택하세요.'
+            : undefined
+        }
         maxWidth="680px"
       >
         {classDraft && (
@@ -3139,9 +2985,9 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               <ol className="pf-step-guide-list">
                 {(
                   [
-                    { step: 1 as const, label: '1 제목·장소' },
-                    { step: 2 as const, label: '2 날짜·시각·반복' },
-                    { step: 3 as const, label: '3 시퀀스·메모' },
+                    { step: 1 as const, label: '제목·장소' },
+                    { step: 2 as const, label: '날짜·시간' },
+                    { step: 3 as const, label: '수업안' },
                   ] as const
                 ).map((item) => (
                   <li key={item.step}>
@@ -3156,31 +3002,6 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                   </li>
                 ))}
               </ol>
-              <div className="pf-step-guide-subrow">
-                <span className="pf-step-guide-focus" role="status" aria-live="polite">
-                  {classStep === 1 && '지금 할 일: 수업 제목과 진행할 장소를 선택하세요.'}
-                  {classStep === 2 && '지금 할 일: 시작 날짜와 수업 시각, 반복 주기를 정하세요.'}
-                  {classStep === 3 && '지금 할 일: 연결할 시퀀스나 메모를 적고 일정을 저장하세요.'}
-                </span>
-                <div className="pf-step-guide-nav">
-                  <button
-                    type="button"
-                    className="pf-step-nav-btn"
-                    disabled={classStep === 1}
-                    onClick={() => navigateClassStep(classStep === 3 ? 2 : 1)}
-                  >
-                    이전 단계
-                  </button>
-                  <button
-                    type="button"
-                    className="pf-step-nav-btn"
-                    disabled={classStep === 3}
-                    onClick={() => navigateClassStep(classStep === 1 ? 2 : 3)}
-                  >
-                    다음 단계
-                  </button>
-                </div>
-              </div>
             </nav>
             {formError && (
               <p className="schedule-warning" role="alert">
@@ -3236,7 +3057,17 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                 onChange={(e) => setClassDraft({ ...classDraft, startDate: e.target.value })}
               />
             </label>
-            {renderTimeFields(classDraft, (patch) => setClassDraft({ ...classDraft, ...patch }))}
+            {renderTimeFields(classDraft, (patch) => {
+              const duration =
+                scheduleMinutes(classDraft.endTime) - scheduleMinutes(classDraft.startTime);
+              const shiftedEnd =
+                !classDraft.id && patch.startTime ? endAfter(patch.startTime, duration) : null;
+              setClassDraft({
+                ...classDraft,
+                ...patch,
+                ...(shiftedEnd ? { endTime: shiftedEnd } : {}),
+              });
+            })}
             <label onFocusCapture={() => setClassStep(2)}>
               반복
               <select
@@ -3298,7 +3129,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               </>
             )}
             <label ref={classStep3Ref} onFocusCapture={() => setClassStep(3)}>
-              연결 시퀀스
+              연결할 수업안
               <select
                 value={classDraft.linkSavedSequenceId ?? ''}
                 onChange={(e) =>
@@ -3312,7 +3143,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                 {classDraft.linkSavedSequenceId &&
                   !savedSequences.some((item) => item.id === classDraft.linkSavedSequenceId) && (
                     <option value={classDraft.linkSavedSequenceId}>
-                      삭제된 시퀀스 · 다시 선택해 주세요
+                      삭제된 수업안 · 다시 선택하세요
                     </option>
                   )}
                 {savedSequences.map((item) => (
@@ -3322,6 +3153,24 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                 ))}
               </select>
             </label>
+            {plannedTime && plannedTime.totalSec > 0 && (
+              <div className="class-lesson-length">
+                <span role="status">
+                  <Clock3 size={16} aria-hidden="true" />
+                  {durationLabel(plannedTime.totalSec)}
+                  {plannedTime.restSec > 0 && ` · 휴식 ${durationLabel(plannedTime.restSec)} 포함`}
+                </span>
+                {matchingEnd && matchingEnd !== classDraft.endTime && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setClassDraft({ ...classDraft, endTime: matchingEnd })}
+                  >
+                    {matchingEnd} 종료로 맞추기
+                  </button>
+                )}
+              </div>
+            )}
             <label>
               일정 메모
               <textarea
@@ -3330,9 +3179,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                 onChange={(e) => setClassDraft({ ...classDraft, notes: e.target.value })}
               />
             </label>
-            <p className="muted">
-              같은 날 시작과 종료를 입력해 주세요. 시각은 이 기기의 현지 달력을 기준으로 표시합니다.
-            </p>
+            <p className="muted">기기 시간 기준 · 당일 종료</p>
             <div className="schedule-actions">
               <button type="submit" className="btn-primary">
                 일정 저장
@@ -3394,11 +3241,14 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         open={locationsOpen}
         onClose={() => closeLocations()}
         title="장소 관리"
-        subtitle="주소 대신 별칭으로 충분합니다. 실제 준비된 기구와 소도구를 선택해 주세요."
+        subtitle={
+          locationForClassDate
+            ? '저장하면 수업 날짜와 장소를 채워 드려요.'
+            : '장소 별칭과 보유 기구를 입력하세요.'
+        }
         maxWidth="720px"
       >
         <div className="schedule-location-list">
-          {!data.locations.length && <p>등록한 장소가 없습니다.</p>}
           {data.locations.map((item) => (
             <button
               key={item.id}
@@ -3428,7 +3278,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
         </div>
         <form
           ref={locationFormRef}
-          className="schedule-form"
+          className="schedule-form class-location-edit"
           onSubmit={saveLocation}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && isImeComposing(event)) {
@@ -3450,6 +3300,19 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               onChange={(e) => setLocationDraft({ ...locationDraft, alias: e.target.value })}
             />
           </label>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() =>
+              setLocationDraft({
+                ...locationDraft,
+                equipmentIds: ownedEquipment.filter(isEquipmentId),
+                propIds: ownedProps.filter((id) => id !== 'none'),
+              })
+            }
+          >
+            현재 보유 준비물 복사
+          </button>
           <fieldset className="schedule-fieldset">
             <legend>장소 기구</legend>
             <div className="equipment-choice-grid">
@@ -3471,55 +3334,52 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
               ))}
             </div>
           </fieldset>
-          <fieldset className="schedule-fieldset">
-            <legend>장소 소도구</legend>
-            <div className="equipment-choice-grid">
-              {PROP_OPTIONS.filter((item) => item.id !== 'none').map((item) => (
-                <EquipmentChoice
-                  key={item.id}
-                  equipmentId={item.id as Exclude<typeof item.id, 'none'>}
-                  label={item.labelKo}
-                  checked={locationDraft.propIds.includes(
-                    item.id as Exclude<typeof item.id, 'none'>,
-                  )}
-                  onChange={() =>
-                    setLocationDraft({
-                      ...locationDraft,
-                      propIds: locationDraft.propIds.includes(
-                        item.id as Exclude<typeof item.id, 'none'>,
-                      )
-                        ? locationDraft.propIds.filter((id) => id !== item.id)
-                        : [...locationDraft.propIds, item.id as Exclude<typeof item.id, 'none'>],
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </fieldset>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() =>
-              setLocationDraft({
-                ...locationDraft,
-                equipmentIds: ownedEquipment.filter(isEquipmentId),
-                propIds: ownedProps.filter((id) => id !== 'none'),
-              })
-            }
-          >
-            현재 보유 준비물 복사
-          </button>
-          <label>
-            장소 메모
-            <textarea
-              maxLength={2000}
-              value={locationDraft.notes}
-              onChange={(e) => setLocationDraft({ ...locationDraft, notes: e.target.value })}
-            />
-          </label>
+          <details className="class-location-extra">
+            <summary>
+              소도구 · 메모
+              {locationDraft.propIds.length > 0 && (
+                <span>소도구 {locationDraft.propIds.length}개</span>
+              )}
+              {locationDraft.notes.trim() && <span>메모 있음</span>}
+              <ChevronDown size={16} aria-hidden="true" />
+            </summary>
+            <fieldset className="schedule-fieldset">
+              <legend>장소 소도구</legend>
+              <div className="equipment-choice-grid">
+                {PROP_OPTIONS.filter((item) => item.id !== 'none').map((item) => (
+                  <EquipmentChoice
+                    key={item.id}
+                    equipmentId={item.id as Exclude<typeof item.id, 'none'>}
+                    label={item.labelKo}
+                    checked={locationDraft.propIds.includes(
+                      item.id as Exclude<typeof item.id, 'none'>,
+                    )}
+                    onChange={() =>
+                      setLocationDraft({
+                        ...locationDraft,
+                        propIds: locationDraft.propIds.includes(
+                          item.id as Exclude<typeof item.id, 'none'>,
+                        )
+                          ? locationDraft.propIds.filter((id) => id !== item.id)
+                          : [...locationDraft.propIds, item.id as Exclude<typeof item.id, 'none'>],
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </fieldset>
+            <label>
+              장소 메모
+              <textarea
+                maxLength={2000}
+                value={locationDraft.notes}
+                onChange={(e) => setLocationDraft({ ...locationDraft, notes: e.target.value })}
+              />
+            </label>
+          </details>
           <div className="schedule-actions">
             <button type="submit" className="btn-primary">
-              장소 저장
+              {locationForClassDate ? '저장 후 수업 추가' : '장소 저장'}
             </button>
             <button type="button" className="btn-secondary" onClick={() => closeLocations()}>
               닫기
@@ -3532,7 +3392,7 @@ export const InstructorScheduleView: React.FC<{ today?: string }> = ({
                 (item) => 'locationId' in item && item.locationId === locationDraft.id,
               ) ? (
                 <p className="muted">
-                  일정 또는 휴무에 사용 중인 장소는 먼저 연결을 변경한 후 삭제할 수 있습니다.
+                  일정이나 휴무에 사용 중인 장소예요. 장소를 바꾼 뒤 삭제하세요.
                 </p>
               ) : confirmDelete === locationDraft.id ? (
                 <>

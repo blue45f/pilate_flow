@@ -733,6 +733,7 @@ def add_torus(
     segs: int = 28,
     tsegs: int = 10,
     minor_axial_r: float | None = None,
+    quat=None,
 ):
     mr_rad = minor_r
     mr_ax = minor_r if minor_axial_r is None else minor_axial_r
@@ -758,7 +759,7 @@ def add_torus(
         for j in range(tsegs):
             jnext = (j + 1) % tsegs
             bm.faces.new((rings[i][j], rings[inext][j], rings[inext][jnext], rings[i][jnext]))
-    return mc.emit_bmesh(name, bm, mat_key, loc=center)
+    return mc.emit_bmesh(name, bm, mat_key, loc=center, quat=quat)
 
 
 def add_extruded_polygon_prism(
@@ -2867,8 +2868,11 @@ def add_barrel_arch_assembly(mc: MeshCollector, name: str, center, radius: float
         add_cylinder_rod(mc, f"{name}_VaultRib_{a_rib:.2f}", (xr, cy - width_y * 0.45, zr), (xr, cy + width_y * 0.45, zr), 0.016, "oak", segs=12)
 
 
-def add_sculpted_magic_circle(mc: MeshCollector, center: Vector, resting_horizontal: bool = True):
-    major_r = 0.178
+def add_sculpted_magic_circle(mc: MeshCollector, center: Vector, resting_horizontal: bool = True,
+                              grip_span=None, radius=None, normal=None):
+    major_r = radius if radius is not None else (
+        0.178 if grip_span is None else max(0.115, min(0.17, grip_span.length * 0.5 - 0.016))
+    )
     if resting_horizontal:
         rc = Vector((center.x, center.y, 0.027))
         add_torus(mc, "MagicCircle_SpringRing", rc, major_r, 0.0042, "steel", axis="Z", segs=36, tsegs=10, minor_axial_r=0.014)
@@ -2905,17 +2909,28 @@ def add_sculpted_magic_circle(mc: MeshCollector, center: Vector, resting_horizon
                 bm_pad.faces.new((vo_b[-1], vo_t[-1], vi_t[-1], vi_b[-1]))
                 mc.emit_bmesh(f"Mc_{pad_tag}_{tag}", bm_pad, "charcoal", bevel_width=0.003, smooth=True)
     else:
-        add_torus(mc, "MagicCircle_SpringRing", center, major_r, 0.0045, "steel", axis="X", segs=32, tsegs=10, minor_axial_r=0.013)
+        y = grip_span.normalized() if grip_span is not None else Vector((0.0, 1.0, 0.0))
+        z_ref = normal if normal is not None and normal.length > 1e-5 else (
+            Vector((0, 1, 0)) if abs(y.z) > 0.98 else Vector((0, 0, 1))
+        )
+        x = y.cross(z_ref).normalized()
+        rotation = Matrix((x, y, x.cross(y))).transposed().to_quaternion()
+        add_torus(mc, "MagicCircle_SpringRing", center, major_r, 0.0045, "steel", axis="X", segs=32, tsegs=10, minor_axial_r=0.013, quat=rotation)
         for sign, tag in [(-1.0, "L"), (1.0, "R")]:
-            add_beveled_box(mc, f"McBrassSleeve_{tag}", (center.x, center.y + sign * major_r, center.z), (0.032, 0.018, 0.038), "brass", bevel=0.0)
-            add_beveled_box(mc, f"McOuterPad_{tag}", (center.x, center.y + sign * (major_r + 0.015), center.z), (0.046, 0.020, 0.104), "charcoal", bevel=0.005)
-            add_beveled_box(mc, f"McInnerPad_{tag}", (center.x, center.y + sign * (major_r - 0.015), center.z), (0.042, 0.018, 0.092), "charcoal", bevel=0.005)
+            add_beveled_box(mc, f"McBrassSleeve_{tag}", center + y * (sign * major_r), (0.032, 0.018, 0.038), "brass", bevel=0.0, quat=rotation)
+            add_beveled_box(mc, f"McOuterPad_{tag}", center + y * (sign * (major_r + 0.015)), (0.046, 0.020, 0.104), "charcoal", bevel=0.005, quat=rotation)
+            add_beveled_box(mc, f"McInnerPad_{tag}", center + y * (sign * (major_r - 0.015)), (0.042, 0.018, 0.092), "charcoal", bevel=0.005, quat=rotation)
 
 
-def add_beveled_eva_foam_roller(mc: MeshCollector, center_y: float, center_x: float = 0.0, cz: float = 0.068):
+def add_beveled_eva_foam_roller(
+    mc: MeshCollector, center_y: float, center_x: float = 0.0, cz: float = 0.068, *, transverse: bool = False,
+):
     r_outer = 0.068
-    ax_x = Vector((0.0, 1.0, 0.0))
+    ax_x = Vector((-1.0, 0.0, 0.0) if transverse else (0.0, 1.0, 0.0))
     ax_z = Vector((0.0, 0.0, 1.0))
+
+    def along(depth):
+        return (center_x, center_y + depth, cz) if transverse else (center_x + depth, center_y, cz)
 
     roller_profile = [
         (-0.450, 0.051),
@@ -2935,7 +2950,7 @@ def add_beveled_eva_foam_roller(mc: MeshCollector, center_y: float, center_x: fl
         (0.450, 0.051),
     ]
     stations = [
-        (Vector((center_x + x_p, center_y, cz)), ax_x, ax_z, lambda th, rad=r_p: (math.cos(th) * rad, math.sin(th) * rad))
+        (Vector(along(x_p)), ax_x, ax_z, lambda th, rad=r_p: (math.cos(th) * rad, math.sin(th) * rad))
         for x_p, r_p in roller_profile
     ]
     build_loft_from_stations(
@@ -2949,10 +2964,8 @@ def add_beveled_eva_foam_roller(mc: MeshCollector, center_y: float, center_x: fl
         subsurf_levels=0,
     )
     for sign, tag in [(-1.0, "L"), (1.0, "R")]:
-        x_in = center_x + sign * 0.446
-        x_out = center_x + sign * 0.458
-        add_cylinder_rod(mc, f"FoamRoller_EndCap_{tag}", (x_in, center_y, cz), (x_out, center_y, cz), 0.054, "suit_accent", segs=22, r2=0.046 if sign > 0 else 0.054)
-        add_cylinder_rod(mc, f"FoamRoller_Boss_{tag}", (center_x + sign * 0.454, center_y, cz), (center_x + sign * 0.461, center_y, cz), 0.014, "brass", segs=14)
+        add_cylinder_rod(mc, f"FoamRoller_EndCap_{tag}", along(sign * 0.446), along(sign * 0.458), 0.054, "suit_accent", segs=22, r2=0.046 if sign > 0 else 0.054)
+        add_cylinder_rod(mc, f"FoamRoller_Boss_{tag}", along(sign * 0.454), along(sign * 0.461), 0.014, "brass", segs=14)
 
 
 def add_matte_sage_mini_ball(mc: MeshCollector, center_xy: tuple[float, float]):
@@ -2992,6 +3005,8 @@ def solve_practitioner_key_joints(rig: dict) -> dict[str, Vector]:
     return {
         "pelvis": pelvis,
         "chest": chest,
+        "l_hip": l_hip,
+        "r_hip": r_hip,
         "l_knee": l_knee,
         "r_knee": r_knee,
         "l_ankle": l_ankle,
@@ -3051,7 +3066,7 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
                 )
                 add_beveled_box(mc, f"WheelHanger_{wx_off}_{sy_tag}", (cx + wx_off, wy * 0.94, 0.342), (0.028, 0.020, 0.022), "steel", bevel=0.0)
         add_piped_cushion(mc, "CarriagePad", (cx + 0.08, 0.0, 0.390), (0.76, 0.535, 0.056))
-        hr_lift = 0.034 if ex.get("headrest") == "up" else 0.0
+        hr_lift = 0.034 if ex.get("headrest") == "up" and not rig.get("flatHeadrest") else 0.0
         add_piped_cushion(mc, "RefHeadrest", (cx - 0.385, 0.0, 0.396 + hr_lift * 0.5), (0.155, 0.235, 0.044 + hr_lift))
         for sy_tag, sy in [("L", -0.138), ("R", 0.138)]:
             add_cylinder_rod(mc, f"ShPost_{sy_tag}", (cx - 0.22, sy, 0.38), (cx - 0.22, sy, 0.48), 0.011, "steel", segs=10)
@@ -3062,6 +3077,21 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
             add_piped_cushion(mc, "LongBox", (cx + 0.06, 0.0, 0.528), (0.69, 0.395, 0.22))
         elif rig.get("withShortbox") or ex.get("box") == "short-box":
             add_piped_cushion(mc, "ShortBox", (cx + 0.08, 0.0, 0.528), (0.43, 0.545, 0.22))
+            strap_side = rig.get("shortBoxStrapFoot")
+            if strap_side in ("left", "right", "both"):
+                if strap_side == "both":
+                    first, last = sorted((l_foot, r_foot), key=lambda v: v.y)
+                else:
+                    first = last = l_foot if strap_side == "left" else r_foot
+                strap = [Vector((0.905, -0.225, 0.355))]
+                rise = 0.042 if strap_side == "both" else 0.061
+                for ankle, steps in ((first, range(7)), (last, range(6 if abs(first.y - last.y) > .001 else 7, 13))):
+                    for step in steps:
+                        a = step * math.pi / 12
+                        strap.append(ankle + Vector((0.024, -0.073 * math.cos(a), rise * math.sin(a))))
+                strap.append(Vector((0.905, 0.225, 0.355)))
+                add_swept_tube(mc, "ShortBoxStrap", strap, 0.006, "charcoal", radial_segs=10,
+                               aspect_b=3, surface_normal_fn=lambda _: (1, 0, 0))
 
         if rig.get("withJumpboard"):
             add_beveled_box(mc, "JumpFrame", (0.98, 0.0, 0.60), (0.030, 0.54, 0.50), "oak", bevel=0.008)
@@ -3100,27 +3130,68 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
             add_beveled_box(mc, f"PulleyClevis_{sy_tag}", (-1.112, ry, 0.64), (0.032, 0.018, 0.022), "brass", bevel=0.0)
             add_torus(mc, f"PulleyWheel_{sy_tag}", (-1.092, ry, 0.64), 0.022, 0.006, "brass", axis="Y", segs=18, tsegs=8)
 
-        if rig.get("ropeToFeet"):
+        if rig.get("ropeToFeet") or rig.get("ropeToFoot"):
+            one = rig.get("ropeToFoot")
             neg_ft, pos_ft = (l_foot, r_foot) if l_foot.y <= r_foot.y else (r_foot, l_foot)
-            for side_t, ry, tgt in [("L", -0.275, neg_ft), ("R", 0.275, pos_ft)]:
-                p0 = Vector((-1.092, ry, 0.64))
+            if one:
+                tgt = Vector(rig["ropeFootAnchor"]) if rig.get("ropeFootAnchor") else (l_foot if one == "left" else r_foot)
+                active = [("L", -0.275, tgt)] if tgt.y < 0 else [("R", 0.275, tgt)]
+            else:
+                active = [("L", -0.275, neg_ft), ("R", 0.275, pos_ft)]
+            for side_t, ry, tgt in active:
+                p0 = Vector((-1.095, ry, 0.64))
+                forward = rig.get("lFootForward" if one == "left" else "rFootForward")
+                if one and rig.get("ropeFootAnchor") and forward and Vector(forward).length > 1e-6:
+                    axis = Vector(forward).normalized()
+                    lead = p0 - tgt
+                    radial = lead - axis * axis.dot(lead)
+                    if radial.length < 1e-6:
+                        ref = Vector((0, 0, 1)) if abs(axis.z) < 0.99 else Vector((0, 1, 0))
+                        radial = ref - axis * axis.dot(ref)
+                    eye = tgt + radial.normalized() * 0.0436
+                    add_cylinder_rod(mc, f"RopeF_{side_t}", p0, eye, 0.004, "strap", segs=10)
+                    add_torus(mc, f"ArchLoop_{side_t}", tgt, 0.0436, 0.0055, "strap",
+                              axis="Z", segs=24, tsegs=8, quat=Vector((0, 0, 1)).rotation_difference(axis))
+                    continue
                 fdir = (tgt - p0).normalized()
                 anchor = tgt - fdir * 0.205
                 add_swept_tube(mc, f"RopeF_{side_t}", [p0, p0.lerp(anchor, 0.5), anchor], 0.0040, "strap", closed=False, radial_segs=8)
                 add_double_loop_strap(mc, f"StrapF_{side_t}", anchor, fdir, Vector((0.0, 1.0, 0.0)), mode="foot")
-        elif rig.get("ropeToHands"):
+        elif rig.get("ropeToHands") or rig.get("ropeToHand"):
+            one = rig.get("ropeToHand")
             neg_hd, pos_hd = (l_hand, r_hand) if l_hand.y <= r_hand.y else (r_hand, l_hand)
-            for side_t, ry, tgt in [("L", -0.275, neg_hd), ("R", 0.275, pos_hd)]:
-                p0 = Vector((-1.092, ry, 0.64))
+            if one:
+                tgt = Vector(rig["ropeHandAnchor"]) if rig.get("ropeHandAnchor") else (l_hand if one == "left" else r_hand)
+                active = [("L", -0.275, tgt)] if tgt.y < 0 else [("R", 0.275, tgt)]
+            else:
+                active = [("L", -0.275, neg_hd), ("R", 0.275, pos_hd)]
+            for side_t, ry, tgt in active:
+                p0 = Vector((-1.095 if one and rig.get("ropeHandAnchor") else -1.092, ry, 0.64))
+                if one and rig.get("ropeHandAnchor") and rig.get("lGrip" if one == "left" else "rGrip") == "post":
+                    shared = rig.get("lGrip") == "post" and rig.get("rGrip") == "post"
+                    half = Vector((0.0, 0.0, 0.117 if shared else 0.073))
+                    eye = tgt if shared else tgt + (p0 - tgt).normalized() * min(0.165, (p0 - tgt).length)
+                    add_cylinder_rod(mc, "GripRope", p0, eye, 0.004, "strap", segs=10)
+                    add_cylinder_rod(mc, "VerticalGrip", tgt - half, tgt + half, 0.019, "charcoal", segs=18)
+                    for idx, endpoint in enumerate((tgt - half, tgt + half)):
+                        if not shared:
+                            add_cylinder_rod(mc, f"GripWeb_{idx}", endpoint, eye, 0.0055, "strap", segs=10)
+                        dz = Vector((0, 0, 0.004))
+                        add_cylinder_rod(mc, f"GripCap_{idx}", endpoint - dz, endpoint + dz, 0.0195, "brass", segs=18)
+                    continue
                 # Route supine ropes cleanly outside the shoulder blocks & torso before entering the palm loop
                 out_y = math.copysign(max(abs(tgt.y), 0.255), ry)
                 p_guide = Vector((max(-0.55, min(tgt.x - 0.24, cx - 0.24)), out_y, max(0.56, (p0.z + tgt.z) * 0.5 + 0.04)))
+                if one and rig.get("ropeHandAnchor"):
+                    p_guide = p0.lerp(tgt, 0.5)
                 fdir = (tgt - p_guide).normalized()
                 anchor = tgt - fdir * 0.148
                 add_swept_tube(mc, f"RopeH_{side_t}", [p0, p_guide, anchor], 0.0040, "strap", closed=False, radial_segs=8)
                 add_double_loop_strap(mc, f"StrapH_{side_t}", anchor, fdir, Vector((0.0, math.copysign(1.0, ry), 0.0)), mode="hand")
-        else:
+        if not rig.get("ropeToFeet") and not rig.get("ropeToHands"):
             for side_t, ry, peg_y in [("L", -0.275, -0.179), ("R", 0.275, 0.179)]:
+                if (rig.get("ropeToHand") or rig.get("ropeToFoot")) and side_t == active[0][0]:
+                    continue
                 p_pulley = Vector((-1.092, ry, 0.64))
                 p_mid = Vector(((cx - 0.24 - 1.092) * 0.5, (ry + peg_y) * 0.5, 0.51))
                 p_peg = Vector((cx - 0.238, peg_y, 0.448))
@@ -3165,20 +3236,33 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
                     add_beveled_box(mc, f"CadSlider_{sx}_{sy}", (sx, sy, 1.95), (0.038, 0.038, 0.038), "brass", bevel=0.0)
                     add_ellipsoid(mc, f"CadThumbScrew_{sx}_{sy}", (sx, sy * 1.08, 1.95), 0.011, 0.008, 0.011, "brass", u_seg=8, v_seg=6)
 
-        for sy_tag, sy in [("L", -0.19), ("R", 0.19)]:
-            add_cylinder_rod(mc, f"FuzzyWeb_{sy_tag}", (0.20, sy, 1.95), (0.20, sy, 1.63), 0.005, "strap", segs=8)
-            add_torus(mc, f"FuzzyDRing_{sy_tag}", (0.20, sy, 1.62), 0.016, 0.0035, "brass", axis="X", segs=12, tsegs=6)
-            fleece_stations = []
-            for u_f, r_f in [(0.0, 0.022), (0.18, 0.030), (0.50, 0.032), (0.82, 0.030), (1.0, 0.022)]:
-                zf = 1.44 + u_f * 0.17
+        if rig.get("ankleLoops"):
+            rail_x = r_foot.x
+            add_cylinder_rod(mc, "AnkleRail", (rail_x, -0.31, 1.95), (rail_x, 0.31, 1.95),
+                             0.014, "steel", segs=14)
+            for tag, ankle in [("L", l_foot), ("R", r_foot)]:
+                add_cylinder_rod(mc, f"LoopWeb_{tag}", (rail_x, ankle.y, 1.945),
+                                 ankle + Vector((0.0, 0.0, 0.058)), 0.009, "strap", segs=12)
+                add_torus(mc, f"AnkleFleece_{tag}", ankle, 0.059, 0.021, "sock",
+                          axis="X", segs=26, tsegs=12)
+                add_torus(mc, f"AnkleCuff_{tag}", ankle, 0.079, 0.005, "strap",
+                          axis="X", segs=26, tsegs=8)
+        # Stow unused loops before a push-through bar moves through their arc.
+        elif rig.get("pushthroughDeg") is None:
+            for sy_tag, sy in [("L", -0.19), ("R", 0.19)]:
+                add_cylinder_rod(mc, f"FuzzyWeb_{sy_tag}", (0.20, sy, 1.95), (0.20, sy, 1.63), 0.005, "strap", segs=8)
+                add_torus(mc, f"FuzzyDRing_{sy_tag}", (0.20, sy, 1.62), 0.016, 0.0035, "brass", axis="X", segs=12, tsegs=6)
+                fleece_stations = []
+                for u_f, r_f in [(0.0, 0.022), (0.18, 0.030), (0.50, 0.032), (0.82, 0.030), (1.0, 0.022)]:
+                    zf = 1.44 + u_f * 0.17
 
-                def fleece_prof(th, r0=r_f):
-                    tuft = 1.0 + 0.08 * math.cos(8.0 * th)
-                    return math.cos(th) * r0 * tuft, math.sin(th) * r0 * tuft
+                    def fleece_prof(th, r0=r_f):
+                        tuft = 1.0 + 0.08 * math.cos(8.0 * th)
+                        return math.cos(th) * r0 * tuft, math.sin(th) * r0 * tuft
 
-                fleece_stations.append((Vector((0.20, sy, zf)), Vector((1, 0, 0)), Vector((0, 1, 0)), fleece_prof))
-            build_loft_from_stations(mc, f"FuzzyFleeceCuff_{sy_tag}", fleece_stations, "sock", radial_segs=16, cap_start=0.006, cap_end=0.006, subsurf_levels=0)
-            add_torus(mc, f"FuzzyLoop_{sy_tag}", (0.20, sy, 1.41), 0.034, 0.007, "strap", axis="X", segs=14, tsegs=6)
+                    fleece_stations.append((Vector((0.20, sy, zf)), Vector((1, 0, 0)), Vector((0, 1, 0)), fleece_prof))
+                build_loft_from_stations(mc, f"FuzzyFleeceCuff_{sy_tag}", fleece_stations, "sock", radial_segs=16, cap_start=0.006, cap_end=0.006, subsurf_levels=0)
+                add_torus(mc, f"FuzzyLoop_{sy_tag}", (0.20, sy, 1.41), 0.034, 0.007, "strap", axis="X", segs=14, tsegs=6)
 
         trap_x, trap_z = -0.34, 1.52
         add_cylinder_rod(mc, "TrapezeBarCore", (trap_x, -0.25, trap_z), (trap_x, 0.25, trap_z), 0.015, "maple", segs=14)
@@ -3196,6 +3280,18 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
         ]
         add_swept_tube(mc, "TrapezeCenterStrap", trap_strap_pts, 0.006, "leather", closed=False, radial_segs=8)
 
+        if rig.get("trapezeStrap"):
+            # This low sling supports the heels in the breathing bridge.
+            sling_x = (l_foot.x + r_foot.x) * 0.5
+            sling_z = (l_foot.z + r_foot.z) * 0.5 - 0.059
+            add_cylinder_rod(mc, "SlingRail", (0.666, -0.314, 1.95), (0.666, 0.314, 1.95), 0.013, "steel", segs=12)
+            add_cylinder_rod(mc, "SlingBar", (sling_x, -0.235, 1.314), (sling_x, 0.235, 1.314), 0.017, "maple", segs=14)
+            add_beveled_box(mc, "SlingHeelPad", (sling_x, 0, sling_z), (0.103, 0.305, 0.024), "leather", bevel=0.009)
+            for side in (-1, 1):
+                y = side * 0.212
+                add_helical_spring_mesh(mc, f"SlingSpring_{side}", (0.666, y, 1.945), (sling_x, y, 1.314), "spring_blue", coils=15, max_coil_len=None)
+                add_cylinder_rod(mc, f"SlingWeb_{side}", (sling_x, side * 0.148, sling_z), (sling_x, y, 1.314), 0.011, "leather", segs=10)
+
         if rig.get("rolldownBar"):
             bx, bz = rig["rolldownBar"]
             anch_x = rig.get("rolldownBarAnchorX", 1.05)
@@ -3208,50 +3304,56 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
 
         if rig.get("pushthroughDeg") is not None:
             rad = math.radians(rig["pushthroughDeg"])
-            piv_x, end_anch_x = 0.62, 1.05
+            piv_x, piv_z = rig.get("pushthroughPivot", (0.62, 1.94))
             ex_x = piv_x - math.sin(rad) * 0.66
-            ez_z = 1.94 - math.cos(rad) * 0.66
-        else:
-            piv_x, end_anch_x = -0.66, -1.05
-            ex_x, ez_z = -0.96, 1.54
+            ez_z = piv_z - math.cos(rad) * 0.66
+            for sy_tag, sy in [("L", -0.27), ("R", 0.27)]:
+                if rig.get("pushthroughPivot"):
+                    add_cylinder_rod(mc, f"PtbHinge_{sy_tag}", (piv_x, sy, piv_z),
+                                     (piv_x, math.copysign(0.323, sy), piv_z), 0.025, "brass", segs=14)
+                add_cylinder_rod(mc, f"PtbSide_{sy_tag}", (piv_x, sy, piv_z), (ex_x, sy, ez_z), 0.013, "steel", segs=12)
+                add_ellipsoid(mc, f"PtbElbow_{sy_tag}", (ex_x, sy, ez_z), 0.016, 0.016, 0.016, "steel", u_seg=10, v_seg=8)
+            add_cylinder_rod(mc, "PtbCrossCore", (ex_x, -0.27, ez_z), (ex_x, 0.27, ez_z), 0.014, "steel", segs=12)
+            add_cylinder_rod(mc, "PtbCrossGrip", (ex_x, -0.20, ez_z), (ex_x, 0.20, ez_z), 0.019, "charcoal", segs=14)
 
-        for sy_tag, sy in [("L", -0.27), ("R", 0.27)]:
-            add_cylinder_rod(mc, f"PtbSide_{sy_tag}", (piv_x, sy, 1.94), (ex_x, sy, ez_z), 0.013, "steel", segs=12)
-            add_ellipsoid(mc, f"PtbElbow_{sy_tag}", (ex_x, sy, ez_z), 0.016, 0.016, 0.016, "steel", u_seg=10, v_seg=8)
-        add_cylinder_rod(mc, "PtbCrossCore", (ex_x, -0.27, ez_z), (ex_x, 0.27, ez_z), 0.014, "steel", segs=12)
-        add_cylinder_rod(mc, "PtbCrossGrip", (ex_x, -0.20, ez_z), (ex_x, 0.20, ez_z), 0.019, "charcoal", segs=14)
+            safety = rig.get("pushthroughSafety")
+            if safety:
+                s_top, s_mid, s_bot = (Vector(point) for point in safety)
+                # A buckle separates the hanging lengths of the same fixed strap.
+                add_swept_tube(mc, "PtbLeatherSafetyStrap", [s_top, s_mid, s_bot],
+                               0.006, "leather", closed=False, radial_segs=12, aspect_b=1.6)
+                add_beveled_box(mc, "PtbSafetyBuckle", s_mid, (0.024, 0.028, 0.028), "brass", bevel=0.003)
+            for i, connection in enumerate(rig.get("pushthroughSprings") or []):
+                center = connection["from"]
+                add_torus(mc, f"PtbSpringEye{i}", center, 0.015, 0.0035, "brass", axis="Y", segs=10, tsegs=6)
+                add_helical_spring_mesh(mc, f"PtbTensionSpring{i}", connection["anchor"], center,
+                                        connection["finish"], coils=16, max_coil_len=0.38)
 
-        s_top = Vector((end_anch_x, -0.12, 1.95))
-        s_bot = Vector((ex_x, -0.12, ez_z))
-        s_mid = s_top.lerp(s_bot, 0.48)
-        strap_loop_pts = [
-            s_top + Vector((0.0, 0.0, 0.020)),
-            s_mid + Vector((0.016, 0.0, 0.0)),
-            s_bot - Vector((0.0, 0.0, 0.022)),
-            s_mid - Vector((0.016, 0.0, 0.0)),
-        ]
-        add_swept_tube(mc, "PtbLeatherSafetyStrap", strap_loop_pts, 0.0055, "leather", closed=True, radial_segs=8)
-        add_beveled_box(mc, "PtbSafetyBuckle", s_mid + Vector((0.016, 0.0, 0.0)), (0.018, 0.022, 0.028), "brass", bevel=0.0)
-        add_torus(mc, "PtbSpringEye", (ex_x, 0.12, ez_z + 0.016), 0.015, 0.0035, "brass", axis="Y", segs=10, tsegs=6)
-        add_helical_spring_mesh(
-            mc, "PtbTensionSpring",
-            (end_anch_x, 0.12, 1.94),
-            (ex_x, 0.12, ez_z + 0.018),
-            "spring_red", coils=11, max_coil_len=0.38,
-        )
+        def spring_bar(x, z, eyes):
+            add_cylinder_rod(mc, f"CadSpringBar_{x}", (x, -0.31, z), (x, 0.31, z), 0.014, "steel", segs=14)
+            for y in (-0.31, 0.31):
+                add_cylinder_rod(mc, f"CadCollar_{x}_{y}", (x, y, z - 0.025), (x, y, z + 0.025), 0.022, "brass", segs=14)
+            for y in eyes:
+                add_torus(mc, f"CadEye_{x}_{y}", (x, y, z), 0.017, 0.004, "brass", axis="Y", segs=12, tsegs=6)
 
+        if rig.get("pushthroughLoad") == "lower" and rig.get("pushthroughSprings"):
+            spring_bar(1.05, 0.69, [link["anchor"][1] for link in rig["pushthroughSprings"]])
         if rig.get("legSprings"):
+            spring_bar(-1.05, 1.54, [-0.24, 0.24])
             neg_ft, pos_ft = (l_foot, r_foot) if l_foot.y <= r_foot.y else (r_foot, l_foot)
             for sy, ft in [(-0.24, neg_ft), (0.24, pos_ft)]:
                 add_helical_spring_mesh(mc, f"CadLegSp_{sy}", (-1.05, sy, 1.54), ft, "spring_gold", max_coil_len=0.42)
                 add_torus(mc, f"CadLegLoop_{sy}", ft, 0.036, 0.0055, "strap", axis="Y", segs=14, tsegs=6)
         elif rig.get("sideLegSpring"):
             t_f = r_foot if rig["sideLegSpring"] == "right" else l_foot
-            add_helical_spring_mesh(mc, "CadSideLegSp", (-1.05, -0.14, 1.48), t_f, "spring_gold", max_coil_len=0.42)
+            anchor_y = -0.14 if rig["sideLegSpring"] == "right" else 0.14
+            spring_bar(-1.05, 1.48, [anchor_y])
+            add_helical_spring_mesh(mc, "CadSideLegSp", (-1.05, anchor_y, 1.48), t_f, "spring_gold", max_coil_len=0.42)
             add_torus(mc, "CadSideLegLoop", t_f, 0.036, 0.0055, "strap", axis="Y", segs=14, tsegs=6)
 
         if rig.get("armSpringsFrom"):
             ax, az = rig["armSpringsFrom"]
+            spring_bar(ax, az, [-0.26, 0.26])
             neg_hd, pos_hd = (l_hand, r_hand) if l_hand.y <= r_hand.y else (r_hand, l_hand)
             for sy, hd in [(-0.26, neg_hd), (0.26, pos_hd)]:
                 add_helical_spring_mesh(mc, f"CadArmSp_{sy}", (ax, sy, az), hd, "spring_gold", max_coil_len=0.38)
@@ -3383,8 +3485,12 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
     hand_span = (l_hand - r_hand).length
     hand_mid = l_hand.lerp(r_hand, 0.5)
 
+    if rig.get("yogaBlockCenter"):
+        add_beveled_box(mc, "SeatedCorkBlock", Vector(rig["yogaBlockCenter"]),
+                        (0.23, 0.304, 0.105), "oak", bevel=0.009)
+
     if "magic-circle" in props:
-        ex_id = str(ex.get("id", "")).lower()
+        ex_id = str(ex.get("demonstrationId", ex.get("id", ""))).lower()
         is_var_circle = "--var-circle" in ex_id
         wants_thigh_ring = any(
             k in ex_id
@@ -3402,8 +3508,23 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
         wants_hand_ring = (ex_id == "ex-core-03") or (
             ("circle" in ex_id or "ring" in ex_id or is_var_circle) and not wants_thigh_ring
         )
-        if (
-            (wants_thigh_ring or app != "mat" or is_var_circle)
+        if rig.get("propPlacement") in ("knees", "thighs"):
+            left = joints["l_hip"].lerp(l_knee, 0.85)
+            right = joints["r_hip"].lerp(r_knee, 0.85)
+            span = right - left
+            along = l_knee + r_knee - joints["l_hip"] - joints["r_hip"]
+            offset = 0.076 if rig["propPlacement"] == "thighs" else -0.072
+            radius = max(0.091, min(0.206, span.length * 0.5 + offset))
+            add_sculpted_magic_circle(mc, (left + right) * 0.5, resting_horizontal=False,
+                                      grip_span=span, radius=radius, normal=along.cross(span))
+        elif rig.get("propPlacement") == "ankles":
+            span = r_foot - l_foot
+            radius = max(0.105, min(0.165, span.length * 0.5 - 0.054))
+            add_sculpted_magic_circle(mc, (l_foot + r_foot) * 0.5, resting_horizontal=False,
+                                      grip_span=span, radius=radius)
+        elif (
+            rig.get("propPlacement") != "hands"
+            and (wants_thigh_ring or app != "mat" or is_var_circle)
             and 0.14 <= knee_span <= 0.42
             and abs(l_knee.x - r_knee.x) < 0.15
             and min(l_knee.z, r_knee.z) >= surface_z + 0.08
@@ -3412,28 +3533,70 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
             rc = Vector((knee_mid.x, knee_mid.y, max(knee_mid.z, surface_z + 0.175)))
             add_sculpted_magic_circle(mc, rc, resting_horizontal=False)
         elif (
-            (wants_hand_ring or app != "mat" or is_var_circle)
-            and not rig.get("ropeToHands")
+            rig.get("propPlacement") != "knees"
+            and (wants_hand_ring or app != "mat" or is_var_circle)
+            and not rig.get("ropeToHands") and not rig.get("ropeToHand")
             and not rig.get("rolldownBar")
             and 0.16 <= hand_span <= 0.52
             and hand_mid.z >= surface_z + 0.18
         ):
-            add_sculpted_magic_circle(mc, hand_mid, resting_horizontal=False)
+            add_sculpted_magic_circle(mc, hand_mid, resting_horizontal=False, grip_span=r_hand - l_hand)
         else:
             add_sculpted_magic_circle(mc, Vector((-0.28, 0.59, 0.0)), resting_horizontal=True)
 
-    if "foam-roller" in props:
-        if app == "mat" and rig.get("withFoamRollerUnderSpine"):
-            add_beveled_eva_foam_roller(mc, 0.0, center_x=-0.16, cz=0.046 + 0.068)
+    if app == "mat":
+        if rig.get("fitnessBallCenter"):
+            center = Vector(rig["fitnessBallCenter"])
+            add_ellipsoid(mc, "FitnessBall", center, 0.265, 0.265, 0.255, "ball", u_seg=52, v_seg=32)
+            for idx, a in enumerate((-0.46, -0.34, -0.22, 0.22, 0.34, 0.46)):
+                ridge = center + Vector((0, 0, 0.255 * math.sin(a)))
+                add_torus(mc, f"BallRidge_{idx}", ridge, 0.265 * math.cos(a), 0.0016, "ball", axis="Z", segs=52, tsegs=6)
+        for idx, (x, y, z) in enumerate(rig.get("sliderCenters") or []):
+            add_cylinder_rod(mc, f"SliderBase_{idx}", (x, y, z - 0.006), (x, y, z + 0.006), 0.092, "strap", segs=40)
+            add_cylinder_rod(mc, f"SliderPad_{idx}", (x, y, z + 0.002), (x, y, z + 0.0065), 0.085, "ball", segs=40)
+        if rig.get("balanceRail"):
+            a, b = rig["balanceRail"]
+            add_cylinder_rod(mc, "BalanceRail", a, b, 0.016, "oak", segs=18)
+            for idx, (x, y, z) in enumerate((a, b)):
+                add_cylinder_rod(mc, f"RailPost_{idx}", (x, y, 0.008), (x, y, z), 0.016, "steel", segs=18)
+                add_cylinder_rod(mc, f"RailBase_{idx}", (x, y, 0), (x, y, 0.013), 0.056, "strap", segs=20)
+                add_cylinder_rod(mc, f"RailCollar_{idx}", (x, y, z - 0.029), (x, y, z + 0.012), 0.02, "brass", segs=20)
+
+    if rig.get("rollerCenter"):
+        rx, ry, rz = rig["rollerCenter"]
+        add_beveled_eva_foam_roller(mc, ry, center_x=rx, cz=rz, transverse=True)
+    elif "foam-roller" in props:
+        if app == "mat" and rig.get("withFoamRollerUnderShins"):
+            add_beveled_eva_foam_roller(mc, 0.0, center_x=0.664, cz=0.113, transverse=True)
+        elif app == "mat" and rig.get("withFoamRollerUnderSpine"):
+            add_beveled_eva_foam_roller(mc, 0.0, center_x=-0.17, cz=0.113)
         else:
             ry = -0.52 if app == "mat" else -0.50
             add_beveled_eva_foam_roller(mc, ry)
 
-    if "mini-ball" in props:
-        ex_id_mb = str(ex.get("id", "")).lower()
+    if "mini-ball" in props and not rig.get("fitnessBallCenter"):
+        ex_id_mb = str(ex.get("demonstrationId", ex.get("id", ""))).lower()
         allow_mat_ball = "--var-miniball" in ex_id_mb
-        if (
-            (app != "mat" or allow_mat_ball)
+        if rig.get("miniBallCenter"):
+            add_ellipsoid(mc, "SupportingBall", Vector(rig["miniBallCenter"]),
+                          0.095, 0.095, 0.067, "ball", u_seg=28, v_seg=18)
+        elif rig.get("propPlacement") == "knees":
+            left = joints["l_hip"].lerp(l_knee, 0.86)
+            right = joints["r_hip"].lerp(r_knee, 0.86)
+            ry = min(0.1, max(0.044, (right - left).length * 0.5 - 0.048))
+            radius = max(0.079, ry)
+            add_ellipsoid(mc, "KneeBall", (left + right) * 0.5, radius, ry, radius,
+                          "ball", u_seg=24, v_seg=14)
+        elif rig.get("propPlacement") == "ankles":
+            radius = max(0.056, min(0.102, (r_foot - l_foot).length * 0.5 - 0.028))
+            add_ellipsoid(mc, "AnkleMiniBall", l_foot.lerp(r_foot, 0.5), radius, radius, radius,
+                          "ball", u_seg=24, v_seg=14)
+        elif rig.get("propPlacement") == "head":
+            chest = joints["chest"]
+            add_ellipsoid(mc, "HeadSupport", (chest.x - 0.218, chest.y, 0.461),
+                          0.074, 0.074, 0.041, "ball", u_seg=24, v_seg=14)
+        elif (
+            rig.get("propPlacement") != "hands" and (app != "mat" or allow_mat_ball)
             and 0.11 <= knee_span <= 0.36
             and abs(l_knee.x - r_knee.x) < 0.15
             and min(l_knee.z, r_knee.z) >= surface_z + 0.04
@@ -3465,8 +3628,8 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
                 segs=10,
             )
         elif (
-            (app != "mat" or allow_mat_ball)
-            and not rig.get("ropeToHands")
+            rig.get("propPlacement") != "knees" and (app != "mat" or allow_mat_ball)
+            and not rig.get("ropeToHands") and not rig.get("ropeToHand")
             and not rig.get("rolldownBar")
             and 0.14 <= hand_span <= 0.38
             and abs(l_hand.x - r_hand.x) < 0.12
@@ -3489,37 +3652,33 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
             floor_xy = (0.44, 0.52) if app == "mat" else (0.48, 0.54)
             add_matte_sage_mini_ball(mc, floor_xy)
 
-    if "bosu" in props and app == "mat":
-        bosu_x = hand_mid.x if hand_mid.z < 0.24 else -0.45
-        bosu_y = 0.0 if hand_mid.z < 0.24 else -0.58
-        bosu_z = surface_z if hand_mid.z < 0.24 else 0.0
-        add_cylinder_rod(
-            mc,
-            "Bosu_BaseRim",
-            (bosu_x, bosu_y, bosu_z),
-            (bosu_x, bosu_y, bosu_z + 0.026),
-            0.25,
-            "charcoal",
-            segs=28 if mc.glb_mode else 40,
-        )
-        add_ellipsoid(
-            mc,
-            "Bosu_Dome",
-            Vector((bosu_x, bosu_y, bosu_z + 0.026)),
-            0.235,
-            0.235,
-            0.13,
-            "ball",
-            u_seg=24 if mc.glb_mode else 36,
-            v_seg=14 if mc.glb_mode else 22,
-        )
+    if rig.get("bosuCenter") and app == "mat":
+        base = Vector(rig["bosuCenter"])
+        rim = base + Vector((0, 0, 0.026))
+        sides = 28 if mc.glb_mode else 40
+        add_cylinder_rod(mc, "Bosu_Base", base, rim, 0.30, "charcoal", segs=sides)
+        add_torus(mc, "Bosu_Grip", rim, 0.293, 0.007, "charcoal", segs=sides, tsegs=8)
+        # Cut at the equator and cap the underside. Nothing extends below
+        # the platform, even when the camera is under the mat.
+        dome = bmesh.new()
+        bmesh.ops.create_uvsphere(dome, u_segments=sides, v_segments=24, radius=1.0)
+        bmesh.ops.delete(dome, geom=[v for v in dome.verts if v.co.z < -1e-5], context="VERTS")
+        boundary = [e for e in dome.edges if e.is_boundary]
+        bmesh.ops.holes_fill(dome, edges=boundary, sides=0)
+        bmesh.ops.scale(dome, vec=(0.29, 0.29, 0.179), verts=dome.verts)
+        bmesh.ops.recalc_face_normals(dome, faces=list(dome.faces))
+        mc.emit_bmesh("Bosu_Dome", dome, "ball", loc=rim)
+        for i, angle in enumerate((0.31, 0.54, 0.78, 1.02)):
+            ridge = rim + Vector((0, 0, 0.179 * math.sin(angle)))
+            add_torus(mc, f"Bosu_Ridge_{i}", ridge, 0.29 * math.cos(angle),
+                      0.0015, "ball", segs=sides, tsegs=6)
 
     if "toning-ball" in props:
-        for idx, hp in enumerate([l_hand, r_hand]):
+        for idx, hp in enumerate(rig.get("toningBallCenters") or [l_hand, r_hand]):
             add_ellipsoid(
                 mc,
                 f"ToningBall_{idx}",
-                hp,
+                Vector(hp),
                 0.048,
                 0.048,
                 0.048,
@@ -3533,14 +3692,33 @@ def build_apparatus_and_props(mc: MeshCollector, ex: dict, rig: dict):
             for dy in (-0.068, 0.068):
                 add_cylinder_rod(mc, f"DbHexBell_{idx}_{dy}", (hp.x, hp.y + dy - 0.016, hp.z), (hp.x, hp.y + dy + 0.016, hp.z), 0.034, "charcoal", segs=6)
 
-    if rig.get("withTheraband") or "theraband" in props:
-        band_pts = [
+    loop_on_legs = rig.get("propPlacement") == "thighs" or (
+        rig.get("propPlacement") == "hands" and "magic-circle" in props
+    )
+    if loop_on_legs and "loop-band" in props:
+        left = joints["l_hip"].lerp(l_knee, 0.76)
+        right = joints["r_hip"].lerp(r_knee, 0.76)
+        span = (right - left).normalized()
+        along = l_knee + r_knee - joints["l_hip"] - joints["r_hip"]
+        normal = along.cross(span).normalized()
+        width = span.cross(normal).normalized()
+        band_pts = []
+        for i, center in enumerate((right, left)):
+            for j in range(17):
+                a = math.pi * (i + j / 16.0)
+                offset = span * math.sin(a) + normal * math.cos(a)
+                band_pts.append(center + offset * 0.071)
+        add_swept_tube(mc, "ThighLoop", band_pts, 0.002, "band", closed=True,
+                       radial_segs=12, aspect_b=11, surface_normal_fn=lambda _: width)
+    elif rig.get("withTheraband") or "theraband" in props:
+        band_pts = [l_hand, r_hand] if rig.get("propPlacement") == "hands" else [
             l_hand,
             l_foot + Vector((0.03, 0.0, 0.0)),
             r_foot + Vector((0.03, 0.0, 0.0)),
             r_hand,
         ]
-        add_swept_tube(mc, "ResistanceBand", band_pts, 0.0075, "band", closed=False, radial_segs=8)
+        add_swept_tube(mc, "ResistanceBand", band_pts, 0.002, "band", closed=False,
+                       radial_segs=10, aspect_b=8, surface_normal_fn=lambda _: (0, 0, 1))
 
 
 # ==============================================================================

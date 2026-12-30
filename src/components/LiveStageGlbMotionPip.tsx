@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { APPARATUS_LABELS } from '../data/pilatesCatalog';
 import type { PilatesExercise, ReformerBrand, SequenceStep } from '../types/pilates';
+import { demonstrationFor } from '../features/exerciseTheory/demonstration';
 import type { ApparatusDynamicAsset } from '../utils/apparatusDynamicGlbLoader';
 import { buildViewportMeshPrefetchPayload } from '../utils/atelierGlbViewportGeometry';
 import { prefetchSimdTessellatedMeshOffThread } from '../utils/atelierWorkerClient';
@@ -74,13 +75,15 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
     currentIsRest && nextStep && !isRestStep(nextStep) && nextExercise,
   );
 
-  const activeTargetExercise: PilatesExercise | null = previewingNextDuringRest
+  const selectedExercise: PilatesExercise | null = previewingNextDuringRest
     ? (nextExercise ?? null)
     : currentIsRest
       ? null
       : (currentExercise ?? null);
+  const activeTargetExercise = selectedExercise && demonstrationFor(selectedExercise);
+  const basic = activeTargetExercise !== selectedExercise;
 
-  const activeSpringOverride: string | undefined = previewingNextDuringRest
+  const activeSpringOverride: string | undefined = basic ? undefined : previewingNextDuringRest
     ? nextStep?.customSpringOverride
     : currentIsRest
       ? undefined
@@ -112,9 +115,10 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
   useEffect(() => {
     if (resolvedPrefetchTargets.length === 0) return;
     for (const target of resolvedPrefetchTargets) {
+      const exercise = demonstrationFor(target.exercise);
       const payload = buildViewportMeshPrefetchPayload({
-        exercise: target.exercise,
-        springOverride: target.step.customSpringOverride,
+        exercise,
+        springOverride: exercise === target.exercise ? target.step.customSpringOverride : undefined,
         customGlbAsset,
         autoPlay: true,
       });
@@ -247,7 +251,7 @@ export const LiveStageGlbMotionPip: React.FC<LiveStageGlbMotionPipProps> = ({
             data-testid={`${dataTestId}-title`}
             style={{ fontSize: '0.875rem', fontWeight: 600, color: '#1C1B18' }}
           >
-            {previewingNextDuringRest
+            {basic ? `기본 동작 · ${activeTargetExercise?.nameKo}` : previewingNextDuringRest
               ? `휴식 중 다음 세팅 · ${nextExercise?.nameKo}`
               : currentIsRest
                 ? '중간 휴식 · 매트 호흡 정렬'

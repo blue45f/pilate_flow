@@ -5,7 +5,6 @@ import {
   type MemberBookableSlot,
   type MemberChainBalanceGuide,
 } from './memberBookingBridge';
-import { classifyExerciseMuscleChains } from './sessionChainTransitionAnalytics';
 
 export const MEMBER_COMPANION_STORAGE_KEY = 'pf_member_companion_v1';
 
@@ -54,10 +53,7 @@ export function readMemberCompanionState(): MemberCompanionState {
       }
     }
     const completedHomeCare: Record<string, string> = {};
-    if (
-      parsed.completedHomeCareSlotIds &&
-      typeof parsed.completedHomeCareSlotIds === 'object'
-    ) {
+    if (parsed.completedHomeCareSlotIds && typeof parsed.completedHomeCareSlotIds === 'object') {
       for (const [k, v] of Object.entries(parsed.completedHomeCareSlotIds)) {
         if (typeof v === 'string' && v.length <= 64) completedHomeCare[k] = v;
       }
@@ -199,6 +195,7 @@ export interface MemberCoreBalance5MinMatPoint {
 }
 
 export interface MemberHomeCarePrescription {
+  readonly hasRecordedBalance?: boolean;
   readonly headlineKo: string;
   readonly workedFocusKo: string;
   readonly hydrationAndRecoveryNoteKo: string;
@@ -214,179 +211,117 @@ export interface BuildMemberPostClassRecapOptions {
   readonly exercises?: readonly PilatesExercise[];
 }
 
-function resolveRecapChainBalance(
-  slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
-    Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>,
-): MemberChainBalanceGuide {
-  if (slot.memberChainBalance) {
-    return slot.memberChainBalance;
-  }
-  const hay = `${slot.title} ${(slot.focusTagsKo ?? []).join(' ')}`.toLowerCase();
-  if (/스완|신전|둔근|힙|브릿지|브리지|후면|스트레치|하체|런지/.test(hay)) {
-    return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 36, posteriorPct: 64 });
-  }
-  if (/복부|속코어|플랭크|파이크/.test(hay)) {
-    return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 64, posteriorPct: 36 });
-  }
-  return buildMemberFriendlyChainBalanceGuide({ anteriorPct: 50, posteriorPct: 50 });
+type RecapSlot = Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
+  Partial<Pick<MemberBookableSlot, 'memberChainBalance' | 'isSequenceLinked' | 'firstExerciseId'>>;
+
+/** Stored ratios from an earlier booking are valid even if the lesson no longer exists. */
+export function hasRecordedPlanRatio(
+  slot: Pick<RecapSlot, 'memberChainBalance' | 'isSequenceLinked' | 'firstExerciseId'>,
+): boolean {
+  return (
+    !!slot.memberChainBalance &&
+    (slot.isSequenceLinked === undefined || (!!slot.isSequenceLinked && !!slot.firstExerciseId))
+  );
+}
+
+function resolveRecapChainBalance(slot: RecapSlot): MemberChainBalanceGuide {
+  return (
+    slot.memberChainBalance ??
+    buildMemberFriendlyChainBalanceGuide({ anteriorPct: 50, posteriorPct: 50 })
+  );
 }
 
 const CLINICAL_TERM_GUARD_REGEX =
-  /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/g;
+  /진단|치료|완치|치유|처방|교정|환자|병원\s*대신|질병|통증\s*제거|의학적\s*효과|의학이/;
+const PRACTICE_NOTE = '배운 동작만 따라 하세요. 아프거나 몸이 불편하면 바로 멈추세요.';
+type MatFocus = MemberCoreBalance5MinMatPoint['focusKind'];
+type MatReview = { warmup: PilatesExercise; movement: PilatesExercise };
+type MatReviews = Record<MatFocus, MatReview | null>;
 
-function sanitizeMemberNonMedicalCueKo(rawText: string | undefined, fallbackKo: string): string {
-  const cleaned = (rawText ?? '').replace(CLINICAL_TERM_GUARD_REGEX, '정렬').trim();
-  return cleaned.length > 0 ? cleaned : fallbackKo;
-}
+// Only these introductory, prop-free catalog movements are used for home practice.
+// A missing warm-up or exercise never substitutes another apparatus.
+const MAT_REVIEW_IDS = {
+  warmup: 'original-mat-rib-breath',
+  anterior: 'original-mat-bridge',
+  posterior: 'original-mat-heel-slide',
+  balanced: 'original-mat-pelvic-clock',
+} as const;
+const MAT_REVIEW_KEYS = new Set<string>(Object.values(MAT_REVIEW_IDS));
+const reviewsByPool = new WeakMap<readonly PilatesExercise[], MatReviews>();
 
-const MATCHED_MAT_BY_POOL_CACHE = new WeakMap<
-  readonly PilatesExercise[],
-  {
-    readonly length: number;
-    readonly byFocus: Readonly<
-      Record<MemberCoreBalance5MinMatPoint['focusKind'], PilatesExercise | null>
-    >;
+function matReview(exercises: readonly PilatesExercise[], focus: MatFocus): MatReview | null {
+  const existing = reviewsByPool.get(exercises);
+  if (existing) return existing[focus];
+  const choices = new Map<string, PilatesExercise>();
+  for (const exercise of exercises) {
+    if (
+      MAT_REVIEW_KEYS.has(exercise.id) &&
+      exercise.apparatus === 'mat' &&
+      exercise.level === '1.0' &&
+      exercise.bodyPosition === 'supine' &&
+      exercise.props.every((p) => p === 'none') &&
+      exercise.nameKo.trim() &&
+      exercise.cues[0]?.trim() &&
+      !CLINICAL_TERM_GUARD_REGEX.test(
+        [exercise.nameKo, exercise.cues[0], exercise.breathPattern].join(' '),
+      )
+    )
+      choices.set(exercise.id, exercise);
   }
->();
+  const warmup = choices.get(MAT_REVIEW_IDS.warmup);
+  function pick(kind: MatFocus): MatReview | null {
+    const movement = choices.get(MAT_REVIEW_IDS[kind]);
+    return warmup && movement ? { warmup, movement } : null;
+  }
+  const reviews = {
+    anterior: pick('anterior'),
+    posterior: pick('posterior'),
+    balanced: pick('balanced'),
+  };
+  reviewsByPool.set(exercises, reviews);
+  return reviews[focus];
+}
 
 export function pickCoreBalanceMatchedMatExercise(
   exercises: readonly PilatesExercise[],
-  focusKind: MemberCoreBalance5MinMatPoint['focusKind'],
+  focusKind: MatFocus,
 ): PilatesExercise | null {
-  if (exercises.length === 0) return null;
-  const cached = MATCHED_MAT_BY_POOL_CACHE.get(exercises);
-  if (cached && cached.length === exercises.length) {
-    return cached.byFocus[focusKind];
-  }
-
-  const matPool = exercises.filter((ex) => ex.apparatus === 'mat');
-  const pool = matPool.length > 0 ? matPool : exercises;
-  const fallback = pool[0] ?? null;
-
-  let posteriorOnly: PilatesExercise | null = null;
-  let posteriorAny: PilatesExercise | null = null;
-  let anteriorOnly: PilatesExercise | null = null;
-  let anteriorAny: PilatesExercise | null = null;
-  let coActiveOrCore: PilatesExercise | null = null;
-
-  for (let i = 0; i < pool.length; i += 1) {
-    const ex = pool[i]!;
-    const chains = classifyExerciseMuscleChains(ex);
-    if (chains.posterior && !chains.anterior && !posteriorOnly) posteriorOnly = ex;
-    if (chains.posterior && !posteriorAny) posteriorAny = ex;
-    if (chains.anterior && !chains.posterior && !anteriorOnly) anteriorOnly = ex;
-    if (chains.anterior && !anteriorAny) anteriorAny = ex;
-    if (((chains.anterior && chains.posterior) || ex.blockCategory === 'core') && !coActiveOrCore) {
-      coActiveOrCore = ex;
-    }
-  }
-
-  const byFocus: Readonly<
-    Record<MemberCoreBalance5MinMatPoint['focusKind'], PilatesExercise | null>
-  > = {
-    anterior: posteriorOnly ?? posteriorAny ?? fallback,
-    posterior: anteriorOnly ?? anteriorAny ?? fallback,
-    balanced: coActiveOrCore ?? fallback,
-  };
-
-  MATCHED_MAT_BY_POOL_CACHE.set(exercises, { length: exercises.length, byFocus });
-  return byFocus[focusKind];
+  return matReview(exercises, focusKind)?.movement ?? null;
 }
+
+const REVIEW_TEXT = {
+  anterior: { source: '복부 동작이 많아요', practice: '등과 엉덩이 움직이기' },
+  posterior: { source: '등·엉덩이 동작이 많아요', practice: '복부로 몸통 지지하기' },
+  balanced: { source: '앞뒤 동작이 고르게 들어 있어요', practice: '골반 움직임 살펴보기' },
+} as const;
 
 export function buildCoreBalance5MinMatPoint(
   balance: MemberChainBalanceGuide,
   options?: BuildMemberPostClassRecapOptions,
 ): MemberCoreBalance5MinMatPoint {
   const { focusKind, anteriorPct, posteriorPct } = balance;
-  const exercisePool =
-    options?.exercises && options.exercises.length > 0 ? options.exercises : INITIAL_EXERCISES;
-  const matchedMat = pickCoreBalanceMatchedMatExercise(exercisePool, focusKind);
-
-  if (focusKind === 'anterior') {
-    const matchedMatExerciseNameKo = sanitizeMemberNonMedicalCueKo(
-      matchedMat?.nameKo,
-      '매트 숄더 브리지 분절',
-    );
-    const matchedMatBreathCueKo = sanitizeMemberNonMedicalCueKo(
-      matchedMat?.breathPattern,
-      '내쉬는 숨에 엉덩이와 등 뒤쪽을 길게 연결해 앞·뒤 균형을 맞춰요.',
-    );
-    return {
-      focusKind,
-      anteriorPct,
-      posteriorPct,
-      badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 앞쪽 속코어 집중 연결`,
-      shortSummaryPillKo: `5분 매트 · 앞·뒤 ${anteriorPct}:${posteriorPct} 등·엉덩이 보완`,
-      complementaryFocusKo: '앞쪽 속코어 감각 유지 + 뒤쪽 등·엉덩이 펴기 보완',
-      routineTitleKo: '앞쪽 속코어 감각 유지 + 등·엉덩이 펴기 5분 매트 복습',
-      durationKo: '5분 매트 복습',
-      pointSummaryKo:
-        '수업에서 깨운 배 앞쪽 속코어 지지를 편안한 호흡으로 잇고, 웅크러들기 쉬운 가슴과 엉덩이 뒤쪽을 가볍게 펴 앞·뒤 균형을 맞춰요.',
-      stepsKo: [
-        '2분 30초 · 누워서 갈비뼈 모으기 호흡 & 테이블탑 버티기 (날숨마다 아랫배를 부드럽게 감싸기)',
-        `2분 30초 · ${matchedMatExerciseNameKo} & 미니 스완 호흡 (엉덩이와 윗등을 길게 깨워 앞·뒤 균형 맞추기)`,
-      ],
-      matchedMatExerciseId: matchedMat?.id ?? 'mat-shoulder-bridge',
-      matchedMatExerciseNameKo,
-      matchedMatBreathCueKo,
-    };
-  }
-  if (focusKind === 'posterior') {
-    const matchedMatExerciseNameKo = sanitizeMemberNonMedicalCueKo(
-      matchedMat?.nameKo,
-      '매트 속코어 흉곽 호흡',
-    );
-    const matchedMatBreathCueKo = sanitizeMemberNonMedicalCueKo(
-      matchedMat?.breathPattern,
-      '내쉬는 숨마다 갈비뼈와 아랫배 앞쪽을 부드럽게 감싸 허리를 받쳐 줘요.',
-    );
-    return {
-      focusKind,
-      anteriorPct,
-      posteriorPct,
-      badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 뒤쪽 등·엉덩이 집중 연결`,
-      shortSummaryPillKo: `5분 매트 · 앞·뒤 ${anteriorPct}:${posteriorPct} 앞코어 보완`,
-      complementaryFocusKo: '뒤쪽 등·엉덩이 지지 이완 + 앞쪽 속코어 감싸기 보완',
-      routineTitleKo: '뒤쪽 등·엉덩이 지지 연결 + 앞쪽 속코어 감싸기 5분 매트 복습',
-      durationKo: '5분 매트 복습',
-      pointSummaryKo:
-        '수업에서 단단히 쓴 등·엉덩이 뒤쪽 지지 감각을 길게 이완하고, 배 앞쪽 속코어를 가볍게 감싸 허리가 과하게 젖혀지지 않도록 받쳐 줘요.',
-      stepsKo: [
-        '2분 30초 · 매트 숄더 브리지 분절 & 무릎 가슴 당기기 호흡 (엉덩이 지지 후 등 뒤쪽 부드럽게 늘이기)',
-        `2분 30초 · ${matchedMatExerciseNameKo} & 골반 중립 호흡 (앞쪽 속코어로 몸통 흔들림 잡기)`,
-      ],
-      matchedMatExerciseId: matchedMat?.id ?? 'mat-hundred',
-      matchedMatExerciseNameKo,
-      matchedMatBreathCueKo,
-    };
-  }
-
-  const matchedMatExerciseNameKo = sanitizeMemberNonMedicalCueKo(
-    matchedMat?.nameKo,
-    '매트 코어 협응 호흡',
-  );
-  const matchedMatBreathCueKo = sanitizeMemberNonMedicalCueKo(
-    matchedMat?.breathPattern,
-    '마시며 갈비뼈를 넓히고 내쉬며 앞·뒤 몸통 중심을 고르게 연결해요.',
-  );
+  const review = matReview(options?.exercises ?? INITIAL_EXERCISES, focusKind);
+  const { source, practice } = REVIEW_TEXT[focusKind];
+  const ratio = `${anteriorPct}:${posteriorPct}`;
   return {
-    focusKind: 'balanced',
+    focusKind,
     anteriorPct,
     posteriorPct,
-    badgeKo: `앞·뒤 코어 밸런스 (${anteriorPct}:${posteriorPct}) · 앞·뒤 고른 균형 연결`,
-    shortSummaryPillKo: `5분 매트 · 앞·뒤 ${anteriorPct}:${posteriorPct} 균형 유지`,
-    complementaryFocusKo: '앞쪽 호흡 안정 + 뒤쪽 등·엉덩이 분절 고른 유지',
-    routineTitleKo: '앞쪽 속코어 & 뒤쪽 등·엉덩이 고른 협응 5분 매트 복습',
+    badgeKo: `앞뒤 동작 비율 ${ratio} · ${source}`,
+    shortSummaryPillKo: `5분 매트 · 앞·뒤 ${ratio}`,
+    complementaryFocusKo: review ? practice : '',
+    routineTitleKo: review ? `5분 매트 복습 · ${practice}` : '복습할 매트 동작을 찾을 수 없어요.',
     durationKo: '5분 매트 복습',
-    pointSummaryKo:
-      '오늘 수업의 고른 앞·뒤 코어 균형을 집에서도 그대로 이어가도록 배 앞쪽 호흡 안정과 등·엉덩이 분절 움직임을 5분 동안 번갈아 연결해요.',
-    stepsKo: [
-      '2분 30초 · 수파인 3차원 흉곽 호흡 & 아랫배 속코어 감싸기 (앞쪽 몸통 중심 깨우기)',
-      `2분 30초 · ${matchedMatExerciseNameKo} & 레스트 포지션 (등·엉덩이 뒤쪽 지지와 앞코어 함께 연결)`,
-    ],
-    matchedMatExerciseId: matchedMat?.id ?? 'mat-swimming-prep',
-    matchedMatExerciseNameKo,
-    matchedMatBreathCueKo,
+    pointSummaryKo: PRACTICE_NOTE,
+    stepsKo: review
+      ? [
+          `2분 · ${review.warmup.nameKo} — ${review.warmup.cues[0]}`,
+          `3분 · ${review.movement.nameKo} — ${review.movement.cues[0]}${review.movement.isUnilateral ? ' 양쪽을 번갈아 해요.' : ''}`,
+        ]
+      : ['배운 매트 동작을 먼저 확인하세요.', '낯선 동작은 강사와 함께 연습하세요.'],
+    matchedMatExerciseId: review?.movement.id ?? '',
+    matchedMatExerciseNameKo: review?.movement.nameKo ?? '매트 동작 미지정',
+    matchedMatBreathCueKo: review?.movement.breathPattern || PRACTICE_NOTE,
   };
 }
 
@@ -397,104 +332,43 @@ export function formatMemberPostClassRecapCopyTextKo(params: {
 }): string {
   const { slotTitleKo, slotDateKo, recap } = params;
   const pt = recap.coreBalance5MinPoint;
-  const headerDate = slotDateKo ? ` (${slotDateKo})` : '';
   return [
-    '[오늘 수업 홈케어 · 5분 매트 복습 노트]',
-    `• 수업: ${slotTitleKo}${headerDate} · ${recap.workedFocusKo}`,
-    `• ${pt.badgeKo}`,
-    `• 복습 초점: ${pt.complementaryFocusKo}`,
-    `• 5분 매트 루틴: ${pt.routineTitleKo}`,
-    `  1) ${pt.stepsKo[0]}`,
-    `  2) ${pt.stepsKo[1]}`,
-    `• 연결 매트 동작: ${pt.matchedMatExerciseNameKo} (${pt.matchedMatBreathCueKo})`,
-    `• 마무리 회복 팁: ${recap.hydrationAndRecoveryNoteKo}`,
+    '[5분 매트 복습]',
+    [slotTitleKo, slotDateKo, recap.workedFocusKo].filter(Boolean).join(' · '),
+    ...(recap.hasRecordedBalance ? [pt.badgeKo] : []),
+    ...(pt.matchedMatExerciseId ? [...pt.stepsKo, pt.matchedMatBreathCueKo] : [pt.routineTitleKo]),
+    PRACTICE_NOTE,
   ].join('\n');
 }
 
-/**
- * Generates a calm, privacy-safe post-class home-care recap card with an
- * automatically linked 5-minute mat core-balance review point tailored to
- * the class's anterior/posterior core focus.
- */
 export function buildMemberPostClassRecap(
-  slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
-    Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>,
+  slot: RecapSlot,
   options?: BuildMemberPostClassRecapOptions,
 ): MemberHomeCarePrescription {
-  const hay = `${slot.title} ${(slot.focusTagsKo ?? []).join(' ')}`.toLowerCase();
-  const workedFocusKo =
-    slot.focusTagsKo && slot.focusTagsKo.length > 0
-      ? slot.focusTagsKo.join(' · ')
-      : slot.apparatus === 'chair'
-        ? '하지 지지력 · 심부 코어'
-        : slot.apparatus === 'barrel'
-          ? '측면 사슬 · 흉추 가동성'
-          : '골반 중립 · 전신 협응';
-  const resolvedBalance = resolveRecapChainBalance(slot);
-  const coreBalance5MinPoint = buildCoreBalance5MinMatPoint(resolvedBalance, options);
-
-  if (/하체|둔근|런지|풋워크|체어/.test(hay)) {
-    return {
-      headlineKo: '둔근·하지 정렬 수업 후 3분 매트 홈케어',
-      workedFocusKo,
-      hydrationAndRecoveryNoteKo:
-        '오늘 활성화된 중둔근과 고관절 주변 근막이 부드럽게 회복되도록 따뜻한 수분을 보충해 주세요.',
-      coreBalance5MinPoint,
-      homeExercises: [
-        {
-          titleKo: '누워서 숫자 4(Figure-4) 둔근 이완 호흡',
-          durationKo: '좌·우 각 45초',
-          cueKo: '천골을 바닥에 무겁게 내려두고 날숨마다 고관절 바깥쪽 긴장을 풀어 줍니다.',
-        },
-        {
-          titleKo: '골반 시계(Pelvic Clock) 12시-6시 미세 분절',
-          durationKo: '90초 · 8회',
-          cueKo: '복부 힘으로 억지로 누르지 말고, 호흡을 따라 허리 아래 작은 공기 공간을 부드럽게 움직입니다.',
-        },
-      ],
-    };
-  }
-
-  if (/흉추|어깨|상체|스트레치|바렐|스완/.test(hay)) {
-    return {
-      headlineKo: '흉추·견갑 오픈 수업 후 3분 매트 홈케어',
-      workedFocusKo,
-      hydrationAndRecoveryNoteKo:
-        '열린 쇄골과 윗등의 정렬이 일상 데스크 자세에서도 유지되도록 틈틈이 흉곽 호흡을 이어가 보세요.',
-      coreBalance5MinPoint,
-      homeExercises: [
-        {
-          titleKo: '옆으로 누워 오픈 북(Open Book) 흉추 회전',
-          durationKo: '좌·우 각 1분',
-          cueKo: '양 무릎이 떨어지지 않게 포갠 뒤, 시선과 가슴을 천장 너머로 부드럽게 열어 줍니다.',
-        },
-        {
-          titleKo: '네발기기 캣-카우 & 레스트 포지션 호흡',
-          durationKo: '1분 · 6회',
-          cueKo: '손바닥으로 매트를 밀어 날개뼈 사이를 넓히고 등 뒤쪽 갈비뼈로 숨을 채웁니다.',
-        },
-      ],
-    };
-  }
-
+  const hasRecordedBalance = hasRecordedPlanRatio(slot);
+  const balance = hasRecordedBalance
+    ? resolveRecapChainBalance(slot)
+    : buildMemberFriendlyChainBalanceGuide({ anteriorPct: 50, posteriorPct: 50 });
+  const point = buildCoreBalance5MinMatPoint(balance, options);
+  const review = matReview(options?.exercises ?? INITIAL_EXERCISES, balance.focusKind);
   return {
-    headlineKo: '코어·척추 분절 수업 후 3분 매트 홈케어',
-    workedFocusKo,
-    hydrationAndRecoveryNoteKo:
-      '수업에서 깨운 심부 복횡근 감각을 자기 전 편안한 3차원 흉곽 호흡으로 연결해 보세요.',
-    coreBalance5MinPoint,
-    homeExercises: [
-      {
-        titleKo: '수파인 3D 흉곽 호흡 & 갈비뼈 닫기',
-        durationKo: '90초 · 6호흡',
-        cueKo: '코로 마실 때 등·옆구리 갈비뼈를 넓히고, 입으로 길게 내쉬며 아랫배를 납작하게 안정화합니다.',
-      },
-      {
-        titleKo: '아티큘레이팅 숄더 브리지(반 브리지 분절)',
-        durationKo: '90초 · 5회',
-        cueKo: '꼬리뼈부터 등뼈를 하나씩 매트에서 떼고, 윗등부터 부드럽게 내려놓습니다.',
-      },
-    ],
+    headlineKo: '3분 정리 운동',
+    workedFocusKo: hasRecordedBalance
+      ? (slot.focusTagsKo ?? []).filter((tag) => !CLINICAL_TERM_GUARD_REGEX.test(tag)).join(' · ')
+      : '',
+    hydrationAndRecoveryNoteKo: PRACTICE_NOTE,
+    hasRecordedBalance,
+    coreBalance5MinPoint: point,
+    homeExercises: review
+      ? [
+          { titleKo: review.warmup.nameKo, durationKo: '1분', cueKo: review.warmup.cues[0]! },
+          {
+            titleKo: review.movement.nameKo,
+            durationKo: review.movement.isUnilateral ? '양쪽 각 1분' : '2분',
+            cueKo: review.movement.cues[0]!,
+          },
+        ]
+      : [],
   };
 }
 
@@ -516,8 +390,7 @@ export interface MemberWeeklyHomeCareBookedInput {
   readonly slotId: string;
   readonly slotDate: string;
   readonly slotTitleKo: string;
-  readonly slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
-    Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>;
+  readonly slot: RecapSlot;
 }
 
 export interface PendingWeeklyHomeCareSlotSummary {
@@ -539,7 +412,7 @@ export interface MemberWeeklyHomeCareAndCoreBalanceSummary {
   readonly cumulativeCompletedCount: number;
   readonly cumulativeCompletionRatePct: number;
   readonly balanceSampleCount: number;
-  readonly cumulativeSourceLabelKo: '이번 주 예약 수업 누적' | '전체 예약 수업 누적' | '기본 균형 가이드';
+  readonly cumulativeSourceLabelKo: '이번 주 예약' | '전체 예약' | '수업 구성 미확인';
   readonly cumulativeAnteriorPct: number;
   readonly cumulativePosteriorPct: number;
   readonly cumulativeFocusKind: MemberChainBalanceGuide['focusKind'];
@@ -562,8 +435,7 @@ export interface MemberSlotComplementFitEvaluation {
 }
 
 export function evaluateSlotComplementFitForMember(params: {
-  readonly slot: Pick<MemberBookableSlot, 'title' | 'apparatus' | 'focusTagsKo'> &
-    Partial<Pick<MemberBookableSlot, 'memberChainBalance'>>;
+  readonly slot: RecapSlot;
   readonly cumulativeFocusKind: MemberChainBalanceGuide['focusKind'];
   readonly cumulativeAnteriorPct: number;
   readonly cumulativePosteriorPct: number;
@@ -586,7 +458,9 @@ export function evaluateSlotComplementFitForMember(params: {
   const projectedPosteriorPct = 100 - projectedAnteriorPct;
 
   if (params.cumulativeFocusKind === 'anterior') {
-    const matches = slotBalance.focusKind === 'posterior' || slotBalance.posteriorPct >= 56;
+    const matches =
+      !!params.slot.memberChainBalance &&
+      (slotBalance.focusKind === 'posterior' || slotBalance.posteriorPct >= 56);
     return {
       matches,
       targetComplementFocus: 'posterior',
@@ -595,13 +469,15 @@ export function evaluateSlotComplementFitForMember(params: {
       slotPosteriorPct: slotBalance.posteriorPct,
       projectedAnteriorPct,
       projectedPosteriorPct,
-      badgeKo: '등·엉덩이 밸런스 보완 추천',
-      projectedBalanceNoteKo: `예약 시 누적 앞·뒤 ${projectedAnteriorPct}:${projectedPosteriorPct} 균형 보완`,
+      badgeKo: '등·엉덩이 위주',
+      projectedBalanceNoteKo: `예약 후 예상 비율 · 앞뒤 ${projectedAnteriorPct}:${projectedPosteriorPct}`,
     };
   }
 
   if (params.cumulativeFocusKind === 'posterior') {
-    const matches = slotBalance.focusKind === 'anterior' || slotBalance.anteriorPct >= 56;
+    const matches =
+      !!params.slot.memberChainBalance &&
+      (slotBalance.focusKind === 'anterior' || slotBalance.anteriorPct >= 56);
     return {
       matches,
       targetComplementFocus: 'anterior',
@@ -610,12 +486,12 @@ export function evaluateSlotComplementFitForMember(params: {
       slotPosteriorPct: slotBalance.posteriorPct,
       projectedAnteriorPct,
       projectedPosteriorPct,
-      badgeKo: '앞코어 밸런스 보완 추천',
-      projectedBalanceNoteKo: `예약 시 누적 앞·뒤 ${projectedAnteriorPct}:${projectedPosteriorPct} 균형 보완`,
+      badgeKo: '복부 위주',
+      projectedBalanceNoteKo: `예약 후 예상 비율 · 앞뒤 ${projectedAnteriorPct}:${projectedPosteriorPct}`,
     };
   }
 
-  const matches = slotBalance.focusKind === 'balanced';
+  const matches = !!params.slot.memberChainBalance && slotBalance.focusKind === 'balanced';
   return {
     matches,
     targetComplementFocus: 'balanced',
@@ -624,11 +500,11 @@ export function evaluateSlotComplementFitForMember(params: {
     slotPosteriorPct: slotBalance.posteriorPct,
     projectedAnteriorPct,
     projectedPosteriorPct,
-    badgeKo: sampleN > 0 ? '앞·뒤 균형 유지 추천' : '첫 수업 앞·뒤 균형 추천',
+    badgeKo: '앞뒤를 고르게 쓰는 수업',
     projectedBalanceNoteKo:
       sampleN > 0
-        ? `예약 시 누적 앞·뒤 ${projectedAnteriorPct}:${projectedPosteriorPct} 균형 유지`
-        : `앞·뒤 코어 ${slotBalance.anteriorPct}:${slotBalance.posteriorPct} 고른 균형`,
+        ? `예약 후 예상 비율 · 앞뒤 ${projectedAnteriorPct}:${projectedPosteriorPct}`
+        : `앞뒤 동작 비율 ${slotBalance.anteriorPct}:${slotBalance.posteriorPct}`,
   };
 }
 
@@ -674,13 +550,14 @@ export function summarizeMemberWeeklyHomeCareAndCoreBalance(params: {
       ? Math.round((cumulativeCompletedCount / cumulativeBookedCount) * 100)
       : 0;
 
-  const balanceSampleEntries = weeklyBooked.length > 0 ? weeklyBooked : bookedEntries;
+  const candidates = weeklyBooked.length > 0 ? weeklyBooked : bookedEntries;
+  const balanceSampleEntries = candidates.filter((item) => hasRecordedPlanRatio(item.slot));
   const cumulativeSourceLabelKo: MemberWeeklyHomeCareAndCoreBalanceSummary['cumulativeSourceLabelKo'] =
-    weeklyBooked.length > 0
-      ? '이번 주 예약 수업 누적'
-      : bookedEntries.length > 0
-        ? '전체 예약 수업 누적'
-        : '기본 균형 가이드';
+    balanceSampleEntries.length === 0
+      ? '수업 구성 미확인'
+      : weeklyBooked.length > 0
+        ? '이번 주 예약'
+        : '전체 예약';
 
   let avgAnt = 50;
   let avgPost = 50;
@@ -700,13 +577,9 @@ export function summarizeMemberWeeklyHomeCareAndCoreBalance(params: {
   const recommended5MinPoint = buildCoreBalance5MinMatPoint(cumulativeGuide, { exercises });
 
   const cumulativeBalanceHeadlineKo =
-    balanceSampleEntries.length === 0
-      ? '예약 확정 시 앞·뒤 코어 누적 밸런스가 자동 집계됩니다 (기본 50:50)'
-      : cumulativeGuide.focusKind === 'anterior'
-        ? `누적 앞·뒤 ${avgAnt}:${avgPost} · 앞쪽 속코어 중심 (등·엉덩이 보완 추천)`
-        : cumulativeGuide.focusKind === 'posterior'
-          ? `누적 앞·뒤 ${avgAnt}:${avgPost} · 뒤쪽 등·엉덩이 중심 (앞코어 보완 추천)`
-          : `누적 앞·뒤 ${avgAnt}:${avgPost} · 앞·뒤 코어 고른 균형 유지`;
+    balanceSampleEntries.length > 0
+      ? `수업 ${balanceSampleEntries.length}건 · 앞뒤 동작 비율 ${avgAnt}:${avgPost}`
+      : '동작 구성을 확인할 수 있는 수업이 없어요.';
 
   const firstPendingEntry =
     weeklyBooked.find((entry) => !completedHomeCareSlotIds[entry.slotId]) ?? null;
@@ -738,7 +611,7 @@ export function summarizeMemberWeeklyHomeCareAndCoreBalance(params: {
     cumulativePosteriorPct: cumulativeGuide.posteriorPct,
     cumulativeFocusKind: cumulativeGuide.focusKind,
     cumulativeBalanceHeadlineKo,
-    cumulativeFriendlyGuideKo: cumulativeGuide.friendlyGuideKo,
+    cumulativeFriendlyGuideKo: balanceSampleEntries.length ? cumulativeGuide.friendlyGuideKo : '',
     recommended5MinPoint,
     firstPendingWeeklySlot,
   };
@@ -749,14 +622,15 @@ export function formatMemberWeeklyHomeCareSummaryCopyTextKo(
 ): string {
   const pt = summary.recommended5MinPoint;
   return [
-    `[주간 5분 매트 홈케어 달성률 & 코어 밸런스 요약 (${summary.weekStartIso} ~ ${summary.weekEndIso})]`,
-    `• 주간 복습 달성률: ${summary.weeklyRateBadgeKo}`,
-    `• 누적 복습 현황: 전체 예약 ${summary.cumulativeBookedCount}건 중 ${summary.cumulativeCompletedCount}건 완료 (${summary.cumulativeCompletionRatePct}%)`,
-    `• ${summary.cumulativeSourceLabelKo}: ${summary.cumulativeBalanceHeadlineKo}`,
-    `• 맞춤 5분 보완 루틴: ${pt.routineTitleKo}`,
-    `  1) ${pt.stepsKo[0]}`,
-    `  2) ${pt.stepsKo[1]}`,
-    `• 연결 매트 동작: ${pt.matchedMatExerciseNameKo} (${pt.matchedMatBreathCueKo})`,
+    `[이번 주 매트 복습 · ${summary.weekStartIso} ~ ${summary.weekEndIso}]`,
+    summary.weeklyRateBadgeKo,
+    `전체 복습 ${summary.cumulativeCompletedCount}/${summary.cumulativeBookedCount}건 완료`,
+    ...(summary.balanceSampleCount > 0
+      ? [summary.cumulativeSourceLabelKo + ' · ' + summary.cumulativeBalanceHeadlineKo]
+      : []),
+    ...(summary.balanceSampleCount > 0 && pt.matchedMatExerciseId
+      ? [pt.routineTitleKo, ...pt.stepsKo, PRACTICE_NOTE]
+      : []),
   ].join('\n');
 }
 
@@ -764,15 +638,17 @@ export function formatInstructor5MinMatClosingBriefKo(params: {
   readonly sequenceTitleKo: string;
   readonly dateLabelKo?: string;
   readonly point: MemberCoreBalance5MinMatPoint;
+  readonly showComposition?: boolean;
 }): string {
-  const { sequenceTitleKo, dateLabelKo, point } = params;
-  const datePart = dateLabelKo ? ` (${dateLabelKo})` : '';
+  const { sequenceTitleKo, dateLabelKo, point, showComposition = true } = params;
   return [
-    `[수업 후 5분 매트 코어 밸런스 복습 안내] ${sequenceTitleKo}${datePart}`,
-    `• ${point.badgeKo}`,
-    `• 오늘의 보완 루틴: ${point.routineTitleKo}`,
-    `  1) ${point.stepsKo[0]}`,
-    `  2) ${point.stepsKo[1]}`,
-    `• 추천 매트 동작: ${point.matchedMatExerciseNameKo} (${point.matchedMatBreathCueKo})`,
+    `[수업 후 5분 매트 복습] ${[sequenceTitleKo, dateLabelKo].filter(Boolean).join(' · ')}`,
+    ...(showComposition ? [point.badgeKo, point.routineTitleKo] : []),
+    ...(point.matchedMatExerciseId
+      ? [...point.stepsKo, point.matchedMatBreathCueKo]
+      : showComposition
+        ? []
+        : [point.routineTitleKo]),
+    PRACTICE_NOTE,
   ].join('\n');
 }

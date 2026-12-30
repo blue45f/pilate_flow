@@ -1,0 +1,8 @@
+MediaPipe Pose Landmarker Lite (float16, version 1) and MediaPipe Tasks Vision (0.10.32)
+Copyright Google LLC. Distributed under the Apache License, Version 2.0.
+See LICENSE.txt in this directory.
+
+Model card: https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Lite
+Model (unmodified): https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task
+SHA-256: 59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a
+SDK: https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.32

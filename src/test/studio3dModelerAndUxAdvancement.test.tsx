@@ -78,7 +78,7 @@ describe('Luxury 3D Modeler Engine, 100/100 GLB Manifest & Korean Studio UX Adva
 
   it('renders Gouraud smooth organic gradients, 3D coaching hotspots, dual alignment, mirror, and setup overrides', () => {
     const ctx = createMock2DContext();
-    const reformerEx = INITIAL_EXERCISES.find((ex) => ex.apparatus === 'reformer')!;
+    const reformerEx = INITIAL_EXERCISES.find((ex) => ex.id === 'original-reformer-parallel-footwork')!;
     const barrelEx = INITIAL_EXERCISES.find((ex) => ex.apparatus === 'barrel')!;
 
     const resReformer = renderRealtimeStudio3DFrame({
@@ -102,6 +102,13 @@ describe('Luxury 3D Modeler Engine, 100/100 GLB Manifest & Korean Studio UX Adva
     });
 
     expect(resReformer.springStretchPct).toBeGreaterThan(0);
+    const resting = renderRealtimeStudio3DFrame({
+      ctx, width: 460, height: 324, phaseT: 0.65, yawDeg: -34, pitchDeg: 21, zoom: 1,
+      shader: 'studio-pbr', showBiomechOverlay: true, springOverride: '1R 1B',
+      exercise: INITIAL_EXERCISES.find((ex) => ex.id === 'original-reformer-supine-breath')!,
+    });
+    expect(resting.springStretchPct).toBe(0);
+    expect(resting.hotspots.find((point) => point.id === 'apparatus')?.metricKo).toMatch(/길이 유지/);
     expect(resReformer.biomechTelemetry.kneeAngleDeg).toBeGreaterThan(30);
     expect(resReformer.biomechTelemetry.hipAngleDeg).toBeGreaterThan(30);
     expect(resReformer.biomechTelemetry.activeSpringLabel).toBe('1R 1B');
@@ -132,6 +139,28 @@ describe('Luxury 3D Modeler Engine, 100/100 GLB Manifest & Korean Studio UX Adva
     expect(resBarrel.biomechTelemetry.comHeightCm).toBeGreaterThan(20);
     expect(resBarrel.hotspots).toHaveLength(5);
   });
+  it('keeps the carriage headrest flat for a bridge even when an older draft requested up', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+      () => createMock2DContext() as never,
+    );
+    const bridge = INITIAL_EXERCISES.find((ex) => ex.id === 'ex-kr-reformer-01')!;
+    const save = vi.fn();
+    render(
+      <StudioInteractive3DViewport
+        exercise={bridge}
+        initialHeadrestOverride="up"
+        onApplySetupToStep={save}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '기구와 소도구' }));
+    const lab = screen.getByTestId('studio-3d-setup-lab');
+    const support = within(lab).getByRole('combobox', { name: '머리 받침' });
+    expect(support).toHaveValue('flat');
+    expect(support).toBeDisabled();
+    fireEvent.click(within(lab).getByTestId('apply-3d-spring-to-step'));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ headrestOverride: 'flat' }));
+  });
+
 
   it('supports interactive 3D joint coaching, keyboard scrub, phase jumps, and step spring apply with a single range slider', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
@@ -155,11 +184,11 @@ describe('Luxury 3D Modeler Engine, 100/100 GLB Manifest & Korean Studio UX Adva
     expect(slider).toHaveValue('5');
 
     const tools = screen.getByTestId('studio-3d-modeler-tools');
-    fireEvent.click(within(tools).getByRole('button', { name: '기구·소도구 세팅 실험' }));
+    fireEvent.click(within(tools).getByRole('button', { name: '기구와 소도구' }));
     const lab = screen.getByTestId('studio-3d-setup-lab');
 
     // Phase jump chip snaps to 50% peak
-    fireEvent.click(within(lab).getByRole('button', { name: '최대 정점' }));
+    fireEvent.click(within(lab).getByRole('button', { name: '중간 자세' }));
     expect(slider).toHaveValue('50');
 
     // Interactive 3D joint coaching chip opens coaching card & Escape closes it

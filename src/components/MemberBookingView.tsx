@@ -1,3 +1,10 @@
+import { useLocalMinute } from '../features/classJourney/useLocalMinute';
+import { CalendarFileButton } from '../features/classJourney/CalendarFileButton';
+import {
+  TIME_WINDOWS,
+  inBookingWindow,
+  type BookingWindow,
+} from '../features/classJourney/bookingFilters';
 import { ClassMotionArtwork } from './ClassMotionArtwork';
 import { MovementWorkspaceCover } from './EditorialApparatusCard';
 import { getAccessibleScrollBehavior } from '../utils/scrollBehavior';
@@ -26,7 +33,10 @@ import { usePilatesStore } from '../store/usePilatesStore';
 import { ACTIVE_OWNER_KEY, getActiveWorkspaceOwner } from '../lib/accountStorage';
 import { RECOVERY_STORAGE_KEY } from '../lib/recoveryStorageGuard';
 import { instructorScheduleSchema } from '../schemas/instructorScheduleSchema';
-import { createEmptyInstructorSchedule, type InstructorScheduleData } from '../types/instructorSchedule';
+import {
+  createEmptyInstructorSchedule,
+  type InstructorScheduleData,
+} from '../types/instructorSchedule';
 import type { ApparatusType, PilatesExercise } from '../types/pilates';
 
 const LazyRealTimeAiCoachDialog = lazy(() =>
@@ -65,9 +75,9 @@ import {
   formatDifficultyBadgeKo,
   getApparatusSpotLabelKo,
   getApparatusStudio3dImage,
-  getDefaultApparatusSpringsHint,
   isDuplicateMemberBookingMutation,
   isSlotPastFreeCancelDeadline,
+  BOOKING_MISTAKE_GRACE_MS,
   memberSlotHasStarted,
   pickDefaultOpenSpotId,
   readPersistedMemberBookingState,
@@ -107,13 +117,13 @@ import '../styles/member-booking.css';
 
 const WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'] as const;
 const MEMBER_FOCUS_LABELS: Record<string, string> = {
-  '척추분절': '등을 한 마디씩 움직이기',
+  척추분절: '등을 한 마디씩 움직이기',
   '척추 분절': '등을 한 마디씩 움직이기',
   '호흡·골반 정렬': '숨 쉬며 골반 위치 느끼기',
-  '복횡근': '배를 감싸는 속근육',
+  복횡근: '배를 감싸는 속근육',
   '심부 코어': '몸통을 받쳐 주는 속근육',
   '둔근·하지 밸런스': '엉덩이와 다리로 균형 잡기',
-  '중둔근': '엉덩이 옆 근육',
+  중둔근: '엉덩이 옆 근육',
   '흉추·견갑 가동성': '등과 날개뼈 부드럽게 움직이기',
   '전신 협응': '팔과 다리를 함께 움직이기',
   '햄스트링 이완': '허벅지 뒤쪽 늘이기',
@@ -134,8 +144,13 @@ function readMemberInstructorSchedule(): InstructorScheduleData | null {
     const raw = window.localStorage.getItem(RECOVERY_STORAGE_KEY);
     if (raw === null) return createEmptyInstructorSchedule();
     const envelope = JSON.parse(raw);
-    if ((envelope?.version !== 3 && envelope?.version !== 0) ||
-        !envelope.state || typeof envelope.state !== 'object' || Array.isArray(envelope.state)) return null;
+    if (
+      (envelope?.version !== 3 && envelope?.version !== 0) ||
+      !envelope.state ||
+      typeof envelope.state !== 'object' ||
+      Array.isArray(envelope.state)
+    )
+      return null;
     if (envelope.state.instructorSchedule === undefined) return createEmptyInstructorSchedule();
     const parsed = instructorScheduleSchema.safeParse(envelope.state.instructorSchedule);
     return parsed.success ? parsed.data : null;
@@ -163,7 +178,7 @@ type MemberFocusFilter = 'all' | 'core' | 'lower' | 'stretch' | 'props' | 'balan
 
 const FOCUS_PROP_FILTERS: ReadonlyArray<{ value: MemberFocusFilter; label: string }> = [
   { value: 'all', label: '모든 운동 목적' },
-  { value: 'balance-complement', label: '내 밸런스 보완 추천' },
+  { value: 'balance-complement', label: '지난 수업과 다른 부위' },
   { value: 'core', label: '코어·바른 자세' },
   { value: 'lower', label: '엉덩이·다리 힘 기르기' },
   { value: 'stretch', label: '어깨·등 스트레칭' },
@@ -225,7 +240,9 @@ function slotMatchesFilters(
   availableOnly: boolean,
   now: Date,
   complementContext?: MemberComplementFilterContext,
+  timeWindow: BookingWindow = TIME_WINDOWS[0],
 ): boolean {
+  if (!inBookingWindow(slot.startTime, timeWindow)) return false;
   if (apparatus !== 'all' && slot.apparatus !== apparatus) return false;
   if (!slotMatchesFocusFilter(slot, focus, complementContext)) return false;
   if (!availableOnly) return true;
@@ -247,7 +264,8 @@ function findBookingTimeConflict(
         booked.occurrenceStatus === 'scheduled' &&
         booked.startTime < target.endTime &&
         target.startTime < booked.endTime
-      ) return decision;
+      )
+        return decision;
     } else if (decision.slotDate === target.date && decision.slotTime === target.startTime) {
       // 시간표에서 찾을 수 없는 이전 기록에는 시작 시각만 남아 있다.
       return decision;
@@ -294,50 +312,52 @@ function statusPillMeta(
   status: MemberSlotBookingStatus,
   now: Date,
 ): { label: string; tone: PfBadgeTone } {
-  if (slot.date < localScheduleDate(now)) return { label: '종료된 수업', tone: 'neutral' };
+  if (slot.date < localScheduleDate(now) && slot.occurrenceStatus === 'scheduled')
+    return { label: '종료된 수업', tone: 'neutral' };
   if (memberSlotHasStarted(slot, now) && slot.occurrenceStatus === 'scheduled') {
-    const ongoing = slot.date === localScheduleDate(now) && slot.endTime > now.toTimeString().slice(0, 5);
+    const ongoing =
+      slot.date === localScheduleDate(now) && slot.endTime > now.toTimeString().slice(0, 5);
     return { label: ongoing ? '수업 진행 중' : '종료된 수업', tone: 'neutral' };
   }
   if (slot.myState === 'BOOKED') {
     if (slot.occurrenceStatus === 'cancelled') {
-      return { label: '✕ 폐강 · 횟수 복원 가능', tone: 'danger' };
+      return { label: '폐강 · 횟수 복원 가능', tone: 'danger' };
     }
     if (slot.occurrenceStatus === 'moved') {
-      return { label: '▲ 일정 변경 · 예약 정리 필요', tone: 'warning' };
+      return { label: '일정 변경 · 예약 정리 필요', tone: 'warning' };
     }
     if (slot.occurrenceStatus === 'closed') {
-      return { label: '■ 마감 변경 · 예약 취소 가능', tone: 'warning' };
+      return { label: '마감 변경 · 예약 취소 가능', tone: 'warning' };
     }
     const spotPart = slot.mySpotId ? ` · ${slot.mySpotId}번 자리` : '';
-    return { label: `✓ 내 예약 확정${spotPart}`, tone: 'sage' };
+    return { label: `내 예약 확정${spotPart}`, tone: 'sage' };
   }
   if (slot.myState === 'WAITLISTED') {
     if (slot.occurrenceStatus !== 'scheduled') {
-      return { label: '✕ 수업 변경 · 대기 정리', tone: 'warning' };
+      return { label: '수업 변경 · 대기 정리', tone: 'warning' };
     }
     return {
-      label: `◆ 내 대기 ${slot.myWaitlistOrder ?? 1}번`,
+      label: `내 대기 ${slot.myWaitlistOrder ?? 1}번`,
       tone: 'warning',
     };
   }
   if (slot.occurrenceStatus === 'cancelled') {
-    return { label: '✕ 폐강 안내', tone: 'danger' };
+    return { label: '폐강 안내', tone: 'danger' };
   }
   if (slot.occurrenceStatus === 'moved') {
-    return { label: '■ 일정 변경됨', tone: 'neutral' };
+    return { label: '일정 변경됨', tone: 'neutral' };
   }
   switch (status) {
     case 'AVAILABLE':
-      return { label: '● 예약 가능', tone: 'sage' };
+      return { label: '예약 가능', tone: 'sage' };
     case 'ALMOST_FULL':
-      return { label: '▲ 마감 임박 · 잔여 1석', tone: 'warning' };
+      return { label: '마감 임박 · 잔여 1석', tone: 'warning' };
     case 'WAITLIST':
-      return { label: '◆ 대기 신청 가능', tone: 'warning' };
+      return { label: '대기 신청 가능', tone: 'warning' };
     case 'CLOSED':
-      return { label: '■ 정원 마감', tone: 'neutral' };
+      return { label: '정원 마감', tone: 'neutral' };
     case 'CANCELED':
-      return { label: '✕ 폐강 안내', tone: 'danger' };
+      return { label: '폐강 안내', tone: 'danger' };
   }
 }
 
@@ -372,40 +392,25 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   // Embedded views expose all sections. The app's three navigation destinations
   // each present a single task while sharing the booking and filter state.
   const page = onOpenSchedule ? activeSection : undefined;
-  const [schedule, setSchedule] = useState(() =>
-    readMemberInstructorSchedule() ?? usePilatesStore.getState().instructorSchedule,
+  const [schedule, setSchedule] = useState(
+    () => readMemberInstructorSchedule() ?? usePilatesStore.getState().instructorSchedule,
   );
   const savedSequences = usePilatesStore((s) => s.savedSequences);
   const exercises = usePilatesStore((s) => s.exercises);
   const datedSequencePlanning = usePilatesStore((s) => s.datedSequencePlanning);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useLocalMinute();
   const todayIso = localScheduleDate(now);
-
-  useEffect(() => {
-    let timer: number;
-    const refresh = () => {
-      window.clearTimeout(timer);
-      const current = new Date();
-      setNow(current);
-      timer = window.setTimeout(refresh, 60_000 - (current.getTime() % 60_000));
-    };
-    timer = window.setTimeout(refresh, 60_000 - (Date.now() % 60_000));
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, []);
-
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [apparatusFilter, setApparatusFilter] = useState<'all' | ApparatusType>('all');
   const [focusFilter, setFocusFilter] = useState<MemberFocusFilter>('all');
+  const [timeWindow, setTimeWindow] = useState<BookingWindow>(TIME_WINDOWS[0]);
   const [availableOnly, setAvailableOnly] = useState<boolean>(false);
   const [hasInteractedSchedule, setHasInteractedSchedule] = useState<boolean>(false);
   const [memberAiCoachOpen, setMemberAiCoachOpen] = useState<boolean>(false);
   const [memberAiCoachExercise, setMemberAiCoachExercise] = useState<PilatesExercise | null>(null);
   const [memberAiCoachCoreBalancePoint, setMemberAiCoachCoreBalancePoint] =
     useState<MemberCoreBalance5MinMatPoint | null>(null);
+  const [routineCopy, setRoutineCopy] = useState<{ id: string; text?: string } | null>(null);
   const [walletSummaryCopied, setWalletSummaryCopied] = useState<boolean>(false);
   const [walletSummaryFallbackText, setWalletSummaryFallbackText] = useState<string | null>(null);
   const [memberTeleRoomOpen, setMemberTeleRoomOpen] = useState<boolean>(false);
@@ -425,6 +430,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
   const nextDialogSeqRef = useRef<number>(0);
   const consumedDialogSeqRef = useRef<number>(0);
 
+  const [expandedPreviewId, setExpandedPreviewId] = useState<number | null>(null);
   const [pendingAction, setPendingAction] = useState<MemberDialogAction | null>(null);
   const [selectedSpotId, setSelectedSpotId] = useState<string>('R2');
   const selectedSpotIdRef = useRef<string>('R2');
@@ -446,16 +452,23 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
 
   useEffect(() => {
     const unsubscribe = usePilatesStore.subscribe((next, previous) => {
-      if (next.instructorSchedule !== previous.instructorSchedule) setSchedule(next.instructorSchedule);
+      if (next.instructorSchedule !== previous.instructorSchedule)
+        setSchedule(next.instructorSchedule);
     });
     const syncOtherTab = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage) return;
-      if (event.key === RECOVERY_STORAGE_KEY || event.key === ACTIVE_OWNER_KEY || event.key === null) {
+      if (
+        event.key === RECOVERY_STORAGE_KEY ||
+        event.key === ACTIVE_OWNER_KEY ||
+        event.key === null
+      ) {
         const current = readMemberInstructorSchedule();
         if (current) setSchedule(current);
         else {
           setPendingAction(null);
-          setErrorAlert('최신 시간표를 읽을 수 없습니다. 이 기기의 작업실과 저장 권한을 확인해 주세요.');
+          setErrorAlert(
+            '최신 시간표를 읽을 수 없습니다. 이 기기의 작업실과 저장 권한을 확인해 주세요.',
+          );
         }
       }
       if (event.key !== MEMBER_BOOKING_STORAGE_KEY && event.key !== null) return;
@@ -464,7 +477,9 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       setPortalState(next);
       setPendingAction(null);
       setErrorAlert(null);
-      setFeedbackBanner('다른 탭의 변경 사항을 반영했습니다. 예약 내역과 수강권 횟수를 확인해 주세요.');
+      setFeedbackBanner(
+        '다른 탭의 변경 사항을 반영했습니다. 예약 내역과 수강권 횟수를 확인해 주세요.',
+      );
     };
     window.addEventListener('storage', syncOtherTab);
     return () => {
@@ -486,7 +501,9 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     }
     const sectionId =
       activeSection === 'wallet' ? 'member-wallet-section' : 'member-bookings-section';
-    document.getElementById(sectionId)?.scrollIntoView?.({ behavior: getAccessibleScrollBehavior(), block: 'start' });
+    document
+      .getElementById(sectionId)
+      ?.scrollIntoView?.({ behavior: getAccessibleScrollBehavior(), block: 'start' });
   }, [activeSection, page]);
 
   useEffect(() => {
@@ -508,6 +525,16 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     () => scheduleDateRange(weekStart, clampScheduleDate(addScheduleDays(weekStart, 6))),
     [weekStart],
   );
+
+  useEffect(() => {
+    const button = dayButtonRefs.current[weekDates.indexOf(selectedDate)];
+    const strip = button?.parentElement;
+    if (!strip || !button) return;
+    const bounds = strip.getBoundingClientRect();
+    const active = button.getBoundingClientRect();
+    if (active.right > bounds.right) strip.scrollLeft += active.right - bounds.right;
+    else if (active.left < bounds.left) strip.scrollLeft -= bounds.left - active.left;
+  }, [page, selectedDate, weekDates]);
 
   const { slots: daySlots, weekCounts } = useMemo(
     () =>
@@ -538,6 +565,23 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       }),
     [portalState.slotDecisions],
   );
+
+  // The next reservation comes first. Keep the chronological ledger for weekly summaries.
+  const bookingAgenda = useMemo(() => {
+    const nowLabel = now.toTimeString().slice(0, 5);
+    const future = myActiveBookingEntries.findIndex(
+      ([, decision]) =>
+        decision.slotDate &&
+        (decision.slotDate > todayIso ||
+          (decision.slotDate === todayIso && (decision.slotTime ?? '') >= nowLabel)),
+    );
+    return future < 0
+      ? [...myActiveBookingEntries].reverse()
+      : [
+          ...myActiveBookingEntries.slice(future),
+          ...myActiveBookingEntries.slice(0, future).reverse(),
+        ];
+  }, [myActiveBookingEntries, now, todayIso]);
 
   const bookedSlotIds = useMemo(
     () =>
@@ -616,21 +660,22 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           slot: resolved,
         };
       });
-    const weekStartIso = weekDates[0] ?? weekStart;
-    const weekEndIso = weekDates[weekDates.length - 1] ?? clampScheduleDate(addScheduleDays(weekStartIso, 6));
-    return summarizeMemberWeeklyHomeCareAndCoreBalance({
+    const weekStartIso = scheduleWeekStart(todayIso);
+    const weekEndIso = clampScheduleDate(addScheduleDays(weekStartIso, 6));
+    const summary = summarizeMemberWeeklyHomeCareAndCoreBalance({
       bookedEntries,
       weekStartIso,
       weekEndIso,
       completedHomeCareSlotIds: companionState.completedHomeCareSlotIds,
       exercises,
     });
+    const hasRecordedBalance = summary.balanceSampleCount > 0;
+    return { ...summary, hasRecordedBalance };
   }, [
     myActiveBookingEntries,
     portalState.slotDecisions,
     resolveSlotFromDecision,
-    weekDates,
-    weekStart,
+    todayIso,
     companionState.completedHomeCareSlotIds,
     exercises,
   ]);
@@ -646,7 +691,15 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     };
     for (const slot of daySlots) {
       if (
-        !slotMatchesFilters(slot, 'all', focusFilter, availableOnly, now, walletWeeklyCoreSummary)
+        !slotMatchesFilters(
+          slot,
+          'all',
+          focusFilter,
+          availableOnly,
+          now,
+          walletWeeklyCoreSummary,
+          timeWindow,
+        )
       ) {
         continue;
       }
@@ -656,22 +709,64 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       }
     }
     return counts;
-  }, [daySlots, focusFilter, availableOnly, now, walletWeeklyCoreSummary]);
+  }, [daySlots, focusFilter, availableOnly, now, walletWeeklyCoreSummary, timeWindow]);
 
-  const filteredSlots = useMemo(
-    () =>
-      daySlots.filter((slot) =>
-        slotMatchesFilters(
-          slot,
-          apparatusFilter,
-          focusFilter,
-          availableOnly,
-          now,
-          walletWeeklyCoreSummary,
-        ),
+  const hasScheduleFilters =
+    apparatusFilter !== 'all' ||
+    focusFilter !== 'all' ||
+    availableOnly ||
+    timeWindow.value !== 'all';
+  const matchesSchedule = useCallback(
+    (slot: MemberBookableSlot) =>
+      slotMatchesFilters(
+        slot,
+        apparatusFilter,
+        focusFilter,
+        availableOnly,
+        now,
+        walletWeeklyCoreSummary,
+        timeWindow,
       ),
-    [daySlots, apparatusFilter, focusFilter, availableOnly, now, walletWeeklyCoreSummary],
+    [apparatusFilter, focusFilter, availableOnly, now, walletWeeklyCoreSummary, timeWindow],
   );
+  const filteredSlots = useMemo(() => {
+    const matches = daySlots.filter(matchesSchedule);
+    if (selectedDate !== todayIso) return matches;
+    // Keep the next class in view. Earlier classes are still available for review.
+    return matches.sort(
+      (a, b) => Number(memberSlotHasStarted(a, now)) - Number(memberSlotHasStarted(b, now)),
+    );
+  }, [daySlots, matchesSchedule, now, selectedDate, todayIso]);
+  const filteredWeekCounts = useMemo(() => {
+    if (!hasScheduleFilters || (page && page !== 'schedule')) return weekCounts;
+    return Object.fromEntries(
+      weekDates.map((date) => {
+        if (date === selectedDate) return [date, filteredSlots.length];
+        const { slots } = buildMemberSlotsForDate({
+          selectedDate: date,
+          schedule,
+          savedSequences,
+          exercises,
+          decisions: portalState.slotDecisions,
+          datedAssignments: datedSequencePlanning?.assignments ?? [],
+        });
+        return [date, slots.filter(matchesSchedule).length];
+      }),
+    );
+  }, [
+    page,
+    hasScheduleFilters,
+    weekCounts,
+    weekDates,
+    selectedDate,
+    filteredSlots.length,
+    schedule,
+    savedSequences,
+    portalState.slotDecisions,
+    exercises,
+    datedSequencePlanning,
+    matchesSchedule,
+  ]);
 
   const nextMatchingClassDate = useMemo(() => {
     if (filteredSlots.length > 0) return null;
@@ -690,27 +785,14 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         exercises,
         datedAssignments: datedSequencePlanning?.assignments ?? [],
       });
-      if (
-        slots.some(
-          (slot) =>
-            slot.occurrenceStatus === 'scheduled' &&
-            slotMatchesFilters(
-              slot,
-              apparatusFilter,
-              focusFilter,
-              availableOnly,
-              now,
-              walletWeeklyCoreSummary,
-            ),
-        )
-      ) {
+      if (slots.some((slot) => slot.occurrenceStatus === 'scheduled' && matchesSchedule(slot))) {
         return date;
       }
     }
     return null;
   }, [
     filteredSlots.length,
-    now,
+    matchesSchedule,
     selectedDate,
     todayIso,
     schedule,
@@ -718,10 +800,6 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     portalState.slotDecisions,
     exercises,
     datedSequencePlanning,
-    apparatusFilter,
-    focusFilter,
-    availableOnly,
-    walletWeeklyCoreSummary,
   ]);
 
   const handleToggleHomeCareCompleted = (targetSlotId: string, targetTitleKo: string) => {
@@ -738,21 +816,22 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     });
     setFeedbackBanner(
       alreadyCompleted
-        ? `'${targetTitleKo}' 5분 매트 복습 완료 표시를 해제했습니다.`
-        : `'${targetTitleKo}' 5분 매트 복습을 완료로 기록했습니다.`,
+        ? `'${targetTitleKo}' 복습 완료 표시를 지웠어요.`
+        : `'${targetTitleKo}' 복습을 마쳤어요.`,
     );
   };
 
-  const exercisesById = useMemo(
-    () => new Map(exercises.map((ex) => [ex.id, ex])),
-    [exercises],
-  );
+  const exercisesById = useMemo(() => new Map(exercises.map((ex) => [ex.id, ex])), [exercises]);
 
-  const handleOpenHomeCareAiCoach = (point: MemberCoreBalance5MinMatPoint) => {
+  const handleOpenHomeCareAiCoach = (point: MemberCoreBalance5MinMatPoint, showBalance = true) => {
     const matched =
       exercisesById.get(point.matchedMatExerciseId) ??
       pickCoreBalanceMatchedMatExercise(exercises, point.focusKind);
-    setMemberAiCoachCoreBalancePoint(point);
+    if (!matched || matched.apparatus !== 'mat') {
+      setErrorAlert('복습할 매트 동작을 찾을 수 없어요.');
+      return;
+    }
+    setMemberAiCoachCoreBalancePoint(showBalance ? point : null);
     setMemberAiCoachExercise(matched);
     setMemberAiCoachOpen(true);
   };
@@ -761,6 +840,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     setHasInteractedSchedule(true);
     setApparatusFilter('all');
     setFocusFilter('balance-complement');
+    setTimeWindow(TIME_WINDOWS[0]);
     const hasMatchOnSelectedDate = daySlots.some(
       (slot) =>
         slot.occurrenceStatus === 'scheduled' &&
@@ -852,7 +932,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         await navigator.clipboard.writeText(copyText);
         setWalletSummaryCopied(true);
         setWalletSummaryFallbackText(null);
-        setFeedbackBanner('이번 주 5분 매트 복습 달성률 및 코어 밸런스 요약을 복사했습니다.');
+        setFeedbackBanner('이번 주 복습 기록을 복사했어요.');
         return;
       } catch {
         // Fall through to inline read-only textarea fallback
@@ -860,7 +940,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     }
     setWalletSummaryCopied(false);
     setWalletSummaryFallbackText(copyText);
-    setFeedbackBanner('주간 코어 밸런스 요약 노트를 아래 미리보기 상자에 열었습니다.');
+    setFeedbackBanner('아래 복습 기록을 선택해 복사하세요.');
   };
 
   const handleSlotActionClick = (slot: MemberBookableSlot, preferredSpotId?: string) => {
@@ -905,7 +985,11 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         );
         return;
       }
-      const timeConflict = findBookingTimeConflict(latestSlot, daySlots, currentPortal.slotDecisions);
+      const timeConflict = findBookingTimeConflict(
+        latestSlot,
+        daySlots,
+        currentPortal.slotDecisions,
+      );
       if (timeConflict) {
         setErrorAlert(
           `선택한 시간대(${formatScheduleTime(latestSlot.startTime)} – ${formatScheduleTime(latestSlot.endTime)})에 이미 예약한 수업('${timeConflict.slotTitle ?? '기존 수업'}')이 있습니다. 기존 예약을 먼저 취소한 뒤 신청해 주세요.`,
@@ -957,7 +1041,10 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       myWaitlistOrder: latestDecision.waitlistOrder,
     };
 
-    if (memberSlotHasStarted(latestSlot, new Date()) || latestSlot.occurrenceStatus !== 'scheduled') {
+    if (
+      memberSlotHasStarted(latestSlot, new Date()) ||
+      latestSlot.occurrenceStatus !== 'scheduled'
+    ) {
       setErrorAlert('이미 종료되었거나 일정이 변경된 수업은 자리를 변경할 수 없습니다.');
       return;
     }
@@ -1020,7 +1107,9 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     const currentSchedule = readMemberInstructorSchedule();
     if (!currentSchedule) {
       setPendingAction(null);
-      setErrorAlert('최신 시간표를 읽을 수 없어 예약 변경을 멈췄습니다. 작업실과 저장 권한을 확인한 뒤 다시 시도해 주세요.');
+      setErrorAlert(
+        '최신 시간표를 읽을 수 없어 예약 변경을 멈췄습니다. 작업실과 저장 권한을 확인한 뒤 다시 시도해 주세요.',
+      );
       return;
     }
     setSchedule(currentSchedule);
@@ -1049,7 +1138,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     }
     // 삭제된 회차에 남은 예약·대기는 정리할 수 있고 회원에게 위약 차감을 적용하지 않는다.
     const liveSlot = currentSlot ?? { ...slot, occurrenceStatus: 'cancelled' as const };
-    const lateCancel = intent === 'CANCEL_BOOKING' &&
+    const lateCancel =
+      intent === 'CANCEL_BOOKING' &&
       isSlotPastFreeCancelDeadline(liveSlot, existingDecision?.updatedAt);
     if (lateCancel && !lateCancelAgreed) {
       setPendingAction({ slot: liveSlot, intent, dialogSeq });
@@ -1077,12 +1167,14 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       const prevSpotId = existingDecision.spotId ?? '기존';
       const spotMeta = findSpotMetaById(liveSlot.apparatus, activeSpotId);
       const apparatusNameKo = getApparatusSpotLabelKo(liveSlot.apparatus);
-      const nextSpotDesc = spotMeta ? `${spotMeta.spotId}(${spotMeta.zoneKo})` : activeSpotId;
+      const nextSpotDesc = spotMeta
+        ? `${spotMeta.spotId}번 (${spotMeta.zoneKo})`
+        : `${activeSpotId}번`;
       nextDecisions[slot.id] = {
         ...existingDecision,
         spotId: activeSpotId,
       };
-      message = `'${slot.title}' 기구 자리를 ${apparatusNameKo} ${prevSpotId}번 → ${nextSpotDesc}번으로 변경했습니다. (추가 차감 없음 · 남은 수강권 ${nextRemaining}회)`;
+      message = `'${slot.title}' ${apparatusNameKo} ${prevSpotId}번 → ${nextSpotDesc} 자리 변경 완료 · 수강권 ${nextRemaining}회 남음`;
     } else {
       if (resolveMemberActionIntent(liveSlot, current) !== intent) {
         setErrorAlert(
@@ -1092,7 +1184,10 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         return;
       }
 
-      if ((intent === 'BOOK' || intent === 'WAITLIST') && currentPortal.pass.expiresAtIso < liveSlot.date) {
+      if (
+        (intent === 'BOOK' || intent === 'WAITLIST') &&
+        currentPortal.pass.expiresAtIso < liveSlot.date
+      ) {
         setErrorAlert('수강권 유효기간이 지나 신청할 수 없습니다.');
         setPendingAction(null);
         return;
@@ -1126,7 +1221,10 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         const spotDesc = spotMeta
           ? `${apparatusNameKo} ${spotMeta.spotId}(${spotMeta.zoneKo})`
           : `${apparatusNameKo} ${activeSpotId}`;
-        const balanceSource = liveSlot.memberChainBalance ?? slot.memberChainBalance;
+        const balanceSource =
+          liveSlot.isSequenceLinked && liveSlot.firstExerciseId
+            ? liveSlot.memberChainBalance
+            : undefined;
         nextRemaining -= 1;
         nextDecisions[slot.id] = {
           state: 'BOOKED',
@@ -1151,12 +1249,12 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           return;
         }
         if (nextRemaining <= 0) {
-          setErrorAlert('남은 수강권 횟수가 0회여서 대기 신청을 확정하지 못했습니다.');
+          setErrorAlert('남은 수강권이 없어 대기 신청을 할 수 없어요.');
           setPendingAction(null);
           return;
         }
         if (findBookingTimeConflict(liveSlot, currentDay, currentPortal.slotDecisions)) {
-          setErrorAlert('예약된 다른 수업과 시간이 겹쳐 대기 신청을 차단했습니다.');
+          setErrorAlert('예약한 수업과 시간이 겹쳐 대기할 수 없어요.');
           setPendingAction(null);
           return;
         }
@@ -1177,7 +1275,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         }
         delete nextDecisions[slot.id];
         if (lateCancel) {
-          message = `'${slot.title}' 예약을 취소했습니다. 무료 취소 기한(${slot.freeCancelHoursBefore}시간 전) 경과로 수강권 횟수는 복원되지 않습니다 (남은 수강권 ${nextRemaining}회).`;
+          message = `'${slot.title}' 예약을 취소했어요. 무료 취소 기한(수업 ${slot.freeCancelHoursBefore}시간 전)이 지나 수강권 1회는 돌아오지 않아요. 남은 수강권 ${nextRemaining}회`;
         } else {
           nextRemaining = Math.min(currentPortal.pass.totalCount, nextRemaining + 1);
           message = `'${slot.title}' 예약을 취소하고 수강권 1회를 복원했습니다. 남은 수강권 ${nextRemaining}회`;
@@ -1206,7 +1304,9 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       lastMutationKey: mutationKey,
     };
     if (!writePersistedMemberBookingState(next)) {
-      setErrorAlert('예약 변경을 이 기기에 저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인한 뒤 다시 시도해 주세요.');
+      setErrorAlert(
+        '예약 변경을 이 기기에 저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인한 뒤 다시 시도해 주세요.',
+      );
       return;
     }
     consumedDialogSeqRef.current = dialogSeq;
@@ -1245,7 +1345,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
       confirmLockRef.current ||
       consumedDialogSeqRef.current === pendingAction.dialogSeq ||
       isOfflineReadOnly
-    ) return;
+    )
+      return;
 
     const expectedPortal = livePortalRef.current;
     confirmLockRef.current = true;
@@ -1260,7 +1361,9 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         commitPendingAction(pendingAction, expectedPortal);
       }
     } catch {
-      setErrorAlert('이 기기의 예약 저장소를 열지 못했습니다. 브라우저 저장 권한을 확인하고 다시 시도해 주세요.');
+      setErrorAlert(
+        '이 기기의 예약 저장소를 열지 못했습니다. 브라우저 저장 권한을 확인하고 다시 시도해 주세요.',
+      );
     } finally {
       confirmLockRef.current = false;
     }
@@ -1318,7 +1421,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         ? activeSelectedIdx
         : openIndices[0]!;
     const currentOpenPos = openIndices.indexOf(originIdx);
-    const cols = typeof window !== 'undefined' && window.innerWidth <= 639 ? 2 : 3;
+    // The three columns always match the studio map, even on narrow screens.
+    const cols = 3;
     let targetSpotIdx: number;
 
     if (event.key === 'Home') {
@@ -1381,15 +1485,17 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
 
   const pendingRepresentativeExercise = useMemo(() => {
     if (!pendingAction) return null;
-    const targetApparatus =
-      pendingAction.slot.apparatus === 'mixed' ? 'reformer' : pendingAction.slot.apparatus;
-    return exercises.find((ex) => ex.apparatus === targetApparatus) ?? exercises[0] ?? null;
-  }, [pendingAction, exercises]);
+    const { firstExerciseId, apparatus } = pendingAction.slot;
+    const linked = firstExerciseId && exercisesById.get(firstExerciseId);
+    if (linked) return linked;
+    return exercises.find((ex) => ex.apparatus === apparatus) ?? null;
+  }, [pendingAction, exercises, exercisesById]);
 
   const resetScheduleFilters = () => {
     setHasInteractedSchedule(true);
     setApparatusFilter('all');
     setFocusFilter('all');
+    setTimeWindow(TIME_WINDOWS[0]);
     setAvailableOnly(false);
   };
 
@@ -1401,12 +1507,16 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
     >
       <MovementWorkspaceCover
         apparatus={apparatusFilter === 'all' ? 'reformer' : apparatusFilter}
-        title={page === 'bookings' ? '내 예약' : page === 'wallet' ? '내 수강권' : '회원 수업 시간표'}
-        description={page === 'bookings'
-          ? '예약한 수업과 대기 순서를 확인하고, 필요하면 자리를 바꿔 보세요.'
-          : page === 'wallet'
-            ? '몇 번 더 들을 수 있는지, 언제까지 쓸 수 있는지 확인하세요.'
-            : '원하는 날을 고르고, 수업에서 사용할 자리를 선택하세요.'}
+        title={
+          page === 'bookings' ? '내 예약' : page === 'wallet' ? '내 수강권' : '회원 수업 시간표'
+        }
+        description={
+          page === 'bookings'
+            ? '확정·대기·자리 변경'
+            : page === 'wallet'
+              ? '남은 횟수와 사용 기한'
+              : '날짜와 자리를 선택하세요.'
+        }
       >
         <button
           type="button"
@@ -1419,7 +1529,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           }}
         >
           <Activity size={14} strokeWidth={1.6} aria-hidden="true" />
-          <span>AI 홈케어 코치</span>
+          <span>자세 연습</span>
         </button>
         <button
           type="button"
@@ -1428,7 +1538,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           onClick={() => setMemberTeleRoomOpen(true)}
         >
           <Video size={14} strokeWidth={1.6} aria-hidden="true" />
-          <span>원격 라이브 수업</span>
+          <span>화상 수업</span>
         </button>
         {onSwitchToInstructor && (
           <button type="button" className="pf-member-chip" onClick={onSwitchToInstructor}>
@@ -1437,45 +1547,53 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         )}
       </MovementWorkspaceCover>
       <p className="pf-member-demo-notice" data-testid="member-booking-storage-notice">
-        <strong>예약 체험</strong>{' '}
-        수강권과 잔여 좌석은 예시이며, 예약·취소는 이 기기에만 기록됩니다.
+        <strong>예약 체험</strong> 수강권과 잔여 좌석은 예시입니다. 예약·취소는 이 기기에만
+        기록됩니다.
       </p>
 
-      {page !== 'wallet' && <div
-        className="pf-member-quick-status-strip"
-        data-testid="member-quick-status-strip"
-        role="region"
-        aria-label="회원 예약 빠른 현황"
-      >
-        <strong>남은 수강권 {portalState.pass.remainingCount}회</strong>
-        <span>예약 확정 {portalState.pass.pendingReservedCount}건</span>
-        <span>선택 날짜 {selectedDate}</span>
-      </div>}
+      {page !== 'wallet' && (
+        <div
+          className="pf-member-quick-status-strip"
+          data-testid="member-quick-status-strip"
+          role="region"
+          aria-label="회원 예약 빠른 현황"
+        >
+          <strong>남은 수강권 {portalState.pass.remainingCount}회</strong>
+          <span>예약 확정 {portalState.pass.pendingReservedCount}건</span>
+          {page !== 'bookings' && (
+            <time dateTime={selectedDate} aria-label={`선택 날짜 ${selectedDate}`}>
+              {selectedDate}
+            </time>
+          )}
+        </div>
+      )}
 
-      {!page && <ol
-        className="pf-member-steps"
-        aria-label="회원 예약 3단계 안내"
-        data-testid="member-step-guide"
-      >
-        <li
-          className={activeStepIndex === 1 ? 'is-active' : activeStepIndex > 1 ? 'is-done' : ''}
-          aria-current={activeStepIndex === 1 ? 'step' : undefined}
+      {!page && (
+        <ol
+          className="pf-member-steps"
+          aria-label="회원 예약 3단계 안내"
+          data-testid="member-step-guide"
         >
-          1. 수강권 확인
-        </li>
-        <li
-          className={activeStepIndex === 2 ? 'is-active' : activeStepIndex > 2 ? 'is-done' : ''}
-          aria-current={activeStepIndex === 2 ? 'step' : undefined}
-        >
-          2. 날짜·수업 선택
-        </li>
-        <li
-          className={activeStepIndex === 3 ? 'is-active' : ''}
-          aria-current={activeStepIndex === 3 ? 'step' : undefined}
-        >
-          3. 자리·예약 확정
-        </li>
-      </ol>}
+          <li
+            className={activeStepIndex === 1 ? 'is-active' : activeStepIndex > 1 ? 'is-done' : ''}
+            aria-current={activeStepIndex === 1 ? 'step' : undefined}
+          >
+            1. 수강권 확인
+          </li>
+          <li
+            className={activeStepIndex === 2 ? 'is-active' : activeStepIndex > 2 ? 'is-done' : ''}
+            aria-current={activeStepIndex === 2 ? 'step' : undefined}
+          >
+            2. 날짜·수업 선택
+          </li>
+          <li
+            className={activeStepIndex === 3 ? 'is-active' : ''}
+            aria-current={activeStepIndex === 3 ? 'step' : undefined}
+          >
+            3. 자리·예약 확정
+          </li>
+        </ol>
+      )}
 
       {isOfflineReadOnly && (
         <div
@@ -1486,7 +1604,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         >
           <WifiOff size={16} strokeWidth={1.5} aria-hidden="true" />
           <span>
-            지금은 인터넷 연결이 끊겨 있어요. 시간표와 남은 수강권은 볼 수 있어요. 원하는 수업을 ‘오프라인 관심 수업’으로 저장해 두면 연결 복구 즉시 바로 예약할 수 있어요.
+            오프라인에서는 시간표와 수강권을 볼 수 있어요. 관심 수업을 저장해 두고 다시 연결되면
+            예약하세요.
           </span>
         </div>
       )}
@@ -1500,7 +1619,8 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
           >
             <strong style={{ color: '#355441', fontSize: '0.9rem', wordBreak: 'keep-all' }}>
-              연결 복구됨 · 오프라인 중 찜한 수업 ({Object.keys(companionState.offlineBookmarkedSlots ?? {}).length}건)
+              다시 연결됐어요 · 저장한 관심 수업 (
+              {Object.keys(companionState.offlineBookmarkedSlots ?? {}).length}건)
             </strong>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
               {Object.entries(companionState.offlineBookmarkedSlots ?? {}).map(
@@ -1569,288 +1689,150 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           </section>
         )}
 
-      {isPassExpired && (
+      {isPassExpired && page !== 'wallet' && page !== 'bookings' && (
         <p className="pf-member-wallet-hero__expired">
           선택한 날짜({selectedDate})는 수강권 만료일 이후입니다. 만료일 이전 날짜를 선택해 주세요.
         </p>
       )}
 
-      {(!page || page === 'wallet') && <section
-        id="member-wallet-section"
-        className={`pf-member-wallet-hero ${activeSection !== 'wallet' ? 'is-compact-schedule-mode' : ''}`.trim()}
-        aria-label="내 수강권 현황"
-      >
-        <div className="pf-member-wallet-hero__main">
-          <span className="eyebrow pf-member-wallet-hero__eyebrow">
-            <Ticket size={14} strokeWidth={1.5} aria-hidden="true" /> 내 수강권 현황
-          </span>
-          <h2>{portalState.pass.passTitle}</h2>
-          <div className="pf-member-wallet-metrics" data-testid="member-pass-metrics">
-            <span>
-              <strong>잔여/총 횟수:</strong> {portalState.pass.remainingCount} /{' '}
-              {portalState.pass.totalCount}회
-            </span>
-            <span>
-              <strong>예약 확정:</strong> {portalState.pass.pendingReservedCount}건
-            </span>
-            <span>
-              <strong>유효기간:</strong> {portalState.pass.expiresAtIso}까지
-            </span>
-            <span>
-              <strong>예약 닉네임:</strong> {portalState.pass.participantAlias}
-            </span>
-          </div>
-          <p
-            data-testid="member-pass-dday-summary"
-            style={{
-              margin: '6px 0 0',
-              fontSize: '0.8rem',
-              opacity: 0.92,
-              fontVariantNumeric: 'tabular-nums',
-            }}
-          >
-            <strong>{passDdaySummary.ddayLabelKo}</strong> ·{' '}
-            {passDdaySummary.creditSimulationNoteKo}
-          </p>
-
-        </div>
-
-        <div className="pf-member-wallet-ring" aria-hidden="true">
-          <svg width="76" height="76" viewBox="0 0 88 88">
-            <circle
-              cx="44"
-              cy="44"
-              r="36"
-              fill="none"
-              className="pf-member-wallet-ring__track"
-              strokeWidth="7"
-            />
-            <circle
-              cx="44"
-              cy="44"
-              r="36"
-              fill="none"
-              className="pf-member-wallet-ring__progress"
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeDasharray={ringCircumference}
-              strokeDashoffset={ringOffset}
-              transform="rotate(-90 44 44)"
-            />
-          </svg>
-          <div className="pf-member-wallet-ring__label">
-            <strong>{portalState.pass.remainingCount}회</strong>
-            <small>남음</small>
-          </div>
-        </div>
-      </section>}
-
       {(!page || page === 'wallet') && (
         <section
-          className="pf-member-pass-card"
-          aria-label="주간 5분 매트 홈케어 복습 달성률 및 앞·뒤 코어 밸런스 누적 요약"
-          data-testid="member-wallet-weekly-homecare-card"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '10px',
-            fontVariantNumeric: 'tabular-nums',
-            wordBreak: 'keep-all',
-          }}
+          id="member-wallet-section"
+          className={`pf-member-wallet-hero ${activeSection !== 'wallet' ? 'is-compact-schedule-mode' : ''}`.trim()}
+          aria-label="내 수강권 현황"
         >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
-          >
-            <strong style={{ fontSize: '0.92rem', color: '#1E4636', fontWeight: 600 }}>
-              주간 5분 매트 홈케어 달성률 &amp; 앞·뒤 코어 누적 밸런스
-            </strong>
-            <span
-              data-testid="member-wallet-weekly-completion-rate"
-              data-rate-pct={String(walletWeeklyCoreSummary.weeklyCompletionRatePct)}
-              data-weekly-completed={String(walletWeeklyCoreSummary.weeklyCompletedCount)}
-              data-weekly-booked={String(walletWeeklyCoreSummary.weeklyBookedCount)}
+          <div className="pf-member-wallet-hero__main">
+            <span className="eyebrow pf-member-wallet-hero__eyebrow">
+              <Ticket size={14} strokeWidth={1.5} aria-hidden="true" />{' '}
+              {portalState.pass.participantAlias}
+            </span>
+            <h2>{portalState.pass.passTitle}</h2>
+            <div className="pf-member-wallet-metrics" data-testid="member-pass-metrics">
+              <span>
+                <strong>잔여/총 횟수:</strong> {portalState.pass.remainingCount} /{' '}
+                {portalState.pass.totalCount}회
+              </span>
+              <span>
+                <strong>예약 확정:</strong> {portalState.pass.pendingReservedCount}건
+              </span>
+              <span>
+                <strong>유효기간:</strong> {portalState.pass.expiresAtIso}까지
+              </span>
+            </div>
+            <p
+              data-testid="member-pass-dday-summary"
               style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                padding: '3px 9px',
-                borderRadius: '6px',
-                fontSize: '0.75rem',
-                fontWeight: 600,
-                background:
-                  walletWeeklyCoreSummary.weeklyBookedCount > 0 &&
-                  walletWeeklyCoreSummary.weeklyPendingCount === 0
-                    ? '#EEF3ED'
-                    : '#FAF4EF',
-                color:
-                  walletWeeklyCoreSummary.weeklyBookedCount > 0 &&
-                  walletWeeklyCoreSummary.weeklyPendingCount === 0
-                    ? '#1E4636'
-                    : '#9C4A32',
-                border:
-                  walletWeeklyCoreSummary.weeklyBookedCount > 0 &&
-                  walletWeeklyCoreSummary.weeklyPendingCount === 0
-                    ? '1px solid rgba(30, 70, 54, 0.22)'
-                    : '1px solid rgba(156, 74, 50, 0.24)',
+                margin: '6px 0 0',
+                fontSize: '0.8rem',
+                opacity: 0.92,
+                fontVariantNumeric: 'tabular-nums',
               }}
             >
-              {walletWeeklyCoreSummary.weeklyRateBadgeKo}
+              <strong>{passDdaySummary.ddayLabelKo}</strong> ·{' '}
+              {passDdaySummary.creditSimulationNoteKo}
+            </p>
+          </div>
+
+          <div className="pf-member-wallet-ring" aria-hidden="true">
+            <svg width="76" height="76" viewBox="0 0 88 88">
+              <circle
+                cx="44"
+                cy="44"
+                r="36"
+                fill="none"
+                className="pf-member-wallet-ring__track"
+                strokeWidth="7"
+              />
+              <circle
+                cx="44"
+                cy="44"
+                r="36"
+                fill="none"
+                className="pf-member-wallet-ring__progress"
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                transform="rotate(-90 44 44)"
+              />
+            </svg>
+            <div className="pf-member-wallet-ring__label">
+              <strong>{portalState.pass.remainingCount}회</strong>
+              <small>남음</small>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {(!page || page === 'wallet') && walletWeeklyCoreSummary.cumulativeBookedCount > 0 && (
+        <section
+          className="pf-member-pass-card"
+          aria-label="이번 주 매트 복습"
+          data-testid="member-wallet-weekly-homecare-card"
+        >
+          <div className="class-weekly-header">
+            <strong>이번 주 5분 복습</strong>
+            {walletWeeklyCoreSummary.weeklyBookedCount > 0 ? (
+              <span
+                className="class-member-rate"
+                data-testid="member-wallet-weekly-completion-rate"
+                data-rate-pct={String(walletWeeklyCoreSummary.weeklyCompletionRatePct)}
+                data-weekly-completed={String(walletWeeklyCoreSummary.weeklyCompletedCount)}
+                data-weekly-booked={String(walletWeeklyCoreSummary.weeklyBookedCount)}
+              >
+                {walletWeeklyCoreSummary.weeklyCompletedCount} /{' '}
+                {walletWeeklyCoreSummary.weeklyBookedCount}건 완료
+              </span>
+            ) : (
+              <span>이번 주 예약 없음</span>
+            )}
+          </div>
+          {walletWeeklyCoreSummary.weeklyBookedCount > 0 && (
+            <progress
+              className="class-member-weekly-progress"
+              aria-label="이번 주 복습 완료"
+              value={walletWeeklyCoreSummary.weeklyCompletedCount}
+              max={walletWeeklyCoreSummary.weeklyBookedCount}
+            />
+          )}
+          <div className="class-weekly-header">
+            <span>
+              {walletWeeklyCoreSummary.weekStartIso} ~ {walletWeeklyCoreSummary.weekEndIso}
+            </span>
+            <span>
+              전체 복습 {walletWeeklyCoreSummary.cumulativeCompletedCount}/
+              {walletWeeklyCoreSummary.cumulativeBookedCount}건
             </span>
           </div>
-
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '4px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                gap: '6px',
-                fontSize: '0.76rem',
-                color: '#4F4940',
-              }}
+          {walletWeeklyCoreSummary.hasRecordedBalance && (
+            <details
+              className="class-balance-detail"
+              data-testid="member-wallet-cumulative-core-balance"
+              data-chain-focus={walletWeeklyCoreSummary.cumulativeFocusKind}
+              data-anterior-pct={String(walletWeeklyCoreSummary.cumulativeAnteriorPct)}
+              data-posterior-pct={String(walletWeeklyCoreSummary.cumulativePosteriorPct)}
             >
-              <span>
-                집계 주간: {walletWeeklyCoreSummary.weekStartIso} ~{' '}
-                {walletWeeklyCoreSummary.weekEndIso}
-              </span>
-              <span>
-                전체 예약 누적 복습 {walletWeeklyCoreSummary.cumulativeCompletedCount}/{' '}
-                {walletWeeklyCoreSummary.cumulativeBookedCount}건 ({' '}
-                {walletWeeklyCoreSummary.cumulativeCompletionRatePct}%)
-              </span>
-            </div>
-            <div
-              aria-hidden="true"
-              style={{
-                width: '100%',
-                height: '7px',
-                borderRadius: '4px',
-                overflow: 'hidden',
-                background: '#E8E3D9',
-              }}
-            >
-              <div
-                style={{
-                  width: `${walletWeeklyCoreSummary.weeklyCompletionRatePct}%`,
-                  height: '100%',
-                  background: '#1E4636',
-                }}
-              />
-            </div>
-          </div>
-
-          <div
-            data-testid="member-wallet-cumulative-core-balance"
-            data-chain-focus={walletWeeklyCoreSummary.cumulativeFocusKind}
-            data-anterior-pct={String(walletWeeklyCoreSummary.cumulativeAnteriorPct)}
-            data-posterior-pct={String(walletWeeklyCoreSummary.cumulativePosteriorPct)}
-            style={{
-              padding: '10px 12px',
-              borderRadius: '10px',
-              background:
-                walletWeeklyCoreSummary.cumulativeFocusKind === 'balanced'
-                  ? '#EEF3ED'
-                  : '#FAF4EF',
-              border:
-                walletWeeklyCoreSummary.cumulativeFocusKind === 'balanced'
-                  ? '1px solid rgba(30, 70, 54, 0.2)'
-                  : '1px solid rgba(156, 74, 50, 0.24)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '6px',
-              }}
-            >
-              <strong
-                style={{
-                  fontSize: '0.8rem',
-                  fontWeight: 600,
-                  color:
-                    walletWeeklyCoreSummary.cumulativeFocusKind === 'balanced'
-                      ? '#1E4636'
-                      : '#9C4A32',
-                }}
-              >
-                {walletWeeklyCoreSummary.cumulativeBalanceHeadlineKo}
-              </strong>
-              <span style={{ fontSize: '0.75rem', color: '#4F4940', fontWeight: 500 }}>
-                {walletWeeklyCoreSummary.cumulativeSourceLabelKo}
-              </span>
-            </div>
-
-            <div
-              aria-hidden="true"
-              style={{
-                display: 'flex',
-                width: '100%',
-                height: '6px',
-                borderRadius: '4px',
-                overflow: 'hidden',
-                background: '#E8E3D9',
-              }}
-            >
-              <span
-                style={{
-                  width: `${walletWeeklyCoreSummary.cumulativeAnteriorPct}%`,
-                  background: '#9C4A32',
-                }}
-              />
-              <span
-                style={{
-                  width: `${walletWeeklyCoreSummary.cumulativePosteriorPct}%`,
-                  background: '#1E4636',
-                }}
-              />
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                gap: '6px',
-                fontSize: '0.75rem',
-                color: '#3F3A32',
-              }}
-            >
-              <span>
-                앞쪽 속코어 {walletWeeklyCoreSummary.cumulativeAnteriorPct}% · 뒤쪽 등·엉덩이{' '}
-                {walletWeeklyCoreSummary.cumulativePosteriorPct}%
-              </span>
-              <span style={{ fontWeight: 600, color: '#1E4636' }}>
+              <summary>
+                {walletWeeklyCoreSummary.cumulativeSourceLabelKo} · 수업{' '}
+                {walletWeeklyCoreSummary.balanceSampleCount}건 동작 비율
+              </summary>
+              <div className="class-weekly-header">
+                <span>앞쪽 {walletWeeklyCoreSummary.cumulativeAnteriorPct}%</span>
+                <span>뒤쪽 {walletWeeklyCoreSummary.cumulativePosteriorPct}%</span>
+              </div>
+              <div className="class-member-balance" aria-hidden="true">
+                <span style={{ width: `${walletWeeklyCoreSummary.cumulativeAnteriorPct}%` }} />
+              </div>
+              <p>
+                수업 구성에서 계산한 비율이에요.{' '}
                 {walletWeeklyCoreSummary.recommended5MinPoint.complementaryFocusKo}
-              </span>
-            </div>
-
-            <small style={{ fontSize: '0.75rem', color: '#4F4940', lineHeight: 1.45 }}>
-              이번 주 보완 5분 매트 루틴:{' '}
-              <strong>{walletWeeklyCoreSummary.recommended5MinPoint.routineTitleKo}</strong> · 자동
-              연결 동작:{' '}
+              </p>
               <strong>
                 {walletWeeklyCoreSummary.recommended5MinPoint.matchedMatExerciseNameKo}
-              </strong>{' '}
-              ({walletWeeklyCoreSummary.recommended5MinPoint.matchedMatBreathCueKo})
-            </small>
-          </div>
+              </strong>
+              <p>{walletWeeklyCoreSummary.recommended5MinPoint.matchedMatBreathCueKo}</p>
+            </details>
+          )}
 
           <div
             style={{
@@ -1872,30 +1854,44 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                 }}
               >
                 <Check size={14} strokeWidth={1.6} aria-hidden="true" /> ‘
-                {walletWeeklyCoreSummary.firstPendingWeeklySlot.slotTitleKo}’ 5분 복습 바로 완료
+                {walletWeeklyCoreSummary.firstPendingWeeklySlot.slotTitleKo}’ 복습 완료
               </button>
             )}
 
-            <button
-              type="button"
-              className="pf-member-chip"
-              data-testid="member-wallet-ai-coach-btn"
-              onClick={() =>
-                handleOpenHomeCareAiCoach(walletWeeklyCoreSummary.recommended5MinPoint)
-              }
-            >
-              <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 실시간 AI 코치로 보완 매트
-              복습
-            </button>
+            {walletWeeklyCoreSummary.hasRecordedBalance &&
+              !!walletWeeklyCoreSummary.recommended5MinPoint.matchedMatExerciseId && (
+                <button
+                  type="button"
+                  className="pf-member-chip"
+                  data-testid="member-wallet-ai-coach-btn"
+                  onClick={() =>
+                    handleOpenHomeCareAiCoach(walletWeeklyCoreSummary.recommended5MinPoint)
+                  }
+                >
+                  <Activity size={14} strokeWidth={1.6} aria-hidden="true" /> 코치와 5분 복습
+                </button>
+              )}
 
             <button
               type="button"
               className="pf-member-chip"
               data-testid="member-wallet-open-complement-schedule-btn"
-              onClick={handleOpenComplementRecommendedSchedule}
+              onClick={
+                walletWeeklyCoreSummary.hasRecordedBalance
+                  ? handleOpenComplementRecommendedSchedule
+                  : () => {
+                      resetScheduleFilters();
+                      setSelectedDate(todayIso);
+                      onOpenSchedule?.();
+                      document.getElementById('member-schedule-section')?.scrollIntoView?.({
+                        behavior: getAccessibleScrollBehavior(),
+                        block: 'start',
+                      });
+                    }
+              }
             >
-              <CalendarDays size={14} strokeWidth={1.6} aria-hidden="true" /> 보완 추천 수업 시간표
-              보기
+              <CalendarDays size={14} strokeWidth={1.6} aria-hidden="true" />{' '}
+              {walletWeeklyCoreSummary.hasRecordedBalance ? '추천 수업 보기' : '시간표 보기'}
             </button>
 
             <button
@@ -1907,7 +1903,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
               }}
             >
               <Copy size={14} strokeWidth={1.6} aria-hidden="true" />{' '}
-              {walletSummaryCopied ? '✓ 주간 복습 요약 복사됨' : '주간 복습·밸런스 요약 복사'}
+              {walletSummaryCopied ? '복사했어요' : '주간 요약 복사'}
             </button>
           </div>
 
@@ -1916,7 +1912,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
               readOnly
               rows={5}
               data-testid="member-wallet-copy-summary-preview"
-              aria-label="주간 5분 매트 복습 및 코어 밸런스 요약 미리보기"
+              aria-label="이번 주 복습 기록"
               value={walletSummaryFallbackText}
               style={{
                 width: '100%',
@@ -1934,233 +1930,275 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         </section>
       )}
 
-      {(!page || page === 'bookings') && (myActiveBookingEntries.length > 0 ? (
-        <section
-          id="member-bookings-section"
-          className="pf-member-my-bookings"
-          aria-label="내 예약 및 대기 현황"
-          data-testid="member-my-bookings-strip"
-        >
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-            }}
+      {(!page || page === 'bookings') &&
+        (myActiveBookingEntries.length > 0 ? (
+          <section
+            id="member-bookings-section"
+            className="pf-member-my-bookings"
+            aria-label="내 예약 및 대기 현황"
+            data-testid="member-my-bookings-strip"
           >
-            <strong className="pf-member-my-bookings__heading">
-              <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />
-              내가 신청한 수업 ({myActiveBookingEntries.length}건)
-            </strong>
-            {bookedSlotIds.length > 0 && (
-              <span
-                data-testid="member-homecare-completion-progress"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  padding: '3px 9px',
-                  borderRadius: '6px',
-                  fontSize: '0.76rem',
-                  fontWeight: 600,
-                  fontVariantNumeric: 'tabular-nums',
-                  wordBreak: 'keep-all',
-                  background: homeCareCompletionSummary.allCompleted ? '#EEF3ED' : '#FAF8F3',
-                  color: '#1E4636',
-                  border: '1px solid rgba(30, 70, 54, 0.22)',
-                }}
-              >
-                {homeCareCompletionSummary.badgeTextKo}
-              </span>
-            )}
-          </div>
-          {myActiveBookingEntries.map(([slotId, info]) => {
-            const resolvedSlot = resolveSlotFromDecision(slotId, info, portalState.slotDecisions);
-            const titleText = info.slotTitle ?? resolvedSlot.title;
-            const spotMeta =
-              info.state === 'BOOKED' && info.spotId
-                ? findSpotMetaById(resolvedSlot.apparatus, info.spotId)
-                : undefined;
-            const canCancel = resolveMemberActionIntent(resolvedSlot, now) !== null;
-            const scheduleChanged = resolvedSlot.occurrenceStatus !== 'scheduled';
-            const canChangeBookedSpot =
-              !memberSlotHasStarted(resolvedSlot, now) &&
-              info.state === 'BOOKED' &&
-              resolvedSlot.occurrenceStatus === 'scheduled' &&
-              computeStudioSpotStates(resolvedSlot).some(
-                (item) => !item.occupiedByOther && item.spotId !== info.spotId,
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+              }}
+            >
+              <strong className="pf-member-my-bookings__heading">
+                <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />
+                신청한 수업 {myActiveBookingEntries.length}건
+              </strong>
+              {bookedSlotIds.length > 0 && (
+                <span
+                  data-testid="member-homecare-completion-progress"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    padding: '3px 9px',
+                    borderRadius: '6px',
+                    fontSize: '0.76rem',
+                    fontWeight: 600,
+                    fontVariantNumeric: 'tabular-nums',
+                    wordBreak: 'keep-all',
+                    background: homeCareCompletionSummary.allCompleted ? '#EEF3ED' : '#FAF8F3',
+                    color: '#1E4636',
+                    border: '1px solid rgba(30, 70, 54, 0.22)',
+                  }}
+                >
+                  {homeCareCompletionSummary.badgeTextKo}
+                </span>
+              )}
+            </div>
+            {bookingAgenda.map(([slotId, info]) => {
+              const resolvedSlot = resolveSlotFromDecision(slotId, info, portalState.slotDecisions);
+              const titleText = info.slotTitle ?? resolvedSlot.title;
+              const spotMeta =
+                info.state === 'BOOKED' && info.spotId
+                  ? findSpotMetaById(resolvedSlot.apparatus, info.spotId)
+                  : undefined;
+              const canCancel = resolveMemberActionIntent(resolvedSlot, now) !== null;
+              const scheduleChanged = resolvedSlot.occurrenceStatus !== 'scheduled';
+              const canChangeBookedSpot =
+                !memberSlotHasStarted(resolvedSlot, now) &&
+                info.state === 'BOOKED' &&
+                resolvedSlot.occurrenceStatus === 'scheduled' &&
+                computeStudioSpotStates(resolvedSlot).some(
+                  (item) => !item.occupiedByOther && item.spotId !== info.spotId,
+                );
+
+              const bookedThumb =
+                resolvedSlot.studio3dThumbUrl ?? getApparatusStudio3dImage(resolvedSlot.apparatus);
+              const bookedLevelBadge = resolvedSlot.level
+                ? (resolvedSlot.levelBadgeKo ?? formatDifficultyBadgeKo(resolvedSlot.level))
+                : null;
+              const showScheduleLink =
+                info.slotDate && (page === 'bookings' || info.slotDate !== selectedDate);
+              const appointmentTime =
+                info.slotTime ?? (scheduleChanged ? undefined : resolvedSlot.startTime);
+              const status = statusPillMeta(
+                resolvedSlot,
+                deriveMemberSlotStatus(resolvedSlot),
+                now,
               );
+              const started = memberSlotHasStarted(resolvedSlot, now);
+              const todayCheckIn =
+                info.state === 'BOOKED' &&
+                !scheduleChanged &&
+                info.slotDate === todayIso &&
+                resolvedSlot.endTime > now.toTimeString().slice(0, 5);
 
-            const bookedThumb =
-              resolvedSlot.studio3dThumbUrl ?? getApparatusStudio3dImage(resolvedSlot.apparatus);
-            const bookedLevelBadge =
-              resolvedSlot.levelBadgeKo ?? formatDifficultyBadgeKo(resolvedSlot.level ?? null);
-
-            return (
-              <div key={slotId} className="pf-member-my-bookings__item">
-                <div className="pf-member-my-booking-lead">
-                  <ClassMotionArtwork
-                    deferUntilVisible
-                    firstExerciseId={resolvedSlot.firstExerciseId}
-                    exercises={exercises}
-                    fallbackSrc={bookedThumb}
-                    className="pf-member-my-booking-thumb"
-                  />
-                  <div>
-                    <strong>{titleText}</strong>
-                    <span className="pf-member-my-booking-submeta">
-                      {info.slotDate ? `${info.slotDate} ` : ''}
-                      {info.slotTime ? formatScheduleTime(info.slotTime) : ''}
-                      {info.state === 'BOOKED' && info.spotId
-                        ? ` · ${info.spotId}번 자리${spotMeta ? `(${spotMeta.zoneKo})` : ''}`
-                        : ''}
-                      {info.state === 'WAITLISTED' ? ` · 대기 ${info.waitlistOrder ?? 1}번` : ''}
-                    </span>
-                    {scheduleChanged && (
-                      <span className="pf-member-my-booking-submeta">
-                        {statusPillMeta(resolvedSlot, deriveMemberSlotStatus(resolvedSlot), now).label}
-                      </span>
+              return (
+                <div key={slotId} className="pf-member-my-bookings__item">
+                  <div className="class-booking-date">
+                    {showScheduleLink ? (
+                      <button
+                        type="button"
+                        aria-label="해당 날짜 보기"
+                        onClick={() => {
+                          if (!info.slotDate) return;
+                          resetScheduleFilters();
+                          setSelectedDate(info.slotDate);
+                          onOpenSchedule?.();
+                        }}
+                      >
+                        <CalendarDays size={16} aria-hidden="true" />
+                        <time dateTime={info.slotDate}>{info.slotDate}</time>
+                        <ChevronRight size={16} aria-hidden="true" />
+                      </button>
+                    ) : (
+                      info.slotDate && <time dateTime={info.slotDate}>{info.slotDate}</time>
                     )}
-                    <div className="pf-member-primary-meta">
-                      <span>{getApparatusSpotLabelKo(resolvedSlot.apparatus)}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{bookedLevelBadge}</span>
-                      {resolvedSlot.focusTagsKo?.[0] && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span>{resolvedSlot.focusTagsKo[0]}</span>
-                        </>
-                      )}
-                      {resolvedSlot.propBadgesKo?.[0] &&
-                        !resolvedSlot.propBadgesKo[0].includes('소도구 없음') && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>소도구 {resolvedSlot.propBadgesKo[0]}</span>
-                          </>
-                        )}
-                    </div>
+                    <strong data-state={status.tone}>
+                      {scheduleChanged || started
+                        ? status.label
+                        : info.state === 'WAITLISTED'
+                          ? `대기 ${info.waitlistOrder ?? 1}번`
+                          : '예약 확정'}
+                    </strong>
                   </div>
-                </div>
-                <div className="pf-member-my-bookings__actions">
-                  {info.slotDate && info.slotDate !== selectedDate && (
-                    <button
-                      type="button"
-                      className="pf-member-chip"
-                      onClick={() => {
-                        setHasInteractedSchedule(true);
-                        setSelectedDate(info.slotDate!);
-                        onOpenSchedule?.();
-                      }}
-                    >
-                      해당 날짜 보기
-                    </button>
+                  <div className="pf-member-my-booking-lead">
+                    <div className="class-booking-clock">
+                      {appointmentTime && <time dateTime={appointmentTime}>{appointmentTime}</time>}
+                      {!scheduleChanged && (
+                        <time dateTime={resolvedSlot.endTime}>{resolvedSlot.endTime}</time>
+                      )}
+                    </div>
+                    <div>
+                      <strong>{titleText}</strong>
+                      {!scheduleChanged && (
+                        <span className="pf-member-my-booking-submeta">
+                          {[
+                            resolvedSlot.locationAlias,
+                            getApparatusSpotLabelKo(resolvedSlot.apparatus),
+                            bookedLevelBadge,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+                      {!scheduleChanged && info.state === 'BOOKED' && info.spotId && (
+                        <span className="class-booking-spot">
+                          {info.spotId}번 자리{spotMeta ? ` · ${spotMeta.zoneKo}` : ''}
+                        </span>
+                      )}
+                    </div>
+                    {!scheduleChanged && (
+                      <ClassMotionArtwork
+                        deferUntilVisible
+                        firstExerciseId={resolvedSlot.firstExerciseId}
+                        exercises={exercises}
+                        fallbackSrc={bookedThumb}
+                        className="pf-member-my-booking-thumb"
+                      />
+                    )}
+                  </div>
+                  {!scheduleChanged && (
+                    <div className="class-booking-requirements">
+                      {[
+                        resolvedSlot.focusTagsKo?.[0],
+                        resolvedSlot.propBadgesKo?.[0] &&
+                          !resolvedSlot.propBadgesKo[0].includes('소도구 없음') &&
+                          `준비물 ${resolvedSlot.propBadgesKo[0]}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
                   )}
-                  {canChangeBookedSpot && (
-                    <button
-                      type="button"
-                      className="pf-member-chip"
-                      data-testid={`my-booking-change-spot-${slotId}`}
-                      disabled={isOfflineReadOnly}
-                      aria-label={`${titleText} 내 예약 자리 변경`}
-                      onClick={() => handleOpenChangeSpot(resolvedSlot)}
-                    >
-                      <ArrowLeftRight size={16} strokeWidth={1.5} aria-hidden="true" /> 자리 변경
-                    </button>
-                  )}
-                  {info.state === 'BOOKED' && !scheduleChanged && info.slotDate === todayIso && (
-                    <button
-                      type="button"
-                      className="pf-member-chip"
-                      data-testid={`member-self-checkin-${slotId}`}
-                      aria-pressed={Boolean(companionState.checkedInSlotIds[slotId])}
-                      disabled={isOfflineReadOnly}
-                      onClick={() => {
-                        const already = Boolean(companionState.checkedInSlotIds[slotId]);
-                        const nextChecked = { ...companionState.checkedInSlotIds };
-                        if (already) {
-                          delete nextChecked[slotId];
-                        } else {
-                          nextChecked[slotId] = new Date().toISOString();
+                  <div className="pf-member-my-bookings__actions">
+                    {info.state === 'BOOKED' && !scheduleChanged && !started && (
+                      <CalendarFileButton
+                        source={{ kind: 'member', rows: [resolvedSlot] }}
+                        className="pf-member-chip"
+                        label="일정 파일 저장"
+                      />
+                    )}
+                    {canChangeBookedSpot && (
+                      <button
+                        type="button"
+                        className="pf-member-chip"
+                        data-testid={`my-booking-change-spot-${slotId}`}
+                        disabled={isOfflineReadOnly}
+                        aria-label={`${titleText} 내 예약 자리 변경`}
+                        onClick={() => handleOpenChangeSpot(resolvedSlot)}
+                      >
+                        <ArrowLeftRight size={16} strokeWidth={1.5} aria-hidden="true" /> 자리 변경
+                      </button>
+                    )}
+                    {todayCheckIn && (
+                      <button
+                        type="button"
+                        className="pf-member-chip"
+                        data-testid={`member-self-checkin-${slotId}`}
+                        aria-pressed={Boolean(companionState.checkedInSlotIds[slotId])}
+                        disabled={isOfflineReadOnly}
+                        onClick={() => {
+                          const already = Boolean(companionState.checkedInSlotIds[slotId]);
+                          const nextChecked = { ...companionState.checkedInSlotIds };
+                          if (already) {
+                            delete nextChecked[slotId];
+                          } else {
+                            nextChecked[slotId] = new Date().toISOString();
+                          }
+                          updateCompanionState({
+                            ...companionState,
+                            checkedInSlotIds: nextChecked,
+                          });
+                          setFeedbackBanner(
+                            already
+                              ? `'${titleText}' 도착 표시를 지웠어요.`
+                              : `'${titleText}' 도착을 표시했어요.`,
+                          );
+                        }}
+                      >
+                        {companionState.checkedInSlotIds[slotId] ? '도착 확인 취소' : '도착 확인'}
+                      </button>
+                    )}
+                    {canCancel && (
+                      <button
+                        type="button"
+                        className="pf-member-chip"
+                        data-testid={`my-booking-cancel-${slotId}`}
+                        disabled={isOfflineReadOnly}
+                        aria-label={
+                          scheduleChanged && info.state === 'BOOKED'
+                            ? `${titleText} 예약 취소 · 1회 복원`
+                            : `${titleText} 내 예약에서 바로 취소`
                         }
-                        updateCompanionState({
-                          ...companionState,
-                          checkedInSlotIds: nextChecked,
-                        });
-                        setFeedbackBanner(
-                          already
-                            ? `'${titleText}' 도착 체크인 표시를 취소했습니다.`
-                            : `'${titleText}' 스튜디오 도착 셀프 체크인이 완료되었습니다.`,
-                        );
-                      }}
-                    >
-                      {companionState.checkedInSlotIds[slotId]
-                        ? '✓ 도착 체크인 완료'
-                        : '스튜디오 셀프 체크인'}
-                    </button>
-                  )}
-                  {canCancel && (
-                    <button
-                      type="button"
-                      className="pf-member-chip"
-                      data-testid={`my-booking-cancel-${slotId}`}
-                      disabled={isOfflineReadOnly}
-                      aria-label={scheduleChanged && info.state === 'BOOKED'
-                        ? `${titleText} 예약 취소 · 1회 복원`
-                        : `${titleText} 내 예약에서 바로 취소`}
-                      onClick={() => handleSlotActionClick(resolvedSlot)}
-                    >
-                      {info.state === 'WAITLISTED' ? '대기 취소' : scheduleChanged ? '예약 취소 · 1회 복원' : '바로 취소'}
-                    </button>
+                        onClick={() => handleSlotActionClick(resolvedSlot)}
+                      >
+                        {info.state === 'WAITLISTED'
+                          ? '대기 취소'
+                          : scheduleChanged
+                            ? '예약 취소 · 1회 복원'
+                            : '예약 취소'}
+                      </button>
+                    )}
+                  </div>
+                  {info.state === 'BOOKED' && (
+                    <MemberConfirmedHomeCareCard
+                      slotId={slotId}
+                      slot={resolvedSlot}
+                      slotTitleOverrideKo={titleText}
+                      slotDateOverrideKo={info.slotDate}
+                      exercises={exercises}
+                      isCompleted={Boolean(companionState.completedHomeCareSlotIds?.[slotId])}
+                      testIdPrefix="member-homecare"
+                      onToggleComplete={handleToggleHomeCareCompleted}
+                      onOpenAiCoach={handleOpenHomeCareAiCoach}
+                      onNotify={(msg) => setFeedbackBanner(msg)}
+                    />
                   )}
                 </div>
-                {info.state === 'BOOKED' && (
-                  <MemberConfirmedHomeCareCard
-                    slotId={slotId}
-                    slot={resolvedSlot}
-                    slotTitleOverrideKo={titleText}
-                    slotDateOverrideKo={info.slotDate}
-                    exercises={exercises}
-                    isCompleted={Boolean(companionState.completedHomeCareSlotIds?.[slotId])}
-                    testIdPrefix="member-homecare"
-                    onToggleComplete={handleToggleHomeCareCompleted}
-                    onOpenAiCoach={handleOpenHomeCareAiCoach}
-                    onNotify={(msg) => setFeedbackBanner(msg)}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </section>
-      ) : activeSection === 'bookings' ? (
-        <section
-          id="member-bookings-section"
-          className="pf-member-pass-card pf-member-empty-card"
-          aria-label="내 예약 및 대기 현황"
-          data-testid="member-my-bookings-empty"
-        >
-          <div>
-            <strong className="pf-member-empty-title">
-              예정된 내 예약이 아직 없어요
-            </strong>
-            <p className="pf-member-empty-desc">
-              시간표에서 수업을 고른 뒤 빈 자리를 선택하세요.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="pf-member-chip"
-            onClick={() => {
-              if (onOpenSchedule) return onOpenSchedule();
-              document
-                .getElementById('member-schedule-section')
-                ?.scrollIntoView?.({ behavior: getAccessibleScrollBehavior(), block: 'start' });
-            }}
+              );
+            })}
+          </section>
+        ) : activeSection === 'bookings' ? (
+          <section
+            id="member-bookings-section"
+            className="pf-member-pass-card pf-member-empty-card"
+            aria-label="내 예약 및 대기 현황"
+            data-testid="member-my-bookings-empty"
           >
-            시간표에서 수업 고르기
-          </button>
-        </section>
-      ) : null)}
+            <div>
+              <strong className="pf-member-empty-title">예정된 내 예약이 아직 없어요</strong>
+            </div>
+            <button
+              type="button"
+              className="pf-member-chip"
+              onClick={() => {
+                if (onOpenSchedule) return onOpenSchedule();
+                document
+                  .getElementById('member-schedule-section')
+                  ?.scrollIntoView?.({ behavior: getAccessibleScrollBehavior(), block: 'start' });
+              }}
+            >
+              시간표에서 수업 고르기
+            </button>
+          </section>
+        ) : null)}
 
       {errorAlert && !pendingAction && (
         <p className="status error" role="alert" data-testid="member-booking-error">
@@ -2173,504 +2211,579 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         </p>
       )}
 
-      {(!page || page === 'schedule') && <>
-      <section id="member-schedule-section" aria-label="주간 수업 날짜 선택">
-        <div className="pf-member-filter-row pf-member-week-toolbar">
-          <div className="pf-member-week-range">
-            <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
-            <strong>
-              {weekDates[0]} ~ {weekDates[weekDates.length - 1]}
-            </strong>
-          </div>
-          <div className="pf-member-week-nav">
-            <button
-              type="button"
-              className="pf-member-chip"
-              aria-label="이전 주 보기"
-              disabled={weekDates[0] === FIRST_SCHEDULE_DATE}
-              onClick={() => {
-                setHasInteractedSchedule(true);
-                setSelectedDate(clampScheduleDate(addScheduleDays(selectedDate, -7)));
-              }}
-            >
-              <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" /> 이전 주
-            </button>
-            <button
-              type="button"
-              className="pf-member-chip"
-              onClick={() => {
-                setHasInteractedSchedule(true);
-                setSelectedDate(todayIso);
-              }}
-            >
-              오늘
-            </button>
-            <button
-              type="button"
-              className="pf-member-chip"
-              aria-label="다음 주 보기"
-              disabled={weekDates[weekDates.length - 1] === LAST_SCHEDULE_DATE}
-              onClick={() => {
-                setHasInteractedSchedule(true);
-                setSelectedDate(clampScheduleDate(addScheduleDays(selectedDate, 7)));
-              }}
-            >
-              다음 주 <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
-        <div className="pf-member-week-grid" role="group" aria-label="요일별 날짜 선택">
-          {weekDates.map((dateIso, idx) => {
-            const { weekday, monthDay } = formatDateBadge(dateIso);
-            const isSelected = dateIso === selectedDate;
-            const count = weekCounts[dateIso] ?? 0;
-            return (
-              <button
-                key={dateIso}
-                ref={(el) => {
-                  dayButtonRefs.current[idx] = el;
-                }}
-                type="button"
-                className="pf-member-chip pf-member-day-btn"
-                aria-pressed={isSelected}
-                aria-current={dateIso === todayIso ? 'date' : undefined}
-                onClick={() => {
-                  setHasInteractedSchedule(true);
-                  setSelectedDate(dateIso);
-                }}
-                onKeyDown={(e) => handleWeekKeyDown(e, idx)}
-              >
-                <span className="pf-member-day-btn__weekday">{weekday}</span>
-                <strong className="pf-member-day-btn__date">{monthDay}</strong>
-                <small className="pf-member-day-btn__count">수업 {count}개</small>
-              </button>
-            );
-          })}
-        </div>
-      </section>
-
-      <details className="pf-member-filters-disclosure" open={!page || undefined}>
-        <summary>
-          수업 필터
-          <span>{[
-            apparatusFilter !== 'all' && APPARATUS_FILTER_LABEL_BY_VALUE.get(apparatusFilter),
-            focusFilter !== 'all' && FOCUS_FILTER_LABEL_BY_VALUE.get(focusFilter),
-            availableOnly && '예약 가능',
-          ].filter(Boolean).join(' · ') || '전체 수업'}</span>
-        </summary>
-      <div className="pf-member-filter-row">
-        <div className="pf-member-apparatus-chips" role="group" aria-label="기구별 수업 필터">
-          {APPARATUS_FILTERS.map((filter) => {
-            const count = apparatusSlotCounts[filter.value];
-            return (
-              <button
-                key={filter.value}
-                type="button"
-                className="pf-member-chip"
-                aria-pressed={apparatusFilter === filter.value}
-                onClick={() => {
-                  setHasInteractedSchedule(true);
-                  setApparatusFilter(filter.value);
-                }}
-              >
-                <span>{filter.label}</span>
-                <span className="pf-member-chip__count" aria-hidden="true">
-                  {count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          className="pf-member-chip"
-          data-testid="filter-available-only-chip"
-          aria-pressed={availableOnly}
-          onClick={() => {
-            setHasInteractedSchedule(true);
-            setAvailableOnly((v) => !v);
-          }}
-        >
-          <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" /> 예약 가능만 보기
-        </button>
-      </div>
-
-      <div
-        className="pf-member-focus-filter-row"
-        role="group"
-        aria-label="운동 목적과 소도구로 수업 찾기"
-        data-testid="member-focus-filter-group"
-      >
-        {FOCUS_PROP_FILTERS.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            className="pf-member-chip"
-            data-testid={`member-focus-chip-${item.value}`}
-            aria-pressed={focusFilter === item.value}
-            onClick={() => {
-              setHasInteractedSchedule(true);
-              setFocusFilter(item.value);
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      </details>
-
-      <div className="pf-member-slot-list" aria-label="선택한 날짜의 수업 목록">
-        {filteredSlots.length === 0 ? (
-          <div
-            className="pf-member-pass-card pf-member-empty-card"
-            role="status"
-            data-testid="member-empty-slots-card"
-          >
-            <div>
-              <strong className="pf-member-empty-title">
-                {daySlots.length === 0
-                  ? '선택한 날짜에는 개설된 수업이 없어요'
-                  : '이날은 선택한 조건에 맞는 수업이 없어요'}
-              </strong>
-              <p className="pf-member-empty-desc">
-                {nextMatchingClassDate
-                  ? '같은 조건으로 수업이 있는 다음 날짜를 확인해 보세요.'
-                  : '다음 4주에 현재 조건에 맞는 수업이 없어요. 다른 주를 살펴보거나 필터를 바꿔 보세요.'}
-              </p>
-            </div>
-            <div className="pf-member-empty-actions">
-              {(apparatusFilter !== 'all' || focusFilter !== 'all' || availableOnly) && (
+      {(!page || page === 'schedule') && (
+        <>
+          <section id="member-schedule-section" aria-label="주간 수업 날짜 선택">
+            <div className="pf-member-filter-row pf-member-week-toolbar">
+              <div className="pf-member-week-range">
+                <CalendarDays size={16} strokeWidth={1.5} aria-hidden="true" />
+                <strong>
+                  {formatDateBadge(weekDates[0]).monthDay} –{' '}
+                  {formatDateBadge(weekDates[weekDates.length - 1]).monthDay}
+                </strong>
+              </div>
+              <div className="pf-member-week-nav">
                 <button
                   type="button"
                   className="pf-member-chip"
-                  data-testid="reset-member-filters-btn"
-                  onClick={resetScheduleFilters}
-                >
-                  <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" /> 필터 초기화
-                </button>
-              )}
-              {nextMatchingClassDate && (
-                <button
-                  type="button"
-                  className="pf-member-chip"
-                  data-testid="jump-next-class-day-btn"
+                  aria-label="이전 주 보기"
+                  disabled={weekDates[0] === FIRST_SCHEDULE_DATE}
                   onClick={() => {
                     setHasInteractedSchedule(true);
-                    setSelectedDate(nextMatchingClassDate);
+                    setSelectedDate(clampScheduleDate(addScheduleDays(selectedDate, -7)));
                   }}
                 >
-                  다음 수업일 보기 ({nextMatchingClassDate.slice(5).replace('-', '/')})
+                  <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="pf-member-chip"
+                  onClick={() => {
+                    setHasInteractedSchedule(true);
+                    setSelectedDate(todayIso);
+                  }}
+                >
+                  오늘
+                </button>
+                <button
+                  type="button"
+                  className="pf-member-chip"
+                  aria-label="다음 주 보기"
+                  disabled={weekDates[weekDates.length - 1] === LAST_SCHEDULE_DATE}
+                  onClick={() => {
+                    setHasInteractedSchedule(true);
+                    setSelectedDate(clampScheduleDate(addScheduleDays(selectedDate, 7)));
+                  }}
+                >
+                  <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="pf-member-week-grid" role="group" aria-label="요일별 날짜 선택">
+              {weekDates.map((dateIso, idx) => {
+                const { weekday, monthDay } = formatDateBadge(dateIso);
+                const isSelected = dateIso === selectedDate;
+                const count = filteredWeekCounts[dateIso] ?? 0;
+                return (
+                  <button
+                    key={dateIso}
+                    ref={(el) => {
+                      dayButtonRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    className="pf-member-chip pf-member-day-btn"
+                    aria-label={`${weekday} ${monthDay} 수업 ${count}개`}
+                    tabIndex={isSelected ? 0 : -1}
+                    aria-pressed={isSelected}
+                    aria-current={dateIso === todayIso ? 'date' : undefined}
+                    onClick={() => {
+                      setHasInteractedSchedule(true);
+                      setSelectedDate(dateIso);
+                    }}
+                    onKeyDown={(e) => handleWeekKeyDown(e, idx)}
+                  >
+                    <span className="pf-member-day-btn__weekday">{weekday}</span>
+                    <strong className="pf-member-day-btn__date">{Number(dateIso.slice(-2))}</strong>
+                    <small className="pf-member-day-btn__count">
+                      {count > 0 ? `${count}개` : '—'}
+                    </small>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <details className="pf-member-filters-disclosure" open={!page || undefined}>
+            <summary>
+              <ListFilter size={16} aria-hidden="true" />
+              수업 필터
+              <span>
+                {[
+                  timeWindow.value !== 'all' && timeWindow.label,
+                  apparatusFilter !== 'all' && APPARATUS_FILTER_LABEL_BY_VALUE.get(apparatusFilter),
+                  focusFilter !== 'all' && FOCUS_FILTER_LABEL_BY_VALUE.get(focusFilter),
+                  availableOnly && '예약 가능',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '전체 수업'}
+              </span>
+              <strong aria-live="polite">{filteredSlots.length}개</strong>
+              <ChevronRight size={16} aria-hidden="true" />
+            </summary>
+            <div className="class-member-filter-tools">
+              <select
+                aria-label="수업 시작 시간"
+                value={timeWindow.value}
+                onChange={(event) => {
+                  setHasInteractedSchedule(true);
+                  setTimeWindow(
+                    TIME_WINDOWS.find((item) => item.value === event.target.value) ??
+                      TIME_WINDOWS[0],
+                  );
+                }}
+              >
+                {TIME_WINDOWS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.value === 'all' ? item.label : `${item.label} · ${item.from}–${item.to}`}
+                  </option>
+                ))}
+              </select>
+              {hasScheduleFilters && filteredSlots.length > 0 && (
+                <button type="button" className="pf-member-chip" onClick={resetScheduleFilters}>
+                  <RotateCcw size={15} aria-hidden="true" /> 초기화
                 </button>
               )}
             </div>
-          </div>
-        ) : (
-          filteredSlots.map((slot) => {
-            const status = deriveMemberSlotStatus(slot);
-            const pill = statusPillMeta(slot, status, now);
-            const intent = resolveMemberActionIntent(slot, now);
-            const ctaLabel = ctaButtonLabel(slot, intent, now);
-            const effectiveEnrolled = slot.baseEnrolled + (slot.myState === 'BOOKED' ? 1 : 0);
-            const effectiveWaitlist = slot.baseWaitlist + (slot.myState === 'WAITLISTED' ? 1 : 0);
-            const isCancelAction = intent === 'CANCEL_BOOKING' || intent === 'CANCEL_WAITLIST';
-            const studioArtSrc = slot.studio3dThumbUrl ?? getApparatusStudio3dImage(slot.apparatus);
-            const slotLevelBadge = slot.levelBadgeKo ?? formatDifficultyBadgeKo(slot.level ?? null);
-            const slotSprings =
-              slot.representativeSprings ?? getDefaultApparatusSpringsHint(slot.apparatus);
-            const slotSpringSource = slot.springSourceLabelKo ?? '기구 기본 세팅';
-            const freeCancelDeadlineKo = formatFreeCancelDeadlineKo(slot);
-            const slotSpotStates =
-              intent === 'BOOK' || slot.myState === 'BOOKED' ? computeStudioSpotStates(slot) : [];
-            const openSpots = slotSpotStates.filter((s) => !s.occupiedByOther);
-            const canChangeThisSlotSpot =
-              slot.myState === 'BOOKED' &&
-              !memberSlotHasStarted(slot, now) &&
-              slot.occurrenceStatus === 'scheduled' &&
-              openSpots.some((s) => s.spotId !== slot.mySpotId);
-            const slotComplementFit = evaluateSlotComplementFitForMember({
-              slot,
-              cumulativeFocusKind: walletWeeklyCoreSummary.cumulativeFocusKind,
-              cumulativeAnteriorPct: walletWeeklyCoreSummary.cumulativeAnteriorPct,
-              cumulativePosteriorPct: walletWeeklyCoreSummary.cumulativePosteriorPct,
-              balanceSampleCount: walletWeeklyCoreSummary.balanceSampleCount,
-            });
-            const showSlotComplementFitBadge =
-              slot.myState !== 'BOOKED' &&
-              slot.occurrenceStatus === 'scheduled' &&
-              slotComplementFit.matches &&
-              (walletWeeklyCoreSummary.balanceSampleCount > 0 ||
-                focusFilter === 'balance-complement');
-
-            return (
-              <article
-                key={slot.id}
-                className={`pf-member-slot-card ${slot.myState === 'BOOKED' ? 'is-my-booked' : ''}`.trim()}
-                data-testid={`member-slot-${slot.id}`}
-              >
-                <ClassMotionArtwork
-                  deferUntilVisible
-                  firstExerciseId={slot.firstExerciseId}
-                  exercises={exercises}
-                  fallbackSrc={studioArtSrc}
-                  className="pf-member-slot-art"
-                  data-testid={`member-slot-3d-preview-${slot.id}`}
-                />
-                <div className="pf-member-slot-main">
-                  <div className="pf-member-slot-time-row">
-                    <strong>
-                      {formatScheduleTime(slot.startTime)} – {formatScheduleTime(slot.endTime)}
-                    </strong>
-                    <span>· {slot.locationAlias}</span>
-                    <PfBadge tone={pill.tone} shape="rect">
-                      {pill.label}
-                    </PfBadge>
-                  </div>
-                  <h3>{slot.title}</h3>
-                  {showSlotComplementFitBadge && (
-                    <p
-                      data-testid={`member-slot-complement-fit-badge-${slot.id}`}
-                      data-target-complement={slotComplementFit.targetComplementFocus}
-                      data-projected-anterior-pct={String(slotComplementFit.projectedAnteriorPct)}
-                      data-projected-posterior-pct={String(slotComplementFit.projectedPosteriorPct)}
-                      style={{
-                        margin: '2px 0 4px',
-                        padding: '4px 9px',
-                        borderRadius: '7px',
-                        display: 'inline-flex',
-                        flexWrap: 'wrap',
-                        alignItems: 'center',
-                        gap: '6px',
-                        background: '#EEF3ED',
-                        border: '1px solid rgba(30, 70, 54, 0.22)',
-                        color: '#1E4636',
-                        fontSize: '0.76rem',
-                        fontWeight: 600,
-                        fontVariantNumeric: 'tabular-nums',
-                        wordBreak: 'keep-all',
+            <div className="pf-member-filter-row">
+              <div className="pf-member-apparatus-chips" role="group" aria-label="기구별 수업 필터">
+                {APPARATUS_FILTERS.map((filter) => {
+                  const count = apparatusSlotCounts[filter.value];
+                  return (
+                    <button
+                      key={filter.value}
+                      type="button"
+                      className="pf-member-chip"
+                      aria-pressed={apparatusFilter === filter.value}
+                      onClick={() => {
+                        setHasInteractedSchedule(true);
+                        setApparatusFilter(filter.value);
                       }}
                     >
-                      <span>★ {slotComplementFit.badgeKo}</span>
-                      <span aria-hidden="true">·</span>
-                      <span style={{ fontWeight: 500, color: '#3F3A32' }}>
-                        {slotComplementFit.projectedBalanceNoteKo}
+                      <span>{filter.label}</span>
+                      <span className="pf-member-chip__count" aria-hidden="true">
+                        {count}
                       </span>
-                    </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                className="pf-member-chip"
+                data-testid="filter-available-only-chip"
+                aria-pressed={availableOnly}
+                onClick={() => {
+                  setHasInteractedSchedule(true);
+                  setAvailableOnly((v) => !v);
+                }}
+              >
+                <ListFilter size={16} strokeWidth={1.5} aria-hidden="true" /> 예약 가능만 보기
+              </button>
+            </div>
+
+            <div
+              className="pf-member-focus-filter-row"
+              role="group"
+              aria-label="운동 목적과 소도구로 수업 찾기"
+              data-testid="member-focus-filter-group"
+            >
+              {FOCUS_PROP_FILTERS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className="pf-member-chip"
+                  data-testid={`member-focus-chip-${item.value}`}
+                  aria-pressed={focusFilter === item.value}
+                  onClick={() => {
+                    setHasInteractedSchedule(true);
+                    setFocusFilter(item.value);
+                  }}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </details>
+
+          <div className="pf-member-slot-list" aria-label="선택한 날짜의 수업 목록">
+            {filteredSlots.length === 0 ? (
+              <div
+                className="pf-member-pass-card pf-member-empty-card"
+                role="status"
+                data-testid="member-empty-slots-card"
+              >
+                <div>
+                  <strong className="pf-member-empty-title">
+                    {daySlots.length === 0
+                      ? '선택한 날짜에는 개설된 수업이 없어요'
+                      : '이날은 선택한 조건에 맞는 수업이 없어요'}
+                  </strong>
+                  <p className="pf-member-empty-desc">
+                    {nextMatchingClassDate
+                      ? '같은 조건으로 수업이 있는 다음 날짜를 확인해 보세요.'
+                      : '다음 4주에 현재 조건에 맞는 수업이 없어요. 다른 주를 살펴보거나 필터를 바꿔 보세요.'}
+                  </p>
+                </div>
+                <div className="pf-member-empty-actions">
+                  {hasScheduleFilters && (
+                    <button
+                      type="button"
+                      className="pf-member-chip"
+                      data-testid="reset-member-filters-btn"
+                      onClick={resetScheduleFilters}
+                    >
+                      <RotateCcw size={16} strokeWidth={1.5} aria-hidden="true" /> 필터 초기화
+                    </button>
                   )}
-                  <p
-                    className="pf-member-primary-meta"
-                    data-testid={`member-slot-badges-${slot.id}`}
+                  {nextMatchingClassDate && (
+                    <button
+                      type="button"
+                      className="pf-member-chip"
+                      data-testid="jump-next-class-day-btn"
+                      onClick={() => {
+                        setHasInteractedSchedule(true);
+                        setSelectedDate(nextMatchingClassDate);
+                      }}
+                    >
+                      다음 수업일 보기 ({nextMatchingClassDate.slice(5).replace('-', '/')})
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              filteredSlots.map((slot) => {
+                const status = deriveMemberSlotStatus(slot);
+                const pill = statusPillMeta(slot, status, now);
+                const intent = resolveMemberActionIntent(slot, now);
+                const ctaLabel = ctaButtonLabel(slot, intent, now);
+                const effectiveEnrolled = slot.baseEnrolled + (slot.myState === 'BOOKED' ? 1 : 0);
+                const effectiveWaitlist =
+                  slot.baseWaitlist + (slot.myState === 'WAITLISTED' ? 1 : 0);
+                const isCancelAction = intent === 'CANCEL_BOOKING' || intent === 'CANCEL_WAITLIST';
+                const studioArtSrc =
+                  slot.studio3dThumbUrl ?? getApparatusStudio3dImage(slot.apparatus);
+                const slotLevelBadge =
+                  slot.levelBadgeKo ?? formatDifficultyBadgeKo(slot.level ?? null);
+                const slotSprings = slot.representativeSprings;
+                const slotSpringSource = slot.isSequenceLinked ? '연결한 수업안' : '예시 설정';
+                const freeCancelDeadlineKo = formatFreeCancelDeadlineKo(slot);
+                const slotSpotStates =
+                  intent === 'BOOK' || slot.myState === 'BOOKED'
+                    ? computeStudioSpotStates(slot)
+                    : [];
+                const openSpots = slotSpotStates.filter((s) => !s.occupiedByOther);
+                const canChangeThisSlotSpot =
+                  slot.myState === 'BOOKED' &&
+                  !memberSlotHasStarted(slot, now) &&
+                  slot.occurrenceStatus === 'scheduled' &&
+                  openSpots.some((s) => s.spotId !== slot.mySpotId);
+                const slotComplementFit = evaluateSlotComplementFitForMember({
+                  slot,
+                  cumulativeFocusKind: walletWeeklyCoreSummary.cumulativeFocusKind,
+                  cumulativeAnteriorPct: walletWeeklyCoreSummary.cumulativeAnteriorPct,
+                  cumulativePosteriorPct: walletWeeklyCoreSummary.cumulativePosteriorPct,
+                  balanceSampleCount: walletWeeklyCoreSummary.balanceSampleCount,
+                });
+                const showSlotComplementFitBadge =
+                  slot.myState !== 'BOOKED' &&
+                  slot.occurrenceStatus === 'scheduled' &&
+                  slotComplementFit.matches &&
+                  (walletWeeklyCoreSummary.hasRecordedBalance ||
+                    focusFilter === 'balance-complement');
+
+                return (
+                  <article
+                    key={slot.id}
+                    className={`pf-member-slot-card ${slot.myState === 'BOOKED' ? 'is-my-booked' : ''}`.trim()}
+                    data-testid={`member-slot-${slot.id}`}
+                    data-started={memberSlotHasStarted(slot, now) || undefined}
                   >
-                    <span>
-                      {slot.equipmentLabels.join(' · ') || getApparatusSpotLabelKo(slot.apparatus)}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span data-testid={`member-slot-level-badge-${slot.id}`}>{slotLevelBadge}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="pf-member-seat-count">
-                      정원 {effectiveEnrolled}/{slot.maxCapacity}명 (남은 자리{' '}
-                      {Math.max(0, slot.maxCapacity - effectiveEnrolled)}석)
-                      {effectiveWaitlist > 0 ? ` · 대기 ${effectiveWaitlist}명` : ''}
-                    </span>
-                  </p>
-                  <p className="pf-member-slot-meta">
-                    {freeCancelDeadlineKo
-                      ? `${freeCancelDeadlineKo}까지 무료 취소 (${slot.freeCancelHoursBefore}시간 전)`
-                      : `수업 ${slot.freeCancelHoursBefore}시간 전까지 무료 취소`}
-                  </p>
-                  <details className="mb-card-details">
-                    <summary>운동 부위와 기구 사용법</summary>
-                    <div className="mb-card-details__body">
-                      <div
-                        className="mb-card-details__row"
-                        data-testid={`member-slot-spring-pills-${slot.id}`}
-                      >
-                        <span className="mb-card-details__label">{slotSpringSource}</span>
-                        <SpringVisualPills springs={slotSprings} />
+                    <ClassMotionArtwork
+                      deferUntilVisible
+                      firstExerciseId={slot.firstExerciseId}
+                      exercises={exercises}
+                      fallbackSrc={studioArtSrc}
+                      className="pf-member-slot-art"
+                      data-testid={`member-slot-3d-preview-${slot.id}`}
+                    />
+                    <div className="pf-member-slot-main">
+                      <div className="pf-member-slot-time-row">
+                        <strong>
+                          <time dateTime={`${slot.date}T${slot.startTime}`}>{slot.startTime}</time>{' '}
+                          – {slot.endTime}
+                        </strong>
+                        <span>{slot.locationAlias}</span>
+                        <PfBadge tone={pill.tone} shape="rect">
+                          {pill.label}
+                        </PfBadge>
                       </div>
-                      {slot.memberChainBalance && (
-                        <div
-                          data-testid={`member-slot-chain-balance-tag-${slot.id}`}
-                          data-chain-focus={slot.memberChainBalance.focusKind}
-                          data-anterior-pct={String(slot.memberChainBalance.anteriorPct)}
-                          data-posterior-pct={String(slot.memberChainBalance.posteriorPct)}
+                      <h3>{slot.title}</h3>
+                      {showSlotComplementFitBadge && (
+                        <p
+                          data-testid={`member-slot-complement-fit-badge-${slot.id}`}
+                          data-target-complement={slotComplementFit.targetComplementFocus}
+                          data-projected-anterior-pct={String(
+                            slotComplementFit.projectedAnteriorPct,
+                          )}
+                          data-projected-posterior-pct={String(
+                            slotComplementFit.projectedPosteriorPct,
+                          )}
                           style={{
-                            margin: '6px 0',
-                            padding: '7px 10px',
-                            borderRadius: '8px',
-                            background:
-                              slot.memberChainBalance.focusKind === 'balanced'
-                                ? '#EEF3ED'
-                                : '#FAF4EF',
-                            border:
-                              slot.memberChainBalance.focusKind === 'balanced'
-                                ? '1px solid rgba(30, 70, 54, 0.2)'
-                                : '1px solid rgba(156, 74, 50, 0.24)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '3px',
+                            margin: '2px 0 4px',
+                            padding: '4px 9px',
+                            borderRadius: '7px',
+                            display: 'inline-flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: '6px',
+                            background: '#EEF3ED',
+                            border: '1px solid rgba(30, 70, 54, 0.22)',
+                            color: '#1E4636',
+                            fontSize: '0.76rem',
+                            fontWeight: 600,
                             fontVariantNumeric: 'tabular-nums',
                             wordBreak: 'keep-all',
                           }}
                         >
-                          <strong
-                            style={{
-                              fontSize: '0.78rem',
-                              color:
-                                slot.memberChainBalance.focusKind === 'balanced'
-                                  ? '#1E4636'
-                                  : '#9C4A32',
-                            }}
-                          >
-                            {slot.memberChainBalance.badgeTagKo}
-                          </strong>
-                          <small style={{ fontSize: '0.75rem', color: '#4F4940', lineHeight: 1.45 }}>
-                            {slot.memberChainBalance.friendlyGuideKo}
-                          </small>
-                        </div>
+                          <span>{slotComplementFit.badgeKo}</span>
+                          {slot.isSequenceLinked &&
+                            slot.firstExerciseId &&
+                            walletWeeklyCoreSummary.hasRecordedBalance && (
+                              <span style={{ fontWeight: 500, color: '#3F3A32' }}>
+                                {slotComplementFit.projectedBalanceNoteKo}
+                              </span>
+                            )}
+                        </p>
                       )}
-                      {(slot.focusTagsKo?.length ||
-                        slot.propBadgesKo?.length ||
-                        slot.flowPhaseSummaryKo) && (
-                        <div
-                          className="mb-card-details__meta"
-                          data-testid={`member-slot-focus-bridge-${slot.id}`}
-                        >
-                          {slot.focusTagsKo?.slice(0, 3).map((tag) => (
-                            <span key={tag} className="mb-card-meta-item">
-                              {MEMBER_FOCUS_LABELS[tag] ?? tag}
-                            </span>
-                          ))}
-                          {slot.propBadgesKo?.slice(0, 2).map((propLabel) => (
-                            <span key={propLabel} className="mb-card-meta-item">
-                              {propLabel.includes('소도구 없음')
-                                ? propLabel
-                                : `소도구 · ${propLabel}`}
-                            </span>
-                          ))}
-                          {slot.flowPhaseSummaryKo && (
-                            <span className="mb-card-meta-item">{slot.flowPhaseSummaryKo}</span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </details>
-                  {intent === 'BOOK' && openSpots.length > 0 && (
-                    <div
-                      className="pf-member-open-spots"
-                      role="group"
-                      aria-label={`${slot.title} 바로 선택 가능한 빈 자리`}
-                      data-testid={`open-spots-preview-${slot.id}`}
-                    >
-                      <span className="pf-member-open-spots__label">빈 자리 바로 선택</span>
-                      {openSpots.slice(0, 4).map((spot) => (
-                        <button
-                          key={spot.spotId}
-                          type="button"
-                          className="pf-member-quick-spot-btn"
-                          data-testid={`quick-spot-${slot.id}-${spot.spotId}`}
-                          disabled={isOfflineReadOnly}
-                          aria-label={`${slot.title} ${spot.spotId} ${spot.zoneKo} 자리로 바로 예약 확인`}
-                          onClick={() => handleSlotActionClick(slot, spot.spotId)}
-                        >
-                          <MapPin size={16} strokeWidth={1.5} aria-hidden="true" />
-                          <span>
-                            {spot.spotId} {spot.zoneKo}
-                          </span>
-                        </button>
-                      ))}
-                      {openSpots.length > 4 && (
-                        <span className="pf-member-open-spots__label">
-                          외 {openSpots.length - 4}석
+                      <p
+                        className="pf-member-primary-meta"
+                        data-testid={`member-slot-badges-${slot.id}`}
+                      >
+                        <span>
+                          {slot.equipmentLabels.join(' · ') ||
+                            getApparatusSpotLabelKo(slot.apparatus)}
                         </span>
+                        {slot.level && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span data-testid={`member-slot-level-badge-${slot.id}`}>
+                              {slotLevelBadge}
+                            </span>
+                          </>
+                        )}
+                        <span aria-hidden="true">·</span>
+                        <span className="pf-member-seat-count">
+                          <span
+                            className="class-seat-rail"
+                            aria-hidden="true"
+                            title={`정원 ${slot.maxCapacity}명`}
+                          >
+                            {Array.from({ length: slot.maxCapacity }, (_, seat) => (
+                              <span key={seat} data-taken={seat < effectiveEnrolled} />
+                            ))}
+                          </span>
+                          {Math.max(0, slot.maxCapacity - effectiveEnrolled)}석 남음
+                          {effectiveWaitlist > 0 ? ` · 대기 ${effectiveWaitlist}명` : ''}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="pf-member-slot-actions">
+                      <button
+                        type="button"
+                        className={`pf-member-slot-cta ${isCancelAction ? 'is-secondary' : ''}`.trim()}
+                        disabled={!intent || isOfflineReadOnly}
+                        aria-label={`${slot.title} ${ctaLabel}`}
+                        onClick={() => handleSlotActionClick(slot)}
+                      >
+                        {ctaLabel}
+                      </button>
+                      {isOfflineReadOnly && (intent === 'BOOK' || intent === 'WAITLIST') && (
+                        <button
+                          type="button"
+                          className="pf-member-chip"
+                          data-testid={`offline-bookmark-slot-${slot.id}`}
+                          aria-pressed={Boolean(companionState.offlineBookmarkedSlots?.[slot.id])}
+                          onClick={() => {
+                            const currentBookmarks = {
+                              ...(companionState.offlineBookmarkedSlots ?? {}),
+                            };
+                            const alreadySaved = Boolean(currentBookmarks[slot.id]);
+                            if (alreadySaved) {
+                              delete currentBookmarks[slot.id];
+                            } else {
+                              currentBookmarks[slot.id] = {
+                                slotDate: slot.date,
+                                slotTitle: slot.title,
+                                startTime: slot.startTime,
+                                ...(openSpots[0]?.spotId
+                                  ? { preferredSpotId: openSpots[0].spotId }
+                                  : {}),
+                              };
+                            }
+                            updateCompanionState({
+                              ...companionState,
+                              offlineBookmarkedSlots: currentBookmarks,
+                            });
+                            setFeedbackBanner(
+                              alreadySaved
+                                ? `'${slot.title}' 오프라인 관심 수업 표시를 해제했습니다.`
+                                : `'${slot.title}' 수업을 오프라인 관심 수업으로 저장했습니다. 연결 복구 시 바로 예약할 수 있어요.`,
+                            );
+                          }}
+                        >
+                          {companionState.offlineBookmarkedSlots?.[slot.id]
+                            ? '✓ 관심 수업 저장됨'
+                            : '오프라인 관심 수업 저장'}
+                        </button>
+                      )}
+                      {canChangeThisSlotSpot && (
+                        <button
+                          type="button"
+                          className="pf-member-chip"
+                          data-testid={`slot-change-spot-${slot.id}`}
+                          disabled={isOfflineReadOnly}
+                          aria-label={`${slot.title} 기구 자리 변경`}
+                          onClick={() => handleOpenChangeSpot(slot)}
+                        >
+                          <ArrowLeftRight size={16} strokeWidth={1.5} aria-hidden="true" /> 자리
+                          변경
+                        </button>
                       )}
                     </div>
-                  )}
-                  {slot.myState === 'BOOKED' && (
-                    <MemberConfirmedHomeCareCard
-                      slotId={slot.id}
-                      slot={slot}
-                      exercises={exercises}
-                      isCompleted={Boolean(companionState.completedHomeCareSlotIds?.[slot.id])}
-                      testIdPrefix="member-slot-homecare"
-                      onToggleComplete={handleToggleHomeCareCompleted}
-                      onOpenAiCoach={handleOpenHomeCareAiCoach}
-                      onNotify={(msg) => setFeedbackBanner(msg)}
-                    />
-                  )}
-                </div>
-                <div className="pf-member-slot-actions">
-                  <button
-                    type="button"
-                    className={`pf-member-slot-cta ${isCancelAction ? 'is-secondary' : ''}`.trim()}
-                    disabled={!intent || isOfflineReadOnly}
-                    aria-label={`${slot.title} ${ctaLabel}`}
-                    onClick={() => handleSlotActionClick(slot)}
-                  >
-                    {ctaLabel}
-                  </button>
-                  {isOfflineReadOnly && (intent === 'BOOK' || intent === 'WAITLIST') && (
-                    <button
-                      type="button"
-                      className="pf-member-chip"
-                      data-testid={`offline-bookmark-slot-${slot.id}`}
-                      aria-pressed={Boolean(companionState.offlineBookmarkedSlots?.[slot.id])}
-                      onClick={() => {
-                        const currentBookmarks = { ...(companionState.offlineBookmarkedSlots ?? {}) };
-                        const alreadySaved = Boolean(currentBookmarks[slot.id]);
-                        if (alreadySaved) {
-                          delete currentBookmarks[slot.id];
-                        } else {
-                          currentBookmarks[slot.id] = {
-                            slotDate: slot.date,
-                            slotTitle: slot.title,
-                            startTime: slot.startTime,
-                            ...(openSpots[0]?.spotId ? { preferredSpotId: openSpots[0].spotId } : {}),
-                          };
-                        }
-                        updateCompanionState({
-                          ...companionState,
-                          offlineBookmarkedSlots: currentBookmarks,
-                        });
-                        setFeedbackBanner(
-                          alreadySaved
-                            ? `'${slot.title}' 오프라인 관심 수업 표시를 해제했습니다.`
-                            : `'${slot.title}' 수업을 오프라인 관심 수업으로 저장했습니다. 연결 복구 시 바로 예약할 수 있어요.`,
-                        );
-                      }}
-                    >
-                      {companionState.offlineBookmarkedSlots?.[slot.id]
-                        ? '✓ 관심 수업 저장됨'
-                        : '오프라인 관심 수업 저장'}
-                    </button>
-                  )}
-                  {canChangeThisSlotSpot && (
-                    <button
-                      type="button"
-                      className="pf-member-chip"
-                      data-testid={`slot-change-spot-${slot.id}`}
-                      disabled={isOfflineReadOnly}
-                      aria-label={`${slot.title} 기구 자리 변경`}
-                      onClick={() => handleOpenChangeSpot(slot)}
-                    >
-                      <ArrowLeftRight size={16} strokeWidth={1.5} aria-hidden="true" /> 자리 변경
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })
-        )}
-      </div>
+                    <details className="mb-card-details">
+                      <summary>기구·운동 정보</summary>
+                      <div className="mb-card-details__body">
+                        <p className="pf-member-slot-meta">
+                          정원 {effectiveEnrolled}/{slot.maxCapacity}명
+                          {!memberSlotHasStarted(slot, now) &&
+                            (freeCancelDeadlineKo
+                              ? ` · ${freeCancelDeadlineKo}까지 무료 취소 (${slot.freeCancelHoursBefore}시간 전)`
+                              : ` · 수업 ${slot.freeCancelHoursBefore}시간 전까지 무료 취소`)}
+                        </p>
+                        {slotSprings && (
+                          <div
+                            className="mb-card-details__row"
+                            data-testid={`member-slot-spring-pills-${slot.id}`}
+                          >
+                            <span className="mb-card-details__label">{slotSpringSource}</span>
+                            <SpringVisualPills springs={slotSprings} />
+                          </div>
+                        )}
+                        {slot.isSequenceLinked &&
+                          slot.firstExerciseId &&
+                          slot.memberChainBalance && (
+                            <div
+                              data-testid={`member-slot-chain-balance-tag-${slot.id}`}
+                              data-chain-focus={slot.memberChainBalance.focusKind}
+                              data-anterior-pct={String(slot.memberChainBalance.anteriorPct)}
+                              data-posterior-pct={String(slot.memberChainBalance.posteriorPct)}
+                              style={{
+                                margin: '6px 0',
+                                padding: '7px 10px',
+                                borderRadius: '8px',
+                                background:
+                                  slot.memberChainBalance.focusKind === 'balanced'
+                                    ? '#EEF3ED'
+                                    : '#FAF4EF',
+                                border:
+                                  slot.memberChainBalance.focusKind === 'balanced'
+                                    ? '1px solid rgba(30, 70, 54, 0.2)'
+                                    : '1px solid rgba(156, 74, 50, 0.24)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '3px',
+                                fontVariantNumeric: 'tabular-nums',
+                                wordBreak: 'keep-all',
+                              }}
+                            >
+                              <strong
+                                style={{
+                                  fontSize: '0.78rem',
+                                  color:
+                                    slot.memberChainBalance.focusKind === 'balanced'
+                                      ? '#1E4636'
+                                      : '#9C4A32',
+                                }}
+                              >
+                                {slot.memberChainBalance.badgeTagKo}
+                              </strong>
+                              <small
+                                style={{ fontSize: '0.75rem', color: '#4F4940', lineHeight: 1.45 }}
+                              >
+                                {slot.memberChainBalance.friendlyGuideKo}
+                              </small>
+                            </div>
+                          )}
+                        {(slot.focusTagsKo?.length ||
+                          slot.propBadgesKo?.length ||
+                          slot.flowPhaseSummaryKo) && (
+                          <div
+                            className="mb-card-details__meta"
+                            data-testid={`member-slot-focus-bridge-${slot.id}`}
+                          >
+                            {slot.focusTagsKo?.slice(0, 3).map((tag) => (
+                              <span key={tag} className="mb-card-meta-item">
+                                {MEMBER_FOCUS_LABELS[tag] ?? tag}
+                              </span>
+                            ))}
+                            {slot.propBadgesKo?.slice(0, 2).map((propLabel) => (
+                              <span key={propLabel} className="mb-card-meta-item">
+                                {propLabel.includes('소도구 없음')
+                                  ? propLabel
+                                  : `소도구 · ${propLabel}`}
+                              </span>
+                            ))}
+                            {slot.flowPhaseSummaryKo && (
+                              <span className="mb-card-meta-item">{slot.flowPhaseSummaryKo}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </details>
+                    {intent === 'BOOK' && openSpots.length > 0 && (
+                      <div
+                        className="pf-member-open-spots"
+                        role="group"
+                        aria-label={`${slot.title} 바로 선택 가능한 빈 자리`}
+                        data-testid={`open-spots-preview-${slot.id}`}
+                      >
+                        <span className="pf-member-open-spots__label">바로 선택</span>
+                        {openSpots.slice(0, 4).map((spot) => (
+                          <button
+                            key={spot.spotId}
+                            type="button"
+                            className="pf-member-quick-spot-btn"
+                            data-testid={`quick-spot-${slot.id}-${spot.spotId}`}
+                            disabled={isOfflineReadOnly}
+                            aria-label={`${slot.title} ${spot.spotId} ${spot.zoneKo} 자리로 바로 예약 확인`}
+                            onClick={() => handleSlotActionClick(slot, spot.spotId)}
+                          >
+                            <MapPin size={16} strokeWidth={1.5} aria-hidden="true" />
+                            <span>
+                              {spot.spotId} <span className="class-seat-zone">{spot.zoneKo}</span>
+                            </span>
+                          </button>
+                        ))}
+                        {openSpots.length > 4 && (
+                          <span className="pf-member-open-spots__label">
+                            외 {openSpots.length - 4}석
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {slot.myState === 'BOOKED' && (
+                      <MemberConfirmedHomeCareCard
+                        slotId={slot.id}
+                        slot={slot}
+                        exercises={exercises}
+                        isCompleted={Boolean(companionState.completedHomeCareSlotIds?.[slot.id])}
+                        testIdPrefix="member-slot-homecare"
+                        onToggleComplete={handleToggleHomeCareCompleted}
+                        onOpenAiCoach={handleOpenHomeCareAiCoach}
+                        onNotify={(msg) => setFeedbackBanner(msg)}
+                      />
+                    )}
+                  </article>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
 
-      </>}
-
-      <details
-        className="pf-member-pass-card"
-        data-testid="member-5min-situational-routines"
-      >
+      <details className="pf-member-pass-card" data-testid="member-5min-situational-routines">
         <summary
           style={{
             display: 'inline-flex',
@@ -2680,10 +2793,16 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             fontWeight: 500,
           }}
         >
-          기구 없이 5분 · 라운딩·러닝·저녁 이완 홈 루틴 카드 4종 &amp; 4주 소도구 테마
+          1~5분 복습 · 4주 소도구 수업
         </summary>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '10px' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+              gap: '10px',
+            }}
+          >
             {SITUATIONAL_5MIN_CARE_CARDS.map((card) => {
               const msgText = card.buildMessageKo(portalState.pass.participantAlias);
               return (
@@ -2708,19 +2827,37 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                       {card.titleKo}
                     </div>
                   </div>
+                  <details className="class-member-routine">
+                    <summary>따라 하기</summary>
+                    <p>{msgText}</p>
+                  </details>
                   <button
                     type="button"
                     className="pf-member-chip"
+                    aria-label={`${card.badgeKo} 복사`}
                     data-testid={`member-copy-5min-${card.id}`}
                     onClick={async () => {
-                      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                        await navigator.clipboard.writeText(msgText).catch(() => undefined);
+                      try {
+                        await navigator.clipboard.writeText(msgText);
+                        setRoutineCopy({ id: card.id });
+                      } catch {
+                        setRoutineCopy({ id: card.id, text: msgText });
                       }
-                      setFeedbackBanner(`'${card.titleKo}' 5분 루틴 안내문을 복사했습니다.`);
                     }}
                   >
-                    5분 루틴 복사
+                    {routineCopy?.id === card.id && !routineCopy.text ? '복사됨' : '복습 문구 복사'}
                   </button>
+                  {routineCopy?.id === card.id && routineCopy.text && (
+                    <label>
+                      직접 복사
+                      <textarea
+                        readOnly
+                        rows={4}
+                        value={routineCopy.text}
+                        onFocus={(event) => event.currentTarget.select()}
+                      />
+                    </label>
+                  )}
                 </div>
               );
             })}
@@ -2767,7 +2904,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             fontWeight: 500,
           }}
         >
-          오늘 컨디션 체크인 · 흉곽 호흡 페이서 · 주간 루틴 스탬프 &amp; 14일 챌린지
+          컨디션 · 호흡 · 14일 챌린지
         </summary>
         {memberWellnessHubOpen && (
           <div style={{ marginTop: '10px' }}>
@@ -2792,7 +2929,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             fontWeight: 500,
           }}
         >
-          개인정보 보호 및 수업 전 안전 안내
+          개인정보 · 수업 전 안내
         </summary>
         <p style={{ marginTop: '8px', fontSize: '0.88rem', lineHeight: 1.55 }}>
           <ShieldCheck
@@ -2801,9 +2938,9 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
             aria-hidden="true"
             style={{ verticalAlign: 'middle', marginRight: '8px' }}
           />
-          실명·연락처·민감 건강정보 대신 예약 닉네임({portalState.pass.participantAlias})으로만 이
-          기기에 예약 상태를 기록합니다. 임신·수술 이력·급성 통증이 있는 경우 수업 시작 전 담당
-          강사에게 직접 알려 주세요.
+          예약은 별칭({portalState.pass.participantAlias})으로 이 기기에만 저장해요. 실명이나
+          연락처, 건강 정보는 입력하지 마세요. 몸 상태와 관련해 강사에게 전할 내용은 수업 전에 직접
+          알려 주세요.
         </p>
         <details style={{ marginTop: '8px' }}>
           <summary
@@ -2816,7 +2953,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
               color: '#5c6b62',
             }}
           >
-            연결 끊김 화면 미리보기 (점검용)
+            인터넷 연결이 끊겼을 때
           </summary>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
             <button
@@ -2846,7 +2983,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                   ? '대기 신청 확인'
                   : pendingAction.intent === 'CANCEL_BOOKING'
                     ? isPendingLateCancel
-                      ? '무료 취소 기한 경과 · 위약 차감 확인'
+                      ? '무료 취소 기한이 지났어요'
                       : '예약 취소 및 횟수 복원 확인'
                     : '대기 신청 취소 확인'
           }
@@ -2855,235 +2992,26 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
           )} · ${pendingAction.slot.title}`}
           maxWidth="520px"
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <div className="class-booking-dialog">
             {(pendingAction.intent === 'BOOK' || pendingAction.intent === 'CHANGE_SPOT') && (
               <>
-                <div
-                  className="pf-spot-dialog-3d-banner"
-                  data-testid="member-spot-dialog-3d-banner"
-                >
-                  <ClassMotionArtwork
-                    firstExerciseId={pendingAction.slot.firstExerciseId}
-                    exercises={exercises}
-                    fallbackSrc={
-                      pendingAction.slot.studio3dThumbUrl ??
-                      getApparatusStudio3dImage(pendingAction.slot.apparatus)
-                    }
-                    className="pf-spot-dialog-3d-banner__img"
-                  />
-                  <div className="pf-spot-dialog-3d-banner__info">
-                    <strong>{pendingApparatusLabelKo} 기구·스프링 안내</strong>
-                    <div className="pf-class-badges-strip" style={{ gap: '4px' }}>
-                      <PfBadge
-                        tone={pendingAction.slot.level === '2.0' ? 'warning' : 'neutral'}
-                        shape="rect"
-                      >
-                        {pendingAction.slot.levelBadgeKo ??
-                          formatDifficultyBadgeKo(pendingAction.slot.level ?? null)}
-                      </PfBadge>
-                      <SpringVisualPills
-                        springs={
-                          pendingAction.slot.representativeSprings ??
-                          getDefaultApparatusSpringsHint(pendingAction.slot.apparatus)
-                        }
-                      />
-                    </div>
-                    {(pendingAction.slot.focusTagsKo?.length ||
-                      pendingAction.slot.propBadgesKo?.length ||
-                      pendingAction.slot.memberPrepTipKo ||
-                      pendingAction.slot.memberChainBalance) && (
-                      <div
-                        className="pf-member-dialog-bridge"
-                        data-testid="member-dialog-focus-props-bridge"
-                      >
-                        <div className="mb-card-details__meta">
-                          {pendingAction.slot.memberChainBalance && (
-                            <span
-                              className="mb-card-meta-item"
-                              data-testid="member-dialog-chain-balance-tag"
-                              data-chain-focus={pendingAction.slot.memberChainBalance.focusKind}
-                              style={{
-                                background:
-                                  pendingAction.slot.memberChainBalance.focusKind === 'balanced'
-                                    ? '#EEF3ED'
-                                    : '#F6EAE4',
-                                color:
-                                  pendingAction.slot.memberChainBalance.focusKind === 'balanced'
-                                    ? '#1E4636'
-                                    : '#9C4A32',
-                                fontWeight: 600,
-                                fontVariantNumeric: 'tabular-nums',
-                              }}
-                            >
-                              {pendingAction.slot.memberChainBalance.badgeTagKo}
-                            </span>
-                          )}
-                          {pendingAction.slot.focusTagsKo?.slice(0, 3).map((tag) => (
-                            <span key={tag} className="mb-card-meta-item">
-                              {MEMBER_FOCUS_LABELS[tag] ?? tag}
-                            </span>
-                          ))}
-                          {pendingAction.slot.propBadgesKo?.slice(0, 2).map((propLabel) => (
-                            <span key={propLabel} className="mb-card-meta-item">
-                              {propLabel.includes('소도구 없음')
-                                ? propLabel
-                                : `소도구 · ${propLabel}`}
-                            </span>
-                          ))}
-                        </div>
-                        {pendingAction.slot.flowPhaseSummaryKo && (
-                          <small className="pf-member-dialog-bridge__flow">
-                            수업 흐름: {pendingAction.slot.flowPhaseSummaryKo}
-                          </small>
-                        )}
-                        {pendingAction.slot.memberPrepTipKo && (
-                          <small className="pf-member-dialog-bridge__tip">
-                            수업 준비 안내: {pendingAction.slot.memberPrepTipKo}
-                          </small>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-                {pendingRepresentativeExercise && (
-                  <details
-                    className="pf-member-360-drawer"
-                    data-testid="member-spot-360-preview-drawer"
-                  >
-                    <summary
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                      }}
-                    >
-                      <Rotate3d size={16} strokeWidth={1.5} aria-hidden="true" /> 수업 대표 기구
-                      동작 3D 미리보기 · 드래그 회전
-                    </summary>
-                    <div className="pf-member-360-drawer__body">
-                      {pendingAction.slot.memberChainBalance && (
-                        <div
-                          data-testid="member-360-drawer-chain-balance-guide"
-                          data-chain-focus={pendingAction.slot.memberChainBalance.focusKind}
-                          data-anterior-pct={String(
-                            pendingAction.slot.memberChainBalance.anteriorPct,
-                          )}
-                          data-posterior-pct={String(
-                            pendingAction.slot.memberChainBalance.posteriorPct,
-                          )}
-                          style={{
-                            marginBottom: '10px',
-                            padding: '9px 12px',
-                            borderRadius: '10px',
-                            background: '#FAF8F3',
-                            border: '1px solid rgba(30, 70, 54, 0.18)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '5px',
-                            fontVariantNumeric: 'tabular-nums',
-                            wordBreak: 'keep-all',
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: 'flex',
-                              flexWrap: 'wrap',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: '6px',
-                              fontSize: '0.79rem',
-                            }}
-                          >
-                            <strong
-                              style={{
-                                color:
-                                  pendingAction.slot.memberChainBalance.focusKind === 'balanced'
-                                    ? '#1E4636'
-                                    : '#9C4A32',
-                              }}
-                            >
-                              {pendingAction.slot.memberChainBalance.badgeTagKo}
-                            </strong>
-                            <span style={{ fontSize: '0.75rem', color: '#585248', fontWeight: 500 }}>
-                              앞쪽 속코어 {pendingAction.slot.memberChainBalance.anteriorPct}% · 뒤쪽
-                              등·엉덩이 {pendingAction.slot.memberChainBalance.posteriorPct}%
-                            </span>
-                          </div>
-                          <div
-                            aria-hidden="true"
-                            style={{
-                              display: 'flex',
-                              width: '100%',
-                              height: '6px',
-                              borderRadius: '4px',
-                              overflow: 'hidden',
-                              background: '#E8E3D9',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: `${pendingAction.slot.memberChainBalance.anteriorPct}%`,
-                                background: '#9C4A32',
-                              }}
-                            />
-                            <span
-                              style={{
-                                width: `${pendingAction.slot.memberChainBalance.posteriorPct}%`,
-                                background: '#1E4636',
-                              }}
-                            />
-                          </div>
-                          <small style={{ fontSize: '0.77rem', color: '#3F3A32', lineHeight: 1.48 }}>
-                            {pendingAction.slot.memberChainBalance.friendlyGuideKo}
-                          </small>
-                        </div>
-                      )}
-                      <React.Suspense
-                        fallback={
-                          <p className="pf-member-360-drawer__note" role="status">
-                            3D 기구 미리보기를 불러오는 중입니다…
-                          </p>
-                        }
-                      >
-                        <LazyMember3DViewport
-                          exercise={pendingRepresentativeExercise}
-                          compact
-                        />
-                      </React.Suspense>
-                      <small className="pf-member-360-drawer__note">
-                        기구 움직임 방향 이해를 돕는 참고용 3D 시뮬레이션이며 실제 수업 동작·스프링
-                        강도는 현장 강사가 회원 컨디션에 맞춰 안내합니다.
-                      </small>
-                    </div>
-                  </details>
-                )}
                 <div className="pf-studio-spot-map" data-testid="member-spot-map">
                   <div
                     className="pf-studio-room-architecture"
                     data-testid="member-studio-architecture-bar"
                   >
                     <div className="pf-studio-room-mirror-bar">
-                      <span>← 채광창 라인 (1·4번)</span>
-                      <strong>전면 거울 · 강사 티칭 단상</strong>
-                      <span>거울 측면·정면 (3·6번) →</span>
+                      <span>창가</span>
+                      <strong>전면 거울 · 강사</strong>
+                      <span>거울 쪽</span>
                     </div>
                   </div>
-                  <div className="pf-studio-spot-map__zone">
-                    <MapPin
-                      size={16}
-                      strokeWidth={1.5}
-                      aria-hidden="true"
-                      style={{ verticalAlign: 'middle', marginRight: '4px' }}
-                    />{' '}
-                    스튜디오 창가 &amp; 전면 거울 방향 · 원하는 {pendingApparatusLabelKo} 자리를
-                    선택하세요
-                    {companionState.preferredSpotByApparatus[pendingAction.slot.apparatus] && (
-                      <small style={{ marginLeft: '6px', color: '#1f4435', fontWeight: 600 }}>
-                        (★ 내 최근 선호:{' '}
-                        {companionState.preferredSpotByApparatus[pendingAction.slot.apparatus]}번)
-                      </small>
-                    )}
-                  </div>
+                  {companionState.preferredSpotByApparatus[pendingAction.slot.apparatus] && (
+                    <small className="class-spot-preference">
+                      최근 선택{' '}
+                      {companionState.preferredSpotByApparatus[pendingAction.slot.apparatus]}번
+                    </small>
+                  )}
                   <div
                     className="pf-studio-spot-grid"
                     role="group"
@@ -3143,36 +3071,168 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                       );
                     })}
                   </div>
-                  <p className="pf-studio-spot-hint">
-                    키보드 방향키(←·→·↑·↓)로도 빈 자리만 빠르게 이동할 수 있어요.
-                  </p>
+                  <p className="pf-studio-spot-hint">방향키로 빈 자리를 옮겨보세요.</p>
                 </div>
 
                 {pendingAction.intent === 'BOOK' ? (
                   <>
                     <div className="pf-member-dialog-summary" data-testid="member-booking-summary">
-                      선택 자리:{' '}
-                      <strong>
+                      <strong aria-live="polite">
                         {pendingApparatusLabelKo} {selectedSpotId}번
                         {selectedSpotMeta ? ` (${selectedSpotMeta.zoneKo})` : ''}
-                      </strong>{' '}
-                      · 예약 확정 시 수강권 <strong>1회</strong>가 차감됩니다 (예약 전{' '}
-                      <strong>{portalState.pass.remainingCount}회</strong> → 확정 후{' '}
-                      <strong>{portalState.pass.remainingCount - 1}회</strong>).
-                      <br />
-                      무료 취소 마감:{' '}
-                      <strong>
-                        {pendingFreeCancelDeadlineKo
-                          ? `${pendingFreeCancelDeadlineKo} (수업 ${pendingAction.slot.freeCancelHoursBefore}시간 전)`
-                          : `수업 시작 ${pendingAction.slot.freeCancelHoursBefore}시간 전`}
                       </strong>
-                      까지 취소하면 차감된 횟수가 그대로 복원됩니다.
+                      <span>
+                        수강권 1회 차감 · {portalState.pass.remainingCount}회 →{' '}
+                        {Math.max(0, portalState.pass.remainingCount - 1)}회
+                      </span>
+                      <span>
+                        무료 취소 마감:{' '}
+                        {pendingFreeCancelDeadlineKo ??
+                          `수업 시작 ${pendingAction.slot.freeCancelHoursBefore}시간 전`}
+                      </span>
+                      {isSlotPastFreeCancelDeadline(
+                        pendingAction.slot,
+                        undefined,
+                        now.getTime(),
+                      ) && (
+                        <strong className="class-spot-late">
+                          무료 취소 마감 후입니다. 예약 후 {BOOKING_MISTAKE_GRACE_MS / 60_000}분이
+                          지나면 취소해도 횟수가 돌아오지 않아요.
+                        </strong>
+                      )}
                     </div>
-                    {(() => {
+                  </>
+                ) : (
+                  <div
+                    className="pf-member-dialog-summary"
+                    data-testid="member-change-spot-summary"
+                  >
+                    <strong>{pendingAction.slot.mySpotId ?? '-'}번</strong> →{' '}
+                    <strong>
+                      {pendingApparatusLabelKo} {selectedSpotId}번
+                      {selectedSpotMeta ? ` (${selectedSpotMeta.zoneKo})` : ''}
+                    </strong>
+                    <br />
+                    자리를 바꿔도 수강권은 <strong>{portalState.pass.remainingCount}회</strong>{' '}
+                    그대로예요.
+                  </div>
+                )}
+                <details className="class-spot-extras">
+                  <summary>수업 준비물과 복습</summary>
+                  <div
+                    className="pf-spot-dialog-3d-banner"
+                    data-testid="member-spot-dialog-3d-banner"
+                  >
+                    <ClassMotionArtwork
+                      firstExerciseId={pendingAction.slot.firstExerciseId}
+                      exercises={exercises}
+                      fallbackSrc={
+                        pendingAction.slot.studio3dThumbUrl ??
+                        getApparatusStudio3dImage(pendingAction.slot.apparatus)
+                      }
+                      className="pf-spot-dialog-3d-banner__img"
+                    />
+                    <div className="pf-spot-dialog-3d-banner__info">
+                      <strong>
+                        {pendingApparatusLabelKo}
+                        {pendingAction.slot.representativeSprings ? ' · 스프링' : ''}
+                      </strong>
+                      {(pendingAction.slot.level || pendingAction.slot.representativeSprings) && (
+                        <div className="pf-class-badges-strip" style={{ gap: '4px' }}>
+                          {pendingAction.slot.level && (
+                            <PfBadge
+                              tone={pendingAction.slot.level === '2.0' ? 'warning' : 'neutral'}
+                              shape="rect"
+                            >
+                              {pendingAction.slot.levelBadgeKo ??
+                                formatDifficultyBadgeKo(pendingAction.slot.level)}
+                            </PfBadge>
+                          )}
+                          {pendingAction.slot.representativeSprings && (
+                            <SpringVisualPills springs={pendingAction.slot.representativeSprings} />
+                          )}
+                        </div>
+                      )}
+                      {(pendingAction.slot.focusTagsKo?.length ||
+                        pendingAction.slot.propBadgesKo?.length ||
+                        pendingAction.slot.memberPrepTipKo ||
+                        pendingAction.slot.memberChainBalance) && (
+                        <div
+                          className="pf-member-dialog-bridge"
+                          data-testid="member-dialog-focus-props-bridge"
+                        >
+                          <div className="mb-card-details__meta">
+                            {pendingAction.slot.isSequenceLinked &&
+                              pendingAction.slot.firstExerciseId &&
+                              pendingAction.slot.memberChainBalance && (
+                                <span
+                                  className="mb-card-meta-item"
+                                  data-testid="member-dialog-chain-balance-tag"
+                                  data-chain-focus={pendingAction.slot.memberChainBalance.focusKind}
+                                  style={{
+                                    background:
+                                      pendingAction.slot.memberChainBalance.focusKind === 'balanced'
+                                        ? '#EEF3ED'
+                                        : '#F6EAE4',
+                                    color:
+                                      pendingAction.slot.memberChainBalance.focusKind === 'balanced'
+                                        ? '#1E4636'
+                                        : '#9C4A32',
+                                    fontWeight: 600,
+                                    fontVariantNumeric: 'tabular-nums',
+                                  }}
+                                >
+                                  {pendingAction.slot.memberChainBalance.badgeTagKo}
+                                </span>
+                              )}
+                            {pendingAction.slot.focusTagsKo?.slice(0, 3).map((tag) => (
+                              <span key={tag} className="mb-card-meta-item">
+                                {MEMBER_FOCUS_LABELS[tag] ?? tag}
+                              </span>
+                            ))}
+                            {pendingAction.slot.propBadgesKo?.slice(0, 2).map((propLabel) => (
+                              <span key={propLabel} className="mb-card-meta-item">
+                                {propLabel.includes('소도구 없음')
+                                  ? propLabel
+                                  : `소도구 · ${propLabel}`}
+                              </span>
+                            ))}
+                          </div>
+                          {pendingAction.slot.flowPhaseSummaryKo && (
+                            <small className="pf-member-dialog-bridge__flow">
+                              {pendingAction.slot.flowPhaseSummaryKo}
+                            </small>
+                          )}
+                          {pendingAction.slot.memberPrepTipKo && (
+                            <small className="pf-member-dialog-bridge__tip">
+                              {pendingAction.slot.memberPrepTipKo}
+                            </small>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {pendingAction.intent === 'BOOK' &&
+                    (() => {
                       const previewRecap = buildMemberPostClassRecap(pendingAction.slot, {
                         exercises,
                       });
                       const previewPt = previewRecap.coreBalance5MinPoint;
+                      if (
+                        !exercises.some(
+                          (exercise) =>
+                            exercise.id === previewPt.matchedMatExerciseId &&
+                            exercise.apparatus === 'mat',
+                        )
+                      ) {
+                        return null;
+                      }
+                      if (
+                        !pendingAction.slot.isSequenceLinked ||
+                        !pendingAction.slot.firstExerciseId
+                      ) {
+                        return <p>예약 후 5분 매트 복습 · {previewPt.matchedMatExerciseNameKo}</p>;
+                      }
                       const isPreviewBalanced = previewPt.focusKind === 'balanced';
                       return (
                         <div
@@ -3199,42 +3259,156 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                               color: isPreviewBalanced ? '#1E4636' : '#9C4A32',
                             }}
                           >
-                            예약 확정 시 자동 연결 · {previewPt.shortSummaryPillKo}
+                            예약 후 복습 · {previewPt.shortSummaryPillKo}
                           </span>
-                          <small style={{ fontSize: '0.76rem', color: '#3F3A32', lineHeight: 1.45 }}>
-                            {previewPt.routineTitleKo} (연결 매트 동작: {previewPt.matchedMatExerciseNameKo})
+                          <small
+                            style={{ fontSize: '0.76rem', color: '#3F3A32', lineHeight: 1.45 }}
+                          >
+                            {previewPt.routineTitleKo} · {previewPt.matchedMatExerciseNameKo}
                           </small>
                         </div>
                       );
                     })()}
-                  </>
-                ) : (
-                  <div
-                    className="pf-member-dialog-summary"
-                    data-testid="member-change-spot-summary"
+                </details>
+                {pendingRepresentativeExercise && (
+                  <details
+                    className="pf-member-360-drawer"
+                    data-testid="member-spot-360-preview-drawer"
+                    onToggle={(event) =>
+                      setExpandedPreviewId(
+                        event.currentTarget.open ? pendingAction.dialogSeq : null,
+                      )
+                    }
                   >
-                    현재 내 자리(<strong>{pendingAction.slot.mySpotId ?? '-'}번</strong>)에서{' '}
-                    <strong>
-                      {pendingApparatusLabelKo} {selectedSpotId}번
-                      {selectedSpotMeta ? ` (${selectedSpotMeta.zoneKo})` : ''}
-                    </strong>
-                    으로 변경합니다. 수강권 횟수는 추가 차감되지 않습니다 (남은 횟수{' '}
-                    <strong>{portalState.pass.remainingCount}회</strong> 유지).
-                  </div>
+                    <summary
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                      }}
+                    >
+                      <Rotate3d size={16} strokeWidth={1.5} aria-hidden="true" />
+                      {pendingRepresentativeExercise.id === pendingAction.slot.firstExerciseId
+                        ? '첫 동작 3D 보기'
+                        : '기구 예시 3D 보기'}
+                    </summary>
+                    <div className="pf-member-360-drawer__body">
+                      {pendingAction.slot.isSequenceLinked &&
+                        pendingAction.slot.firstExerciseId &&
+                        pendingAction.slot.memberChainBalance && (
+                          <div
+                            data-testid="member-360-drawer-chain-balance-guide"
+                            data-chain-focus={pendingAction.slot.memberChainBalance.focusKind}
+                            data-anterior-pct={String(
+                              pendingAction.slot.memberChainBalance.anteriorPct,
+                            )}
+                            data-posterior-pct={String(
+                              pendingAction.slot.memberChainBalance.posteriorPct,
+                            )}
+                            style={{
+                              marginBottom: '10px',
+                              padding: '9px 12px',
+                              borderRadius: '10px',
+                              background: '#FAF8F3',
+                              border: '1px solid rgba(30, 70, 54, 0.18)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '5px',
+                              fontVariantNumeric: 'tabular-nums',
+                              wordBreak: 'keep-all',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                flexWrap: 'wrap',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '6px',
+                                fontSize: '0.79rem',
+                              }}
+                            >
+                              <strong
+                                style={{
+                                  color:
+                                    pendingAction.slot.memberChainBalance.focusKind === 'balanced'
+                                      ? '#1E4636'
+                                      : '#9C4A32',
+                                }}
+                              >
+                                {pendingAction.slot.memberChainBalance.badgeTagKo}
+                              </strong>
+                              <span
+                                style={{ fontSize: '0.75rem', color: '#585248', fontWeight: 500 }}
+                              >
+                                앞쪽 속코어 {pendingAction.slot.memberChainBalance.anteriorPct}% ·
+                                뒤쪽 등·엉덩이 {pendingAction.slot.memberChainBalance.posteriorPct}%
+                              </span>
+                            </div>
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                display: 'flex',
+                                width: '100%',
+                                height: '6px',
+                                borderRadius: '4px',
+                                overflow: 'hidden',
+                                background: '#E8E3D9',
+                              }}
+                            >
+                              <span
+                                style={{
+                                  width: `${pendingAction.slot.memberChainBalance.anteriorPct}%`,
+                                  background: '#9C4A32',
+                                }}
+                              />
+                              <span
+                                style={{
+                                  width: `${pendingAction.slot.memberChainBalance.posteriorPct}%`,
+                                  background: '#1E4636',
+                                }}
+                              />
+                            </div>
+                            <small
+                              style={{ fontSize: '0.77rem', color: '#3F3A32', lineHeight: 1.48 }}
+                            >
+                              {pendingAction.slot.memberChainBalance.friendlyGuideKo}
+                            </small>
+                          </div>
+                        )}
+                      {expandedPreviewId === pendingAction.dialogSeq && (
+                        <React.Suspense
+                          fallback={
+                            <p className="pf-member-360-drawer__note" role="status">
+                              3D 기구 미리보기를 불러오는 중입니다…
+                            </p>
+                          }
+                        >
+                          <LazyMember3DViewport exercise={pendingRepresentativeExercise} compact />
+                        </React.Suspense>
+                      )}
+                      <small className="pf-member-360-drawer__note">
+                        드래그해 회전하세요. 실제 동작과 스프링은 강사와 확인하세요.
+                      </small>
+                    </div>
+                  </details>
                 )}
               </>
             )}
             {pendingAction.intent === 'WAITLIST' && (
               <div className="pf-member-dialog-summary">
-                정원이 모두 차 대기 순번(<strong>{pendingAction.slot.baseWaitlist + 1}번</strong>
-                )을 이 기기에 기록합니다. 수강권 횟수는 그대로 유지됩니다.
+                대기 <strong>{pendingAction.slot.baseWaitlist + 1}번</strong>으로 이 기기에
+                저장할게요. 수강권은 그대로예요.
               </div>
             )}
             {pendingAction.intent === 'CANCEL_BOOKING' && !isPendingLateCancel && (
               <div className="pf-member-dialog-summary">
-                지금 취소하면 예약에 사용한 수강권 <strong>1회</strong>를 복원합니다 (현재{' '}
+                지금 취소하면 수강권 <strong>1회</strong>가 돌아와요 (현재{' '}
                 <strong>{portalState.pass.remainingCount}회</strong> → 취소 후{' '}
-                <strong>{Math.min(portalState.pass.totalCount, portalState.pass.remainingCount + 1)}회</strong>).
+                <strong>
+                  {Math.min(portalState.pass.totalCount, portalState.pass.remainingCount + 1)}회
+                </strong>
+                ).
               </div>
             )}
             {pendingAction.intent === 'CANCEL_BOOKING' && isPendingLateCancel && (
@@ -3245,15 +3419,12 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                   data-testid="late-cancel-warning"
                   style={{ margin: 0, lineHeight: 1.55 }}
                 >
-                  무료 취소 마감(
+                  무료 취소 기한(
                   {pendingFreeCancelDeadlineKo
                     ? `${pendingFreeCancelDeadlineKo} · 수업 ${pendingAction.slot.freeCancelHoursBefore}시간 전`
                     : `수업 ${pendingAction.slot.freeCancelHoursBefore}시간 전`}
-                  )이 지나 지금 취소하시면 수강권{' '}
-                  <strong>
-                    1회가 복원되지 않고 차감 상태(잔여 {portalState.pass.remainingCount}회)
-                  </strong>
-                  로 유지됩니다.
+                  )이 지났어요. 지금 취소해도 <strong>수강권 1회는 돌려받을 수 없어요.</strong> 남은
+                  수강권 {portalState.pass.remainingCount}회
                 </p>
                 <label
                   style={{
@@ -3272,22 +3443,24 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                     onChange={(e) => setLateCancelAgreed(e.target.checked)}
                     style={{ width: '18px', height: '18px' }}
                   />
-                  <span>
-                    무료 취소 기한 경과에 따른 횟수 미복원(위약 차감) 규정을 확인했습니다.
-                  </span>
+                  <span>수강권 1회를 돌려받을 수 없다는 점을 확인했어요.</span>
                 </label>
               </>
             )}
             {pendingAction.intent === 'CANCEL_WAITLIST' && (
-              <div className="pf-member-dialog-summary">
-                현재 접수된 대기 순번을 취소합니다. 수강권 횟수 변동은 없습니다.
-              </div>
+              <div className="pf-member-dialog-summary">대기를 취소해도 수강권은 그대로예요.</div>
             )}
 
             {isOfflineReadOnly && (
-              <p className="status" role="status">연결이 끊겼습니다. 다시 연결되면 선택한 내용으로 확정할 수 있어요.</p>
+              <p className="status" role="status">
+                연결이 끊겼습니다. 다시 연결되면 선택한 내용으로 확정할 수 있어요.
+              </p>
             )}
-            {errorAlert && <p className="status error" role="alert">{errorAlert}</p>}
+            {errorAlert && (
+              <p className="status error" role="alert">
+                {errorAlert}
+              </p>
+            )}
             <div className="pf-member-dialog-actions">
               <button type="button" className="pf-member-chip" onClick={closePendingDialog}>
                 닫기
@@ -3297,21 +3470,22 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
                 className="pf-member-slot-cta"
                 data-testid="confirm-member-booking-btn"
                 disabled={
-                  isOfflineReadOnly || (isPendingLateCancel && !lateCancelAgreed) ||
+                  isOfflineReadOnly ||
+                  (isPendingLateCancel && !lateCancelAgreed) ||
                   (pendingAction.intent === 'CHANGE_SPOT' &&
                     selectedSpotId === pendingAction.slot.mySpotId)
                 }
                 onClick={confirmPendingAction}
               >
                 {pendingAction.intent === 'BOOK'
-                  ? '차감 동의 후 예약 확정'
+                  ? '1회 사용하고 예약'
                   : pendingAction.intent === 'CHANGE_SPOT'
-                    ? '선택한 자리로 변경 확정'
+                    ? '선택한 자리로 변경'
                     : pendingAction.intent === 'WAITLIST'
                       ? '대기 신청 확정'
                       : pendingAction.intent === 'CANCEL_BOOKING'
                         ? isPendingLateCancel
-                          ? '위약 차감 동의 후 취소 확정'
+                          ? '1회 차감에 동의하고 취소'
                           : '예약 취소 확정'
                         : '대기 취소 확정'}
               </button>
@@ -3337,7 +3511,7 @@ export const MemberBookingView: React.FC<MemberBookingViewProps> = ({
         <LightDismissDialog
           open={memberTeleRoomOpen}
           onClose={() => setMemberTeleRoomOpen(false)}
-          title="원격 라이브 필라테스 참여 & 프라이버시 실루엣 카메라"
+          title="화상 수업 참여"
           maxWidth="1100px"
         >
           <Suspense fallback={null}>

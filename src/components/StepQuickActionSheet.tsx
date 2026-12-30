@@ -104,13 +104,13 @@ export const StepQuickActionSheet: React.FC<StepQuickActionSheetProps> = ({
             }}
           >
             <RefreshCw size={15} strokeWidth={1.6} aria-hidden="true" />
-            <span>현재 장소·기구와 다름 · 대체 동작 고르기</span>
+            <span>사용할 수 있는 동작으로 바꾸기</span>
           </button>
         )}
 
         {exercise && !isRest && (
           <section className="pf-step-sheet__section" aria-label="난이도 단계">
-            <span className="pf-step-sheet__label">난이도 단계</span>
+            <span className="pf-step-sheet__label">난이도</span>
             <div className="pf-step-sheet__segments" role="group" aria-label={`${title} 단계 선택`}>
               {SHEET_LAYER_OPTIONS.map((opt) => {
                 const active = activeLayer === opt.id;
@@ -164,7 +164,7 @@ export const StepQuickActionSheet: React.FC<StepQuickActionSheetProps> = ({
               }}
             >
               <SlidersHorizontal size={14} strokeWidth={1.6} aria-hidden="true" />
-              <span>상세</span>
+              <span>편집</span>
             </button>
             <button
               type="button"
@@ -187,7 +187,7 @@ export const StepQuickActionSheet: React.FC<StepQuickActionSheetProps> = ({
           </div>
         </section>
 
-        <section className="pf-step-sheet__section" aria-label="순서 및 동작 관리">
+        <section className="pf-step-sheet__section" aria-label="순서와 동작 편집">
           <span className="pf-step-sheet__label">순서 · 동작 편집</span>
           <div className="pf-step-sheet__grid">
             <button
@@ -221,7 +221,7 @@ export const StepQuickActionSheet: React.FC<StepQuickActionSheetProps> = ({
                 }}
               >
                 <Shuffle size={15} strokeWidth={1.6} aria-hidden="true" />
-                <span>10초 변형</span>
+                <span>변형 만들기</span>
               </button>
             ) : (
               <button

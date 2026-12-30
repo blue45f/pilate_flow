@@ -16,7 +16,11 @@
  *   SSR / jsdom / offline environments for seamless fallback to the procedural 28-station mesh.
  */
 
+import { jointRadiusOffset, settleOnPad, type PaddedContact } from './studioGuideSupport';
+import { gripFrame, handPose, type Grip } from './studioGuideHands';
 import type { ActiveMuscleZone3D } from '../data/universal3dExerciseRigs';
+import { STUDIO_SKINNED_INSTRUCTOR_GLB_META } from '../data/blenderStudioGlbManifest';
+import { createInstructorStore } from '../features/instructors/instructorStore';
 import {
   isPilatesWasmReady,
   skinHumanoidViaWasm64,
@@ -30,8 +34,7 @@ import type {
   Vec3,
 } from './studio3dWebgl2Renderer';
 
-export const DEFAULT_SKINNED_HUMANOID_GLB_URL =
-  '/models/pilates-studio/instructor-skinned-v5.glb';
+export const DEFAULT_SKINNED_HUMANOID_GLB_URL = STUDIO_SKINNED_INSTRUCTOR_GLB_META.url;
 
 export type SkinnedMuscleRegion = 'none' | 'core' | 'glutes' | 'legs' | 'shoulders';
 
@@ -194,6 +197,17 @@ export interface SkinnedHumanoidRigJoints {
   readonly lElbowBend: Vec3;
   readonly rElbowBend: Vec3;
   readonly breathScale?: number;
+  /** Height of the padded mat or floor in the current studio, in metres. */
+  readonly supportZ?: number;
+  /** An independent contact plane for palms resting on a ball or dome, in metres. */
+  readonly palmSupportZ?: number;
+  readonly pad?: PaddedContact;
+  readonly lHandForward?: Vec3;
+  readonly rHandForward?: Vec3;
+  readonly lGrip?: Grip;
+  readonly rGrip?: Grip;
+  readonly lFootForward?: Vec3;
+  readonly rFootForward?: Vec3;
 }
 
 export interface SkinnedHumanoidRenderOptions {
@@ -206,6 +220,9 @@ export interface SkinnedHumanoidRenderOptions {
 }
 
 export interface SkinnedHumanoidAsset {
+  readonly hasGuideBindPose: boolean;
+  /** Keep the embedded studio rig and material bytes for offline motion exports. */
+  readonly guideSourceGlb?: ArrayBuffer;
   readonly vertexCount: number;
   readonly triangleCount: number;
   readonly jointCount: number;
@@ -509,6 +526,18 @@ function parallelTransport(v: Vec3, fromDir: Vec3, toDir: Vec3): Vec3 {
 }
 
 /**
+ * Rotate the transported anterior toward flexion without ever passing through a
+ * zero-length blend. If the two directions oppose, a cross product smoothly
+ * reduces the correction instead of choosing an arbitrary half-turn.
+ */
+function guideJointRoll(axis: Vec3, anterior: Vec3, flexion: Vec3, amount: number): Vec3 {
+  const front = vNorm(vSub(anterior, vScale(axis, vDot(axis, anterior))), anterior);
+  const across = vCross(axis, front);
+  const rotation = amount * vDot(flexion, across);
+  return vAdd(vScale(front, Math.cos(rotation)), vScale(across, Math.sin(rotation)));
+}
+
+/**
  * Builds an exact right-handed 3x3 orthonormal bone basis (column-major 9 floats: [eX, eY, eZ]):
  *   eY = unit bone axis (head -> tail)
  *   eZ = orthogonalized hint (anterior / patella / foot-up)
@@ -674,7 +703,9 @@ function smoothstepRange(edge0: number, edge1: number, x: number): number {
 }
 
 /** 발바닥이 바닥을 떠날 때 발목을 연속적으로 펴고, 착지하며 다시 수평을 맞춘다. */
-export function resolveStudioFootFrame(ankleHeight: number, shinDown: Vec3, shinFront: Vec3) {
+export function resolveStudioFootFrame(
+  ankleHeight: number, shinDown: Vec3, shinFront: Vec3, authored?: Vec3,
+) {
   const shinUp = vScale(shinDown, -1);
   const lift = smoothstepRange(0.17, 0.31, ankleHeight);
   const tucked = (1 - smoothstepRange(-0.42, -0.08, shinFront[2]))
@@ -692,7 +723,46 @@ export function resolveStudioFootFrame(ankleHeight: number, shinDown: Vec3, shin
   const forward = vNorm(vAdd(vScale(pointed, Math.cos(turn)), vScale(tangent, Math.sin(turn))));
   const upHint = vLerp(instep, [0, 0, 1], contact);
   const lateral = vNorm(vCross(forward, upHint), [0, 1, 0]);
-  return { forward, up: vNorm(vCross(lateral, forward)) };
+  const up = vNorm(vCross(lateral, forward));
+  if (!authored) return { forward, up, contact };
+
+  const axis = vNorm(authored, forward);
+  // At floor contact the sole has its own orientation. Transporting a shin
+  // through the opposite direction can flip the shoe while its toes stay put.
+  const planted = contact * (1 - smoothstepRange(.85, .99, Math.abs(axis[2])));
+  const floorNormal = vNorm(vSub([0, 0, 1], vScale(axis, axis[2])), up);
+  if (planted === 1) return { forward: axis, up: floorNormal, contact };
+  const floating = parallelTransport(up, forward, axis);
+  if (planted === 0) return { forward: axis, up: floating, contact };
+  const tangentUp = vCross(axis, floating);
+  const roll = Math.atan2(vDot(tangentUp, floorNormal), vDot(floating, floorNormal)) * planted;
+  const normal = vAdd(vScale(floating, Math.cos(roll)), vScale(tangentUp, Math.sin(roll)));
+  return { forward: axis, up: vNorm(normal), contact };
+}
+
+/**
+ * The guide's palm faces the local X axis on the left, -X on the right.
+ * Project that surface onto the support instead of pointing fingers into it.
+ */
+function handOnSurface(
+  wrist: Vec3, forearm: Vec3, front: Vec3, authored: Vec3 | undefined,
+  sign: number, support: number, anterior: Vec3, spine: Vec3,
+) {
+  const height = wrist[2] - support;
+  const load = 1 - smoothstepRange(0.055, 0.101, height);
+  const free = authored ? vNorm(authored, forearm) : forearm;
+  const direction = vLerp(anterior, vScale(spine, anterior[2] < 0 ? 1 : -1), smoothstepRange(0.46, 0.8, Math.abs(anterior[2])));
+  const xy = authored ?? vAdd(forearm, vScale(direction, smoothstepRange(0.78, 0.99, -forearm[2])));
+  const horizontal = vNorm([xy[0], xy[1], 0], [0, -1, 0]);
+  const flat = vNorm(vAdd(horizontal, [0, 0, -0.086]));
+  const dir = vNorm(vLerp(free, flat, load), flat);
+  const usual = parallelTransport(front, forearm, dir);
+  const down: Vec3 = [0, 0, -sign];
+  const flatHint = vNorm(vCross(down, dir), usual);
+  const turn = Math.atan2(vDot(dir, vCross(usual, flatHint)), vDot(usual, flatHint)) * load;
+  const hint = vAdd(vScale(usual, Math.cos(turn)), vScale(vCross(dir, usual), Math.sin(turn)));
+  const center = Math.max(0, 0.047 - height) * load;
+  return { dir, hint, head: vAdd(wrist, [0, 0, center]) };
 }
 
 function gaussianWeight(delta: number, sigma: number): number {
@@ -1254,7 +1324,10 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
     }
   }
 
-  // Curvature-preserving Taubin lambda-mu organic fairing + area-weighted smooth normals + Calm Atelier palette calibration
+  // Imported GLBs use split vertices at colour seams. Smoothing across only
+  // one side would open the cuff, collar and waistband in the new mesh.
+  const hasGuideBindPose = nodes.some((node) => node.name?.startsWith('Atelier_Guide'));
+  if (!hasGuideBindPose) {
   const headJointSet = new Set<number>();
   for (const hn of ['Head', 'Ponytail']) {
     const ji = jointIndexByName.get(hn);
@@ -1374,6 +1447,8 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
     }
   }
 
+  }
+
   // Compute bind bounding box
   let minX = Infinity;
   let minY = Infinity;
@@ -1405,6 +1480,8 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
   });
 
   return {
+    hasGuideBindPose,
+    guideSourceGlb: hasGuideBindPose ? buffer : undefined,
     vertexCount,
     triangleCount,
     jointCount,
@@ -1437,66 +1514,18 @@ export function parseSkinnedHumanoidGlb(buffer: ArrayBuffer): SkinnedHumanoidAss
 // 3. BROWSER SINGLETON ASYNC LOADER (SSR/JSDOM/OFFLINE SAFE)
 // ==============================================================================
 
-let cachedAsset: SkinnedHumanoidAsset | null = null;
-let inflightLoad: Promise<SkinnedHumanoidAsset | null> | null = null;
-
-function resolveDefaultGlbUrl(): string {
-  try {
-    const base =
-      typeof import.meta !== 'undefined' &&
-      (import.meta as ImportMeta & { env?: { BASE_URL?: string } }).env?.BASE_URL;
-    if (base && base !== '/') {
-      const trimmed = base.endsWith('/') ? base.slice(0, -1) : base;
-      return `${trimmed}${DEFAULT_SKINNED_HUMANOID_GLB_URL}`;
-    }
-  } catch {
-    // Fall back to root-relative path
-  }
-  return DEFAULT_SKINNED_HUMANOID_GLB_URL;
-}
-
-export function getCachedSkinnedHumanoidAsset(): SkinnedHumanoidAsset | null {
-  return cachedAsset;
-}
+export const studioInstructorStore = createInstructorStore(parseSkinnedHumanoidGlb);
+export const getCachedSkinnedHumanoidAsset = studioInstructorStore.current;
 
 /** Test-only helper to inject or clear a pre-parsed GLB asset synchronously. */
-export function setCachedSkinnedHumanoidAsset(asset: SkinnedHumanoidAsset | null): void {
-  cachedAsset = asset;
-  inflightLoad = null;
-}
+export const setCachedSkinnedHumanoidAsset = studioInstructorStore.reset;
 
-export function loadSharedSkinnedHumanoidAsset(
-  url?: string,
-): Promise<SkinnedHumanoidAsset | null> {
-  if (cachedAsset) return Promise.resolve(cachedAsset);
-  if (typeof window === 'undefined' || typeof fetch !== 'function') {
-    return Promise.resolve(null);
+export function loadSharedSkinnedHumanoidAsset(url?: string): Promise<SkinnedHumanoidAsset | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function' ||
+      (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))) {
+    return Promise.resolve(getCachedSkinnedHumanoidAsset());
   }
-  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) {
-    return Promise.resolve(null);
-  }
-  if (inflightLoad) return inflightLoad;
-
-  const targetUrl = url ?? resolveDefaultGlbUrl();
-  inflightLoad = fetch(targetUrl)
-    .then((response) => {
-      if (!response.ok) return null;
-      return response.arrayBuffer();
-    })
-    .then((buf) => {
-      if (!buf) return null;
-      const parsed = parseSkinnedHumanoidGlb(buf);
-      cachedAsset = parsed;
-      return parsed;
-    })
-    .catch(() => null)
-    .finally(() => {
-      if (!cachedAsset) {
-        inflightLoad = null;
-      }
-    });
-
-  return inflightLoad;
+  return studioInstructorStore.load(url);
 }
 
 // ==============================================================================
@@ -1522,7 +1551,7 @@ function clampScale(raw: number, lo: number, hi: number): number {
  * Coordinate handedness guarantee:
  * - In `realtimeStudio3dEngine.ts`, `(bodyRight, spUp, antN)` is right-handed (`bodyRight = spUp x antN`),
  *   with `rSh`/`rHip` at `+bodyRight` and `lSh`/`lHip` at `-bodyRight`.
- * - In `instructor-skinned-v5.glb` (glTF Y-up), `(+X, +Y, +Z)` is right-handed with `*_L` bones at `+X`
+ * - In the studio rigs (glTF Y-up), `(+X, +Y, +Z)` is right-handed with `*_L` bones at `+X`
  *   and `*_R` bones at `-X`.
  * - Driving `+X` bones (`*_L`) from `+bodyRight` IK joints (`r*`) and `-X` bones (`*_R`) from `-bodyRight`
  *   IK joints (`l*`) preserves strict +1 determinant handedness with zero shoulder/hip crossover.
@@ -1532,6 +1561,7 @@ export function computeRetargetedBoneMatrices(
   rig: SkinnedHumanoidRigJoints,
   outMatrices?: Float32Array,
   outQuats?: Float32Array,
+  normalMatrices?: Float32Array,
 ): Float32Array {
   const jc = asset.jointCount;
   const skinMats =
@@ -1664,26 +1694,34 @@ export function computeRetargetedBoneMatrices(
     const uaDir = vNorm(vSub(arm.elb, arm.sh), vScale(bodyRight, arm.sideSign));
     const faDir = vNorm(vSub(arm.wr, arm.elb), uaDir);
 
-    // Zero-singularity parallel-transported arm anterior hint blended with elbow flexion plane
-    const bindUaWorld = getBindDirWorld(uaName, vScale(bodyRight, arm.sideSign));
-    const transportedUaAnt = parallelTransport(antN, bindUaWorld, uaDir);
+    // Transport through the outward arm axis, away from the antipode of the A-pose.
+    const lateral = vScale(bodyRight, arm.sideSign);
+    const transportedUaAnt = parallelTransport(antN, lateral, uaDir);
     const flexCos = Math.max(-1, Math.min(1, vDot(uaDir, faDir)));
-    const elbowFlexRad = Math.acos(flexCos);
-    const bendWeight = Math.max(0, Math.min(0.65, (elbowFlexRad - 0.22) / 1.1));
-    const elbowAnt = vScale(vNorm(arm.elbowBend, vScale(antN, -1)), -1);
-    const uaHint = vNorm(vLerp(transportedUaAnt, elbowAnt, bendWeight), transportedUaAnt);
+    const bendWeight = smoothstepRange(0.18, 1.38, Math.acos(flexCos));
+    const elbowAnt = vNorm(vSub(faDir, vScale(uaDir, flexCos)), transportedUaAnt);
+    const uaHint = guideJointRoll(uaDir, transportedUaAnt, elbowAnt, bendWeight);
     const faHint = parallelTransport(uaHint, uaDir, faDir);
 
+    const fingers = arm.suffix === 'L' ? rig.rHandForward : rig.lHandForward;
+    const handDir = fingers ? vNorm(fingers, faDir) : faDir;
+    const thumb = fingers ? parallelTransport(faHint, faDir, handDir) : faHint;
+    const grip = asset.hasGuideBindPose ? (arm.suffix === 'L' ? rig.rGrip : rig.lGrip) : undefined;
+    const palmHeight = rig.palmSupportZ ?? rig.supportZ ?? 0;
+    const hand = grip
+      ? gripFrame(grip, arm.wr, handDir, thumb, arm.sideSign)
+      : asset.hasGuideBindPose && arm.wr[2] - palmHeight < 0.101
+        ? handOnSurface(arm.wr, faDir, faHint, fingers, arm.sideSign, palmHeight, antN, spUp)
+        : { head: arm.wr, dir: handDir, hint: thumb };
+
+    // A held point is the rod inside the palm. Share the small wrist
+    // displacement across the two arm segments instead of breaking the cuff.
+    const wrist = grip ? hand.head : arm.wr;
+    const elbow = grip ? vAdd(arm.elb, vScale(vSub(wrist, arm.wr), 0.44)) : arm.elb;
     targets.set(shName, makeSegmentSpec(shName, clavRoot, arm.sh, antN, 1.0));
-    targets.set(uaName, makeSegmentSpec(uaName, arm.sh, arm.elb, uaHint, 1.0));
-    targets.set(faName, makeSegmentSpec(faName, arm.elb, arm.wr, faHint, 1.0));
-    targets.set(hdName, {
-      head: arm.wr,
-      dir: faDir,
-      hint: faHint,
-      scaleY: 1.0,
-      scaleXZ: 1.0,
-    });
+    targets.set(uaName, makeSegmentSpec(uaName, arm.sh, elbow, uaHint, 1.0));
+    targets.set(faName, makeSegmentSpec(faName, elbow, wrist, faHint, 1.0));
+    targets.set(hdName, { ...hand, scaleY: 1, scaleXZ: 1 });
   }
 
   // Bilateral Legs (+bodyRight side -> *_L in GLB, -bodyRight side -> *_R in GLB)
@@ -1710,22 +1748,36 @@ export function computeRetargetedBoneMatrices(
 
     const kneeCos = Math.max(-1, Math.min(1, vDot(thDir, shDir)));
     const kneeFlexRad = Math.acos(kneeCos);
-    const kneeBlend = Math.max(0, Math.min(0.85, (kneeFlexRad - 0.14) / 0.85));
-    const patellaDir = vNorm(leg.kneeBend, pelvisAnt);
-    const thHint = vNorm(vLerp(transportedThAnt, patellaDir, kneeBlend), transportedThAnt);
+    const kneeBlend = smoothstepRange(0.14, 1.16, kneeFlexRad);
+    const patellaDir = vNorm(vSub(vScale(thDir, kneeCos), shDir), transportedThAnt);
+    const thHint = guideJointRoll(thDir, transportedThAnt, patellaDir, kneeBlend * 1.2);
     const shHint = parallelTransport(thHint, thDir, shDir);
 
     // Sculpted Pilates foot grounding vs graceful plantarflexed dancer point
     let antTib = vSub(shHint, vScale(shDir, vDot(shHint, shDir)));
     if (vLen(antTib) < 1e-4) antTib = pelvisAnt;
-    const foot = resolveStudioFootFrame(leg.ankle[2], shDir, vNorm(antTib));
+    const support = rig.supportZ ?? 0;
+    const height = leg.ankle[2] - support;
+    const toes = leg.suffix === 'L' ? rig.rFootForward : rig.lFootForward;
+    const { forward, up: top, contact: planted } = resolveStudioFootFrame(height, shDir, vNorm(antTib), toes);
+    // The guide's ankle-to-toe bind vector slopes down even with a level sole.
+    // Preserve that offset when the authored direction describes a planted foot.
+    const joint = asset.jointIndexByName.get(ftName);
+
+    const bindDip = asset.hasGuideBindPose && joint !== undefined
+      ? Math.asin(-asset.bindDir[joint * 3 + 1]!) : 0;
+    const toePitch = toes ? Math.asin(Math.max(0, Math.min(1, -forward[2]))) : 0;
+    const dip = Math.max(0, bindDip - toePitch) * planted;
+    const footDir = vAdd(vScale(forward, Math.cos(dip)), vScale(top, -Math.sin(dip)));
+    const footUp = vAdd(vScale(top, Math.cos(dip)), vScale(forward, Math.sin(dip)));
+    const lift = asset.hasGuideBindPose ? Math.max(0, 0.072 - height) * planted : 0;
 
     targets.set(thName, makeSegmentSpec(thName, leg.hip, leg.knee, thHint, 1.0));
     targets.set(shName, makeSegmentSpec(shName, leg.knee, leg.ankle, shHint, 1.0));
     targets.set(ftName, {
-      head: leg.ankle,
-      dir: foot.forward,
-      hint: foot.up,
+      head: vAdd(leg.ankle, [0, 0, lift]),
+      dir: footDir,
+      hint: footUp,
       scaleY: 1.0,
       scaleXZ: 1.0,
     });
@@ -1854,6 +1906,15 @@ export function computeRetargetedBoneMatrices(
     skinMats[io + 15] = 1;
   }
 
+  // Correcting contact changes translation only. Cache the inverse linear
+  // parts once, before contact sampling, for both passes of the skin solver.
+  if (normalMatrices) {
+    for (let joint = 0; joint < jc; joint++) {
+      const offset = joint * 16;
+      normalMatrices.set(invertAffine4x4(skinMats, offset, SHARED_SCRATCH.inverse), offset);
+    }
+  }
+  settleOnPad(asset, skinMats, rig, antN[2], spUp[2], outQuats, normalMatrices);
   return skinMats;
 }
 
@@ -1928,38 +1989,24 @@ function smoothstep01(t: number): number {
 }
 
 /**
- * Skins all vertices & smooth normals in TypedArrays (LBS + quaternion-norm joint volume preservation)
- * and outputs degenerate-quad triangles `[v0, v1, v2, v2]` ready for WebGPU/WebGL2/Canvas2D.
+ * Returns borrowed Z-up vertex buffers. Copy vertexCount * 3 floats from each
+ * before the next call if the frame will be kept (e.g. for an offline render).
  */
-export function skinHumanoidToStudioQuads(
+export function skinHumanoidVertices(
   asset: SkinnedHumanoidAsset,
   rig: SkinnedHumanoidRigJoints,
-  options: SkinnedHumanoidRenderOptions,
-): StudioQuadFace[] {
+) {
   const vc = asset.vertexCount;
-  const tc = asset.triangleCount;
   const jc = asset.jointCount;
   SHARED_SCRATCH.ensure(jc, vc);
 
-  const mats = computeRetargetedBoneMatrices(
-    asset,
-    rig,
-    SHARED_SCRATCH.boneMats,
-    SHARED_SCRATCH.boneQuats,
-  );
-  // Inverse-transpose normals follow the sculpt when breathing expands the chest or a
-  // limb stretches along one axis. Position matrices would tilt its highlight sideways.
   const inverse = SHARED_SCRATCH.inverseBoneMats;
-  for (let joint = 0; joint < jc; joint++) {
-    const offset = joint * 16;
-    inverse.set(invertAffine4x4(mats, offset, SHARED_SCRATCH.inverse), offset);
-  }
   const quats = SHARED_SCRATCH.boneQuats;
+  const mats = computeRetargetedBoneMatrices(asset, rig, SHARED_SCRATCH.boneMats, quats, inverse);
   const outPos = SHARED_SCRATCH.skinnedPos;
   const outNorm = SHARED_SCRATCH.skinnedNorm;
 
-  const srcPos = asset.positions;
-  const srcNorm = asset.normals;
+  const { positions: srcPos, normals: srcNorm } = handPose(asset, rig.lGrip?.strength, rig.rGrip?.strength);
   const jIdx = asset.joints;
   const wArr = asset.weights;
 
@@ -2002,18 +2049,8 @@ export function skinHumanoidToStudioQuads(
     let sny = (inverse[m0 + 4]! * nx + inverse[m0 + 5]! * ny + inverse[m0 + 6]! * nz) * w0;
     let snz = (inverse[m0 + 8]! * nx + inverse[m0 + 9]! * ny + inverse[m0 + 10]! * nz) * w0;
 
-    let volBoost = 0;
+    const volBoost = jointRadiusOffset(asset, quats, v4);
     if (w0 < 0.999) {
-      const q0Off = j0 * 4;
-      const q0x = quats[q0Off]!;
-      const q0y = quats[q0Off + 1]!;
-      const q0z = quats[q0Off + 2]!;
-      const q0w = quats[q0Off + 3]!;
-      let bqx = q0x * w0;
-      let bqy = q0y * w0;
-      let bqz = q0z * w0;
-      let bqw = q0w * w0;
-
       for (let k = 1; k < 4; k++) {
         const wk = wArr[v4 + k]!;
         if (wk <= 1e-5) continue;
@@ -2025,22 +2062,6 @@ export function skinHumanoidToStudioQuads(
         snx += (inverse[mk]! * nx + inverse[mk + 1]! * ny + inverse[mk + 2]! * nz) * wk;
         sny += (inverse[mk + 4]! * nx + inverse[mk + 5]! * ny + inverse[mk + 6]! * nz) * wk;
         snz += (inverse[mk + 8]! * nx + inverse[mk + 9]! * ny + inverse[mk + 10]! * nz) * wk;
-
-        const qkOff = jk * 4;
-        const qkx = quats[qkOff]!;
-        const qky = quats[qkOff + 1]!;
-        const qkz = quats[qkOff + 2]!;
-        const qkw = quats[qkOff + 3]!;
-        const sign = q0x * qkx + q0y * qky + q0z * qkz + q0w * qkw < 0 ? -wk : wk;
-        bqx += qkx * sign;
-        bqy += qky * sign;
-        bqz += qkz * sign;
-        bqw += qkw * sign;
-      }
-      // Analytical LBS-shrinkage compensation: restore joint radius when adjacent bones bend deeply
-      const qNorm = Math.hypot(bqx, bqy, bqz, bqw);
-      if (qNorm < 0.985) {
-        volBoost = Math.min(0.0075, (1 - Math.max(0.76, qNorm)) * 0.042);
       }
     }
 
@@ -2070,7 +2091,18 @@ export function skinHumanoidToStudioQuads(
   }
   }
 
-  // Build smooth per-vertex muscle activation & color tables once (zero hard facet borders!)
+  return { positions: outPos, normals: outNorm };
+}
+
+/** Triangles with a repeated last point for the shared GPU and Canvas draw lists. */
+export function skinHumanoidToStudioQuads(
+  asset: SkinnedHumanoidAsset,
+  rig: SkinnedHumanoidRigJoints,
+  options: SkinnedHumanoidRenderOptions,
+): StudioQuadFace[] {
+  const vc = asset.vertexCount;
+  const tc = asset.triangleCount;
+  const { positions: outPos, normals: outNorm } = skinHumanoidVertices(asset, rig);
   const isClay = options.shader === 'clay-wire';
   const isMatteSculpt = options.shader === 'matte-sculpt';
   const isXray = options.shader === 'biomech-xray';
@@ -2228,6 +2260,7 @@ export function skinHumanoidToStudioQuads(
     const v2 = vertsVec[i2]!;
     const n2 = normsVec[i2]!;
     quads[ti] = {
+      characterSurface: !options.showMuscleHeatmap && !options.showBiomechOverlay,
       verts: [vertsVec[i0]!, vertsVec[i1]!, v2, v2],
       vNormals: [normsVec[i0]!, normsVec[i1]!, n2, n2],
       vColors: [c0, c1, c2, c2],

@@ -22,9 +22,9 @@ vi.mock('../components/InstructorScheduleView', async () => {
   await scheduleModule.ready;
   return {
     InstructorScheduleView: () => (
-      <section aria-label="강사 일정">
+      <section aria-label="수업 일정">
         <h1 id="workspace-main-heading" tabIndex={-1}>
-          강사 일정
+          수업 일정
         </h1>
       </section>
     ),
@@ -180,13 +180,13 @@ describe('workspace heading focus follows committed lazy navigation', { timeout:
     // The native failure's timing: every early navigation frame runs while the
     // first Schedule module is still missing. No priming or timeout can fix it.
     flushFrames();
-    expect(screen.queryByRole('heading', { name: '강사 일정' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '수업 일정' })).not.toBeInTheDocument();
     expect(usePilatesStore.getState().activeTab).toBe('schedule');
     await act(async () => {
       scheduleModule.release();
       await scheduleModule.ready;
     });
-    const heading = await screen.findByRole('heading', { name: '강사 일정' });
+    const heading = await screen.findByRole('heading', { name: '수업 일정' });
     flushFrames();
     expect(document.activeElement === heading).toBe(true);
     const after = usePilatesStore.getState();
@@ -212,7 +212,7 @@ describe('workspace heading focus follows committed lazy navigation', { timeout:
     await screen.findByRole('timer');
     flushFrames();
     clickSchedule();
-    await screen.findByRole('heading', { name: '강사 일정' });
+    await screen.findByRole('heading', { name: '수업 일정' });
     const stale = [...frames.values()];
     const canceled = vi.mocked(cancelAnimationFrame);
     fireEvent.click(screen.getByRole('link', { name: 'Pilates Flow 수업 만들기로' }));
@@ -233,7 +233,7 @@ describe('workspace heading focus follows committed lazy navigation', { timeout:
     await screen.findByRole('timer');
     flushFrames();
     clickSchedule();
-    const heading = await screen.findByRole('heading', { name: '강사 일정' });
+    const heading = await screen.findByRole('heading', { name: '수업 일정' });
     flushFrames();
     const focus = vi.spyOn(heading, 'focus');
     clickSchedule();

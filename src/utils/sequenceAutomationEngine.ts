@@ -1,7 +1,6 @@
 import {
   APPARATUS_LABELS,
   CANONICAL_BLOCKS,
-  POSITION_LABELS,
   PROP_LABELS,
   SPINAL_PLANE_LABELS,
 } from '../data/pilatesCatalog';
@@ -1264,7 +1263,7 @@ function inspectFlowMetricsAndWarnings(
           type: 'sudden-standing-transition',
           severity: 'warning',
           stepIndices: [prevStepIndex, idx],
-          messageKo: `${POSITION_LABELS[prevEx.bodyPosition].ko.split(' ')[0]} 자세(${prevEx.nameKo})에서 바로 서기(${ex.nameKo})로 넘어가요. 앉기·무릎서기를 사이에 두면 어지러움을 줄일 수 있어요.`,
+          messageKo: `‘${prevEx.nameKo}’에서 ‘${ex.nameKo}’로 넘어갈 때는 잠시 앉았다가 천천히 일어나세요.`,
         });
       }
     }

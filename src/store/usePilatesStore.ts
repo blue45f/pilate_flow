@@ -1,3 +1,5 @@
+import { usesFlatHeadrest } from '../utils/reformerHeadrest';
+import { refreshCatalogGuidance } from '../data/refreshCatalogGuidance';
 import { refreshCatalogVideoReference } from '../data/exerciseVideoBindings';
 import { matchingTeachingScheduleContext } from '../utils/teachingScheduleContext';
 import type { TeachingScheduleContext } from '../utils/teachingScheduleContext';
@@ -103,6 +105,8 @@ import {
   regenerateSequence,
   swapDuplicateStepsWithFresh,
 } from '../utils/sequenceEngine';
+import { prepareClassTool, type ClassToolSelection } from './applyClassTool';
+import { classThemes, composeClass, type ClassIdea } from '../features/classComposer/compose';
 import type { SequenceSection } from '../utils/sequenceEngine';
 import {
   DEFAULT_OWNED_EQUIPMENT,
@@ -289,7 +293,7 @@ export interface PilatesStudioState extends SequenceSnapshot {
     level?: DifficultyLevel;
     targetMinutes?: number;
   }) => void;
-  loadSequenceIntoWorkbench: (sequenceId: string) => void;
+  loadSequenceIntoWorkbench: (sequenceId: string, mode?: 'original' | 'new-draft') => void;
   applyCuratedProgram: (programId: string) => void;
   applyPresetDraft: (
     input: { steps: SequenceStep[]; title: string; subtitle: string; targetMinutes: number },
@@ -297,7 +301,7 @@ export interface PilatesStudioState extends SequenceSnapshot {
     expectedState: PilatesStudioState,
   ) => { success: boolean; message: string };
 
-  autoGenerateSequence: (criteria: AutoGenerateCriteria) => void;
+  autoGenerateSequence: (criteria: AutoGenerateCriteria, idea?: ClassIdea) => void;
   setLastCriteria: (criteria: AutoGenerateCriteria) => void;
   setDraftCriteria: (criteria: AutoGenerateCriteria) => void;
   toggleStepLock: (stepIndex: number) => void;
@@ -824,6 +828,7 @@ function editedStepOptions(
     if (value === undefined || value === null) delete next[key];
     else (next as Record<string, unknown>)[key] = value;
   }
+  if (next.headrestOverride && usesFlatHeadrest(next.exerciseId)) next.headrestOverride = 'flat';
   const timingChanged = ['durationMin', 'explanationSec', 'transitionSec'].some((key) =>
     Object.prototype.hasOwnProperty.call(patch, key),
   );
@@ -922,6 +927,41 @@ function activeCriteria(state: PilatesStudioState): AutoGenerateCriteria {
  */
 export function getActiveSequencePlanningCriteria(state: PilatesStudioState): AutoGenerateCriteria {
   return cloneCriteria(activeCriteria(state));
+}
+
+/** Register a verified selection and the timed lesson in the same undoable edit. */
+export function applyClassTool(
+  selection: ClassToolSelection,
+  expected: PilatesStudioState,
+): SequencePlanningActionResult {
+  const state = usePilatesStore.getState();
+  if (state !== expected) {
+    return { success: false, message: '수업이 바뀌었어요. 구성을 다시 확인해 주세요.' };
+  }
+  const prepared = prepareClassTool(state, activeCriteria(state), selection);
+  if (!prepared.success) return prepared;
+  const { criteria, moves, steps } = prepared;
+  const exercises = [...state.exercises, ...moves.map((move) => structuredClone(move))];
+  const sequenceId = newId('draft');
+  const context = matchingTeachingScheduleContext(state.activeScheduleContext, state.activeSequenceId);
+  const message = `${criteria.targetMinutes}분 수업에 동작 ${steps.length}개를 담았어요. 실행 취소로 이전 수업을 불러올 수 있어요.`;
+  usePilatesStore.setState(edit(state, {
+    exercises,
+    activeTab: 'workbench',
+    activeSequenceId: sequenceId,
+    activeScheduleContext: context ? { ...context, draftSequenceId: sequenceId } : undefined,
+    activeSteps: steps.map((step, i) => ({ ...step, stepId: `${sequenceId}-${i + 1}` })),
+    activeTitle: selection.title.trim(),
+    activeSubtitle: `${criteria.targetMinutes}분 · 준비부터 마무리까지`,
+    activeApparatus: criteria.apparatus,
+    activeTargetMinutes: criteria.targetMinutes,
+    activeLevel: criteria.level,
+    activeTargetGroupId: criteria.targetGroupId ?? '',
+    lastCriteria: cloneCriteria(criteria),
+    draftCriteria: cloneCriteria(criteria),
+    saveFeedback: message,
+  }));
+  return { success: true, sequenceId, message };
 }
 
 function duplicatesAnotherStep(
@@ -1670,7 +1710,7 @@ export const usePilatesStore = create<PilatesStudioState>()(
             activeTargetMinutes: meta.targetMinutes ?? state.activeTargetMinutes,
           });
         }),
-      loadSequenceIntoWorkbench: (sequenceId) => {
+      loadSequenceIntoWorkbench: (sequenceId, mode = 'original') => {
         const state = get();
         const found = state.savedSequences.find((sequence) => sequence.id === sequenceId);
         if (!found) return;
@@ -1687,8 +1727,8 @@ export const usePilatesStore = create<PilatesStudioState>()(
                 ),
             ),
             activeScheduleContext: undefined,
-            activeSequenceId: found.id,
-            activeTitle: found.title,
+            activeSequenceId: mode === 'new-draft' ? newId('seq-copy') : found.id,
+            activeTitle: mode === 'new-draft' ? `${found.title} (복사)` : found.title,
             activeSubtitle: found.subtitle,
             activeApparatus: found.apparatus,
             activeLevel: found.level,
@@ -1831,15 +1871,13 @@ export const usePilatesStore = create<PilatesStudioState>()(
           set({ generationError: errorMessage(error) });
         }
       },
-      autoGenerateSequence: (request) => {
+      autoGenerateSequence: (request, idea) => {
         const state = get();
         try {
-          const criteria = resolveCriteria(request, state);
-          const activeSteps = generateOptimal50MinSequence(
-            criteria,
-            state.exercises,
-            state.historyLogs,
-          );
+          const criteria = resolveCriteria(idea ? { ...request, focusPreset: idea.theme } : request, state);
+          const activeSteps = idea
+            ? composeClass(criteria, state.exercises, state.historyLogs, idea)
+            : generateOptimal50MinSequence(criteria, state.exercises, state.historyLogs);
           const label: Record<ApparatusType | 'mixed', string> = {
             mat: '매트',
             reformer: '리포머',
@@ -1851,8 +1889,10 @@ export const usePilatesStore = create<PilatesStudioState>()(
           set(
             edit(state, {
               activeSequenceId: newId('seq-custom'),
-              activeTitle: `${label[criteria.apparatus]} ${criteria.targetMinutes}분 수업`,
-              activeSubtitle: `최대 Lv ${criteria.level} · 조건 기반 추천 · 강사 검토용`,
+              activeTitle: idea && !state.activeSteps.length && !/^(?:새 수업|(?:매트|리포머|바렐|체어|캐딜락|혼합 기구) \d+분 수업)$/.test(state.activeTitle)
+                ? state.activeTitle
+                : `${label[criteria.apparatus]} ${criteria.targetMinutes}분 ${idea ? classThemes[idea.theme] : '수업'}`,
+              activeSubtitle: idea ? `${classThemes[idea.theme]} · 강사 검토용` : `최대 Lv ${criteria.level} · 조건 기반 추천 · 강사 검토용`,
               activeApparatus: criteria.apparatus,
               activeLevel: criteria.level,
               activeTargetMinutes: criteria.targetMinutes,
@@ -2305,8 +2345,22 @@ export const usePilatesStore = create<PilatesStudioState>()(
             success: false,
             message: '같은 동작의 중복 구성은 추가할 수 없습니다. 다른 동작을 선택해 주세요.',
           };
-        const criteria = activeCriteria(state);
         const equipment = getExerciseEquipment(exercise);
+        // On the untouched welcome draft the first manual choice sets the
+        // apparatus. Editing, loading or configuring a class pins its criteria.
+        const firstChoice = state.activeSequenceId === defaultSequence.id &&
+          state.activeSteps.length === 0 && !state.lastCriteria && !state.draftCriteria &&
+          !state.activeScheduleContext && !state.undoStack.length &&
+          state.activeTitle === defaultSequence.title &&
+          state.activeApparatus === defaultSequence.apparatus &&
+          state.activeLevel === defaultSequence.level &&
+          state.activeTargetMinutes === defaultSequence.targetMinutes;
+        const criteria = activeCriteria(state);
+        if (firstChoice) {
+          criteria.apparatus = exercise.apparatus;
+          criteria.ownedApparatus = [exercise.apparatus];
+          criteria.availableEquipment = [...equipment.requiredEquipment];
+        }
         if (
           !exerciseMatchesCriteria(exercise, criteria) ||
           !equipment.requiredEquipment.every((id) => state.ownedEquipment.includes(id)) ||
@@ -2351,6 +2405,9 @@ export const usePilatesStore = create<PilatesStudioState>()(
             ),
             ...(!state.activeSteps.length
               ? {
+                  ...(firstChoice ? {
+                    activeTitle: `${APPARATUS_LABELS[exercise.apparatus].ko} ${criteria.targetMinutes}분 수업`,
+                  } : {}),
                   activeApparatus: criteria.apparatus,
                   activeLevel: criteria.level,
                   activeTargetMinutes: criteria.targetMinutes,
@@ -3522,7 +3579,7 @@ export const usePilatesStore = create<PilatesStudioState>()(
         const exercises = z.array(exerciseSchema).safeParse(raw.exercises);
         if (exercises.success) {
           next.exercises = mergeById<PilatesExercise>(
-            exercises.data.map(refreshCatalogVideoReference),
+            refreshCatalogGuidance(exercises.data).map(refreshCatalogVideoReference),
             INITIAL_EXERCISES,
           );
         }

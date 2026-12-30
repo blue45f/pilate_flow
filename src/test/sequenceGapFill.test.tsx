@@ -94,6 +94,8 @@ describe('부족한 시간 채우기', () => {
         onStartClass={vi.fn()}
       />,
     );
+    if (Workbench === SequenceStudioWorkbench)
+      fireEvent.click(screen.getByRole('button', { name: '시간 조정과 연습' }));
     fireEvent.click(screen.getByTestId('smart-gap-fill-toggle'));
     const preview = screen.getByTestId('smart-gap-fill-drawer');
     expect(preview).toHaveTextContent('05:29 추가 · 목표 시간과 일치');
@@ -258,13 +260,12 @@ describe('부족한 시간 채우기', () => {
         onStartClass={vi.fn()}
       />,
     );
+    fireEvent.click(screen.getByRole('button', { name: '시간 조정과 연습' }));
     fireEvent.click(screen.getByTestId('smart-gap-fill-toggle'));
     expect(screen.getByTestId('smart-gap-fill-harmony')).toHaveTextContent(
       '미포함 측굴·회전 방향 보강',
     );
-    expect(screen.getByTestId('smart-gap-fill-harmony')).toHaveTextContent(
-      '직전 스프링(2R) 유지',
-    );
+    expect(screen.getByTestId('smart-gap-fill-harmony')).toHaveTextContent('직전 스프링(2R) 유지');
     cleanup();
 
     render(<LiveStageView onOpenLogModal={vi.fn()} />);

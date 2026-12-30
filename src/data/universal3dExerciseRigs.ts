@@ -1,4 +1,21 @@
+import { pushThroughConnections, type PushThroughSpring } from '../utils/pushThroughAttachment';
+import { fitLessonProp, propContactFor, specialSupport } from './motions/propContact';
+import { sampleClearanceCorrection } from './motions/clearance';
+import { correctionForUpperContact, hasUpperContactReturnPath, sampleUpperSupportCorrection } from './motions/upperSupport';
+import { sampleSideSupportCorrection } from './motions/sideSupport';
+import { hasSeatedSupportReturnPath, sampleSeatedSupportCorrection } from './motions/seatedSupport';
 import { WORLD_PILATES_BY_ID } from './worldPilatesRepertoire1000';
+import { isClassicalMatCorrection, sampleClassicalMatCorrection } from './motions/classicalMat';
+import { sampleChairCorrection } from './motions/chair';
+import { supportedTable } from './motions/supportedTable';
+import { isStudioFoundation, sampleStudioFoundation } from './motions/studioFoundations';
+import {
+  ATELIER_MOTION_TRACK_IDS,
+  getAtelierMotionVariation,
+  hasAtelierMotionTrack,
+} from './atelierMotionTracks';
+import { atelierTracks, atelierVariation } from '../features/motionEvidenceReview/kinematics/samples';
+import { cadillacPushThroughBarPos, chairPedalPos } from '../features/motionEvidenceReview/kinematics/pose';
 import type { ApparatusType, BodyPosition, PilatesExercise } from '../types/pilates';
 
 export type Vec3 = readonly [number, number, number];
@@ -6,10 +23,13 @@ export type Vec3 = readonly [number, number, number];
 export type ActiveMuscleZone3D =
   'quads' | 'glutes' | 'core' | 'obliques' | 'back' | 'adductors' | 'shoulders';
 
+export type StudioGrip = 'post' | 'handle' | 'bar' | 'strap' | 'ankle';
+
 export interface Universal3DPoseRig {
   readonly rigId: string;
   readonly rigScope: 'dedicated-3d-rig' | 'procedural-3d-synthesis';
   readonly poseFeatureKo: string;
+  readonly traceJoint?: 'lKnee' | 'rKnee' | 'lElbow' | 'rElbow';
   readonly trajectoryFocus: 'pelvis' | 'chest' | 'rFoot' | 'lFoot' | 'rHand' | 'lHand';
   readonly pelvis: Vec3;
   readonly spineMid: Vec3;
@@ -24,6 +44,13 @@ export interface Universal3DPoseRig {
   readonly rHand: Vec3;
   readonly lElbowPole: Vec3;
   readonly rElbowPole: Vec3;
+  /** Optional unit directions from ankle to toes and wrist to middle finger, studio Z-up. */
+  readonly lFootForward?: Vec3;
+  readonly rFootForward?: Vec3;
+  readonly lHandForward?: Vec3;
+  readonly rHandForward?: Vec3;
+  readonly lGrip?: StudioGrip;
+  readonly rGrip?: StudioGrip;
   readonly carriageX?: number;
   readonly pedalDeg?: number;
   readonly lPedalDeg?: number;
@@ -31,20 +58,51 @@ export interface Universal3DPoseRig {
   readonly rolldownBar?: readonly [number, number];
   readonly rolldownBarAnchorX?: number;
   readonly pushthroughDeg?: number;
+  /** Studio coordinates of this bar's sliding hinge (x, z). */
+  readonly pushthroughPivot?: readonly [number, number];
+  readonly pushthroughLoad?: 'upper' | 'lower';
+  readonly pushthroughSprings?: readonly PushThroughSpring[];
+  readonly pushthroughSafety?: readonly [Vec3, Vec3, Vec3];
   readonly armSpringsFrom?: readonly [number, number];
   readonly withLongbox?: boolean;
   readonly withShortbox?: boolean;
+  readonly shortBoxStrapFoot?: 'left' | 'right' | 'both';
+  /** Base of the balance dome, in the same Z-up coordinates as the rig. */
+  readonly bosuCenter?: Vec3;
+  readonly miniBallCenter?: Vec3;
+  /** Independent centres of the two 48 mm-radius toning balls, in hand order. */
+  readonly toningBallCenters?: readonly [Vec3, Vec3];
+  /** Centre of a 230 × 304 × 105 mm sitting block on the mat. */
+  readonly yogaBlockCenter?: Vec3;
+  readonly rollerCenter?: Vec3;
+  readonly fitnessBallCenter?: Vec3;
+  readonly sliderCenters?: readonly [Vec3, Vec3];
+  readonly balanceRail?: readonly [Vec3, Vec3];
   readonly withJumpboard?: boolean;
   readonly withChairHandles?: boolean;
   readonly isSpineCorrector?: boolean;
   readonly ropeToFeet?: boolean;
+  readonly ropeToFoot?: 'left' | 'right';
+  readonly ropeFootAnchor?: Vec3;
+  readonly ropeHandAnchor?: Vec3;
   readonly ropeToHands?: boolean;
+  readonly ropeToHand?: 'left' | 'right';
+  readonly propPlacement?: 'hands' | 'knees' | 'head' | 'ankles' | 'thighs';
   readonly legSprings?: boolean;
   readonly sideLegSpring?: 'right' | 'left';
   readonly trapezeStrap?: boolean;
+  /** Separate fleece ankle loops, distinct from the single bar sling. */
+  readonly ankleLoops?: boolean;
+  readonly supportZ?: number;
+  /** An independent contact plane for palms resting on a ball or dome, in metres. */
+  readonly palmSupportZ?: number;
+  /** Author has already aligned the complete skin profile for a rolling or moving contact. */
+  readonly surfaceAligned?: boolean;
+  readonly flatHeadrest?: boolean;
   readonly withDumbbells?: boolean;
   readonly withTheraband?: boolean;
   readonly withFoamRollerUnderSpine?: boolean;
+  readonly withFoamRollerUnderShins?: boolean;
   readonly activeZones: readonly ActiveMuscleZone3D[];
 }
 
@@ -65,20 +123,6 @@ interface DedicatedRigEntry {
   readonly apparatus: ApparatusType;
   readonly bodyPosition?: BodyPosition;
   readonly build: RigBuilder;
-}
-
-function chairPedalPos(deg: number): readonly [number, number] {
-  const rad = (deg * Math.PI) / 180;
-  // Exact center of the charcoal non-slip pedal tread top surface (hinge (-0.20, 0.088), arm 0.54m, tread +0.036m)
-  return [
-    -0.2 + Math.cos(rad) * 0.54 - Math.sin(rad) * 0.036,
-    0.088 + Math.sin(rad) * 0.54 + Math.cos(rad) * 0.036,
-  ];
-}
-
-function cadillacPushThroughBarPos(deg: number): readonly [number, number] {
-  const rad = (deg * Math.PI) / 180;
-  return [0.62 - Math.sin(rad) * 0.66, 1.94 - Math.cos(rad) * 0.66];
 }
 
 /**
@@ -887,52 +931,12 @@ const EXPANDED_DEDICATED_3D_RIGS: Readonly<Record<string, DedicatedRigEntry>> = 
   'expanded-cadillac-standing-butterfly': {
     apparatus: 'cadillac',
     bodyPosition: 'standing',
-    build: (rawT) => {
-      const ts = smoothstep(rawT);
-      return {
-        poseFeatureKo: '타워 앞 스탠딩에서 암 스프링 파지 양팔 수평 버터플라이 오픈·흉추 확장',
-        trajectoryFocus: 'rHand',
-        armSpringsFrom: [1.05, 1.44],
-        pelvis: [1.3, 0, 0.88],
-        spineMid: [1.31, 0, 1.1],
-        chest: [lerp(1.31, 1.34, ts), 0, 1.32],
-        antHint: [1, lerp(0, -0.14, ts), 0],
-        lFoot: [1.28, -0.11, 0.055],
-        rFoot: [1.28, 0.11, 0.055],
-        lKneePole: [0.98, -0.08, 0.15],
-        rKneePole: [0.98, 0.08, 0.15],
-        lHand: vlerp([1.48, -0.54, 1.26], [1.74, -0.15, 1.26], ts),
-        rHand: vlerp([1.48, 0.54, 1.26], [1.74, 0.15, 1.26], ts),
-        lElbowPole: [-0.25, -0.82, -0.52],
-        rElbowPole: [-0.25, 0.82, -0.52],
-        activeZones: ['shoulders', 'core'],
-      };
-    },
+    build: supportedTable['expanded-cadillac-standing-butterfly'],
   },
   'expanded-cadillac-standing-fencing': {
     apparatus: 'cadillac',
     bodyPosition: 'standing',
-    build: (rawT) => {
-      const ts = smoothstep(rawT);
-      return {
-        poseFeatureKo: '측면 펜싱 런지 지지에서 암 스프링 전방 펀치와 흉추 회전',
-        trajectoryFocus: 'rHand',
-        armSpringsFrom: [1.05, 1.42],
-        pelvis: [lerp(1.28, 1.38, ts), 0, lerp(0.86, 0.8, ts)],
-        spineMid: [lerp(1.3, 1.4, ts), 0, lerp(1.08, 1.02, ts)],
-        chest: [lerp(1.32, 1.42, ts), 0, lerp(1.3, 1.24, ts)],
-        antHint: vlerp([0.45, -0.89, 0], [0.94, -0.34, 0], ts),
-        lFoot: [1.18, -0.1, 0.055],
-        rFoot: [1.56, 0.08, 0.055],
-        lKneePole: [0.85, -0.35, 0.38],
-        rKneePole: [0.92, 0.12, 0.36],
-        lHand: vlerp([1.14, -0.28, 0.96], [1.22, -0.34, 0.94], ts),
-        rHand: vlerp([1.72, 0.34, 1.24], [1.88, 0.08, 1.28], ts),
-        lElbowPole: [-0.15, -0.32, -0.94],
-        rElbowPole: [0.0, 0.25, -0.97],
-        activeZones: ['obliques', 'glutes', 'shoulders'],
-      };
-    },
+    build: supportedTable['expanded-cadillac-standing-fencing'],
   },
   'expanded-cadillac-roll-back-biceps': {
     apparatus: 'cadillac',
@@ -1018,29 +1022,7 @@ const EXPANDED_DEDICATED_3D_RIGS: Readonly<Record<string, DedicatedRigEntry>> = 
   'expanded-cadillac-roll-back-side-arm': {
     apparatus: 'cadillac',
     bodyPosition: 'standing',
-    build: (rawT) => {
-      const ts = smoothstep(rawT);
-      const bx = lerp(1.12, 1.24, ts);
-      const bz = lerp(1.18, 0.9, ts);
-      return {
-        poseFeatureKo: '타워 측면 스탠딩 지지와 한 손 롤백 바 하방 프레스·측면 코어 저항',
-        trajectoryFocus: 'lHand',
-        rolldownBar: [bx, bz],
-        pelvis: [1.42, 0.02, 0.88],
-        spineMid: [1.42, 0.02, 1.1],
-        chest: [1.42, lerp(0.02, 0.06, ts), 1.32],
-        antHint: [0, -1, 0],
-        lFoot: [1.32, 0.02, 0.055],
-        rFoot: [1.52, 0.02, 0.055],
-        lKneePole: [0, -0.98, 0.15],
-        rKneePole: [0, -0.98, 0.15],
-        lHand: [bx, -0.02, bz],
-        rHand: [1.62, -0.02, lerp(0.94, 1.06, ts)],
-        lElbowPole: [-0.25, 0.5, -0.83],
-        rElbowPole: [0.65, 0.4, -0.64],
-        activeZones: ['obliques', 'shoulders', 'core'],
-      };
-    },
+    build: supportedTable['expanded-cadillac-roll-back-side-arm'],
   },
   'expanded-cadillac-roll-back-thigh-stretch': {
     apparatus: 'cadillac',
@@ -1582,9 +1564,11 @@ const EXPANDED_DEDICATED_3D_RIGS: Readonly<Record<string, DedicatedRigEntry>> = 
     apparatus: 'barrel',
     bodyPosition: 'supine',
     build: (rawT) => {
-      const ts = smoothstep(rawT);
+      const arc = lerp(0.16, Math.PI - 0.23, smoothstep(rawT));
+      const handX = -0.48 + 0.502 * Math.cos(arc);
+      const handZ = 0.88 + 0.502 * Math.sin(arc);
       return {
-        poseFeatureKo: '바렐 곡면 등 지지에서 덤벨 양팔의 골반 옆↔오버헤드 수직 아크',
+        poseFeatureKo: '바렐에 등을 대고 두 팔을 골반 옆에서 머리 위까지 둥글게 뻗기',
         trajectoryFocus: 'rHand',
         withDumbbells: true,
         pelvis: [-0.06, 0, 0.82],
@@ -1595,10 +1579,10 @@ const EXPANDED_DEDICATED_3D_RIGS: Readonly<Record<string, DedicatedRigEntry>> = 
         rFoot: [0.439, 0.1, 0.418],
         lKneePole: [0.22, -0.1, 0.92],
         rKneePole: [0.22, 0.1, 0.92],
-        lHand: vlerp([-0.14, -0.22, 0.92], [-0.82, -0.18, 0.96], ts),
-        rHand: vlerp([-0.14, 0.22, 0.92], [-0.82, 0.18, 0.96], ts),
-        lElbowPole: [-0.48, -0.34, 1.15],
-        rElbowPole: [-0.48, 0.34, 1.15],
+        lHand: [handX, -0.215, handZ],
+        rHand: [handX, 0.215, handZ],
+        lElbowPole: [0, -1, -0.35],
+        rElbowPole: [0, 1, -0.35],
         activeZones: ['shoulders', 'core', 'back'],
       };
     },
@@ -1863,21 +1847,28 @@ function sampleArchetype3DRig(
       };
     }
     case 'mat-chest-lift': {
+      const chestZ = lerp(0.177, 0.306, ts);
+      // Keep both wrists beside the base of the skull through the entire curl.
+      const pitch = lerp(0.12, 0.59, ts);
+      const wristX = -0.36 - 0.164 * Math.cos(pitch) - 0.058 * Math.sin(pitch);
+      const wristZ = chestZ + 0.164 * Math.sin(pitch) - 0.058 * Math.cos(pitch);
       return {
-        poseFeatureKo: '머리 뒤 양손 지지 또는 전방 리치로 견갑 하각까지 흉추 체스트 리프트',
+        poseFeatureKo: '두 손으로 머리 뒤를 받친 채 어깨뼈가 살짝 들릴 만큼 상체 말아 올리기',
         trajectoryFocus: 'chest',
         pelvis: [0.04, 0, 0.13],
         spineMid: [-0.18, 0, lerp(0.14, 0.2, ts)],
-        chest: [-0.36, 0, lerp(0.16, 0.34, ts)],
+        chest: [-0.36, 0, chestZ],
         antHint: [lerp(0.08, 0.54, ts), 0, 1],
         lFoot: [0.54, -0.1, 0.076],
         rFoot: [0.54, 0.1, 0.076],
         lKneePole: [0.24, -0.1, 0.58],
         rKneePole: [0.24, 0.1, 0.58],
-        lHand: vlerp([-0.42, -0.16, 0.22], [0.14, -0.2, 0.3], ts),
-        rHand: vlerp([-0.42, 0.16, 0.22], [0.14, 0.2, 0.3], ts),
-        lElbowPole: [-0.32, -0.36, 0.28],
-        rElbowPole: [-0.32, 0.36, 0.28],
+        lHand: [wristX, -0.113, wristZ],
+        rHand: [wristX, 0.113, wristZ],
+        lHandForward: [-0.25, 0.95, -0.17],
+        rHandForward: [-0.25, -0.95, -0.17],
+        lElbowPole: [0, -1, 0.54],
+        rElbowPole: [0, 1, 0.54],
         activeZones: ['core'],
       };
     }
@@ -2036,21 +2027,32 @@ function sampleArchetype3DRig(
       };
     }
     case 'mat-seated-twist': {
+      const pelvis: Vec3 = [-0.14, 0, 0.112];
+      const turn = smoothstep(Math.min(1, rawT / 0.76));
+      const reach = smoothstep((rawT - 0.22) / 0.78);
+      const chest: Vec3 = [-0.12 + 0.245 * reach, -0.074 * reach, 0.567 - 0.12 * reach];
+      const antHint: Vec3 = [Math.cos(turn), -Math.sin(turn), -0.15 * reach];
+      const { bodyRight } = computeBodyRight(pelvis, chest, antHint);
+      const sweep = 1.12 * turn + 1.13 * reach;
+      const pitch = 0.46 * reach;
+      const lead: Vec3 = [Math.sin(sweep) * Math.cos(pitch), Math.cos(sweep) * Math.cos(pitch), -Math.sin(pitch)];
+      const trail: Vec3 = [-Math.sin(sweep), -Math.cos(sweep), 0.36 * reach];
       return {
-        poseFeatureKo: '양 좌골 대칭 고정에서 축성 흉추 회전과 대각선 쏘우 전굴 리치',
+        poseFeatureKo: '두 좌골을 매트에 두고 몸통을 돌려 반대쪽 새끼발가락 쪽으로 손 뻗기',
         trajectoryFocus: 'rHand',
-        pelvis: [-0.14, 0, 0.108],
-        spineMid: [lerp(-0.14, -0.04, ts), 0, 0.328],
-        chest: [lerp(-0.12, 0.1, ts), lerp(0, -0.08, ts), lerp(0.548, 0.488, ts)],
-        antHint: vlerp([1, 0, 0], [0.75, -0.65, -0.2], ts),
-        lFoot: [0.56, -0.24, 0.078],
-        rFoot: [0.56, 0.24, 0.078],
-        lKneePole: [0.25, -0.15, 0.95],
-        rKneePole: [0.25, 0.15, 0.95],
-        lHand: vlerp([-0.1, -0.58, 0.52], [-0.42, 0.16, 0.62], ts),
-        rHand: vlerp([-0.1, 0.58, 0.52], [0.52, -0.22, 0.17], ts),
-        lElbowPole: [-0.35, -0.45, -0.82],
-        rElbowPole: [-0.25, 0.5, -0.83],
+        pelvis,
+        pelvisRight: [0, 1, 0],
+        spineMid: [-0.14 + 0.073 * reach, 0, 0.35],
+        chest,
+        antHint,
+        lFoot: [0.56, -0.31, 0.082],
+        rFoot: [0.56, 0.31, 0.082],
+        lKneePole: [0, -0.08, 1],
+        rKneePole: [0, 0.08, 1],
+        lHand: vAdd(vSub(chest, vMul(bodyRight, 0.15)), vMul(vNorm(trail), 0.53)),
+        rHand: vAdd(vAdd(chest, vMul(bodyRight, 0.15)), vMul(lead, 0.53)),
+        lElbowPole: [-0.12, -0.1, -1],
+        rElbowPole: [0.03, 0.1, -1],
         activeZones: ['obliques', 'core'],
       };
     }
@@ -2064,7 +2066,7 @@ function sampleArchetype3DRig(
       const rShZ = ch[2] - (dx / dLen) * 0.148;
       const arcAng = lerp(0.08, Math.PI * 0.72, ts);
       return {
-        poseFeatureKo: 'Z-Sit 착석에서 지지 손 매트 안착과 반대쪽 팔 우아한 발레 아크 측면 신장',
+        poseFeatureKo: '두 무릎을 옆으로 접고 한 손으로 매트를 짚은 채 반대쪽 팔 길게 뻗기',
         trajectoryFocus: 'rHand',
         pelvis: pel,
         pelvisRight: [1, 0, 0],
@@ -2075,7 +2077,8 @@ function sampleArchetype3DRig(
         rFoot: [0.32, 0.24, 0.076],
         lKneePole: [-0.72, -0.68, 0.14],
         rKneePole: [0.85, -0.5, 0.14],
-        lHand: [lerp(-0.38, -0.48, ts), -0.02, 0.075],
+        lHand: [-0.388, -0.058, 0.078],
+        lHandForward: [-0.58, -0.81, 0],
         rHand: [rShX + Math.cos(arcAng) * 0.495, -0.05, rShZ + Math.sin(arcAng) * 0.495],
         lElbowPole: [-0.65, 0.7, -0.28],
         rElbowPole: vlerp([0.15, 0.4, -0.9], [0.55, 0.25, 0.8], ts),
@@ -2107,22 +2110,54 @@ function sampleArchetype3DRig(
       };
     }
     case 'mat-open-book': {
+      const opening = lerp(0.08, Math.PI - 0.11, ts);
+      const roll = 1.44 * smoothstep(Math.max(0, (rawT - 0.14) / 0.86));
+      const pelvis: Vec3 = [0.06, 0.04, 0.18];
+      const chest: Vec3 = [-0.38, 0.04, 0.222 - 0.06 * Math.sin(roll)];
+      const antHint: Vec3 = [0, -Math.cos(roll), Math.sin(roll)];
+      const { bodyRight } = computeBodyRight(pelvis, chest, antHint);
+      const shoulder = vAdd(chest, vMul(bodyRight, 0.15));
+      const hand = vAdd(shoulder, [0, -0.515 * Math.cos(opening), 0.515 * Math.sin(opening)]);
       return {
-        poseFeatureKo: '옆으로 누운 무릎 90도 고정에서 위쪽 팔을 반대편 바닥으로 여는 흉추 오픈북',
+        poseFeatureKo: '옆으로 누워 두 무릎은 포개 두고, 위쪽 팔을 천장 너머로 열기',
         trajectoryFocus: 'rHand',
-        pelvis: [0.06, 0.04, 0.14],
-        spineMid: [-0.16, 0.04, 0.15],
-        chest: [-0.38, 0.02, 0.16],
-        antHint: vlerp([0, -1, 0.1], [0, 0.15, 0.98], ts),
-        lFoot: [0.42, -0.26, 0.11],
-        rFoot: [0.42, -0.24, 0.15],
-        lKneePole: [0.14, -0.38, 0.14],
-        rKneePole: [0.14, -0.38, 0.2],
-        lHand: [-0.38, -0.44, 0.11],
-        rHand: vlerp([-0.38, -0.44, 0.15], [-0.38, 0.42, 0.22], ts),
-        lElbowPole: [-0.42, -0.28, 0.14],
-        rElbowPole: [-0.38, 0, 0.56],
+        pelvis,
+        pelvisRight: [0, 0, 1],
+        spineMid: [-0.16, 0.04, 0.181],
+        chest,
+        antHint,
+        lFoot: [0.445, -0.308, 0.093],
+        rFoot: [0.445, -0.308, 0.187],
+        lKneePole: [-0.14, -0.45, 0],
+        rKneePole: [-0.14, -0.45, 0],
+        lHand: [-0.38, -0.474, 0.082],
+        rHand: [hand[0], hand[1], hand[2] - 0.232 * (1 - ts) ** 5],
+        lHandForward: [0, -1, 0],
+        lElbowPole: [1, -0.15, 0.1],
+        rElbowPole: [1, 0.04, 0.05],
         activeZones: ['obliques', 'back'],
+      };
+    }
+    case 'original-mat-quadruped-reach': {
+      // A sliding hand keeps all three other contacts. A bird dog is a separate progression.
+      return {
+        poseFeatureKo: '두 무릎을 매트에 둔 채 한 손으로 바닥을 쓸며 앞으로 뻗기',
+        trajectoryFocus: 'rHand',
+        pelvis: [0.18, 0, 0.5],
+        spineMid: [-0.037, 0, 0.52 - ts * 0.009],
+        chest: [-0.26 - ts * 0.022, 0, 0.575 - ts * 0.056],
+        antHint: [-0.1, 0, -1],
+        lFoot: [0.568, 0.086, 0.112],
+        rFoot: [0.568, -0.086, 0.112],
+        lKneePole: [0, 0, -1],
+        rKneePole: [0, 0, -1],
+        lHand: [-0.267, 0.16, 0.078],
+        rHand: [-0.267 - ts * 0.299, -0.16, 0.078],
+        lHandForward: [-1, 0.05, 0],
+        rHandForward: [-1, -0.05, 0],
+        lElbowPole: [0.9, 0.35, 0.1],
+        rElbowPole: [0.9, -0.35, 0.1],
+        activeZones: ['core', 'shoulders'],
       };
     }
     case 'mat-quadruped-reach': {
@@ -2145,54 +2180,87 @@ function sampleArchetype3DRig(
       };
     }
     case 'mat-forearm-plank': {
+      // Solve backwards from the same kneecap throughout the lift.
+      const hipZ = lerp(0.155, 0.227, ts);
+      const hipX = 0.46 - Math.sqrt(0.4 ** 2 - (hipZ - 0.1) ** 2);
       return {
-        poseFeatureKo: '전완·무릎 지지에서 머리~골반 사선 일직선 코어 플랭크 유지',
+        poseFeatureKo: '팔뚝과 무릎으로 매트를 누르며 몸통과 허벅지를 한 줄로 펴기',
         trajectoryFocus: 'pelvis',
-        pelvis: [0.1, 0, lerp(0.36, 0.4, ts)],
-        spineMid: [-0.12, 0, lerp(0.37, 0.4, ts)],
-        chest: [-0.34, 0, 0.39],
-        antHint: [-0.18, 0, -0.98],
-        lFoot: [0.68, 0.1, lerp(0.1, 0.16, ts)],
-        rFoot: [0.68, -0.1, lerp(0.1, 0.16, ts)],
-        lKneePole: [-0.38, 0.08, -0.92],
-        rKneePole: [-0.38, -0.08, -0.92],
-        lHand: [-0.58, 0.15, 0.07],
-        rHand: [-0.58, -0.15, 0.07],
-        lElbowPole: [0.55, 0.18, -0.82],
-        rElbowPole: [0.55, -0.18, -0.82],
+        pelvis: [hipX, 0, hipZ],
+        spineMid: [(hipX - 0.34) / 2, 0, (hipZ + 0.369) / 2],
+        chest: [-0.34, 0, 0.369],
+        antHint: [-0.3, 0, -1],
+        lFoot: [0.8363, 0.086, 0.202],
+        rFoot: [0.8363, -0.086, 0.202],
+        lKneePole: [0, 0, -1],
+        rKneePole: [0, 0, -1],
+        lHand: [-0.6, 0.15, 0.077],
+        rHand: [-0.6, -0.15, 0.077],
+        lHandForward: [-1, 0, 0],
+        rHandForward: [-1, 0, 0],
+        lElbowPole: [0.65, 0, -0.82],
+        rElbowPole: [0.65, 0, -0.82],
         activeZones: ['core', 'shoulders'],
       };
     }
-    case 'mat-swan': {
+    case 'original-mat-swimming-prep': {
       return {
-        poseFeatureKo: '엎드린 치골 지지와 어깨 옆 손바닥 지지로 상부 흉추 스완 아크 신전',
+        poseFeatureKo: '배와 골반을 매트에 두고 한쪽 팔만 앞으로 길게 뻗어 살짝 들기',
+        trajectoryFocus: 'rHand',
+        pelvis: [0.02, 0, 0.134],
+        spineMid: [-0.2, 0, 0.144],
+        chest: [-0.42, 0, 0.174],
+        antHint: [-0.15, 0, -1],
+        lFoot: [0.807, 0.1, 0.121],
+        rFoot: [0.807, -0.1, 0.121],
+        lKneePole: [0, 0.035, -1],
+        rKneePole: [0, -0.035, -1],
+        lHand: [-0.94, 0.206, 0.078],
+        rHand: [-0.94 - ts * 0.011, -0.206, 0.078 + ts * 0.119],
+        lHandForward: [-1, 0, 0],
+        rHandForward: [-1, 0, 0],
+        lElbowPole: [0, 1, -0.34],
+        rElbowPole: [0, -1, -0.34],
+        activeZones: ['back', 'shoulders', 'core'],
+      };
+    }
+    case 'mat-swan': {
+      const height = exercise.id.includes('original-mat-swan-prep') ? ts * 0.48 : ts;
+      return {
+        poseFeatureKo: '어깨 옆에 두 손을 짚고 가슴을 앞쪽으로 길게 뻗으며 들어 올리기',
         trajectoryFocus: 'chest',
-        pelvis: [0.02, 0, 0.11],
-        spineMid: [-0.2, 0, lerp(0.14, 0.24, ts)],
-        chest: [-0.4, 0, lerp(0.16, 0.42, ts)],
-        antHint: [-lerp(0.2, 0.72, ts), 0, -0.86],
-        lFoot: [0.8, 0.1, 0.09],
-        rFoot: [0.8, -0.1, 0.09],
+        pelvis: [0.02, 0, 0.134],
+        spineMid: [-0.2, 0, lerp(0.145, 0.24, height)],
+        chest: [-0.4, 0, lerp(0.175, 0.42, height)],
+        antHint: [-lerp(0.2, 0.72, height), 0, -0.86],
+        lFoot: [0.807, 0.1, 0.121],
+        rFoot: [0.807, -0.1, 0.121],
         lKneePole: [0.05, 0.08, -1],
         rKneePole: [0.05, -0.08, -1],
-        lHand: [-0.38, 0.24, 0.08],
-        rHand: [-0.38, -0.24, 0.08],
-        lElbowPole: [0.45, 0.75, 0.28],
-        rElbowPole: [0.45, -0.75, 0.28],
+        lHand: [-0.3, 0.232, 0.083],
+        rHand: [-0.3, -0.232, 0.083],
+        lHandForward: [-1, 0.064, 0],
+        rHandForward: [-1, -0.064, 0],
+        lElbowPole: [1, 0.25, 0.7],
+        rElbowPole: [1, -0.25, 0.7],
         activeZones: ['back', 'glutes', 'core'],
       };
     }
     case 'mat-standing-calf-raise': {
-      const lift = lerp(0, 0.075, ts);
+      const angle = 0.43 * ts;
+      const lift = 0.157 * Math.sin(angle) + 0.072 * (Math.cos(angle) - 1);
+      const pivot = 0.157 * (1 - Math.cos(angle)) + 0.072 * Math.sin(angle);
       return {
-        poseFeatureKo: '매트 스탠딩 수직 축 정렬에서 양발 뒤꿈치 릴레베 상승·하강 제어',
-        trajectoryFocus: 'pelvis',
-        pelvis: [0.0, 0, 0.88 + lift],
-        spineMid: [0.0, 0, 1.1 + lift],
-        chest: [0.0, 0, 1.32 + lift],
+        poseFeatureKo: '발 앞쪽을 매트에 두고 양쪽 뒤꿈치를 나란히 들었다 내리기',
+        trajectoryFocus: 'rFoot',
+        pelvis: [pivot, 0, 0.88 + lift],
+        spineMid: [pivot, 0, 1.1 + lift],
+        chest: [pivot, 0, 1.32 + lift],
         antHint: [1, 0, 0],
-        lFoot: [0.0, -0.1, 0.06 + lift * 0.85],
-        rFoot: [0.0, 0.1, 0.06 + lift * 0.85],
+        lFoot: [pivot, -0.1, 0.118 + lift],
+        rFoot: [pivot, 0.1, 0.118 + lift],
+        lFootForward: [Math.cos(angle), 0, -Math.sin(angle)],
+        rFootForward: [Math.cos(angle), 0, -Math.sin(angle)],
         lKneePole: [0.98, -0.06, 0.15],
         rKneePole: [0.98, 0.06, 0.15],
         lHand: vlerp([0.08, -0.21, 0.86], [0.42, -0.2, 1.24 + lift], ts),
@@ -2501,20 +2569,24 @@ function sampleArchetype3DRig(
     }
     case 'mat-pigeon-stretch': {
       return {
-        poseFeatureKo: '앞 정강이 매트 교차 지지와 뒷다리 후방 신전 피전 포즈 둔근·고관절 릴리즈',
+        poseFeatureKo: '앞쪽 정강이를 매트에 두고 뒷다리를 길게 뻗어 상체 기울이기',
         trajectoryFocus: 'chest',
-        pelvis: [-0.04, 0, 0.14],
-        spineMid: [lerp(-0.14, -0.24, ts), 0, lerp(0.32, 0.21, ts)],
-        chest: [lerp(-0.22, -0.44, ts), 0, lerp(0.5, 0.24, ts)],
+        pelvis: [-0.04, 0, 0.161],
+        pelvisRight: [0, -1, 0],
+        spineMid: [lerp(-0.14, -0.24, ts), 0, lerp(0.326, 0.25, ts)],
+        chest: [lerp(-0.21, -0.44, ts), 0, lerp(0.532, 0.294, ts)],
         antHint: vlerp([-0.92, 0, -0.38], [-0.35, 0, -0.94], ts),
-        lFoot: [-0.14, -0.08, 0.075],
-        rFoot: [0.72, -0.08, 0.078],
-        lKneePole: [-0.45, 0.88, -0.12],
-        rKneePole: [0.05, -0.08, -0.99],
-        lHand: [lerp(-0.34, -0.68, ts), 0.22, 0.078],
-        rHand: [lerp(-0.34, -0.68, ts), -0.22, 0.078],
-        lElbowPole: [0.35, 0.85, -0.38],
-        rElbowPole: [0.35, -0.85, -0.38],
+        lFoot: [-0.235, -0.087, 0.105],
+        rFoot: [0.736, -0.093, 0.104],
+        rFootForward: [1, 0, -0.024],
+        lKneePole: [-0.73, 0.75, -0.14],
+        rKneePole: [0, -0.83, -0.55],
+        lHand: [lerp(-0.39, -0.69, ts), 0.275, 0.083],
+        rHand: [lerp(-0.39, -0.69, ts), -0.275, 0.083],
+        lHandForward: [-1, 0, 0],
+        rHandForward: [-1, 0, 0],
+        lElbowPole: [0.65, 0.72, 0.11],
+        rElbowPole: [0.65, -0.72, 0.11],
         activeZones: ['glutes', 'back'],
       };
     }
@@ -2668,27 +2740,37 @@ function sampleArchetype3DRig(
     }
     case 'mat-side-plank-star': {
       const isThread = /thread|스레드/.test(`${exercise.id} ${exercise.nameKo}`);
+      const twist = isThread ? smoothstep((rawT - 0.26) / 0.74) : 0;
+      const pelvis: Vec3 = [0.06, 0, 0.526 - twist * 0.052];
+      const chest: Vec3 = [-0.38, 0, 0.72 - twist * 0.119];
+      const antHint: Vec3 = [0, -Math.cos(twist), -Math.sin(twist)];
+      const { bodyRight } = computeBodyRight(pelvis, chest, antHint);
+      const top = vAdd(chest, vMul(bodyRight, 0.15));
+      const sweep = isThread ? ts * 3.68 : lerp(0.5 * Math.PI, 0, ts);
+      const arm: Vec3 = isThread
+        ? [0.17 * twist, -Math.sin(sweep) - 0.11 * twist, Math.cos(sweep)]
+        : [Math.sin(sweep), -0.11, Math.cos(sweep)];
       return {
         poseFeatureKo: isThread
-          ? '사이드 플랭크 한 손 지지에서 위쪽 팔을 가슴 아래로 회전 통과하는 스레드 더 니들'
-          : '사이드 플랭크 정렬에서 위쪽 팔·다리를 방사형으로 들어 올리는 스타 밸런스',
+          ? '아래쪽 손으로 매트를 밀며 위쪽 팔을 가슴 아래로 뻗기'
+          : '한 손으로 매트를 밀고 위쪽 팔과 다리 길게 뻗기',
         trajectoryFocus: isThread ? 'rHand' : 'rFoot',
-        pelvis: [0.06, 0, 0.44],
-        spineMid: [-0.16, 0, 0.5],
-        chest: [-0.38, 0, 0.55],
-        antHint: isThread ? vlerp([0, -1, 0.06], [0, -0.55, -0.82], ts) : [0, -1, 0.08],
-        lFoot: [0.76, 0.06, 0.08],
+        pelvis,
+        pelvisRight: [0.4, 0, 0.9165],
+        spineMid: vlerp(pelvis, chest, 0.5),
+        chest,
+        antHint,
+        lFoot: [0.71, 0.06, 0.092],
         rFoot: isThread
           ? [0.72, -0.04, 0.11]
           : vlerp([0.74, -0.04, 0.12], [0.64, -0.05, 0.76], ts),
         lKneePole: [0.08, -0.96, 0.22],
         rKneePole: [0.08, -0.96, 0.26],
-        lHand: [-0.42, 0.04, 0.08],
-        rHand: isThread
-          ? vlerp([-0.38, -0.06, 1.06], [-0.14, 0.22, 0.34], ts)
-          : vlerp([-0.02, -0.14, 0.58], [-0.38, -0.06, 1.08], ts),
-        lElbowPole: [-0.4, 0.75, -0.5],
-        rElbowPole: [0.2, 0.45, -0.86],
+        lHand: [-0.43, 0.054, 0.083],
+        lHandForward: [0.04, -1, 0],
+        rHand: vAdd(top, vMul(vNorm(arm), 0.513)),
+        lElbowPole: [0.85, 0.44, 0],
+        rElbowPole: isThread ? [0.66, -0.82, 0.08] : [0, 1, 0.13],
         activeZones: ['obliques', 'glutes', 'shoulders'],
       };
     }
@@ -2905,12 +2987,11 @@ function sampleArchetype3DRig(
     case 'reformer-pelvic-clock-ball': {
       const cx = lerp(0.24, 0.21, ts);
       const ct = 0.41;
-      const armArc = lerp(0, Math.PI * 0.46, ts);
-      const hx = cx - 0.145 + Math.cos(armArc) * 0.515;
-      const hz = ct + 0.11 - 0.052 * Math.cos(armArc) + Math.sin(armArc) * 0.51;
+      const hx = cx + 0.308;
+      const hz = ct + 0.047;
       return {
-        poseFeatureKo: '풋바 양발 지지·무릎 사이 미니볼 밀착에서 골반 시계 틸트와 흉식 호흡 암 플로트',
-        trajectoryFocus: 'rHand',
+        poseFeatureKo: '무릎 사이에 공을 두고 두 발로 풋바를 짚은 채 골반을 가볍게 기울이기',
+        trajectoryFocus: 'pelvis',
         carriageX: cx,
         pelvis: [cx + 0.25, 0, ct + lerp(0.095, 0.135, ts)],
         spineMid: [cx + 0.04, 0, ct + lerp(0.105, 0.09, ts)],
@@ -3124,9 +3205,12 @@ function sampleArchetype3DRig(
     case 'reformer-longbox-breaststroke': {
       const cx = lerp(0.16, -0.14, ts);
       const bt = 0.64;
-      const sweepY = Math.sin(rawT * Math.PI) * 0.22;
+      const sweep = lerp(0.15, Math.PI - 0.21, ts);
+      const lateral = 0.15 + Math.sin(sweep) * 0.495;
+      const reach = cx - 0.3 - Math.cos(sweep) * 0.495;
+      const wristZ = bt + lerp(0.11, 0.34, ts) - 0.057;
       return {
-        poseFeatureKo: '롱박스 엎드린 치골 지지에서 양팔 전방 푸시→수영 원형 스윕 브레스트스트로크 신전',
+        poseFeatureKo: '롱박스에 엎드려 가슴을 들며 두 팔을 앞에서 옆으로 둥글게 뻗기',
         trajectoryFocus: 'rHand',
         carriageX: cx,
         withLongbox: true,
@@ -3139,10 +3223,10 @@ function sampleArchetype3DRig(
         rFoot: [cx + 0.88, -0.09, bt + lerp(0.06, 0.16, ts)],
         lKneePole: [0.08, 0.08, -1],
         rKneePole: [0.08, -0.08, -1],
-        lHand: [lerp(cx - 0.58, cx - 0.06, ts), 0.2 + sweepY, bt + lerp(0.06, 0.22, ts)],
-        rHand: [lerp(cx - 0.58, cx - 0.06, ts), -0.2 - sweepY, bt + lerp(0.06, 0.22, ts)],
-        lElbowPole: [0.25, 0.85, -0.45],
-        rElbowPole: [0.25, -0.85, -0.45],
+        lHand: [reach, lateral, wristZ],
+        rHand: [reach, -lateral, wristZ],
+        lElbowPole: [0.08, 0.16, 1],
+        rElbowPole: [0.08, -0.16, 1],
         activeZones: ['back', 'shoulders', 'glutes'],
       };
     }
@@ -3437,13 +3521,16 @@ function sampleArchetype3DRig(
     case 'reformer-side-lying': {
       const cx = lerp(0.18, -0.14, ts);
       return {
-        poseFeatureKo: '캐리지 옆으로 누운 골반 정렬에서 위쪽 다리 스트랩·풋바 프레스',
+        poseFeatureKo: exercise.id.includes('lower-04')
+          ? '옆으로 누워 위쪽 발에만 줄을 걸어 다리 뻗기'
+          : '옆으로 누워 위쪽 다리로 풋바 밀기',
         trajectoryFocus: 'rFoot',
+        traceJoint: 'rKnee',
         carriageX: cx,
-        ropeToFeet: exercise.id.includes('lower-04'),
-        pelvis: [cx + 0.22, 0.04, 0.5],
-        spineMid: [cx + 0.0, 0.04, 0.5],
-        chest: [cx - 0.2, 0.04, 0.52],
+        ropeToFoot: exercise.id.includes('lower-04') ? 'right' : undefined,
+        pelvis: [cx + 0.22, 0.04, 0.568],
+        spineMid: [cx, 0.04, 0.58],
+        chest: [cx - 0.2, 0.04, 0.61],
         antHint: [0, -1, 0.08],
         lFoot: [cx + 0.48, 0.12, 0.46],
         rFoot: exercise.id.includes('lower-04')
@@ -3451,10 +3538,12 @@ function sampleArchetype3DRig(
           : [0.825, -0.04, 0.58],
         lKneePole: [cx + 0.3, -0.2, 0.48],
         rKneePole: [cx + 0.35, -0.32, lerp(0.84, 0.68, ts)],
-        lHand: [cx - 0.34, -0.04, 0.48],
+        lHand: [cx - 0.66, -0.06, 0.463],
         rHand: [cx - 0.04, -0.18, 0.46],
-        lElbowPole: [cx - 0.34, 0.22, 0.48],
-        rElbowPole: [cx - 0.08, -0.3, 0.64],
+        lElbowPole: [0, -1, 0.03],
+        rElbowPole: [0.64, -0.79, 0.24],
+        lHandForward: [-0.89, -0.46, 0],
+        rHandForward: [-0.7, -0.7, 0],
         activeZones: ['glutes', 'obliques', 'quads'],
       };
     }
@@ -3846,26 +3935,32 @@ function sampleArchetype3DRig(
     case 'reformer-side-plank-star': {
       const cx = lerp(0.18, -0.14, ts);
       const isStar = /star|스타/.test(`${exercise.id} ${exercise.nameKo}`);
+      const pelvis: Vec3 = [0.35 - 0.142 * ts, 0.02, 0.86 + 0.065 * ts];
+      const chest: Vec3 = [0.677 - 0.067 * ts, 0, 1.139 + 0.016 * ts];
+      const antHint: Vec3 = [0, -1, 0.12];
+      const { bodyRight } = computeBodyRight(pelvis, chest, antHint);
+      const top = vSub(chest, vMul(bodyRight, 0.15));
+      const sweep = lerp(1.34, isStar ? 0.1 : 0.95, ts);
       return {
         poseFeatureKo: isStar
-          ? '풋바 한 손·캐리지 측면 발 지지에서 위쪽 팔·다리 방사형 스타 사이드 플랭크'
-          : '풋바 한 손 지지·캐리지 측면 정렬 사이드 플랭크 프레스·코펜하겐 코어',
+          ? '한 손으로 풋바를 밀며 위쪽 팔과 다리를 천장으로 뻗기'
+          : '아래 손으로 풋바를 밀며 몸통과 골반을 나란히 유지하기',
         trajectoryFocus: isStar ? 'rFoot' : 'pelvis',
         carriageX: cx,
-        pelvis: [cx + 0.24, 0.02, lerp(0.76, 0.88, ts)],
-        spineMid: [lerp(0.5, 0.38, ts), 0.01, lerp(0.84, 0.94, ts)],
-        chest: [lerp(0.7, 0.64, ts), 0, lerp(0.92, 0.98, ts)],
-        antHint: [0, -1, 0.12],
+        pelvis,
+        spineMid: vlerp(pelvis, chest, 0.5),
+        chest,
+        antHint,
         lFoot: [cx - 0.24, 0.05, 0.455],
         rFoot: isStar
           ? vlerp([cx - 0.22, -0.05, 0.48], [cx - 0.36, -0.05, 0.96], ts)
           : [cx - 0.2, -0.05, 0.485],
         lKneePole: [0.05, -0.96, 0.22],
         rKneePole: [0.05, -0.96, 0.28],
-        lHand: [0.825, 0.02, 0.59],
-        rHand: vlerp([0.52, -0.1, 1.06], [0.66, -0.06, 1.48], ts),
-        lElbowPole: [0.3, 0.72, -0.62],
-        rElbowPole: [-0.25, 0.45, -0.86],
+        lHand: vAdd(top, [-0.5 * Math.sin(sweep), -0.083, 0.5 * Math.cos(sweep)]),
+        rHand: [0.825, 0.02, 0.59],
+        lElbowPole: [0, 1, 0],
+        rElbowPole: [-0.42, 0.82, -0.1],
         activeZones: ['obliques', 'core', 'shoulders'],
       };
     }
@@ -3882,8 +3977,8 @@ function sampleArchetype3DRig(
       const arcAng = lerp(Math.PI - 0.14, Math.PI * 0.28, ts);
       return {
         poseFeatureKo: isThread
-          ? '캐리지 무릎 지지에서 한 손 풋바 고정과 반대 팔 가슴 아래 통과 스레드 더 니들'
-          : '캐리지 하이 닐링 지지에서 한 손 풋바 프레스와 반대 팔 발레 아크 머메이드',
+          ? '캐리지에 무릎을 대고 한 손으로 풋바를 짚은 채 반대 팔을 가슴 앞으로 뻗기'
+          : '무릎을 대고 한 손으로 풋바를 밀며 반대 팔을 머리 위로 뻗기',
         trajectoryFocus: 'lHand',
         carriageX: cx,
         pelvis: pel,
@@ -3895,10 +3990,10 @@ function sampleArchetype3DRig(
         lKneePole: [-0.12, -0.88, -0.46],
         rKneePole: [0.12, -0.88, -0.46],
         lHand: isThread
-          ? vlerp([lShX - 0.34, -0.06, lShZ + 0.32], [cx + 0.48, 0.22, 0.88], ts)
+          ? [lShX - 0.42 * Math.cos(ts * 2.65), -0.123 - 0.32 * Math.sin(ts * Math.PI), lShZ + 0.23 - 0.45 * ts]
           : [lShX + Math.cos(arcAng) * 0.495, -0.05, lShZ + Math.sin(arcAng) * 0.495],
         rHand: [0.825, -0.02, 0.59],
-        lElbowPole: isThread ? [-0.3, 0.55, -0.78] : vlerp([-0.2, 0.35, -0.9], [-0.55, 0.25, 0.8], ts),
+        lElbowPole: isThread ? [-0.24, -0.5, -0.86] : vlerp([-0.2, 0.35, -0.9], [-0.55, 0.25, 0.8], ts),
         rElbowPole: [0.25, 0.65, -0.72],
         activeZones: ['obliques', 'core', 'shoulders'],
       };
@@ -4307,8 +4402,8 @@ function sampleArchetype3DRig(
     case 'chair-standing-mermaid': {
       const pdeg = lerp(34, 12, ts);
       const [px, pz] = chairPedalPos(pdeg);
-      const pel: Vec3 = [0.56, 0, 0.85];
-      const ch: Vec3 = [lerp(0.34, 0.28, ts), 0, lerp(0.99, 0.81, ts)];
+      const pel: Vec3 = [0.59, 0, 0.84];
+      const ch: Vec3 = [lerp(0.261, 0.183, ts), 0, lerp(1.046, 0.895, ts)];
       const dx = ch[0] - pel[0];
       const dz = ch[2] - pel[2];
       const dLen = Math.hypot(dx, dz) || 1;
@@ -4316,19 +4411,20 @@ function sampleArchetype3DRig(
       const rShZ = ch[2] - (dx / dLen) * 0.148;
       const arcAng = lerp(0.18, Math.PI * 0.74, ts);
       return {
-        poseFeatureKo: '체어 옆 스탠딩 직립에서 한 손 페달 프레스와 반대 팔 우아한 발레 아크 측굴',
+        poseFeatureKo: '체어 옆에 서서 안쪽 손으로 페달을 누르며 반대 팔을 귀 옆으로 뻗기',
         trajectoryFocus: 'rHand',
         pedalDeg: pdeg,
         pelvis: pel,
         pelvisRight: [1, 0, 0],
-        spineMid: [lerp(0.45, 0.42, ts), 0, lerp(0.94, 0.86, ts)],
+        spineMid: [lerp(0.46, 0.41, ts), 0, lerp(1.006, 0.966, ts)],
         chest: ch,
         antHint: [0, -1, 0],
-        lFoot: [0.48, 0, 0.055],
-        rFoot: [0.66, 0, 0.055],
+        lFoot: [0.504, 0, 0.069],
+        rFoot: [0.676, 0, 0.069],
         lKneePole: [0, -0.98, 0.15],
         rKneePole: [0, -0.98, 0.15],
-        lHand: [px, -0.04, pz + 0.03],
+        lHand: [px, -0.04, pz + 0.044],
+        lHandForward: [0.12, -0.99, 0],
         rHand: [rShX + Math.cos(arcAng) * 0.495, -0.05, rShZ + Math.sin(arcAng) * 0.495],
         lElbowPole: [-0.35, 0.68, -0.64],
         rElbowPole: vlerp([0.2, 0.35, -0.9], [0.55, 0.25, 0.8], ts),
@@ -5185,22 +5281,27 @@ function sampleArchetype3DRig(
       };
     }
     case 'barrel-sidebend': {
-      const chZ = lerp(0.76, 1.18, ts);
+      const chZ = lerp(0.823, 1.109, ts);
+      const pelvis: Vec3 = [-0.28, 0, 0.9];
+      const chest: Vec3 = [-0.7, 0, chZ];
+      const antHint: Vec3 = [0, -1, 0.1];
+      const { bodyRight, spUp } = computeBodyRight(pelvis, chest, antHint);
+      const reach = vAdd(chest, vMul(spUp, 0.509));
       return {
-        poseFeatureKo: '래더 렁 발목 고정과 바렐 측면 드레이프에서 사선 축성 사이드 벤드 리프트',
+        poseFeatureKo: '두 발을 사다리에 고정한 채 바렐 옆면을 따라 두 팔과 몸통 길게 뻗기',
         trajectoryFocus: 'chest',
-        pelvis: [-0.28, 0, 0.9],
-        spineMid: [-0.5, 0, lerp(0.84, 1.04, ts)],
-        chest: [-0.7, 0, chZ],
-        antHint: [0, -1, 0.1],
+        pelvis,
+        spineMid: [-0.5, 0, lerp(0.84, 1.0, ts)],
+        chest,
+        antHint,
         lFoot: [0.431, 0.04, 0.618],
         rFoot: [0.424, -0.04, 0.798],
         lKneePole: [0.1, -0.96, 0.25],
         rKneePole: [0.1, -0.96, 0.28],
-        lHand: [-1.14, 0.04, chZ - 0.08],
-        rHand: [-1.12, -0.06, chZ + 0.24],
-        lElbowPole: [-0.15, 0.45, -0.88],
-        rElbowPole: [-0.15, -0.45, -0.88],
+        lHand: vSub(reach, vMul(bodyRight, 0.185)),
+        rHand: vAdd(reach, vMul(bodyRight, 0.185)),
+        lElbowPole: vMul(bodyRight, -1),
+        rElbowPole: bodyRight,
         activeZones: ['obliques', 'glutes'],
       };
     }
@@ -5367,26 +5468,31 @@ function sampleArchetype3DRig(
     }
     case 'spine-corrector-side': {
       const isLegLift = /leg[\s-]?lift|레그\s*리프트/.test(`${exercise.id} ${exercise.nameKo}`);
+      const pelvis: Vec3 = [-0.14, 0, 0.43];
+      const chest: Vec3 = [-0.54, 0, isLegLift ? 0.39 : lerp(0.37, 0.613, ts)];
+      const antHint: Vec3 = [0, -1, 0.08];
+      const { bodyRight, spUp } = computeBodyRight(pelvis, chest, antHint);
       return {
         poseFeatureKo: isLegLift
-          ? '스파인 코렉터 아크 측면 지지에서 위쪽 다리 외전 레그 리프트·서클'
-          : '스파인 코렉터 아크 측면 지지와 스텝 발 고정 사이드 싯업 복사근 리프트',
+          ? '옆구리를 둥근 면에 대고 위쪽 다리만 들어 올리기'
+          : '아래쪽 팔로 몸을 받치고 옆구리에 힘을 주며 상체 들어 올리기',
         trajectoryFocus: isLegLift ? 'rFoot' : 'chest',
         isSpineCorrector: true,
-        pelvis: [-0.14, 0, 0.43],
-        spineMid: [-0.35, 0, lerp(0.36, 0.56, ts)],
-        chest: [-0.54, 0, lerp(0.28, 0.7, ts)],
-        antHint: [0, -1, 0.08],
+        pelvis,
+        spineMid: [-0.35, 0, isLegLift ? 0.409 : lerp(0.39, 0.545, ts)],
+        chest,
+        antHint,
         lFoot: [0.6, 0.06, 0.12],
         rFoot: isLegLift
           ? vlerp([0.6, -0.05, 0.24], [0.48, -0.05, 0.78], ts)
           : [0.58, -0.05, 0.24],
         lKneePole: [0.1, -0.96, 0.22],
         rKneePole: [0.1, -0.96, 0.28],
-        lHand: [-0.62, 0.06, lerp(0.08, 0.62, ts)],
-        rHand: [-0.92, -0.06, lerp(0.34, 0.92, ts)],
-        lElbowPole: [-0.2, 0.55, -0.8],
-        rElbowPole: [-0.2, -0.45, -0.86],
+        lHand: [-0.773, -0.152, 0.052],
+        rHand: vAdd(vAdd(chest, vMul(bodyRight, 0.19)), vMul(spUp, 0.518)),
+        lHandForward: [-0.97, 0.24, 0],
+        lElbowPole: [-0.28, -1, 0.23],
+        rElbowPole: bodyRight,
         activeZones: ['obliques', 'glutes', 'core'],
       };
     }
@@ -5421,16 +5527,18 @@ function sampleArchetype3DRig(
     }
     case 'barrel-kneeling-chest-opener': {
       return {
-        poseFeatureKo: '바렐 앞 바닥 무릎 지지에서 양팔 바렐 아치 전방 신장 흉추·광배 오프너',
+        poseFeatureKo: '양 무릎을 바닥에 대고 바렐 위에 손을 얹어 가슴을 아래로 내리기',
         trajectoryFocus: 'chest',
-        pelvis: [-0.98, 0, lerp(0.46, 0.34, ts)],
-        spineMid: [lerp(-0.92, -0.86, ts), 0, lerp(0.66, 0.56, ts)],
-        chest: [lerp(-0.84, -0.72, ts), 0, lerp(0.84, 0.72, ts)],
+        pelvis: [-0.98, 0, 0.457],
+        spineMid: [lerp(-0.92, -0.86, ts), 0, lerp(0.66, 0.605, ts)],
+        chest: [lerp(-0.84, -0.72, ts), 0, lerp(0.84, 0.697, ts)],
         antHint: vlerp([0.94, 0, -0.32], [0.48, 0, -0.88], ts),
         lFoot: [-1.34, -0.1, 0.065],
         rFoot: [-1.34, 0.1, 0.065],
-        lKneePole: [0.85, -0.08, -0.52],
-        rKneePole: [0.85, 0.08, -0.52],
+        lFootForward: [-1, -0.04, -0.1],
+        rFootForward: [-1, 0.04, -0.1],
+        lKneePole: [0.6, -0.08, -0.6],
+        rKneePole: [0.6, 0.08, -0.6],
         lHand: [-0.32, -0.18, 0.89],
         rHand: [-0.32, 0.18, 0.89],
         lElbowPole: [-0.25, -0.65, -0.72],
@@ -5742,7 +5850,7 @@ const CATALOG_AND_CRAWLED_ARCHETYPE_MAP: Readonly<
   'original-mat-quadruped-reach': {
     apparatus: 'mat',
     bodyPosition: 'quadruped',
-    archetype: 'mat-quadruped-reach',
+    archetype: 'original-mat-quadruped-reach',
   },
   'original-mat-forearm-plank': {
     apparatus: 'mat',
@@ -5753,7 +5861,7 @@ const CATALOG_AND_CRAWLED_ARCHETYPE_MAP: Readonly<
   'original-mat-swimming-prep': {
     apparatus: 'mat',
     bodyPosition: 'prone',
-    archetype: 'expanded-mat-swimming',
+    archetype: 'original-mat-swimming-prep',
   },
   'original-mat-mermaid': { apparatus: 'mat', bodyPosition: 'seated', archetype: 'mat-mermaid' },
   'original-mat-open-book': {
@@ -6094,7 +6202,7 @@ const CATALOG_AND_CRAWLED_ARCHETYPE_MAP: Readonly<
   },
   'crawled-cadillac-hanging-pullups': {
     apparatus: 'cadillac',
-    bodyPosition: 'standing',
+    bodyPosition: 'supine',
     archetype: 'cadillac-hanging',
   },
   'crawled-cadillac-rolling-stomach-massage': {
@@ -6435,7 +6543,10 @@ function selectProceduralArchetype(
       return 'cadillac-prone-swan';
     }
     if (bodyPosition === 'side-lying') {
-      if (/bicycle|front[\s-]?back|바이시클/.test(text))
+      if (
+        exercise.id === 'world-cadillac-cadillac-side-bend-trapeze' ||
+        /bicycle|front[\s-]?back|바이시클/.test(text)
+      )
         return 'expanded-cadillac-side-leg-springs-front-back';
       return 'expanded-cadillac-side-leg-springs-up-down';
     }
@@ -6552,8 +6663,9 @@ function selectProceduralArchetype(
 }
 
 export function hasDedicated3DExerciseRig(
-  exercise: Pick<PilatesExercise, 'id' | 'apparatus' | 'bodyPosition'>,
+  exercise: Parameters<typeof hasAtelierMotionTrack>[0],
 ): boolean {
+  if (hasAtelierMotionTrack(exercise)) return true;
   const exp = Object.hasOwn(EXPANDED_DEDICATED_3D_RIGS, exercise.id)
     ? EXPANDED_DEDICATED_3D_RIGS[exercise.id]
     : undefined;
@@ -6658,6 +6770,10 @@ function stabilizeLimbPole(
   return pole;
 }
 
+function oppositeSide(side: 'left' | 'right') {
+  return side === 'left' ? 'right' : 'left';
+}
+
 function normalizeBiomechanicalPoseRig(
   raw: Omit<Universal3DPoseRig, 'rigId' | 'rigScope'>,
   refAtZero: Omit<Universal3DPoseRig, 'rigId' | 'rigScope'>,
@@ -6676,9 +6792,7 @@ function normalizeBiomechanicalPoseRig(
     const dir = spLen0 > 1e-4 ? vMul(spVec0, 1 / spLen0) : ([0, 0, 1] as Vec3);
     const half = targetLen * 0.5;
     const nextPelvis: Vec3 = [
-      Math.max(0.035, center[0] - dir[0] * half) === center[0] - dir[0] * half
-        ? center[0] - dir[0] * half
-        : center[0] - dir[0] * half,
+      center[0] - dir[0] * half,
       center[1] - dir[1] * half,
       Math.max(0.08, center[2] - dir[2] * half),
     ];
@@ -6848,8 +6962,37 @@ function normalizeBiomechanicalPoseRig(
     );
   }
 
+  // Associations travel with the limb, including single spring/strap ends.
+  // The side is chosen from the two endpoints once for the whole move.
+  let { trajectoryFocus, traceJoint } = raw;
+  if (swapArms) {
+    if (trajectoryFocus === 'rHand') trajectoryFocus = 'lHand';
+    else if (trajectoryFocus === 'lHand') trajectoryFocus = 'rHand';
+    if (traceJoint === 'rElbow') traceJoint = 'lElbow';
+    else if (traceJoint === 'lElbow') traceJoint = 'rElbow';
+  }
+  if (swapLegs) {
+    if (trajectoryFocus === 'rFoot') trajectoryFocus = 'lFoot';
+    else if (trajectoryFocus === 'lFoot') trajectoryFocus = 'rFoot';
+    if (traceJoint === 'rKnee') traceJoint = 'lKnee';
+    else if (traceJoint === 'lKnee') traceJoint = 'rKnee';
+  }
+
   return {
     ...raw,
+    trajectoryFocus,
+    ...(traceJoint && { traceJoint }),
+    ...(swapLegs && {
+      lFootForward: raw.rFootForward, rFootForward: raw.lFootForward,
+      sideLegSpring: raw.sideLegSpring && oppositeSide(raw.sideLegSpring),
+      ropeToFoot: raw.ropeToFoot && oppositeSide(raw.ropeToFoot),
+      shortBoxStrapFoot: raw.shortBoxStrapFoot === 'both' ? 'both' : raw.shortBoxStrapFoot && oppositeSide(raw.shortBoxStrapFoot),
+    }),
+    ...(swapArms && {
+      lHandForward: raw.rHandForward, rHandForward: raw.lHandForward,
+      lGrip: raw.rGrip, rGrip: raw.lGrip,
+      ropeToHand: raw.ropeToHand && oppositeSide(raw.ropeToHand),
+    }),
     pelvis,
     spineMid,
     chest,
@@ -7055,7 +7198,7 @@ function applyVariationPoseChoreography(
     !next.rolldownBar &&
     next.pushthroughDeg === undefined &&
     !next.withChairHandles &&
-    !next.ropeToHands &&
+    !next.ropeToHands && !next.ropeToHand &&
     exercise.apparatus !== 'chair'
   ) {
     const reachZ = lerp(0.12, 0.24, ts);
@@ -7109,18 +7252,114 @@ function applyVariationPoseChoreography(
   return next;
 }
 
+type RigExercise = Pick<
+  PilatesExercise,
+  'id' | 'nameKo' | 'nameEn' | 'apparatus' | 'bodyPosition' | 'blockCategory' | 'box' | 'props'
+> & { readonly movementFamily?: string; readonly parentArchetypeId?: string; readonly springs?: string };
+
+function contactMotionId(exercise: RigExercise): string | undefined {
+  const entry = WORLD_PILATES_BY_ID.get(exercise.id);
+  if (
+    !entry ||
+    entry.apparatus !== exercise.apparatus ||
+    entry.bodyPosition !== exercise.bodyPosition ||
+    entry.blockCategory !== exercise.blockCategory ||
+    entry.box !== exercise.box ||
+    entry.props.length !== exercise.props.length ||
+    !entry.props.every((prop, i) => prop === exercise.props[i]) ||
+    (exercise.parentArchetypeId && entry.parentArchetypeId !== exercise.parentArchetypeId)
+  ) return;
+  if (entry.tier !== 'variation') return entry.id;
+  if (propContactFor(exercise)) return entry.parentArchetypeId;
+  if (/--var-(hold|pulse|light-spring|prep)$/.test(entry.id)) return entry.parentArchetypeId;
+}
+
+// A circle or a change of support can follow a different path on the way back.
+// Reduced-range preparations turn around before that handoff.
+export function hasSeparateReturnPath(exercise: RigExercise): boolean {
+  if (hasSeatedSupportReturnPath(exercise) || hasUpperContactReturnPath(exercise)) return true;
+  const id = contactMotionId(exercise);
+  if (!id || exercise.id.endsWith('--var-prep')) return false;
+  return isClassicalMatCorrection(id) || isStudioFoundation(id);
+}
+
 export function sampleUniversal3DExerciseRig(
-  exercise: Pick<
-    PilatesExercise,
-    'id' | 'nameKo' | 'nameEn' | 'apparatus' | 'bodyPosition' | 'blockCategory' | 'box' | 'props'
-  > & { readonly movementFamily?: string; readonly parentArchetypeId?: string },
+  exercise: RigExercise,
   rawT: number,
+  returning = false,
+): Universal3DPoseRig {
+  const fitted = fitLessonProp(exercise, sampleAuthoredRig(exercise, rawT, returning));
+  const rig = correctionForUpperContact(exercise, fitted, rawT, returning);
+  if (rig.pushthroughDeg === undefined || !WORLD_PILATES_BY_ID.has(exercise.id)) return rig;
+  const connections = pushThroughConnections(
+    exercise.id, rig.pushthroughDeg, rig.pushthroughPivot,
+    exercise.springs ?? WORLD_PILATES_BY_ID.get(exercise.id)?.springs,
+  );
+  return { ...rig, ...connections };
+}
+
+function sampleAuthoredRig(
+  exercise: RigExercise,
+  rawT: number,
+  returning: boolean,
 ): Universal3DPoseRig {
   const clampedT = Math.max(0, Math.min(1, Number.isFinite(rawT) ? rawT : 0));
+  const support = specialSupport(exercise, clampedT);
+  if (support) return support;
+  const seated = sampleSeatedSupportCorrection(exercise, clampedT, returning);
+  if (seated) return seated;
+  const upper = sampleUpperSupportCorrection(exercise, clampedT);
+  if (upper) return upper;
+  const side = sampleSideSupportCorrection(exercise, clampedT);
+  if (side) return side;
+  const adjusted = sampleClearanceCorrection(exercise, clampedT);
+  if (adjusted) return adjusted;
+  const contactId = contactMotionId(exercise);
+  if (contactId) {
+    const onWayBack = returning && !exercise.id.endsWith('--var-prep');
+    const correction = sampleClassicalMatCorrection(contactId, clampedT, onWayBack)
+      ?? sampleChairCorrection(contactId, clampedT, onWayBack)
+      ?? sampleStudioFoundation(contactId, clampedT, onWayBack);
+    if (correction) {
+      return {
+        rigId: contactId,
+        rigScope: exercise.id === contactId ? 'dedicated-3d-rig' : 'procedural-3d-synthesis',
+        ...correction,
+      };
+    }
+  }
+  // These tracks solve the limbs and moving supports together. Correcting
+  // each endpoint independently here would release the grips and pedals.
+  if (contactId && contactId !== exercise.id && propContactFor(exercise)) {
+    const parent = WORLD_PILATES_BY_ID.get(contactId);
+    if (parent && hasAtelierMotionTrack(parent)) return {
+      rigId: parent.id,
+      rigScope: 'procedural-3d-synthesis',
+      ...atelierTracks[parent.id](clampedT),
+    };
+  }
+  if (hasAtelierMotionTrack(exercise)) {
+    return {
+      rigId: exercise.id,
+      rigScope: 'dedicated-3d-rig',
+      ...atelierTracks[exercise.id](clampedT),
+    };
+  }
   const variationParentId =
     exercise.parentArchetypeId ??
     (exercise.id.includes('--var-') ? exercise.id.split('--var-')[0] : undefined);
   const lookupIds = variationParentId ? [exercise.id, variationParentId] : [exercise.id];
+
+  if (exercise.id.includes('--')) {
+    const variation = getAtelierMotionVariation(exercise, WORLD_PILATES_BY_ID.get(exercise.id));
+    if (variation) {
+      return {
+        rigId: variation.parentId,
+        rigScope: 'procedural-3d-synthesis',
+        ...atelierVariation(variation)(clampedT),
+      };
+    }
+  }
 
   for (const lookupId of lookupIds) {
     const exp = Object.hasOwn(EXPANDED_DEDICATED_3D_RIGS, lookupId)
@@ -7221,7 +7460,14 @@ export const PHASE_3D_RAW_T: Readonly<Record<'start' | 'middle' | 'end', number>
   end: 0.42,
 });
 
+/** The original 218 source-audited entries, retained as a distinct provenance set. */
 export const DEDICATED_3D_EXERCISE_IDS: readonly string[] = Object.freeze([
   ...Object.keys(CATALOG_AND_CRAWLED_ARCHETYPE_MAP),
   ...Object.keys(EXPANDED_DEDICATED_3D_RIGS),
+]);
+
+/** All dedicated tracks. Use hasDedicated3DExerciseRig for editable entries. */
+export const ALL_DEDICATED_3D_EXERCISE_IDS: readonly string[] = Object.freeze([
+  ...DEDICATED_3D_EXERCISE_IDS,
+  ...ATELIER_MOTION_TRACK_IDS,
 ]);

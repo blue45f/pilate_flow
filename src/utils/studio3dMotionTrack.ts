@@ -1,9 +1,17 @@
+import { isClearanceCorrection } from '../data/motions/clearance';
+import { isUpperContactExercise, isUpperSupportCorrection } from '../data/motions/upperSupport';
+import { isSideSupportCorrection } from '../data/motions/sideSupport';
+import { isSeatedSupportCorrection } from '../data/motions/seatedSupport';
 import {
   PHASE_3D_RAW_T,
   sampleUniversal3DExerciseRig,
   type Universal3DPoseRig,
   type Vec3,
 } from '../data/universal3dExerciseRigs';
+import { isAtelierMotionTrackId } from '../data/atelierMotionTracks';
+import { isChairCorrection } from '../data/motions/chair';
+import { isStudioFoundation } from '../data/motions/studioFoundations';
+import { isClassicalMatCorrection } from '../data/motions/classicalMat';
 import type { PilatesExercise } from '../types/pilates';
 
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -181,9 +189,26 @@ function interpolateLandmark(
 export function sampleStudio3DMotionRig(
   exercise: PilatesExercise,
   rawT: number,
+  returning = false,
 ): Universal3DPoseRig {
   const t = Math.max(0, Math.min(1, Number.isFinite(rawT) ? rawT : 0));
-  if (t === 0 || t === PHASE_3D_RAW_T.end || t === 1) return knotAt(exercise, t).rig;
+  if (t === 0 || t === 1 || (t === PHASE_3D_RAW_T.end && !returning))
+    return knotAt(exercise, t).rig;
+  const source = sampleUniversal3DExerciseRig(exercise, t, returning);
+  // These tracks solve each joint and its contact against the moving prop
+  // at t. Resampling the joints alone can detach a hand from the pedal or
+  // erase a short squeeze while the prop continues on its original path.
+  if (
+    isAtelierMotionTrackId(source.rigId) ||
+    isClassicalMatCorrection(source.rigId) ||
+    isChairCorrection(source.rigId) ||
+    isStudioFoundation(source.rigId) ||
+    isClearanceCorrection(source.rigId) ||
+    isSideSupportCorrection(source.rigId) ||
+    isUpperSupportCorrection(source.rigId) || isUpperContactExercise(exercise.id) ||
+    isSeatedSupportCorrection(source.rigId)
+  ) return source;
+  if (t === PHASE_3D_RAW_T.end) return knotAt(exercise, t).rig;
   const body = interval(t, beforeReturn, afterReturn);
   const startTime = bodyKnots[body.index];
   const endTime = bodyKnots[body.index + 1];
@@ -196,7 +221,7 @@ export function sampleStudio3DMotionRig(
   const a = knotAt(exercise, startTime).rig;
   const b = knotAt(exercise, endTime).rig;
   const next = knotAt(exercise, nextTime).rig;
-  const result = { ...sampleUniversal3DExerciseRig(exercise, t) };
+  const result = { ...source };
   for (const key of bodyLandmarks) {
     result[key] = interpolateLandmark(
       previous[key],

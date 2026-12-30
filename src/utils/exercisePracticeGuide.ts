@@ -3,6 +3,7 @@ import { GLOBAL_CRAWLED_REPERTOIRE_EXERCISES } from '../data/globalCrawledRepert
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 import { WORLD_PILATES_BY_ID, type VariationKind } from '../data/worldPilatesRepertoire1000';
 import type { PilatesExercise } from '../types/pilates';
+import { specialtyGuide } from '../features/specialtyGuide';
 
 export interface ExercisePracticeGuide {
   readonly benefit: string;
@@ -85,7 +86,7 @@ const variationAdvice: Record<ModifiedPractice, string> = {
     '몸을 받쳐 주는 곳을 늘리고 움직임을 작게 시작하는 준비 동작이에요. 혼자 돌아올 수 있는 거리부터 찾아요.',
 };
 
-function hasSameInstructions(a: PilatesExercise, b: PilatesExercise): boolean {
+export function hasSameInstructions(a: PilatesExercise, b: PilatesExercise): boolean {
   if (a === b) return true;
   const equipmentA = a.requiredEquipment ?? [a.apparatus];
   const equipmentB = b.requiredEquipment ?? [b.apparatus];
@@ -114,28 +115,21 @@ function hasSameInstructions(a: PilatesExercise, b: PilatesExercise): boolean {
   );
 }
 
-function plainBreath(exercise: PilatesExercise): string {
-  const pattern = exercise.breathPattern.trim();
-  if (/헌드레드|hundred/i.test(exercise.nameEn + exercise.nameKo)) {
-    return '팔을 작게 두드리는 박자에 맞춰 다섯 박자 동안 들이쉬고, 다음 다섯 박자 동안 내쉬어요. 길면 편한 박자로 줄여요.';
-  }
-  if (/갈비뼈|rib|breath/i.test(exercise.nameEn) && exercise.blockCategory === 'warmup') {
-    return '들이쉴 때는 갈비뼈 양옆이 넓어지고, 내쉴 때는 천천히 모여요. 어깨는 편하게 두세요.';
-  }
-  const firstBreath = pattern.match(/들이마시|들숨|들쉬|내쉬|날숨/);
-  if (firstBreath) {
-    if (/준비|세팅/.test(pattern.split(/[,→]/)[0] ?? '')) {
-      return '자세를 잡으며 숨을 편하게 들이쉬고 내쉬어요. 힘을 쓸 때도 숨이 끊기지 않게 해요.';
-    }
-    if (/내쉬|날숨/.test(firstBreath[0])) {
-      return '첫 움직임에 맞춰 숨을 천천히 내쉬어 보세요. 다음 숨을 편하게 들이쉴 수 있는 속도로 움직여요.';
-    }
-    return '처음에는 숨을 편하게 들이쉬며 움직여요. 내쉴 때도 서두르지 않고 다음 움직임으로 이어가요.';
-  }
-  return '편하게 숨을 들이쉬고 내쉬면서 움직여요. 숨이 막히면 잠깐 쉬고, 다시 할 때는 움직임을 조금 줄여요.';
+export function localReferenceFor(id: string): PilatesExercise | undefined {
+  return localCatalogById.get(id);
+}
+
+// The catalog already carries a cue for the actual demonstration. Preserve
+// that sequence, including any instructor edits or observation-only guidance.
+function breathFor(exercise: PilatesExercise): string {
+  return exercise.breathPattern.trim() || '동작을 하는 동안 숨을 편하게 이어가요.';
 }
 
 export function getExercisePracticeGuide(exercise: PilatesExercise): ExercisePracticeGuide {
+  if (exercise.id.startsWith('specialty-')) {
+    const practice = specialtyGuide(exercise);
+    if (practice) return practice;
+  }
   const world = WORLD_PILATES_BY_ID.get(exercise.id);
   const initial = localCatalogById.get(exercise.id);
   const matchesCatalog =
@@ -151,7 +145,7 @@ export function getExercisePracticeGuide(exercise: PilatesExercise): ExercisePra
         ? `수업 메모에 적힌 집중 부위는 ${focus}입니다.`
         : '동작을 만든 분이 적어 둔 순서에 맞춰 연습해요.',
       steps: cues.length ? cues : ['연습을 시작하기 전에 강사와 자세와 움직이는 방향을 확인해요.'],
-      breath: exercise.breathPattern.trim() || '동작을 하는 동안 숨을 편하게 이어가요.',
+      breath: breathFor(exercise),
       focus,
     };
   }
@@ -167,5 +161,5 @@ export function getExercisePracticeGuide(exercise: PilatesExercise): ExercisePra
   const steps = variation
     ? [setup, variation, movement, note.check]
     : [setup, movement, note.check];
-  return { benefit: note.benefit, steps, breath: plainBreath(exercise), focus };
+  return { benefit: note.benefit, steps, breath: breathFor(exercise), focus };
 }

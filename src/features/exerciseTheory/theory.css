@@ -1,0 +1,340 @@
+.exercise-theory {
+  --theory-pine: #214c3c;
+  --theory-rose: #9e4239;
+  --theory-rule: #d9e1d6;
+  min-width: 0;
+  color: #25372f;
+  line-height: 1.66;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  container-type: inline-size;
+}
+
+.exercise-theory :is(h3, h4, p, blockquote, figure, dl, dt, dd) {
+  margin: 0;
+}
+
+.exercise-theory .theory-topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 18px;
+}
+
+.exercise-theory :is(button, summary, a) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  color: var(--theory-pine);
+  font: inherit;
+  font-weight: 600;
+  font-size: 0.91rem;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 8px 2px;
+  background: transparent;
+  text-align: left;
+  word-break: keep-all;
+  line-height: 1.45;
+  text-decoration: none;
+}
+
+.exercise-theory :is(button, summary, a):focus-visible {
+  outline: 3px solid var(--theory-pine);
+  outline-offset: 2px;
+}
+
+.theory-topics button {
+  position: relative;
+  color: #54665e;
+}
+
+.theory-topics button[aria-pressed='true'] {
+  color: var(--theory-rose);
+}
+
+.theory-topics button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: currentColor;
+}
+
+.theory-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(286px, 0.98fr);
+  align-items: start;
+  gap: 12px clamp(20px, 4cqi, 46px);
+}
+
+.theory-title small {
+  font-weight: 600;
+  font-size: 0.875rem;
+  color: var(--theory-rose);
+}
+
+.theory-title h3 {
+  font-size: clamp(1.23rem, 3cqi, 1.58rem);
+  font-weight: 660;
+  letter-spacing: -0.04em;
+  line-height: 1.39;
+  margin: 2px 0 0;
+}
+
+.exercise-theory .theory-content p {
+  font-size: 0.98rem;
+  color: #36473e;
+  line-height: 1.72;
+}
+
+.exercise-theory .theory-points {
+  margin-top: 14px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.91rem;
+}
+
+.theory-points div {
+  display: grid;
+  grid-template-columns: minmax(6.4rem, auto) 1fr;
+  column-gap: 12px;
+  align-items: baseline;
+}
+
+.theory-points dt {
+  font-weight: 650;
+  color: var(--theory-pine);
+}
+
+.theory-points div + div dt {
+  color: var(--theory-rose);
+}
+
+.exercise-theory .theory-illustrations,
+.exercise-theory .theory-content > .theory-figure {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  min-width: 0;
+}
+
+.exercise-theory .theory-figure {
+  padding: 16px clamp(12px, 2cqi, 24px) 20px;
+  border-radius: 18px;
+  background: #fff8ef;
+  border: 1px solid #ede3d5;
+  min-width: 0;
+  text-align: center;
+}
+
+.theory-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #edeade;
+}
+
+.theory-compare button {
+  padding: 7px 4px;
+  font-size: 0.9rem;
+  text-align: center;
+  justify-content: center;
+  border-radius: 9px;
+}
+
+.theory-compare button[aria-pressed='true'] {
+  background: var(--theory-pine);
+  color: #fff;
+}
+
+.theory-figure svg {
+  display: block;
+  width: min(100%, 460px);
+  margin: 10px auto;
+  height: auto;
+  font-weight: 600;
+  font-size: 16px;
+  overflow: visible;
+}
+
+.theory-figure figcaption {
+  font-size: 0.95rem;
+  min-height: 3.15em;
+  color: #4a4135;
+  text-wrap: balance;
+}
+
+.theory-lesson h4 {
+  font-weight: 650;
+  margin-bottom: 3px;
+  font-size: 0.95rem;
+}
+
+.theory-lesson blockquote {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 14px 0 10px;
+  border: 0;
+  padding: 0;
+  color: var(--theory-pine);
+  font-weight: 600;
+  font-style: normal;
+  font-size: 0.95rem;
+}
+
+.theory-lesson blockquote svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.theory-reading summary {
+  list-style: none;
+  justify-content: space-between;
+  padding: 12px 0;
+}
+
+.theory-reading summary::-webkit-details-marker {
+  display: none;
+}
+
+.theory-reading svg {
+  flex-shrink: 0;
+}
+
+.theory-reading[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.theory-reading a {
+  display: grid;
+  grid-template-columns: auto 1fr 16px;
+  border-top: 1px solid var(--theory-rule);
+  font-weight: 480;
+  text-decoration: underline;
+  text-decoration-color: #9eb2a6;
+  text-underline-offset: 4px;
+}
+
+.theory-reading small {
+  font-size: 0.84rem;
+  color: #695c4f;
+}
+
+.theory-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px 20px;
+  align-items: start;
+  padding-top: 8px;
+  margin-top: 16px;
+  border-top: 1px solid var(--theory-rule);
+}
+
+.theory-footer .theory-back {
+  background: #e5eee7;
+  padding: 6px 14px;
+  border-radius: 10px;
+}
+
+@container (max-width: 650px) {
+  .theory-content {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .exercise-theory .theory-content > :is(.theory-illustrations, .theory-figure) {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .exercise-theory .theory-figure {
+    padding: 12px;
+  }
+  .exercise-theory .theory-topics {
+    gap: 2px 10px;
+    margin-bottom: 10px;
+  }
+  .theory-figure svg {
+    font-size: 17px;
+  }
+  .theory-figure figcaption {
+    min-height: 0;
+  }
+  .theory-footer:has([open]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theory-figure:not(.theory-trace) svg:not(:has([data-comparison])) :is(g, path, circle, rect) {
+    transition:
+      transform 460ms cubic-bezier(0.24, 0.65, 0.33, 1),
+      d 460ms ease-in-out,
+      x 460ms ease-in-out,
+      width 460ms ease-in-out,
+      cx 460ms ease-in-out,
+      cy 460ms ease-in-out;
+  }
+  .theory-compare button {
+    transition:
+      background-color 0.18s,
+      color 0.18s;
+  }
+  .theory-content {
+    animation: theory-appear 0.24s ease-out;
+  }
+}
+
+.exercise-theory button.theory-swap-figure {
+  margin: 4px auto 0;
+  font-size: 0.92rem;
+  color: #8f382c;
+}
+
+.theory-trace-player {
+  display: grid;
+  grid-template-columns: 46px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.theory-trace-player input {
+  accent-color: var(--theory-pine);
+  min-height: 44px;
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+.exercise-theory .theory-trace-player button {
+  background: var(--theory-pine);
+  color: #fff;
+  justify-content: center;
+  border-radius: 50%;
+  width: 46px;
+  height: 46px;
+}
+
+.theory-trace-player button svg {
+  width: auto;
+  margin: 0;
+}
+
+@keyframes theory-appear {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

@@ -68,7 +68,7 @@ function createMockWebGPUHarness() {
   const device = {
     queue,
     lost: lostPromise,
-    createShaderModule: vi.fn(() => ({ label: 'wgsl' })),
+    createShaderModule: vi.fn((descriptor: { code: string }) => ({ label: 'wgsl', descriptor })),
     createBuffer: vi.fn((descriptor: Record<string, unknown>) => {
       const destroy = vi.fn();
       createdBuffers.push({ descriptor, destroy });
@@ -94,7 +94,7 @@ function createMockWebGPUHarness() {
         getBindGroupLayout: vi.fn(() => ({ label: `compute-bgl-${createdComputePipelines.length}` })),
       };
     }),
-    createBindGroup: vi.fn(() => ({ label: 'bg' })),
+    createBindGroup: vi.fn((descriptor: Record<string, unknown>) => ({ label: 'bg', descriptor })),
     createCommandEncoder: vi.fn(() => encoder),
     destroy: vi.fn(),
   };
@@ -137,6 +137,80 @@ function createMockWebGPUHarness() {
     triggerLost: (info: MinimalGPUDeviceLostInfo) => triggerLost?.(info),
   };
 }
+
+function createSurfaceHarness() {
+  const base = createMockWebGPUHarness();
+  const writeTexture = vi.fn();
+  Object.assign(base.queue, { writeTexture });
+  const createSampler = vi.fn(() => ({ label: 'repeat-sampler' }));
+  const popErrorScope = vi.fn(async (): Promise<{ message: string } | null> => null);
+  Object.assign(base.device, { createSampler, pushErrorScope: vi.fn(), popErrorScope });
+  return {
+    ...base, writeTexture, createSampler, popErrorScope,
+    create: () => Studio3DWebGPURenderer.create({ gpu: base.gpu, targetCanvas: base.canvas }),
+  };
+}
+
+describe('WebGPU studio surface lifetime', () => {
+  it('shares all RG8 mip levels and a trilinear sampler between opaque and translucent draws', async () => {
+    const { create, device, createdTextures, createSampler, writeTexture } = createSurfaceHarness();
+    const renderer = (await create())!;
+    expect(renderer.hasSurfaceDetail()).toBe(true);
+    expect(createdTextures).toHaveLength(1);
+    expect(createdTextures[0].descriptor).toMatchObject({
+      size: { width: 256, height: 64 }, mipLevelCount: 9, format: 'rg8unorm', usage: 6,
+    });
+    expect(createSampler).toHaveBeenCalledWith({
+      addressModeU: 'repeat', addressModeV: 'repeat',
+      minFilter: 'linear', magFilter: 'linear', mipmapFilter: 'linear',
+    });
+    expect(writeTexture).toHaveBeenCalledTimes(9);
+    for (const [i, [destination, data, stride, size]] of writeTexture.mock.calls.entries()) {
+      expect(destination.mipLevel).toBe(i);
+      expect(stride.bytesPerRow).toBe(size.width * 2);
+      expect(data.byteLength).toBe(size.width * size.height * 2);
+    }
+    expect(device.createBindGroup).toHaveBeenCalledTimes(2);
+    for (const [group] of device.createBindGroup.mock.calls) {
+      expect(group.entries).toEqual([
+        { binding: 0, resource: { buffer: expect.any(Object) } },
+        { binding: 1, resource: { label: 'studio3d-oak-leather' } },
+        { binding: 2, resource: { label: 'repeat-sampler' } },
+      ]);
+    }
+    renderer.dispose();
+    renderer.dispose();
+    expect(createdTextures[0].destroy).toHaveBeenCalledTimes(1);
+    expect(renderer.hasSurfaceDetail()).toBe(false);
+  });
+
+  it.each(['upload', 'oom', 'wgsl'])('retries without GPU texture bindings after %s failure', async (fault) => {
+    const { create, writeTexture, createdTextures, popErrorScope, device } = createSurfaceHarness();
+    if (fault === 'upload') writeTexture.mockImplementationOnce(() => { throw new Error('Upload failed'); });
+    if (fault === 'oom') popErrorScope.mockResolvedValueOnce({ message: 'Memory budget' });
+    if (fault === 'wgsl') popErrorScope.mockResolvedValueOnce(null).mockResolvedValueOnce({ message: 'Invalid shader' });
+    const renderer = (await create())!;
+    expect(renderer.hasSurfaceDetail()).toBe(false);
+    expect(renderer.isAvailable()).toBe(true);
+    expect(createdTextures[0].destroy).toHaveBeenCalledTimes(1);
+    expect(popErrorScope).toHaveBeenCalledTimes(4);
+    const shader = device.createShaderModule.mock.calls.at(-1)![0].code;
+    expect(shader).not.toMatch(/textureSample|texture_2d|studioSampler/);
+    expect(shader).toContain('ggxSpecular');
+    expect(device.createBindGroup.mock.calls.at(-1)![0].entries).toHaveLength(1);
+    renderer.dispose();
+    expect(createdTextures[0].destroy).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a rejected WebGPU device unconfigured so WebGL2 can take over', async () => {
+    const { create, popErrorScope, createdTextures, device, gpuContext } = createSurfaceHarness();
+    popErrorScope.mockResolvedValue({ message: 'Both shaders invalid' });
+    expect(await create()).toBeNull();
+    expect(createdTextures[0].destroy).toHaveBeenCalledTimes(1);
+    expect(gpuContext.unconfigure).toHaveBeenCalledTimes(1);
+    expect(device.destroy).toHaveBeenCalledTimes(1);
+  });
+});
 
 function createMockWebGL2Canvas() {
   const gl = {

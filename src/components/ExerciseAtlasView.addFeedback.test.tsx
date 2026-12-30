@@ -215,7 +215,7 @@ describe('Atlas reports actual append outcome', () => {
     );
     expect(matCard.querySelector('.pf-b05-card-overlay-top')).toHaveTextContent('매트');
     expect(matCard.querySelector('.movement-position-badge')).toHaveTextContent(
-      '수파인 (누운 자세)',
+      '바로 눕기',
     );
     expect(matCard.querySelector('.movement-target')).toHaveTextContent('합성 QA 분류');
     expect(

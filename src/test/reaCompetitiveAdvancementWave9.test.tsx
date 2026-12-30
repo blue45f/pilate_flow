@@ -262,7 +262,10 @@ describe('Wave 9 REA Competitive Internalization & Advancement Suite', () => {
       datedAssignments: [],
     });
     expect(briefing.items.length).toBeGreaterThanOrEqual(2);
-    expect(briefing.provenanceNoteKo).toContain('자동 발송 없음');
+    expect(briefing.provenanceNoteKo).toContain('자동으로 전송되지 않아요');
+    for (const item of briefing.items) {
+      expect(item.copyableMessageDraftKo).not.toMatch(/화목 오전 케어반|손목 부담|회원 포함|과긴장/);
+    }
 
     usePilatesStore.setState({
       classGroups: [
@@ -280,7 +283,7 @@ describe('Wave 9 REA Competitive Internalization & Advancement Suite', () => {
     render(<InstructorScheduleView today="2026-11-18" />);
     const panel = screen.getByTestId('studio-care-playbook-panel');
     expect(panel).toBeInTheDocument();
-    const summaryEl = within(panel).getByText('오늘 먼저 챙길 수업·그룹 케어 플레이북');
+    const summaryEl = within(panel).getByText('수업 메모와 안내');
     expect(summaryEl).toBeVisible();
     fireEvent.click(summaryEl);
     expect(screen.getByTestId('studio-care-active-card')).toBeVisible();

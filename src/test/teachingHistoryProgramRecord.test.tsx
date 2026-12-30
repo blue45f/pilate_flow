@@ -315,10 +315,10 @@ describe('completed teaching program history snapshot, immutability, reopen/copy
     });
     rerender(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
 
-    expect(screen.getByLabelText('진행 완료 이력 스냅샷 보존 안내')).toHaveTextContent(
+    expect(screen.getByLabelText('수업 기록 저장 안내')).toHaveTextContent(
       '진행한 수업 · 당시 내용 보존',
     );
-    expect(screen.getByLabelText('진행 완료 이력 스냅샷 보존 안내')).toHaveTextContent(
+    expect(screen.getByLabelText('수업 기록 저장 안내')).toHaveTextContent(
       '계정 연결됨 (pilates@studio.kr · 백업 있음)',
     );
 
@@ -331,7 +331,7 @@ describe('completed teaching program history snapshot, immutability, reopen/copy
     expect(historyCard.getByText('휴식 02:00')).toBeInTheDocument();
     expect(historyCard.queryByText('나중에 완전히 바뀐 동작 이름')).not.toBeInTheDocument();
     expect(historyCard.queryByText('삭제된 동작')).not.toBeInTheDocument();
-    expect(historyCard.getByText('원본 수정 후에도 당시 스냅샷 유지됨')).toBeInTheDocument();
+    expect(historyCard.getByText('원본이 바뀌어도 수업 기록은 그대로예요.')).toBeInTheDocument();
 
     // 4. Filter by search query using the historical movement name and historical block title
     const searchInput = screen.getByRole('textbox', { name: '수업 기록 검색' });
@@ -341,19 +341,19 @@ describe('completed teaching program history snapshot, immutability, reopen/copy
     expect(screen.getByRole('heading', { name: '목요 리포머 정규 시퀀스' })).toBeInTheDocument();
     fireEvent.change(searchInput, { target: { value: '' } });
 
-    // 5. Reopen the completed history snapshot ("당시 시퀀스 보기")
-    fireEvent.click(historyCard.getByRole('button', { name: '당시 시퀀스 보기' }));
-    const reopenDialog = within(screen.getByRole('dialog', { name: '진행 완료 수업 이력 상세' }));
-    expect(reopenDialog.getByText(/진행 완료 이력 스냅샷/)).toBeInTheDocument();
-    expect(reopenDialog.getByText(/블록 스냅샷: 당시 리포머 도입 블록 \(v1\)/)).toBeInTheDocument();
+    // 5. Reopen the completed history snapshot ("기록 보기")
+    fireEvent.click(historyCard.getByRole('button', { name: '기록 보기' }));
+    const reopenDialog = within(screen.getByRole('dialog', { name: '수업 기록 상세' }));
+    expect(reopenDialog.getByText(/수업안과 별도로 저장한 기록/)).toBeInTheDocument();
+    expect(reopenDialog.getByText(/저장한 구성 · 당시 리포머 도입 블록 \(v1\)/)).toBeInTheDocument();
     expect(reopenDialog.getByText(/블록: 당시 리포머 도입 블록 v1/)).toBeInTheDocument();
     expect(
-      reopenDialog.getByText(/원본 동작·블록 수정 후에도 당시 이력 스냅샷 그대로 보존됨/),
+      reopenDialog.getByText(/동작이나 구성을 수정해도 이 기록은 바뀌지 않아요./),
     ).toBeInTheDocument();
     expect(reopenDialog.getByText('당시 풋워크 예열 동작')).toBeInTheDocument();
     expect(reopenDialog.getByText('당시 헌드레드 코어 동작')).toBeInTheDocument();
-    expect(reopenDialog.getByText('원본 동작 수정됨 · 당시 값 표시')).toBeInTheDocument();
-    expect(reopenDialog.getByText('원본 동작 삭제됨 · 스냅샷 복원 가능')).toBeInTheDocument();
+    expect(reopenDialog.getByText('수정 전 동작')).toBeInTheDocument();
+    expect(reopenDialog.getByText('삭제된 동작 · 기록에서 복원 가능')).toBeInTheDocument();
     expect(reopenDialog.getByText(/당시 스탠다드 가이드/)).toBeInTheDocument();
     expect(reopenDialog.getByText(/당시 코어 하드챌린지/)).toBeInTheDocument();
     expect(reopenDialog.getByText(/당시 스프링: 2 Red/)).toBeInTheDocument();
@@ -595,7 +595,7 @@ describe('completed teaching program history snapshot, immutability, reopen/copy
     // 7. Render ClassBinderView (view="history") and verify immutable v1 snapshots, drift badges, and local-only cloud banner
     render(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
 
-    expect(screen.getByLabelText('진행 완료 이력 스냅샷 보존 안내')).toHaveTextContent(
+    expect(screen.getByLabelText('수업 기록 저장 안내')).toHaveTextContent(
       '계정 연결됨 (local-only@studio.kr · 계정 백업 미연결)',
     );
 
@@ -607,15 +607,15 @@ describe('completed teaching program history snapshot, immutability, reopen/copy
       within(historyCard).queryByText('나중에 수정된 창작 롱스트레치 v2'),
     ).not.toBeInTheDocument();
     expect(
-      within(historyCard).getByText('원본 수정 후에도 당시 스냅샷 유지됨'),
+      within(historyCard).getByText('원본이 바뀌어도 수업 기록은 그대로예요.'),
     ).toBeInTheDocument();
 
-    fireEvent.click(within(historyCard).getByRole('button', { name: '당시 시퀀스 보기' }));
+    fireEvent.click(within(historyCard).getByRole('button', { name: '기록 보기' }));
     const reopenDialog = within(
-      screen.getByRole('dialog', { name: '진행 완료 수업 이력 상세' }),
+      screen.getByRole('dialog', { name: '수업 기록 상세' }),
     );
-    expect(reopenDialog.getByText('원본 블록 수정됨 · 당시 블록 유지')).toBeInTheDocument();
-    expect(reopenDialog.getByText('원본 동작 수정됨 · 당시 값 표시')).toBeInTheDocument();
+    expect(reopenDialog.getByText('수정 전 구성')).toBeInTheDocument();
+    expect(reopenDialog.getByText('수정 전 동작')).toBeInTheDocument();
   });
 
   it('discloses conflict policy and allows rolling back a completed backup restore in RecoveryPreview UI', async () => {

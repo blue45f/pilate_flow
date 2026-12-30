@@ -174,6 +174,8 @@ describe('100% 3D Motion Conversion & Full 218-Exercise + Procedural 3D Reconstr
           rig.antHint,
           rig.lFoot,
           rig.rFoot,
+          rig.lFootForward,
+          rig.rFootForward,
           rig.lKneePole,
           rig.rKneePole,
           rig.lHand,
@@ -214,12 +216,18 @@ describe('100% 3D Motion Conversion & Full 218-Exercise + Procedural 3D Reconstr
         0.5,
       ).armSpringsFrom,
     ).toBeDefined();
-    expect(
-      sampleUniversal3DExerciseRig(
-        EXPANDED_MOVEMENTS.find((x) => x.id === 'expanded-cadillac-side-leg-springs-front-back')!,
-        0.5,
-      ).sideLegSpring,
-    ).toBe('right');
+    for (const id of ['expanded-cadillac-side-leg-springs-front-back', 'expanded-cadillac-side-leg-springs-up-down']) {
+      const exercise = EXPANDED_MOVEMENTS.find(x => x.id === id)!;
+      const first = sampleUniversal3DExerciseRig(exercise, 0);
+      for (const t of [0.25, 0.5, 0.75, 1]) {
+        const rig = sampleUniversal3DExerciseRig(exercise, t);
+        expect(rig.sideLegSpring).toBe('left');
+        expect(rig.trajectoryFocus).toBe('lFoot');
+        expect(rig.rFoot).toEqual(first.rFoot);
+        expect(rig.lFoot[2]).toBeGreaterThan(rig.rFoot[2]);
+        expect(rig.lFoot).not.toEqual(first.lFoot);
+      }
+    }
   });
 
   const apparatuses: readonly ApparatusType[] = ['mat', 'reformer', 'cadillac', 'chair', 'barrel'];

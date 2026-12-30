@@ -7,6 +7,6 @@ describe('Parallel Track 1 — InstructorScheduleView UX Elevation', () => {
     render(<InstructorScheduleView />);
     const strip = screen.getByTestId('schedule-today-glance-strip');
     expect(strip).toHaveTextContent(/오늘 예정 수업 \d+건/);
-    expect(strip).toHaveTextContent(/시퀀스 연결 \d+건/);
+    expect(strip).toHaveTextContent(/수업안 연결 \d+건/);
   });
 });

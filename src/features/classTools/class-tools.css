@@ -1,0 +1,478 @@
+.class-tools {
+  --ct-ink: #193f32;
+  --ct-leaf: #214c3c;
+  --ct-soft: #f7f6ef;
+  --ct-muted: #52645a;
+  --ct-rim: #cbd6ca;
+  --ct-copper: #874321;
+  container: tools / inline-size;
+  color: var(--ct-ink);
+  background: #fffbf7;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  width: 100%;
+  max-width: 860px;
+  min-width: 0;
+  margin-inline: auto;
+  padding: clamp(10px, 2.2vw, 22px);
+  border-radius: 16px;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.class-tools[data-inline='true'] {
+  padding-inline: 0;
+  background: transparent;
+}
+.class-tools * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.class-tools svg {
+  flex: none;
+}
+.class-tools :is(ol, ul, dl, dd, p, h3) {
+  margin: 0;
+  padding: 0;
+}
+.class-tools :is(ol, ul) {
+  list-style: none;
+}
+.class-tools [hidden] {
+  display: none;
+}
+.class-tools h3 {
+  color: var(--ct-ink);
+  font: inherit;
+  font-size: 1.06rem;
+  line-height: 1.4;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.class-tools p {
+  color: var(--ct-muted);
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+.class-tools h3 + p,
+.class-tools p + p {
+  margin-block-start: 6px;
+}
+.class-tools :is(button, input, textarea, select, summary, a) {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  font: inherit;
+  line-height: 1.4;
+  color: var(--ct-leaf);
+}
+.class-tools :is(button, a, summary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 10px;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  transition:
+    background-color 0.16s,
+    color 0.16s;
+}
+.class-tools a {
+  font-size: 0.875rem;
+  padding-inline: 4px;
+}
+.class-tools :is(button, a, summary):hover {
+  background: #edf1e7;
+  color: var(--ct-ink);
+}
+.class-tools :is(button, a, summary, input, select, textarea):focus-visible {
+  outline: 3px solid #975233;
+  outline-offset: 2px;
+}
+.class-tools button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.class-tools label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.84rem;
+  font-weight: 550;
+  color: var(--ct-muted);
+}
+.class-tools :is(input, select, textarea) {
+  background: #fffefa;
+  color: var(--ct-ink);
+  width: 100%;
+  font-size: 1rem;
+  border: 1px solid var(--ct-rim);
+  padding: 8px 10px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+.class-tools textarea {
+  resize: vertical;
+  line-height: 1.7;
+}
+.class-tools select {
+  cursor: pointer;
+  appearance: auto;
+}
+.class-tools button.ct-primary {
+  background: var(--ct-leaf);
+  color: white;
+  min-height: 48px;
+  width: 100%;
+}
+.class-tools button.ct-primary:not(:disabled):hover {
+  background: #153c2e;
+  color: white;
+}
+.class-tools button.ct-link {
+  justify-self: start;
+  padding-inline: 0;
+}
+.class-tools .ct-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--ct-rim);
+  padding-block-end: 9px;
+}
+.class-tools .ct-nav a {
+  margin-left: auto;
+}
+.class-tools .ct-picker {
+  position: relative;
+}
+#root .class-tools .ct-picker select {
+  background-image: none !important;
+  background: none;
+  border: 0;
+  padding: 0 26px 0 0;
+  color: var(--ct-ink);
+  font-size: 1.15rem;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+  appearance: none;
+}
+.class-tools .ct-picker svg {
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.class-tools .ct-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.class-tools .ct-wide {
+  grid-column: 1/-1;
+}
+.class-tools .ct-track {
+  display: flex;
+  width: 100%;
+  height: 11px;
+  overflow: hidden;
+  border-radius: 6px;
+  gap: 3px;
+}
+.class-tools .ct-track i {
+  background: #8ba589;
+  flex-basis: 0;
+}
+.class-tools .ct-track i:nth-child(2) {
+  background: #256149;
+}
+.class-tools .ct-track i:last-child {
+  background: #d69777;
+}
+.class-tools .ct-flow {
+  margin-top: 6px;
+}
+.class-tools .ct-flow dl {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.class-tools .ct-flow dt {
+  font-size: 0.83rem;
+  color: var(--ct-muted);
+}
+.class-tools .ct-flow dd {
+  font-size: 1.14rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+.class-tools .ct-details {
+  border-block: 1px solid var(--ct-rim);
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.class-tools .ct-details > summary {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  list-style: none;
+  min-height: 48px;
+  padding-inline: 0;
+}
+.class-tools .ct-details > summary::-webkit-details-marker {
+  display: none;
+}
+.class-tools .ct-details > summary:after {
+  content: none;
+}
+.class-tools .ct-details summary span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--ct-muted);
+  font-size: 0.84rem;
+  font-weight: 500;
+}
+.class-tools .ct-details[open] summary svg {
+  transform: rotate(180deg);
+}
+.class-tools .ct-details a {
+  display: flex;
+  justify-content: flex-start;
+}
+.class-tools .ct-list li {
+  padding: 0;
+  border: 0;
+  margin: 0;
+}
+.class-tools .ct-list li + li {
+  border-top: 1px solid #dee4d8;
+}
+.class-tools .ct-list li > :is(button, div) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  width: 100%;
+  min-height: 48px;
+  color: var(--ct-ink);
+  line-height: 1.5;
+  font-size: 0.925rem;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+}
+.class-tools .ct-list li > :is(button, div) > span:not(.ct-no) {
+  flex: 1;
+}
+.class-tools .ct-list :is(time, .ct-no, small) {
+  font-size: 0.83rem;
+  color: var(--ct-muted);
+  font-weight: 450;
+}
+.class-tools .ct-list time {
+  flex: none;
+}
+.class-tools .ct-list small {
+  display: block;
+  margin-top: 4px;
+}
+.class-tools .ct-list small[data-changed='true'],
+.class-tools .ct-lock {
+  color: var(--ct-copper);
+  font-weight: 600;
+}
+.class-tools .ct-no {
+  flex: none;
+  min-width: 18px;
+}
+.class-tools .ct-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.865rem;
+}
+.class-tools .ct-planes {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+.class-tools .ct-planes div {
+  display: grid;
+  grid-template-columns: minmax(90px, 1fr) 2fr;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+}
+.class-tools .ct-planes dd {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.class-tools .ct-planes i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: #e8ece3;
+  flex: 1;
+}
+.class-tools .ct-planes i i {
+  background: var(--ct-leaf);
+}
+.class-tools .ct-note,
+.class-tools .ct-alternative,
+.class-tools .ct-confirm {
+  background: #fbe8df;
+  border-radius: 12px;
+  padding: 12px 14px;
+  color: #753a22;
+}
+.class-tools .ct-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.class-tools .ct-confirm p {
+  color: inherit;
+  margin-bottom: 12px;
+}
+.class-tools .ct-alternative {
+  background: var(--ct-soft);
+}
+.class-tools .ct-actions {
+  display: flex;
+  gap: 10px;
+}
+.class-tools .ct-actions button:not(.ct-primary) {
+  flex: none;
+  border: 1px solid var(--ct-rim);
+  background: #fffefa;
+}
+.class-tools .ct-notice:not([hidden]) {
+  display: grid;
+  gap: 14px;
+}
+.class-tools .ct-clock {
+  width: min(212px, 100%);
+  aspect-ratio: 1;
+  position: relative;
+  justify-self: center;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  color: var(--ct-ink);
+  font-size: 0.9rem;
+}
+.class-tools .ct-clock svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  fill: none;
+  stroke-width: 5;
+  stroke: #e9e9df;
+}
+.class-tools .ct-clock > *:not(svg) {
+  position: relative;
+  line-height: 1.35;
+}
+.class-tools .ct-clock strong {
+  font-family: inherit;
+  font-size: 2.15rem;
+  letter-spacing: -0.04em;
+}
+.class-tools .ct-clock small {
+  color: var(--ct-muted);
+  font-size: 0.78rem;
+}
+.class-tools .ct-clock-progress {
+  stroke: var(--ct-leaf);
+  stroke-linecap: round;
+}
+.class-tools .ct-breath {
+  transform-origin: center;
+  fill: #fbe8df;
+  stroke: none;
+}
+.class-tools .ct-clock[data-active='true'] :is(.ct-clock-progress, .ct-breath) {
+  transition:
+    stroke-dashoffset 0.1s linear,
+    transform 0.1s linear;
+}
+@container tools (min-width:570px) {
+  .class-tools .ct-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .class-tools .ct-clock-settings,
+  .class-tools .ct-fields:has(input) {
+    grid-template-columns: 1fr 2fr;
+  }
+  .class-tools .ct-flow dl > div {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+  }
+  .class-tools button.ct-primary {
+    justify-self: end;
+    width: auto;
+    min-width: 180px;
+    padding-inline: 24px;
+  }
+  .class-tools .ct-actions {
+    justify-content: flex-end;
+  }
+}
+@container tools (max-width:340px) {
+  .class-tools .ct-clock-settings[data-kind='repeat'] {
+    grid-template-columns: 1fr;
+  }
+  .class-tools .ct-clock {
+    width: min(174px, 100%);
+  }
+  .class-tools .ct-clock strong {
+    font-size: 1.8rem;
+  }
+  .class-tools .ct-fields {
+    gap: 10px 8px;
+  }
+  .class-tools :is(input, select) {
+    padding-inline: 6px;
+  }
+}
+@container tools (max-width:238px) {
+  .class-tools .ct-fields {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .class-tools[data-inline='true'] :is(button, a, summary, textarea, input, select) {
+    scroll-margin-block: 80px 210px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .class-tools .ct-clock[data-active='true'] :is(.ct-clock-progress, .ct-breath),
+  .class-tools :is(button, a, summary) {
+    transition: none;
+  }
+  .class-tools .ct-breath {
+    transform: none !important;
+  }
+  .class-tools .ct-clock-progress {
+    display: none;
+  }
+}

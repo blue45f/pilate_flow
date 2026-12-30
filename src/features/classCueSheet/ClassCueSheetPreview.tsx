@@ -1,4 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { PilatesExercise } from '../../types/pilates';
+import { getAccessibleScrollBehavior } from '../../utils/scrollBehavior';
 import { INITIAL_EXERCISES } from '../../data/pilatesCatalog';
 import { buildCoreBalance5MinMatPointFromRatios } from '../../utils/memberHomeCareRecap';
 import { computeCueSheetItemsChainAnalytics } from '../../utils/sessionChainTransitionAnalytics';
@@ -27,7 +29,17 @@ export type CueSheetSelectionResolution =
 
 export type CueSheetTextScale = 100 | 125 | 150 | 200;
 
+export interface CueSheetTimelineProps {
+  readonly items: readonly ClassCueSheetItem[];
+  readonly exercises: ReadonlyMap<string, PilatesExercise>;
+  readonly currentIndex: number;
+  readonly selectStep: (index: number) => void;
+  readonly focusCurrentStep: () => void;
+}
+
 export interface ClassCueSheetPreviewProps {
+  /** Optional navigator shares the sheet's resolved items and selection, including recovered steps. */
+  readonly timeline?: React.ComponentType<CueSheetTimelineProps>;
   readonly projection?: ClassCueSheetProjection;
   readonly sourceInput?: CueSheetSourceInput;
   readonly projectionOptions?: CueSheetProjectionOptions;
@@ -350,6 +362,7 @@ function isEditableKeyboardTarget(target: EventTarget | null): boolean {
 }
 
 export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
+  timeline: Timeline,
   projection,
   sourceInput,
   projectionOptions,
@@ -428,10 +441,10 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
       ? activeProjection.items[currentIndex + 1]
       : undefined;
 
-  const catalogLookup = useMemo(
-    () => new Map(INITIAL_EXERCISES.map((ex) => [ex.id, ex])),
-    [],
-  );
+  const catalogLookup = useMemo(() => {
+    const exercises = projectionOptions?.exercises ?? INITIAL_EXERCISES;
+    return 'get' in exercises ? exercises : new Map(exercises.map((ex) => [ex.id, ex]));
+  }, [projectionOptions?.exercises]);
   const cueSheetChainModel = useMemo(
     () =>
       computeCueSheetItemsChainAnalytics({
@@ -690,6 +703,24 @@ export const ClassCueSheetPreview: React.FC<ClassCueSheetPreviewProps> = ({
       onFocusCapture={handleRootFocusCapture}
       onBlurCapture={handleRootBlurCapture}
     >
+      {Timeline && !printPreviewMode && totalItems > 0 && (
+        <Timeline
+          items={activeProjection.items.map((item) => ({
+            ...item,
+            nameKo: displayCueText(item.nameKo),
+          }))}
+          exercises={catalogLookup}
+          currentIndex={currentIndex}
+          selectStep={selectStepByIndex}
+          focusCurrentStep={() => {
+            focusDeckRef.current?.focus({ preventScroll: true });
+            focusDeckRef.current?.scrollIntoView?.({
+              block: 'start',
+              behavior: getAccessibleScrollBehavior(),
+            });
+          }}
+        />
+      )}
       {/* 1. Compact Header & Text Scale Bar */}
       <header
         className="cue-sheet-compact-header"
