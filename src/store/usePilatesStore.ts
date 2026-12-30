@@ -944,7 +944,7 @@ export function applyClassTool(
   const exercises = [...state.exercises, ...moves.map((move) => structuredClone(move))];
   const sequenceId = newId('draft');
   const context = matchingTeachingScheduleContext(state.activeScheduleContext, state.activeSequenceId);
-  const message = `${criteria.targetMinutes}분 수업에 동작 ${steps.length}개를 담았어요. 실행 취소로 이전 수업을 불러올 수 있어요.`;
+  const message = `${criteria.targetMinutes}분 수업에 동작 ${steps.filter((step) => !isRestStep(step)).length}개를 담았어요. 실행 취소로 이전 수업을 불러올 수 있어요.`;
   usePilatesStore.setState(edit(state, {
     exercises,
     activeTab: 'workbench',

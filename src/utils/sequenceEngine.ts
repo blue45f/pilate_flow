@@ -868,8 +868,16 @@ export function generateOptimal50MinSequence(
   assertDistinctSteps(steps, map);
   assertEquipmentCoverage(steps, map, criteria);
   const timed = applyTransitionAllowances(steps, map);
-  const restMinutes = criteria.restMinutes ?? 0;
-  if (!restMinutes) return fitSequenceDuration(timed, criteria.targetMinutes);
+  return fitSequenceDurationWithRest(timed, criteria.targetMinutes, criteria.restMinutes ?? 0);
+}
+
+/** Fit the exercise budget and place one optional break near its midpoint. */
+export function fitSequenceDurationWithRest(
+  timed: SequenceStep[],
+  targetMinutes: number,
+  restMinutes: number,
+): SequenceStep[] {
+  if (!restMinutes) return fitSequenceDuration(timed, targetMinutes);
   const rest: SequenceStep = {
     kind: 'rest',
     stepId: 'rest-generated-1',
@@ -879,7 +887,7 @@ export function generateOptimal50MinSequence(
     durationMin: restMinutes,
     selectedLayer: 'standard',
   };
-  const fitted = fitSequenceDuration([...timed, rest], criteria.targetMinutes);
+  const fitted = fitSequenceDuration([...timed, rest], targetMinutes);
   const exerciseSteps = fitted.filter((step) => !isRestStep(step));
   const halfway = getSequenceDurations(exerciseSteps).exerciseSec / 2;
   let elapsed = 0;

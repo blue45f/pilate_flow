@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { StartupEcosystemMegaHub } from '../../components/StartupEcosystemMegaHub';
+import ClassToolsForLesson from '../../components/ClassToolsForLesson';
+import { getActiveSequencePlanningCriteria, usePilatesStore as store } from '../../store/usePilatesStore';
+import { getSequenceDurations, isRestStep } from '../../utils/sequenceEngine';
 import { ALL_INTERNALIZED_PILATES_EXERCISES as catalog } from '../../data/completePilatesSpecialtyRepertoire';
 import { INITIAL_EXERCISES as basics } from '../../data/pilatesCatalog';
 import type { SequenceStep } from '../../types/pilates';
@@ -99,6 +102,68 @@ describe('수업 도구', () => {
     expect(apply).toHaveBeenCalledOnce();
     expect(apply.mock.calls[0][1]).toContain('60분');
     expect(apply.mock.calls[0][2]).toBe(60);
+  });
+
+  it('기존 휴식을 표시하고 60분 중 5분 휴식을 미리본 그대로 적용·저장·복구한다', () => {
+    const original = store.getState();
+    const previous = buildClassDraft(catalog, {
+      durationMinutes: 60, restMinutes: 3, apparatus: 'mat', availableEquipment: ['mat'],
+      level: '1.0', focusArea: 'full_body',
+    });
+    expect(previous.issue).toBe('');
+    const oldSteps = previous.steps.flatMap((step) => isRestStep(step)
+      ? [{ ...step, stepId: 'old-rest-1', durationMin: 1 }, { ...step, stepId: 'old-rest-2', durationMin: 2 }]
+      : [step]).map((step, i) => ({ ...step, order: i + 1, instructorNote: '기존 메모 ' + i }));
+    const oldSequenceId = 'old-rest-class';
+    try {
+      store.setState({ ...original, exercises: previous.moves, activeSteps: oldSteps,
+        activeSequenceId: oldSequenceId, activeTitle: '이전 60분 수업', activeTargetMinutes: 60,
+        activeLevel: '1.0', activeApparatus: 'mat', activeTargetGroupId: '',
+        activeScheduleContext: undefined, classGroups: [], ownedEquipment: ['mat'], ownedProps: [],
+        draftCriteria: null, lastCriteria: null, undoStack: [], redoStack: [], savedSequences: [],
+      }, true);
+      render(<ClassToolsForLesson />);
+      const rest = screen.getByLabelText(/휴식 시간\(분\)/);
+      expect(rest).toHaveValue(3);
+      fireEvent.change(rest, { target: { value: '0' } });
+      fireEvent.click(screen.getByRole('button', { name: '60분 수업으로 바꾸기' }));
+      expect(screen.getByRole('status')).toHaveTextContent('03:00 → 00:00');
+      fireEvent.click(screen.getByText('취소'));
+      expect(store.getState().activeSteps).toEqual(oldSteps);
+      fireEvent.change(rest, { target: { value: '5' } });
+      const preview = buildClassDraft(catalog, {
+        durationMinutes: 60, restMinutes: 5, apparatus: 'mat', availableEquipment: ['mat'],
+        level: '1.0', focusArea: 'full_body',
+      });
+      expect(preview.issue).toBe('');
+      expect(within(screen.getByLabelText('구간별 시간')).getByText('05:00')).toBeInTheDocument();
+      fireEvent.click(screen.getByText(/기본 동작 .*개/));
+      expect(screen.getAllByText('휴식').length).toBeGreaterThanOrEqual(2);
+      fireEvent.click(screen.getByRole('button', { name: '60분 수업으로 바꾸기' }));
+      expect(screen.getByRole('status')).toHaveTextContent('03:00 → 05:00');
+      fireEvent.click(screen.getByText('취소'));
+      expect(store.getState().activeSteps).toEqual(oldSteps);
+      fireEvent.click(screen.getByRole('button', { name: '60분 수업으로 바꾸기' }));
+      fireEvent.click(screen.getByRole('button', { name: '수업 바꾸기' }));
+      const applied = store.getState();
+      expect(applied.activeSteps).toEqual(preview.steps.map((step) => ({ ...step, stepId: expect.any(String) })));
+      expect(getSequenceDurations(applied.activeSteps)).toEqual({ totalSec: 3600, exerciseSec: 3300, restSec: 300 });
+      expect(applied.activeSteps.filter(isRestStep)).toHaveLength(1);
+      expect(getActiveSequencePlanningCriteria(applied).restMinutes).toBe(5);
+      expect(applied.undoStack).toHaveLength(1);
+      act(() => applied.undoSequence());
+      expect(store.getState()).toMatchObject({ activeSequenceId: oldSequenceId, activeTitle: '이전 60분 수업', activeSteps: oldSteps });
+      act(() => store.getState().redoSequence());
+      expect(store.getState().activeSteps).toEqual(applied.activeSteps);
+      let savedId = '';
+      act(() => { savedId = store.getState().saveCurrentSequenceToBinder(); });
+      const saved = store.getState().savedSequences.find((item) => item.id === savedId)!;
+      expect(saved.steps).toEqual(applied.activeSteps);
+      expect(saved.criteriaSnapshot?.restMinutes).toBe(5);
+      act(() => store.getState().loadSequenceIntoWorkbench(savedId));
+      expect(store.getState().activeSteps).toEqual(applied.activeSteps);
+      expect(getActiveSequencePlanningCriteria(store.getState()).restMinutes).toBe(5);
+    } finally { act(() => store.setState(original, true)); }
   });
 
   it('잠긴 단계가 있으면 덮어쓰기도 재배치도 할 수 없고 기구 점검에서 원본 순서를 지킨다', () => {

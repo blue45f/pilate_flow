@@ -130,6 +130,7 @@ describe('동작 시범과 수업 도구', () => {
         expect.any(Array),
         '매트 · 전신 ' + minutes + '분',
         minutes,
+        0,
       );
       expect(screen.getByRole('status')).toHaveTextContent('수업에 담았어요.');
       expect(screen.queryByRole('alert')).toBeNull();
