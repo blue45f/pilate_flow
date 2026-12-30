@@ -300,7 +300,7 @@ describe('Track A — Manifest, Service Worker Cache Lifecycle, Offline Revisit 
       handler: (
         this: { emitFile: (emitted: { type: string; fileName: string; source: string }) => void },
         options: unknown,
-        bundle: Record<string, { type: string; source?: string; code?: string }>,
+        bundle: Record<string, { type: string; source?: string | Uint8Array; code?: string }>,
       ) => void;
     };
     expect(generateBundle.order).toBe('post');
@@ -317,8 +317,32 @@ describe('Track A — Manifest, Service Worker Cache Lifecycle, Offline Revisit 
     for (const file of distAssets) {
       hash.update(readFileSync(path.join(DIST_DIR, file), 'utf8'));
     }
+    // Reconstruct the production SHA from the emitted runtime files, not merely the shell list.
+    const runtimeDir = 'models/pose/wasm';
+    const poseRuntimeFiles = readdirSync(path.join(DIST_DIR, runtimeDir))
+      .map((file) => `${runtimeDir}/${file}`)
+      .sort();
+    expect(poseRuntimeFiles).toEqual([
+      'models/pose/wasm/vision_bundle.mjs',
+      'models/pose/wasm/vision_wasm_internal.js',
+      'models/pose/wasm/vision_wasm_internal.wasm',
+      'models/pose/wasm/vision_wasm_nosimd_internal.js',
+      'models/pose/wasm/vision_wasm_nosimd_internal.wasm',
+    ]);
+    for (const file of poseRuntimeFiles) {
+      hash.update(readFileSync(path.join(DIST_DIR, file)));
+    }
+
+    const modelPath = 'models/pose/pose_landmarker_lite.task';
+    expect(
+      readFileSync(path.join(DIST_DIR, modelPath)).equals(
+        readFileSync(path.join(PUBLIC_DIR, modelPath)),
+      ),
+      'copied pose model matches its public source byte-for-byte',
+    ).toBe(true);
     const shellExtras = getShellExtras(path.join(PUBLIC_DIR, 'images', 'movement-guides'));
     const staticInputPaths = [
+      path.join(PUBLIC_DIR, modelPath),
       ...ICON_PATHS.map((iconPath) => path.join(PUBLIC_DIR, iconPath)),
       ...shellExtras.map((extraPath) => path.join(PUBLIC_DIR, extraPath)),
     ];
@@ -335,7 +359,7 @@ describe('Track A — Manifest, Service Worker Cache Lifecycle, Offline Revisit 
     expect(expectedVersion).toMatch(/^[a-f0-9]{16}$/);
 
     const emittedFiles: Array<{ type: string; fileName: string; source: string }> = [];
-    const bundleMock: Record<string, { type: string; source?: string; code?: string }> = {
+    const bundleMock: Record<string, { type: string; source?: string | Uint8Array; code?: string }> = {
       'index.html': { type: 'asset', source: distHtml },
     };
     for (const file of distAssets) {
@@ -343,6 +367,9 @@ describe('Track A — Manifest, Service Worker Cache Lifecycle, Offline Revisit 
       bundleMock[file] = file.endsWith('.js')
         ? { type: 'chunk', code: content }
         : { type: 'asset', source: content };
+    }
+    for (const file of poseRuntimeFiles) {
+      bundleMock[file] = { type: 'asset', source: readFileSync(path.join(DIST_DIR, file)) };
     }
     generateBundle.handler.call(
       {
@@ -365,6 +392,12 @@ describe('Track A — Manifest, Service Worker Cache Lifecycle, Offline Revisit 
     expect(assetsMatch).not.toBeNull();
     const swAssets = JSON.parse(assetsMatch![1]) as string[];
     expect(new Set(swAssets).size).toBe(swAssets.length);
+    const extrasMatch = distSwRaw.match(/const SHELL_EXTRAS = (\[.*\]);/);
+    expect(extrasMatch).not.toBeNull();
+    const swExtras = JSON.parse(extrasMatch![1]) as string[];
+    for (const file of [...poseRuntimeFiles, modelPath]) {
+      expect([...swAssets, ...swExtras]).not.toContain(`/${file}`);
+    }
     for (const assetFile of distAssets) {
       expect(swAssets).toContain(`/${assetFile}`);
     }
