@@ -82,6 +82,15 @@ describe('수업 도구에서 편집기로 옮기기', () => {
     },
   );
 
+  it('잘못된 휴식 예산은 원본 수업을 변경하지 않고 거절한다', () => {
+    const { input } = plan(30);
+    for (const restMinutes of [-1, 30, 29.999, Infinity, NaN]) {
+      const before = store.getState();
+      expect(applyClassTool({ ...input, restMinutes }, before).success).toBe(false);
+      expect(store.getState()).toBe(before);
+    }
+  });
+
   it('다른 창에서 바뀐 수업과 고정된 항목은 건드리지 않는다', () => {
     const { input, preview } = plan(15);
     const old = store.getState();

@@ -81,6 +81,18 @@ describe('기본 동작으로 수업 구성', () => {
     },
   );
 
+  it('휴식을 포함한 총 시간을 정확히 맞추고 잘못된 휴식은 거절한다', () => {
+    expect(getSequenceDurations(buildClassDraft(catalog, request).steps).restSec).toBe(0);
+    const draft = buildClassDraft(catalog, { ...request, durationMinutes: 60, restMinutes: 2.5 });
+    expect(draft.issue).toBe('');
+    expect(getSequenceDurations(draft.steps)).toEqual({ totalSec: 3600, exerciseSec: 3450, restSec: 150 });
+    for (const restMinutes of [-1, NaN, Infinity, 30, 0.001]) {
+      const invalid = buildClassDraft(catalog, { ...request, restMinutes });
+      expect(invalid.moves).toEqual([]);
+      expect(invalid.issue).toContain('휴식');
+    }
+  });
+
   it('목록의 앞 60개에 없는 기초 동작도 준비와 마무리에 쓸 수 있다', () => {
     const others = INITIAL_EXERCISES.filter((ex) => ex.apparatus !== 'mat');
     const mat = INITIAL_EXERCISES.filter((ex) => ex.apparatus === 'mat');

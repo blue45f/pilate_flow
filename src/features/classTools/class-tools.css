@@ -203,6 +203,9 @@
 .class-tools .ct-track i:last-child {
   background: #d69777;
 }
+.class-tools .ct-track i[data-rest] {
+  background: #bdc5d0;
+}
 .class-tools .ct-flow {
   margin-top: 6px;
 }
@@ -419,7 +422,7 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .class-tools .ct-clock-settings,
-  .class-tools .ct-fields:has(input) {
+  .class-tools .ct-fields:has(input):not(.ct-composer-fields) {
     grid-template-columns: 1fr 2fr;
   }
   .class-tools .ct-flow dl > div {
