@@ -73,8 +73,10 @@ function monkey(r: Rig, p: number): Rig {
     [0.406 + 0.033 * p, 0, 0.763 + 0.014 * p],
   );
   const toe = xz(rad(144 + 20 * p));
-  const foot = end(minus([x, 0.09, z], scale(toe, 0.151)), [-1, 0.075, 0.49], toe);
-  const grip = end([x, 0.236, z], [0.12, 1, 0.09], [0.43, 0, 1]);
+  // Keep the knees centered on the foot lanes and bend the elbows out and
+  // slightly forward so the upper arms clear the shins. Bar contacts stay fixed.
+  const foot = end(minus([x, 0.09, z], scale(toe, 0.151)), [-1, 0, 0.49], toe);
+  const grip = end([x, 0.236, z], [0.37, 1, 0.09], [0.43, 0, 1]);
   return withArms(
     withLegs(
       {
