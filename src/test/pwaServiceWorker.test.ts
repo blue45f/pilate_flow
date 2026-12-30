@@ -114,6 +114,8 @@ describe('static-only service worker', () => {
       'assets/a.js': {},
       'assets/A.js': {},
       'assets/ignored.map': {},
+      'models/pose/wasm/z.wasm': { type: 'asset', source: Buffer.from([0, 255, 5]) },
+      'models/pose/wasm/A.mjs': { type: 'asset', source: 'export const pose = true;' },
       'index.html': { type: 'asset', source: html },
     };
     const files = [
@@ -127,7 +129,11 @@ describe('static-only service worker', () => {
     ];
     const shellExtras = getShellExtras();
     const hash = createHash('sha256').update(JSON.stringify(files)).update(html);
+    // Pose runtime files rotate the shell cache but remain outside the initial pre-cache.
+    hash.update(bundle['models/pose/wasm/A.mjs'].source);
+    hash.update(bundle['models/pose/wasm/z.wasm'].source);
     for (const filePath of [
+      'public/models/pose/pose_landmarker_lite.task',
       ...ICON_PATHS.map((iconPath) => `public${iconPath}`),
       ...shellExtras.map((extraPath) => `public${extraPath}`),
     ]) {
@@ -145,6 +151,12 @@ describe('static-only service worker', () => {
       fileName: 'sw.js',
       source: serviceWorkerSource(version, files, shellExtras),
     });
+    const emittedSource = emitFile.mock.calls[0][0].source as string;
+    for (const name of ['ASSETS', 'SHELL_EXTRAS']) {
+      expect(emittedSource.match(new RegExp(`const ${name} = (.*);`))?.[1]).not.toContain(
+        '/models/pose/',
+      );
+    }
   });
 
   it('keeps identical emitted worker versions when loaders serialize the generator differently', async () => {
@@ -473,20 +485,20 @@ describe('static-only service worker', () => {
     expect(h.cache.put).toHaveBeenCalledWith(assetPath, { body: `cloned:${assetPath}` });
   });
 
-  it('computes a 16-char SHA-256 version that changes when HTML, bundle chunks, icons, manifest, favicon, or movement guide SVGs change', () => {
+  it('computes a 16-char SHA-256 version that changes when HTML, bundle chunks, pose runtime, icons, manifest, favicon, or movement guide SVGs change', () => {
     const plugin = pwaBuild();
     const generateBundle = plugin.generateBundle as {
       order: string;
       handler: (
         this: { emitFile: (file: { type: string; fileName: string; source: string }) => void },
         options: unknown,
-        bundle: Record<string, { type: string; code?: string; source?: string }>,
+        bundle: Record<string, { type: string; code?: string; source?: string | Uint8Array }>,
       ) => void;
     };
 
     const runBuildWithOverride = (
       fileOverride?: { path: string; content: Buffer },
-      bundleOverride?: Record<string, { type: string; code?: string; source?: string }>,
+      bundleOverride?: Record<string, { type: string; code?: string; source?: string | Uint8Array }>,
     ) => {
       const realReadFileSync = fs.readFileSync.bind(fs);
       const spy = vi.spyOn(fs, 'readFileSync').mockImplementation(((
@@ -501,10 +513,14 @@ describe('static-only service worker', () => {
 
       try {
         const emitted: Array<{ type: string; fileName: string; source: string }> = [];
-        const bundle: Record<string, { type: string; code?: string; source?: string }> = {
+        const bundle: Record<string, { type: string; code?: string; source?: string | Uint8Array }> = {
           'index.html': { type: 'asset', source: '<!doctype html><title>Atelier</title>' },
           'assets/app-123.js': { type: 'chunk', code: 'console.log("v1");' },
           'assets/app-123.css': { type: 'asset', source: 'body{margin:0}' },
+          'models/pose/wasm/vision_wasm_internal.wasm': {
+            type: 'asset',
+            source: Buffer.from([0, 255, 5]),
+          },
           ...bundleOverride,
         };
         generateBundle.handler.call(
@@ -541,8 +557,18 @@ describe('static-only service worker', () => {
       }),
     ).not.toBe(baselineVersion);
 
-    // Changing any icon, manifest, favicon, or movement-guide SVG changes version
+    expect(
+      runBuildWithOverride(undefined, {
+        'models/pose/wasm/vision_wasm_internal.wasm': {
+          type: 'asset',
+          source: Buffer.from([0, 255, 6]),
+        },
+      }),
+    ).not.toBe(baselineVersion);
+
+    // Changing the pose model or any shell static asset changes version
     const trackedStaticFiles = [
+      'public/models/pose/pose_landmarker_lite.task',
       ...ICON_PATHS.map((p) => `public${p}`),
       'public/site.webmanifest',
       'public/favicon.svg',
