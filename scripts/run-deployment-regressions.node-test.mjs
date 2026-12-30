@@ -73,3 +73,15 @@ test('parses exact tracked test paths including whitespace, rejects unmerged and
   assert.throws(() => parseTrackedTests(`100644 ${old} 1\t${required}\0`), /uniquely tracked/);
   assert.throws(() => parseTrackedTests(`120000 ${old} 0\t${required}\0`), /regular file/);
 });
+
+test('orders selected paths deterministically by UTF-16 code units', () => {
+  const input = fixture();
+  const extra = ['src/é.test.ts', 'src/Z.test.ts', 'src/가.test.ts', 'src/A.test.ts'];
+  for (const file of extra) {
+    input.tracked.set(file, next);
+    input.discovered.add(file);
+  }
+  assert.deepEqual(selectTests(input).vitest, [
+    'src/A.test.ts', 'src/Z.test.ts', added, changed, required, 'src/é.test.ts', 'src/가.test.ts',
+  ]);
+});

@@ -8,6 +8,14 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const ledgerPath = new URL('./deployment-regression-baseline.json', import.meta.url);
 const testPattern = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const objectId = /^[a-f0-9]{40}$/;
+// The production quality gate uses ubuntu-latest. Never search an inherited PATH.
+const gitExecutable = '/usr/bin/git';
+
+function compareCodeUnits(left, right) {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+}
 
 export function parseTrackedTests(raw) {
   const tracked = new Map();
@@ -24,7 +32,7 @@ export function parseTrackedTests(raw) {
   return tracked;
 }
 
-export function selectTests({ ledger, tracked, discovered, modified = new Set() }) {
+function validateLedger(ledger) {
   if (!objectId.test(ledger.baselineCommit) || !Array.isArray(ledger.required) ||
       !Array.isArray(ledger.nodeOnly) || !ledger.unchangedLegacy ||
       typeof ledger.unchangedLegacy !== 'object' || Array.isArray(ledger.unchangedLegacy)) {
@@ -42,6 +50,10 @@ export function selectTests({ ledger, tracked, discovered, modified = new Set() 
       throw new Error(`Invalid legacy test entry: ${file}`);
     }
   }
+  return { required, nodeOnly };
+}
+
+function validateDiscovery({ tracked, discovered, required, nodeOnly }) {
   for (const file of [...required, ...nodeOnly]) {
     if (!testPattern.test(file) || !tracked.has(file)) {
       throw new Error(`Required deployment regression missing from Git index: ${file}`);
@@ -54,18 +66,25 @@ export function selectTests({ ledger, tracked, discovered, modified = new Set() 
     if (!tracked.has(file)) throw new Error(`Untracked Vitest regression: ${file}`);
   }
 
-  const vitest = [];
-  for (const [file, hash] of tracked) {
-    if (nodeOnly.has(file)) continue;
+  for (const file of tracked.keys()) {
     // Never silently accept a configuration exclusion for a tracked test suite.
-    if (!discovered.has(file)) throw new Error(`Tracked Vitest regression not discovered: ${file}`);
-    if (required.has(file) || modified.has(file) ||
-        ledger.unchangedLegacy[file] !== hash) {
-      vitest.push(file);
+    if (!nodeOnly.has(file) && !discovered.has(file)) {
+      throw new Error(`Tracked Vitest regression not discovered: ${file}`);
     }
   }
+}
+
+export function selectTests({ ledger, tracked, discovered, modified = new Set() }) {
+  const { required, nodeOnly } = validateLedger(ledger);
+  validateDiscovery({ tracked, discovered, required, nodeOnly });
+
+  const vitest = [...tracked]
+    .filter(([file, hash]) => !nodeOnly.has(file) &&
+      (required.has(file) || modified.has(file) || ledger.unchangedLegacy[file] !== hash))
+    .map(([file]) => file)
+    .toSorted(compareCodeUnits);
   if (!vitest.length) throw new Error('No Vitest deployment regressions selected');
-  return { vitest: vitest.sort(), node: [...nodeOnly].sort() };
+  return { vitest, node: [...nodeOnly].toSorted(compareCodeUnits) };
 }
 
 function run(command, args) {
@@ -77,8 +96,8 @@ function run(command, args) {
 function main() {
   const ledger = JSON.parse(readFileSync(ledgerPath, 'utf8'));
   const options = { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 };
-  const tracked = parseTrackedTests(execFileSync('git', ['ls-files', '--stage', '-z'], options));
-  const modified = new Set(execFileSync('git', ['ls-files', '--modified', '-z'], options)
+  const tracked = parseTrackedTests(execFileSync(gitExecutable, ['ls-files', '--stage', '-z'], options));
+  const modified = new Set(execFileSync(gitExecutable, ['ls-files', '--modified', '-z'], options)
     .split('\0').filter(Boolean));
   const require = createRequire(import.meta.url);
   const vitestCli = path.join(path.dirname(require.resolve('vitest/package.json')), 'vitest.mjs');
