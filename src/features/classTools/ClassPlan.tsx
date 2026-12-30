@@ -37,17 +37,17 @@ interface Props {
   apply?: ApplyClass;
 }
 
+function timelineLabel(step: SequenceStep): '준비' | '본운동' | '휴식' | '마무리' {
+  if (isRestStep(step)) return '휴식';
+  if (step.blockCategory === 'warmup' || step.blockCategory === 'footwork') return '준비';
+  if (step.blockCategory === 'cooldown') return '마무리';
+  return '본운동';
+}
+
 function Timeline({ steps }: { steps: SequenceStep[] }) {
   const totals = { 준비: 0, 본운동: 0, 휴식: 0, 마무리: 0 };
   for (const step of steps) {
-    const label = isRestStep(step)
-      ? '휴식'
-      : step.blockCategory === 'warmup' || step.blockCategory === 'footwork'
-        ? '준비'
-        : step.blockCategory === 'cooldown'
-          ? '마무리'
-          : '본운동';
-    totals[label] += getStepTiming(step).totalSec;
+    totals[timelineLabel(step)] += getStepTiming(step).totalSec;
   }
   const parts = Object.entries(totals).filter(([key, seconds]) => key !== '휴식' || seconds > 0);
   return (
@@ -229,7 +229,7 @@ export function ClassPlan({
           </select>
         </label>
         <label className="ct-wide">
-          휴식 시간(분)
+          <span>휴식 시간(분)</span>
           <input
             type="number"
             inputMode="decimal"

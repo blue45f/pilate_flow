@@ -106,7 +106,7 @@ export function planClassTime(
 ) {
   const byId = new Map(moves.map((ex) => [ex.id, ex]));
   return fitSequenceDurationWithRest(
-    applyTransitionAllowances(moves.map(asStep), byId), durationMinutes, restMinutes,
+    applyTransitionAllowances(moves.map((ex, i) => asStep(ex, i)), byId), durationMinutes, restMinutes,
   );
 }
 
