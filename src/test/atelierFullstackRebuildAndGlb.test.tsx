@@ -2909,7 +2909,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       remainingSec: 14,
     });
     expect(hudModel.chainKind).toBe('anterior');
-    expect(hudModel.chainBadgeKo).toContain('전면 체인 활성');
+    expect(hudModel.chainBadgeKo).toContain('앞쪽 중심');
     expect(hudModel.nextSwitchChanged).toBe(true);
     expect(hudModel.nextSwitchUrgent).toBe(true);
     expect(hudModel.nextSwitchHeadlineKo).toContain('2R → 1B');
@@ -2945,7 +2945,7 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       expect(hudRoot.getAttribute('data-next-spring-changed')).toBe('true');
 
       const chainBadge = screen.getByTestId('live-stage-tv-active-chain-badge');
-      expect(chainBadge).toHaveTextContent('전면 체인 활성');
+      expect(chainBadge).toHaveTextContent('앞쪽 중심');
 
       const nextSpringHud = screen.getByTestId('live-stage-tv-next-spring-hud');
       expect(nextSpringHud.getAttribute('data-switch-changed')).toBe('true');
@@ -3078,15 +3078,35 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         customSpringOverride: '2R',
       },
       {
+        kind: 'rest',
+        stepId: 'bt-hud-rest',
+        order: 2,
+        exerciseId: '',
+        blockCategory: 'core',
+        durationMin: 1,
+        selectedLayer: 'standard',
+      },
+      {
         kind: 'exercise',
         stepId: 'bt-hud-2',
-        order: 2,
+        order: 3,
         exerciseId: refPost.id,
         blockCategory: 'extension',
         classSection: 'main',
         durationMin: 2,
         selectedLayer: 'standard',
         customSpringOverride: '1B',
+      },
+      {
+        kind: 'exercise',
+        stepId: 'bt-hud-3',
+        order: 4,
+        exerciseId: refAnt.id,
+        blockCategory: 'core',
+        classSection: 'main',
+        durationMin: 2,
+        selectedLayer: 'standard',
+        customSpringOverride: '1Y',
       },
     ];
 
@@ -3128,10 +3148,10 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
       // Pressing S triggers instant Next-Spring-Transition Korean TTS playback
       fireEvent.keyDown(window, { key: 's', code: 'KeyS' });
       expect(spokenUtterances.length).toBe(1);
-      expect(spokenUtterances[0]).toContain('2R에서 1B로 변경');
+      expect(spokenUtterances[0]).toContain('2R에서 1B로 적혀 있어요');
       expect(spokenUtterances[0]).toContain(refPost.nameKo);
       expect(screen.getByTestId('live-stage-tv-last-spring-tts')).toHaveTextContent(
-        '2R에서 1B로 변경',
+        '2R에서 1B로 적혀 있어요',
       );
 
       // Focused input element strictly suppresses presenter shortcut keys
@@ -3154,12 +3174,29 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
         buildLiveStageTvGroupStationHudModel({
           activeStep: steps[0]!,
           activeExercise: refAnt,
-          upcomingStep: { ...steps[1]!, customSpringOverride: '2R' },
+          upcomingStep: { ...steps[2]!, customSpringOverride: '2R' },
           upcomingExercise: refPost,
           remainingSec: 30,
         }),
       );
-      expect(unchangedBriefing).toContain('그대로 유지');
+      expect(unchangedBriefing).toContain('같은 표기');
+      expect(unchangedBriefing).not.toMatch(/유지|같은 장력/);
+
+      // The same presenter and TV paths during a rest must announce the first
+      // motion after the rest, never the following movement.
+      fireEvent.click(screen.getByTestId('live-thumb-next-step'));
+      const restBoard = screen.getByTestId('live-stage-tv-companion-board');
+      expect(restBoard).toHaveAttribute('data-tv-rest-preview', 'next-step');
+      const restHud = screen.getByTestId('live-stage-tv-next-spring-hud');
+      expect(restHud).toHaveTextContent('휴식 뒤 ' + refPost.nameKo);
+      expect(restHud).toHaveTextContent('1B');
+      expect(restHud).not.toHaveTextContent('1Y');
+      expect(restHud).toHaveAttribute('data-switch-urgent', 'false');
+      fireEvent.keyDown(window, { key: 's', code: 'KeyS' });
+      expect(spokenUtterances).toHaveLength(3);
+      expect(spokenUtterances[2]).toContain('휴식 뒤 ' + refPost.nameKo);
+      expect(spokenUtterances[2]).toContain('1B');
+      expect(spokenUtterances[2]).not.toContain('1Y');
 
       unmount();
     } finally {

@@ -107,7 +107,6 @@ import {
   summarizeStageSections,
 } from '../utils/liveStageBilateralTracker';
 import {
-  buildGroupStationWorkbenchRecommendations,
   buildLiveStageNextSpringVoiceBriefingKo,
   buildLiveStageTvGroupStationHudModel,
   speakLiveStageNextSpringBriefing,
@@ -671,6 +670,11 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   const exercise = current ? exerciseMap.get(current.exerciseId) : undefined;
   const next = steps[clock.index + 1];
   const nextExercise = next ? exerciseMap.get(next.exerciseId) : undefined;
+  // Do not skip an unresolved movement to announce a later, unrelated setup.
+  const nextPlannedMotionStep = steps.slice(clock.index + 1).find((st) => !isRestStep(st));
+  const nextPlannedMotionExercise = nextPlannedMotionStep
+    ? exerciseMap.get(nextPlannedMotionStep.exerciseId)
+    : undefined;
   const activeGroupProfile = useMemo(
     () => classGroups.find((g) => g.id === activeTargetGroupId) ?? null,
     [activeTargetGroupId, classGroups],
@@ -685,7 +689,6 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   );
   const tvGroupStationGridOpen =
     tvGroupStationGridOverride ?? (activeGroupProfile?.type !== 'private');
-  const tvStationSetupBundle = useMemo(() => buildGroupStationWorkbenchRecommendations(), []);
   const [lastSpringTtsBriefingKo, setLastSpringTtsBriefingKo] = useState('');
   const [springTtsTriggerCount, setSpringTtsTriggerCount] = useState(0);
   const [glbPipOpen, setGlbPipOpen] = useState(false);
@@ -1561,20 +1564,16 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   };
 
   const triggerInstantNextSpringTtsBriefing = (sourcePrefixKo: string, suffixKo = ''): boolean => {
-    const isRestPreview = currentIsRest && upcomingNonRest3dTargets.length > 0;
-    const activeStepForHud = isRestPreview ? upcomingNonRest3dTargets[0]!.step : current;
-    const activeExForHud = isRestPreview ? upcomingNonRest3dTargets[0]!.exercise : exercise;
+    const activeStepForHud = currentIsRest ? nextPlannedMotionStep : current;
+    const activeExForHud = currentIsRest ? nextPlannedMotionExercise : exercise;
     if (!activeStepForHud || !activeExForHud) return false;
-    const upcomingTarget = isRestPreview
-      ? upcomingNonRest3dTargets[1]
-      : upcomingNonRest3dTargets[0];
     const hud = buildLiveStageTvGroupStationHudModel({
       activeStep: activeStepForHud,
       activeExercise: activeExForHud,
-      upcomingStep: upcomingTarget?.step,
-      upcomingExercise: upcomingTarget?.exercise,
+      upcomingStep: currentIsRest ? undefined : nextPlannedMotionStep,
+      upcomingExercise: currentIsRest ? undefined : nextPlannedMotionExercise,
       remainingSec: Math.ceil(clock.remainingMs / 1000),
-      stationBundle: tvStationSetupBundle,
+      previewAfterRest: currentIsRest,
     });
     const briefingKo = buildLiveStageNextSpringVoiceBriefingKo(hud);
     const speechRes = speakLiveStageNextSpringBriefing(briefingKo);
@@ -3017,20 +3016,10 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
           )}
           {tvWidescreenMode &&
             (() => {
-              const isTvRestPreview =
-                currentIsRest && !!next && !isRestStep(next) && !!nextExercise;
-              const tvTargetExercise = !currentIsRest
-                ? exercise
-                : isTvRestPreview
-                  ? nextExercise
-                  : undefined;
-              const tvTargetStep = !currentIsRest ? current : isTvRestPreview ? next : undefined;
-              if (!tvTargetExercise) return null;
-              const tvTargetSpringRaw = (
-                tvTargetStep?.customSpringOverride ||
-                tvTargetExercise.springs ||
-                ''
-              ).trim();
+              const isTvRestPreview = currentIsRest;
+              const tvTargetExercise = isTvRestPreview ? nextPlannedMotionExercise : exercise;
+              const tvTargetStep = isTvRestPreview ? nextPlannedMotionStep : current;
+              if (!tvTargetExercise || !tvTargetStep) return null;
               const activeLayer = tvTargetStep?.selectedLayer ?? 'standard';
               const layerLabelKo =
                 activeLayer === 'easy'
@@ -3051,16 +3040,13 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                   : progress < 68
                     ? 'middle'
                     : 'end';
-              const upcomingForTvHud = isTvRestPreview
-                ? upcomingNonRest3dTargets[1]
-                : upcomingNonRest3dTargets[0];
               const tvGroupHud = buildLiveStageTvGroupStationHudModel({
-                activeStep: tvTargetStep ?? current,
+                activeStep: tvTargetStep,
                 activeExercise: tvTargetExercise,
-                upcomingStep: upcomingForTvHud?.step,
-                upcomingExercise: upcomingForTvHud?.exercise,
+                upcomingStep: isTvRestPreview ? undefined : nextPlannedMotionStep,
+                upcomingExercise: isTvRestPreview ? undefined : nextPlannedMotionExercise,
                 remainingSec: Math.ceil(clock.remainingMs / 1000),
-                stationBundle: tvStationSetupBundle,
+                previewAfterRest: isTvRestPreview,
               });
               return (
                 <section
@@ -3079,8 +3065,8 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
                     </strong>
                     <div className="pf-live-tv-companion-board__controls">
                       <span className="pf-live-tv-setup-pills">
-                        <span>{APPARATUS_LABELS[tvTargetExercise.apparatus].ko}</span>
-                        {tvTargetSpringRaw && <span>스프링 {tvTargetSpringRaw}</span>}
+                        <span>{tvGroupHud.currentApparatusKo}</span>
+                        <span>{tvGroupHud.currentSpringKo}</span>
                         <span>{layerLabelKo}</span>
                       </span>
                       <button
