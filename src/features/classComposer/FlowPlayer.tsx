@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pin, PinOff } from 'lucide-react';
 import { demonstrationFor } from '../exerciseTheory/demonstration';
 import { LightDismissDialog } from '../../components/LightDismissDialog';
-import { StudioInteractive3DViewport } from '../../components/StudioInteractive3DViewport';
+import { StudioInteractive3DViewport, type StudioPreviewViewPreferences } from '../../components/StudioInteractive3DViewport';
 import type { PilatesExercise, SequenceStep } from '../../types/pilates';
 
 interface Props {
@@ -16,17 +16,29 @@ interface Props {
 export default function FlowPlayer({ movements, from, onClose, keepId, onKeep }: Props) {
   const [cursor, setCursor] = useState(() => Math.max(0, movements.findIndex(({ step }) => step.stepId === from)));
   const [auto, setAuto] = useState(true);
+  const viewPreferences = useRef<StudioPreviewViewPreferences | undefined>(undefined);
+  const [initialViewPreferences, setInitialViewPreferences] = useState<StudioPreviewViewPreferences>();
+  const rememberViewPreferences = useCallback((preferences: StudioPreviewViewPreferences) => {
+    viewPreferences.current = preferences;
+  }, []);
   const index = Math.min(movements.length - 1, cursor);
   const { step, exercise } = movements[index];
   const demo = demonstrationFor(exercise);
   const showSetup = demo === exercise;
   const fixed = exercise.id === keepId;
-  const next = () => setCursor((current) => Math.min(current + 1, movements.length - 1));
+  const next = () => {
+    setInitialViewPreferences(viewPreferences.current);
+    setCursor((current) => Math.min(current + 1, movements.length - 1));
+  };
+  const previous = () => {
+    setInitialViewPreferences(viewPreferences.current);
+    setCursor(index - 1);
+  };
   return (
     <LightDismissDialog open onClose={onClose} title="동작 이어 보기" className="class-flow-player">
       <div className="class-player">
         <div className="class-player__head">
-          <button type="button" aria-label="이전 동작" disabled={!index} onClick={() => setCursor(index - 1)}>
+          <button type="button" aria-label="이전 동작" disabled={!index} onClick={previous}>
             <ChevronLeft size={20} aria-hidden />
           </button>
           <strong aria-live="polite">
@@ -42,6 +54,8 @@ export default function FlowPlayer({ movements, from, onClose, keepId, onKeep }:
           exercise={demo}
           practiceView
           playOnOpen
+          initialViewPreferences={initialViewPreferences}
+          onViewPreferencesChange={rememberViewPreferences}
           onCycleComplete={auto ? (index + 1 < movements.length ? next : () => setAuto(false)) : undefined}
           initialSpringOverride={showSetup ? step.customSpringOverride : undefined}
           initialBoxOverride={showSetup ? step.boxOverride : undefined}

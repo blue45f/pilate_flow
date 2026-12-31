@@ -12,6 +12,8 @@ import { getMotionPatternReferences } from '../data/motionPatternReferences';
 import { LiveStageKinematicDiagram } from './LiveStageKinematicDiagram';
 import { Studio3DMotionHeroCard } from './Studio3DMotionHeroCard';
 import { StudioInteractive3DViewport } from './StudioInteractive3DViewport';
+import FlowPlayer from '../features/classComposer/FlowPlayer';
+import type { SequenceStep } from '../types/pilates';
 
 vi.mock('../utils/realtimeStudio3dEngine', () => ({
   renderRealtimeStudio3DFrame: vi.fn(() => ({
@@ -192,6 +194,65 @@ describe('shared motion playback lifecycle', () => {
       height: 500,
     });
     expect(frames.size).toBe(0);
+  });
+
+  it('does not move through an invisible cycle or complete without its final painted frame', () => {
+    const complete = vi.fn();
+    render(<StudioInteractive3DViewport exercise={first} playOnOpen onCycleComplete={complete} />);
+    const viewport = screen.getByTestId('studio-interactive-3d-viewport');
+    const slider = screen.getByRole('slider');
+    frame();
+    frame(4000);
+    expect(slider).toHaveValue('50');
+    // The render target disappears after a valid half-cycle.
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue(null);
+    frame(4000);
+    expect(complete).not.toHaveBeenCalled();
+    expect(slider).toHaveValue('50');
+    expect(viewport).toHaveAttribute('data-motion-render-status', 'paused-render-failed');
+    expect(viewport).toHaveAttribute('data-motion-playing', 'false');
+    expect(screen.getByText(/다음 동작으로 넘어가지 않았어요/)).toBeInTheDocument();
+
+    vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({
+      save: vi.fn(), scale: vi.fn(), restore: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    fireEvent.click(screen.getByRole('button', { name: '3D 모션 재생' }));
+    frame();
+    expect(complete).not.toHaveBeenCalled();
+    frame(4000);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(renderRealtimeStudio3DFrame).mock.lastCall?.[0]).toMatchObject({ phaseT: 0, returning: false });
+    expect(viewport).toHaveAttribute('data-motion-render-status', 'available');
+  });
+
+  it('preserves the selected view and speed across class preview movement handoff', () => {
+    const step = (exercise: typeof first, index: number): SequenceStep => ({
+      stepId: 'flow-step-' + index,
+      order: index + 1,
+      exerciseId: exercise.id,
+      blockCategory: exercise.blockCategory,
+      durationMin: 3,
+      selectedLayer: 'standard',
+    });
+    const movements = [first, second].map((exercise, index) => ({ step: step(exercise, index), exercise }));
+    render(<FlowPlayer movements={movements} from={movements[0]!.step.stepId} onClose={vi.fn()} />);
+    const viewport = () => screen.getByTestId('studio-interactive-3d-viewport');
+    const view = viewport().querySelector('[tabindex="0"]')!;
+    fireEvent.keyDown(view, { key: 'ArrowRight', shiftKey: true });
+    expect(viewport()).toHaveAttribute('data-yaw-deg', '-22');
+    fireEvent.click(screen.getByText('1배속'));
+    expect(screen.getByText('0.5배속')).toBeInTheDocument();
+    frame();
+    frame(15999);
+    expect(viewport()).toHaveAttribute('data-exercise-id', first.id);
+    frame(32);
+    expect(viewport()).toHaveAttribute('data-exercise-id', second.id);
+    expect(viewport()).toHaveAttribute('data-yaw-deg', '-22');
+    expect(screen.getByText('0.5배속')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '이전 동작' }));
+    expect(viewport()).toHaveAttribute('data-exercise-id', first.id);
+    expect(viewport()).toHaveAttribute('data-yaw-deg', '-22');
+    expect(screen.getByText('0.5배속')).toBeInTheDocument();
   });
 
   it('keeps the orbit and live repetition in sync after a delayed display frame', () => {
