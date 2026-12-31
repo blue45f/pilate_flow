@@ -198,9 +198,8 @@ function LegRing({ kind, changed }: { kind: 'inside' | 'outside' | 'brace'; chan
   );
 }
 
-function Pedals({ changed, split }: { changed: boolean; split: boolean }) {
-  const endY = changed ? 61 : 121;
-  if (split)
+function Pedals({ changed, kind }: { changed: boolean; kind: 'chair' | 'split' | 'singlePedal' }) {
+  if (kind !== 'chair')
     return (
       <>
         <rect
@@ -214,7 +213,9 @@ function Pedals({ changed, split }: { changed: boolean; split: boolean }) {
           strokeWidth="3"
         />
         {[false, true].map((right) => {
-          const down = right === changed;
+          const alternating = kind === 'split';
+          const active = alternating ? right === changed : !right;
+          const down = active && (alternating || !changed);
           return (
             <g key={Number(right)} transform={`translate(${right ? 239 : 121} 0)`}>
               <rect
@@ -223,9 +224,9 @@ function Pedals({ changed, split }: { changed: boolean; split: boolean }) {
                 width="94"
                 height="20"
                 rx="7"
-                fill={down ? green : sage}
+                fill={active ? green : sage}
               />
-              <Arrow x={0} y={down ? 60 : 128} length={42} angle={down ? 90 : -90} />
+              {active && <Arrow x={0} y={down ? 60 : 128} length={42} angle={down ? 90 : -90} />}
             </g>
           );
         })}
@@ -233,6 +234,8 @@ function Pedals({ changed, split }: { changed: boolean; split: boolean }) {
       </>
     );
   const x = changed ? 203 : 239;
+  const endY = changed ? 61 : 121;
+  const pullAngle = (Math.atan2(34 - endY, 160 - x) * 180) / Math.PI;
   const coil = Array.from({ length: 19 }, (_, i) => {
     const t = i / 18;
     const offset = i > 0 && i < 18 ? (i % 2 ? 6 : -6) : 0;
@@ -247,11 +250,12 @@ function Pedals({ changed, split }: { changed: boolean; split: boolean }) {
       <path d={`M${x} ${endY}h36`} stroke={green} strokeWidth={15} />
       <Point x={126} y={146} />
       <Point x={160} y={34} />
-      <Arrow x={281} y={changed ? 125 : 57} length={58} angle={changed ? -90 : 90} />
+      <Arrow x={x + 8} y={endY - 14} length={27} angle={pullAngle} color={green} />
+      <Arrow x={291} y={changed ? 125 : 57} length={58} angle={changed ? -90 : 90} />
       <text x="110" y="87" fontSize="14">
-        체어
+        스프링
       </text>
-      <text x="282" y="41" fill={coral} fontSize="14">
+      <text x="291" y="41" fill={coral} fontSize="14">
         페달
       </text>
     </>
@@ -372,7 +376,28 @@ const planes = {
   },
 } as const satisfies Record<string, SupportMap>;
 
-function Contacts({ map, changed }: { map: SupportMap; changed: boolean }) {
+const pelvisBalance: SupportMap = {
+  spots: [[180, 105, 30, 19]],
+  outline: 'M150 105a30 19 0 1 0 60 0a30 19 0 1 0 -60 0',
+  label: '골반 뒤쪽',
+  torso: 'M152 105H208M180 103V62',
+};
+const roundedBack: SupportMap = {
+  spots: [[180, 84, 38, 25]],
+  outline: 'M142 84a38 25 0 1 0 76 0a38 25 0 1 0 -76 0',
+  label: '둥근 등 쪽',
+  torso: 'M180 40V128M142 84H218',
+};
+
+function Contacts({
+  map,
+  changed,
+  contactLabel = false,
+}: {
+  map: SupportMap;
+  changed: boolean;
+  contactLabel?: boolean;
+}) {
   return (
     <>
       <path d={map.torso} stroke="#e8dccc" strokeWidth="23" fill="none" />
@@ -399,74 +424,118 @@ function Contacts({ map, changed }: { map: SupportMap; changed: boolean }) {
         </g>
       ))}
       <text x={180} y={172}>
-        {changed ? '지지면' : map.label}
+        {changed && !contactLabel ? '지지면' : map.label}
       </text>
     </>
   );
 }
 
-function ElasticBand({changed,loop}:{changed:boolean;loop:boolean}) {
+function ElasticBand({ changed, loop }: { changed: boolean; loop: boolean }) {
   const gap = changed ? 51 : 93;
-  const left = 180-gap, right=180+gap;
+  const left = 180 - gap,
+    right = 180 + gap;
   return (
     <>
       {loop ? (
-        <rect x={left-15} y={66} width={2*gap+30} height="50" rx="24" fill="none" stroke={ochre} strokeWidth="11"/>
+        <rect
+          x={left - 15}
+          y={66}
+          width={2 * gap + 30}
+          height="50"
+          rx="24"
+          fill="none"
+          stroke={ochre}
+          strokeWidth="11"
+        />
       ) : (
-        <path d={`M${left} 91 H${right}`} stroke={ochre} strokeWidth="12"/>
+        <path d={`M${left} 91 H${right}`} stroke={ochre} strokeWidth="12" />
       )}
-      <text x="180" y="24" fill={coral}>움직임</text>
-      <text x="180" y="175" fill={green}>밴드가 당기는 방향</text>
-      {[-1,1].map(side=>{
-         const x=180+gap*side
-         const moving=changed?-side:side
-         return <g key={side}>
-           <Arrow x={x-moving*20} y={44} length={40} angle={moving>0?0:180}/>
-           <circle cx={x} cy={91} r={14} fill={blush} stroke={ink} strokeWidth={2}/>
-           <Point x={x} y={91} color={green}/>
-           <Arrow x={x} y={140} length={38} angle={side===1?180:0} color={green}/>
-         </g>
+      <text x="180" y="24" fill={coral}>
+        움직임
+      </text>
+      <text x="180" y="175" fill={green}>
+        밴드가 당기는 방향
+      </text>
+      {[-1, 1].map((side) => {
+        const x = 180 + gap * side;
+        const moving = changed ? -side : side;
+        return (
+          <g key={side}>
+            <Arrow x={x - moving * 20} y={44} length={40} angle={moving > 0 ? 0 : 180} />
+            <circle cx={x} cy={91} r={14} fill={blush} stroke={ink} strokeWidth={2} />
+            <Point x={x} y={91} color={green} />
+            <Arrow x={x} y={140} length={38} angle={side === 1 ? 180 : 0} color={green} />
+          </g>
+        );
       })}
     </>
-  )
+  );
 }
 
 // A one-dimensional spring comparison. The bar's arc and the safety strap
 // belong to the movement preview. Equal arrow lengths only indicate direction.
-function BarSpring({lower,changed}:{lower:boolean;changed:boolean}){
-  const anchor=lower?162:24;
-  const direction=lower?-1:1;
-  const moving=changed?-direction:direction;
-  const span=changed?62:112;
-  const point=anchor+direction*span;
-  const coils=Array.from({length:13},(_,index)=>{
-    const x=index===12?180:index%2===0?168:192
-    const y=anchor+direction*(12+(index+1)*(span-24)/13);
-    return `L${x} ${y}`
+function BarSpring({ lower, changed }: { lower: boolean; changed: boolean }) {
+  const anchor = lower ? 162 : 24;
+  const direction = lower ? -1 : 1;
+  const moving = changed ? -direction : direction;
+  const span = changed ? 62 : 112;
+  const point = anchor + direction * span;
+  const coils = Array.from({ length: 13 }, (_, index) => {
+    const x = index === 12 ? 180 : index % 2 === 0 ? 168 : 192;
+    const y = anchor + direction * (12 + ((index + 1) * (span - 24)) / 13);
+    return `L${x} ${y}`;
   }).join(' ');
-  return <>
-    <path d={`M151 ${anchor}H209`} stroke={green} strokeWidth={8} />
-    <path d={`M180 ${anchor}v${direction*12} ${coils} V${point}`} stroke={green} strokeWidth="3" fill="none" />
-    <rect x="131" y={point-7} width="98" height="14" rx="6" fill={ochre}/>
-    <Point x={180} y={point} color={coral}/>
-    <text x="89" y={anchor+5}>{lower?'아래쪽 고정점':'위쪽 고정점'}</text>
-    <text x="285" y={anchor+5} fill={green}>당기는 방향</text>
-    <Arrow x={257} y={point+direction*5} length={44} angle={lower?90:-90} color={green}/>
-    <Arrow x={107} y={point-moving*22} length={44} angle={moving===1?90:-90}/>
-    <text x="54" y={point+5} fill={coral}>바 이동</text>
-  </>
+  return (
+    <>
+      <path d={`M151 ${anchor}H209`} stroke={green} strokeWidth={8} />
+      <path
+        d={`M180 ${anchor}v${direction * 12} ${coils} V${point}`}
+        stroke={green}
+        strokeWidth="3"
+        fill="none"
+      />
+      <rect x="131" y={point - 7} width="98" height="14" rx="6" fill={ochre} />
+      <Point x={180} y={point} color={coral} />
+      <text x="89" y={anchor + 5}>
+        {lower ? '아래쪽 고정점' : '위쪽 고정점'}
+      </text>
+      <text x="285" y={anchor + 5} fill={green}>
+        당기는 방향
+      </text>
+      <Arrow x={257} y={point + direction * 5} length={44} angle={lower ? 90 : -90} color={green} />
+      <Arrow x={107} y={point - moving * 22} length={44} angle={moving === 1 ? 90 : -90} />
+      <text x="54" y={point + 5} fill={coral}>
+        바 이동
+      </text>
+    </>
+  );
 }
 
-function CenterLine({changed}:{changed:boolean}){
-  const x=changed?245:180
-  return <>
-    <rect x="86" y="126" width="188" height="15" rx="7" fill={sage} stroke={green} strokeWidth={2}/>
-    <path d={`M${x} 48V134`} fill="none" stroke={coral} strokeWidth={2.5} strokeDasharray="5 4"/>
-    <circle cx={x} cy={51} r="14" fill={blush} stroke={coral} strokeWidth="2.5"/>
-    <Point x={x} y={134} color={coral}/>
-    <text x={x} y="24" fill={coral}>무게중심</text>
-    <text x="180" y="170">받치는 범위</text>
-  </>
+function CenterLine({ changed }: { changed: boolean }) {
+  const x = changed ? 245 : 180;
+  return (
+    <>
+      <rect
+        x="86"
+        y="126"
+        width="188"
+        height="15"
+        rx="7"
+        fill={sage}
+        stroke={green}
+        strokeWidth={2}
+      />
+      <path d={`M${x} 48V134`} fill="none" stroke={coral} strokeWidth={2.5} strokeDasharray="5 4" />
+      <circle cx={x} cy={51} r="14" fill={blush} stroke={coral} strokeWidth="2.5" />
+      <Point x={x} y={134} color={coral} />
+      <text x={x} y="24" fill={coral}>
+        무게중심
+      </text>
+      <text x="180" y="170">
+        받치는 범위
+      </text>
+    </>
+  );
 }
 
 function FootSpring({ changed }: { changed: boolean }) {
@@ -503,14 +572,18 @@ function FootSpring({ changed }: { changed: boolean }) {
 
 export function ContextDrawing({ kind, changed }: { kind: IllustrationKind; changed: boolean }) {
   switch (kind) {
+    case 'teaserMat':
+      return <Contacts map={changed ? pelvisBalance : planes.back} changed contactLabel />;
+    case 'rollingMat':
+      return <Contacts map={changed ? roundedBack : pelvisBalance} changed contactLabel />;
     case 'band':
     case 'loop':
-      return <ElasticBand loop={kind==='loop'} changed={changed}/>;
+      return <ElasticBand loop={kind === 'loop'} changed={changed} />;
     case 'upperSpring':
     case 'lowerSpring':
-      return <BarSpring lower={kind==='lowerSpring'} changed={changed}/>;
+      return <BarSpring lower={kind === 'lowerSpring'} changed={changed} />;
     case 'center':
-      return <CenterLine changed={changed}/>;
+      return <CenterLine changed={changed} />;
     case 'footSpring':
       return <FootSpring changed={changed} />;
     case 'inside':
@@ -523,9 +596,10 @@ export function ContextDrawing({ kind, changed }: { kind: IllustrationKind; chan
       return <Ankle changed={changed} />;
     case 'neck':
       return <HeadAlignment changed={changed} />;
+    case 'singlePedal':
     case 'split':
     case 'chair':
-      return <Pedals split={kind === 'split'} changed={changed} />;
+      return <Pedals kind={kind} changed={changed} />;
     default:
       return <Contacts map={planes[kind]} changed={changed} />;
   }

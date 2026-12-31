@@ -26,60 +26,65 @@ const bandTest = {
   scope: 'principle',
 } as const;
 
-const barSource={
-  label:'밸런스드 바디 · 푸시스루 바의 상단과 하단 스프링',
-  url:'https://contrology.pilates.com/products/push-through-bar-spring',
-  scope:'equipment',
+const barSource = {
+  label: '밸런스드 바디 · 푸시스루 바의 상단과 하단 스프링',
+  url: 'https://contrology.pilates.com/products/push-through-bar-spring',
+  scope: 'equipment',
 } as const;
 
 const comparisons = {
   band: {
-    title: '밴드의 두 지점이 멀어지면 어떻게 될까요?',
-    reason: '같은 밴드를 더 늘리면 당기는 힘이 커져요. 돌아올 때는 밴드가 짧아지려는 방향과 움직이는 방향이 같아요.',
+    title: '밴드를 늘리면 어느 쪽으로 당길까요?',
+    reason:
+      '팽팽한 밴드는 양쪽 끝을 서로 가까운 쪽으로 당겨요. 두 끝을 벌릴 때는 저항이 되고, 다시 모을 때는 움직임을 도와요.',
     states: ['늘어날 때', '짧아질 때'],
     observations: [
-      '두 점이 멀어질 때 밴드는 안쪽으로 당겨요.',
-      '두 점이 가까워질 때에도 팽팽한 밴드는 안쪽으로 당겨요.',
+      '두 점이 멀어져도 밴드는 안쪽으로 당겨요.',
+      '두 점이 가까워질 때도 밴드가 팽팽하면 안쪽으로 당겨요.',
     ],
     source: bandTest,
   },
   loop: {
-    title:'고리 밴드가 벌어질 때 어디로 당길까요?',
-    reason:'밴드 안쪽을 두 곳에서 벌리면 밴드는 두 곳을 서로 가까운 쪽으로 당겨요. 같은 밴드라도 얼마나 늘어났는지에 따라 당기는 힘이 달라져요.',
-    states:['간격 벌리기','간격 좁히기'],
-    observations:[
-      '두 점이 멀어질 때 고리는 양쪽을 안으로 당겨요.',
-      '고리가 팽팽한 동안에는 가까워지는 두 점을 계속 안으로 당겨요.',
+    title: '고리 밴드를 벌리면 어디로 당길까요?',
+    reason:
+      '고리를 안에서 벌리면 밴드가 늘어나요. 같은 고리를 더 벌릴수록 양쪽을 안으로 당기는 힘이 커져요.',
+    states: ['벌어질 때', '모일 때'],
+    observations: [
+      '두 점은 멀어지고, 고리 밴드는 두 점을 서로 당겨요.',
+      '두 점이 가까워져도 고리가 팽팽하면 당기는 방향은 그대로예요.',
     ],
     source: bandTest,
   },
   upperSpring: {
-    title:'스프링을 위에 걸면 바를 어느 쪽으로 당길까요?',
-    reason:'늘어난 스프링은 위쪽 고정점을 향해 바를 당겨요. 고정점에서 멀어질 때는 움직임을 막고, 가까워질 때는 돌아오는 움직임을 도와요.',
-    states:['길어질 때','짧아질 때'],
-    observations:[
-      '위에 건 스프링이 늘어날 때도 바를 위쪽으로 당겨요.',
-      '스프링이 짧아지며 바가 위쪽 고정점에 가까워져요.',
+    title: '위에 건 스프링은 바를 어디로 당길까요?',
+    reason:
+      '늘어난 스프링은 위쪽 고정점을 향해 바를 당겨요. 바가 고정점에서 멀어질 때는 저항이 되고, 가까워질 때는 움직임을 도와요.',
+    states: ['늘어날 때', '짧아질 때'],
+    observations: [
+      '바가 아래로 움직일 때 스프링은 위로 당겨요.',
+      '바가 위로 움직일 때도 스프링은 위로 당겨요.',
     ],
-    source:barSource
+    source: barSource,
   },
   lowerSpring: {
-    title:'스프링을 아래에 걸면 바를 어느 쪽으로 당길까요?',
-    reason:'늘어난 스프링은 아래쪽 고정점을 향해 바를 당겨요. 바가 멀어질 때는 저항이 되고, 돌아올 때는 바를 끌어당겨요. 강사가 안전장치와 바를 먼저 확인해요.',
-    states:['길어질 때','짧아질 때'],
-    observations:[
-      '아래에 건 스프링이 늘어날 때도 바를 아래쪽으로 당겨요.',
-      '스프링이 짧아지며 바가 아래쪽 고정점에 가까워져요.',
+    title: '아래에 건 스프링은 바를 어디로 당길까요?',
+    reason:
+      '늘어난 스프링은 아래쪽 고정점을 향해 바를 당겨요. 바가 고정점에서 멀어질 때는 저항이 되고, 가까워질 때는 움직임을 도와요. 강사가 안전장치와 바를 먼저 확인해요.',
+    states: ['늘어날 때', '짧아질 때'],
+    observations: [
+      '바가 위로 움직일 때 스프링은 아래로 당겨요.',
+      '바가 아래로 움직일 때도 스프링은 아래로 당겨요.',
     ],
-    source:barSource
+    source: barSource,
   },
   center: {
-    title:'몸을 받치는 범위 안에서 중심은 어디에 있나요?',
-    reason:'움직임을 멈췄을 때 무게중심에서 수직으로 내린 선을 생각해 보세요. 이 선이 받치는 범위 끝에 가까워질수록 그쪽으로 기울 수 있는 여유가 줄어요.',
-    states:['가운데에 있을 때','가장자리로 옮길 때'],
-    observations:[
-      '점선은 무게중심에서 내린 선이에요. 양옆으로 초록색 영역이 남아요.',
-      '점선이 한쪽 가장자리에 가까워져요. 자세에 따라 실제로 받치는 곳은 달라요.',
+    title: '무게중심에서 내린 선이 어디에 닿나요?',
+    reason:
+      '자세를 멈췄을 때 무게중심에서 아래로 선을 그어 봐요. 그 선이 몸을 받치는 범위의 끝에 가까울수록 그쪽으로 더 기울 여유가 줄어요.',
+    states: ['가운데', '가장자리 쪽'],
+    observations: [
+      '점선 양쪽에 초록색 영역이 비슷하게 남아요.',
+      '점선이 오른쪽으로 옮겨가면 오른쪽 여유가 줄어요.',
     ],
   },
   footSpring: {
@@ -152,17 +157,51 @@ const comparisons = {
     ],
   },
   chair: {
+    title: '페달을 내릴 때 스프링은 어느 쪽으로 당길까요?',
+    reason:
+      '그림처럼 위에 건 스프링은 페달이 내려갈 때 늘어나요. 누르는 힘을 덜면 스프링이 페달을 다시 올리는 쪽으로 당겨요.',
     states: ['페달이 내려갈 때', '페달이 올라올 때'],
     observations: [
-      '이 예에서는 페달이 내려가며 스프링이 늘어나요. 스프링은 위로 당겨요.',
-      '스프링이 짧아지며 페달을 올려 줘요. 움직이는 사람이 돌아오는 속도를 조절해요.',
+      '페달은 내려가고 스프링은 위쪽 고정점을 향해 당겨요.',
+      '페달이 올라올 때도 스프링이 당기는 쪽은 같아요.',
     ],
   },
   split: {
-    states: ['왼쪽 페달', '오른쪽 페달'],
+    title: '번갈아 누르면 두 페달의 높이가 어떻게 바뀔까요?',
+    reason:
+      '좌우로 나뉜 페달은 따로 움직여요. 한쪽을 누를 때와 반대쪽을 누를 때 어느 쪽이 더 낮은지 비교해 봐요.',
+    states: ['한쪽을 누를 때', '반대쪽을 누를 때'],
     observations: [
-      '한쪽이 내려가고 반대쪽은 올라와 있어요. 각 페달은 따로 움직여요.',
-      '돌아오는 쪽과 내려가는 쪽이 바뀌어요. 두 페달의 높이를 비교해요.',
+      '그림 왼쪽 페달이 오른쪽보다 낮아요.',
+      '누르는 쪽이 바뀌면 오른쪽 페달이 더 낮아요.',
+    ],
+  },
+  singlePedal: {
+    title: '한쪽 페달만 움직이면 높이가 어떻게 달라질까요?',
+    reason:
+      '분리된 페달은 한쪽만 내릴 수 있어요. 움직이지 않는 페달을 기준으로 삼으면 반대쪽이 오르내리는 폭이 보여요.',
+    states: ['한쪽이 내려갈 때', '같은 쪽이 올라올 때'],
+    observations: [
+      '그림 왼쪽 페달만 내려가서 두 페달의 높이가 달라져요.',
+      '같은 페달이 다시 올라오면 높이 차가 줄어요.',
+    ],
+  },
+  teaserMat: {
+    title: '티저에서 몸통이 매트에 닿는 곳은 어떻게 달라질까요?',
+    reason: '등을 대고 시작하는 티저에서는 몸통을 들어 올리면서 골반 뒤쪽이 몸통의 주된 받침이 돼요. 아래 그림은 주요 접촉점의 개념도이며 실제 압력이나 접촉 면적을 측정한 값은 아니에요.',
+    states: ['누워 준비할 때', '들어 균형을 잡을 때'],
+    observations: [
+      '윗등과 골반 뒤쪽이 매트에 닿는 준비 자세를 비교해요.',
+      '몸통을 들면 골반 뒤쪽의 좁은 범위에 주된 받침이 모여요.',
+    ],
+  },
+  rollingMat: {
+    title: '구르는 동안 몸통이 닿는 곳은 어떻게 바뀔까요?',
+    reason: '앉아서 균형을 잡을 때와 등을 둥글게 말아 구르는 동안 받침이 바뀌어요. 그림은 주요 접촉점을 비교하는 개념도이지 실제 압력 측정값은 아니에요.',
+    states: ['앉아 균형 잡을 때', '등을 둥글게 굴릴 때'],
+    observations: [
+      '발이 떠 있는 동안 골반 뒤쪽이 주된 받침이에요.',
+      '구르는 중에는 둥근 등 쪽으로 접촉이 옮겨가요.',
     ],
   },
   seated: surfaces(
@@ -230,8 +269,26 @@ const inside = new Set([
   'world-barrel-barrel-layout-extension--var-circle',
 ]);
 
+// These lessons compare one pedal with the other at rest, including their variations.
+const singlePedal = new Set([
+  'specialty-chair-split-chair-kneeling-thread-the-needle',
+  'specialty-chair-split-chair-side-lying-split-oblique-press',
+  'specialty-chair-split-chair-seated-scapular-shrug-isolation',
+  'specialty-chair-split-chair-standing-forward-lunge-pedal-pulse',
+  'specialty-chair-split-chair-seated-adductor-cross-press',
+]);
+
 function support(exercise: PilatesExercise): IllustrationKind | undefined {
   const id = exercise.id.split('--')[0];
+  // These known catalog movement cues explicitly describe changing contacts.
+  // A starting-position tag alone cannot determine all phases. Do not
+  // propagate these movement-specific diagrams to unverified variants.
+  if (exercise.apparatus === 'mat' && exercise.bodyPosition === 'supine' &&
+      ['crawled-mat-teaser-classic', 'world-mat-teaser-three'].includes(exercise.id))
+    return 'teaserMat';
+  if (exercise.apparatus === 'mat' && exercise.bodyPosition === 'seated' &&
+      exercise.id === 'crawled-mat-rolling-like-a-ball')
+    return 'rollingMat';
   if (/side-plank|copenhagen|reformer-star$/.test(id)) return 'sideArm';
   if (/forearm-plank|wheelbarrow-forearm/.test(id)) return 'elbows';
   if (
@@ -274,7 +331,8 @@ export function illustrationKind(
     )
       return exercise.props.includes('loop-band') ? 'loop' : 'band';
   }
-  if (topic === 'balance' && (exercise.bodyPosition !== 'standing' || exercise.isUnilateral)) return 'center';
+  if (topic === 'balance' && (exercise.bodyPosition !== 'standing' || exercise.isUnilateral))
+    return 'center';
   if (topic === 'hinge' && kit === 'neck') return 'neck';
   if (topic === 'heel' && kit === 'monkey') return 'monkey';
   if (topic === 'support' && kit === 'tower') return 'tower';
@@ -289,7 +347,8 @@ export function illustrationKind(
     exercise.apparatus === 'chair' &&
     !['foot', 'chair'].includes(kit ?? '')
   ) {
-    return kit === 'split' && /reciprocal|alternating/.test(root) ? 'split' : 'chair';
+    if (kit === 'split') return singlePedal.has(root) ? 'singlePedal' : 'split';
+    return 'chair';
   }
   if (topic === 'support') return support(exercise);
 }
