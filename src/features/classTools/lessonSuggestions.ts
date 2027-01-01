@@ -3,7 +3,7 @@ import { classToolLimits } from '../../store/applyClassTool';
 import type { PilatesStudioState } from '../../store/usePilatesStore';
 import type { AutoGenerateCriteria, PilatesExercise, SequenceStep } from '../../types/pilates';
 import { isAutomaticMovement } from '../../utils/exerciseAuthoring';
-import { recommendZeroTransitionNext } from '../../utils/instructorUxHelpers';
+import { recommendZeroTransitionNext } from '../../utils/zeroTransitionRecommendation';
 import {
   exerciseMatchesCriteria,
   getMovementKey,
