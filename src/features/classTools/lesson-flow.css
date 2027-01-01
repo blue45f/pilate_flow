@@ -1,0 +1,133 @@
+.lesson-flow {
+  margin: 1rem 0;
+  padding: 0.85rem;
+  border-radius: 1rem;
+  border: 1px solid #bfd3c6;
+  background: #f7faf7;
+  color: #254437;
+  min-width: 0;
+}
+.lesson-flow > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+  flex-wrap: wrap;
+}
+.lesson-flow > summary::-webkit-details-marker {
+  display: none;
+}
+.lesson-flow > summary strong {
+  flex: 1;
+}
+.lesson-flow__map {
+  display: grid;
+  gap: 0.65rem;
+}
+.lesson-flow__map p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+.lesson-flow__directions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.lesson-flow__directions button,
+.lesson-flow__filter button {
+  min-height: 44px;
+  background: #fff;
+  border: 1px solid #8da99a;
+  color: #254437;
+  border-radius: 0.65rem;
+  padding: 0.4rem;
+}
+.lesson-flow__directions button[aria-pressed='true'] {
+  background: #255440;
+  color: #fff;
+}
+.lesson-flow__timeline {
+  display: flex;
+  gap: 1px;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  min-height: 10px;
+}
+.lesson-flow__timeline i {
+  flex-basis: 0;
+  min-width: 0;
+  background: #397458;
+}
+.lesson-flow__timeline i[data-tone='rest'] {
+  background: #abbdb2;
+}
+.lesson-flow__timeline i[data-tone='dim'] {
+  background: #dce6df;
+}
+.lesson-flow__range,
+.lesson-flow__filter {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+}
+.lesson-flow [data-testid='spring-timeline-ribbon'] {
+  display: grid;
+  gap: 0.4rem;
+}
+.lesson-flow .pf-spring-ribbon-block {
+  min-height: 44px;
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0.45rem;
+  align-items: center;
+  border: 1px solid #bfd3c6;
+  background: #edf4f0;
+  padding: 0.5rem;
+  border-radius: 0.7rem;
+  text-align: left;
+  color: #1d201c;
+}
+.lesson-flow .is-red {
+  background: #faeae5;
+  border-color: #e4b6a9;
+}
+.lesson-flow .is-blue {
+  background: #e6eff7;
+  border-color: #b5cde2;
+}
+.lesson-flow .is-green {
+  background: #e6f2e9;
+  border-color: #a9cbb4;
+}
+.lesson-flow .is-yellow {
+  background: #fbf3e2;
+  border-color: #e2cb9c;
+}
+.lesson-flow .is-white {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+}
+.lesson-flow__name {
+  overflow-wrap: anywhere;
+}
+.lesson-flow__setting {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+}
+.lesson-flow :focus-visible {
+  outline: 2px solid #255440;
+  outline-offset: 2px;
+}
+.lesson-flow details summary {
+  min-height: 44px;
+  cursor: pointer;
+}
