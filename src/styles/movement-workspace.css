@@ -48,12 +48,12 @@
   background: #edf1e9;
   color: #193f32;
 }
-#root .movement-workspace-cover__actions > :is(.cover-primary-action,[data-testid=atlas-open-ai-coach-btn]) {
+#root .movement-workspace-cover__actions > .cover-primary-action {
   color: #fff;
   background: #193f32;
   border-color: #193f32;
 }
-#root .movement-workspace-cover__actions > :is(.cover-primary-action,[data-testid=atlas-open-ai-coach-btn]):hover {
+#root .movement-workspace-cover__actions > .cover-primary-action:hover {
   background: #305645;
 }
 #root .movement-workspace-cover :is(button, summary):focus-visible {
@@ -176,20 +176,39 @@
   background: #f1eee7;
 }
 
+/* Day-to-day instructor action remains recognizable without hovering.
+   A different solid state indicates the movement was already added. */
 #root .flow-atlas--unslop .flow-atlas__card-actions .flow-atlas__button--add {
-  justify-content: flex-start;
-  padding: 10px 0;
-  border-width: 1px 0 0;
-  border-radius: 0;
-  background: transparent;
-  color: #355441;
+  justify-content: center;
+  padding: 8px 10px;
+  border: 1px solid #b9cebc;
+  border-radius: 10px;
+  background: #edf4ec;
+  color: #254c3b;
   font-size: 0.875rem;
+  font-weight: 600;
 }
 
-#root .flow-atlas--unslop .flow-atlas__card-actions .flow-atlas__button--add:hover,
+#root .flow-atlas--unslop .flow-atlas__card-actions .flow-atlas__button--add.is-added {
+  border-color: #254c3b;
+  background: #254c3b;
+  color: #fff;
+}
+#root .flow-atlas--unslop .flow-atlas__card-actions .flow-atlas__button--add:not(.is-added):hover {
+  background: #dcebdd;
+  color: #193f32;
+}
 #root .flow-atlas--unslop .flow-atlas__card-actions .flow-atlas__button--add:focus-visible {
-  background: #f3f5ee;
-  color: #294635;
+  outline: 2px solid #8a5036;
+  outline-offset: 2px;
+}
+#root .flow-atlas--unslop .flow-atlas__card.is-in-sequence {
+  border-color: #76947f;
+}
+#root .flow-atlas--unslop .flow-atlas__card .flow-atlas__added-marker {
+  background: #e3eee3;
+  border-color: #b9cebc;
+  color: #254c3b;
 }
 
 html body #root .flow-app .brand > span {
@@ -291,7 +310,6 @@ html body #root .flow-app .flow-time-overview .pf-studio-spring-meter {
   }
 
   #root .flow-atlas--unslop .flow-atlas__card-actions .flow-atlas__button--add {
-    border: 0;
     padding: 8px 10px;
   }
 }
@@ -314,9 +332,19 @@ html body #root .flow-app .flow-time-overview .pf-studio-spring-meter {
   }
 
   #root .flow-atlas--unslop .flow-atlas__art {
+    position: relative;
     aspect-ratio: 8 / 5;
     height: auto;
     border-radius: 8px;
+  }
+
+  /* Keep the added receipt below the art, separate from its 3D badge. */
+  #root .flow-atlas--unslop .flow-atlas__card .flow-atlas__added-marker {
+    position: static;
+    width: fit-content;
+    max-width: 100%;
+    margin-top: 4px;
+    white-space: normal;
   }
 
   #root .flow-atlas--unslop .flow-atlas__card-content {
