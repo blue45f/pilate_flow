@@ -225,7 +225,8 @@ describe('shared motion playback lifecycle', () => {
     expect(viewport).toHaveAttribute('data-motion-render-status', 'available');
   });
 
-  it('preserves the selected view and speed across class preview movement handoff', () => {
+  it.each([{ cores: 8, fps: 60 }, { cores: 2, fps: 30 }])('preserves the selected view and speed across class preview movement handoff at $fps fps', ({ cores, fps }) => {
+    vi.spyOn(window.navigator, 'hardwareConcurrency', 'get').mockReturnValue(cores);
     const step = (exercise: typeof first, index: number): SequenceStep => ({
       stepId: 'flow-step-' + index,
       order: index + 1,
@@ -237,6 +238,7 @@ describe('shared motion playback lifecycle', () => {
     const movements = [first, second].map((exercise, index) => ({ step: step(exercise, index), exercise }));
     render(<FlowPlayer movements={movements} from={movements[0]!.step.stepId} onClose={vi.fn()} />);
     const viewport = () => screen.getByTestId('studio-interactive-3d-viewport');
+    expect(viewport()).toHaveAttribute('data-target-fps', String(fps));
     const view = viewport().querySelector('[tabindex="0"]')!;
     fireEvent.keyDown(view, { key: 'ArrowRight', shiftKey: true });
     expect(viewport()).toHaveAttribute('data-yaw-deg', '-22');
@@ -245,7 +247,20 @@ describe('shared motion playback lifecycle', () => {
     frame();
     frame(15999);
     expect(viewport()).toHaveAttribute('data-exercise-id', first.id);
+    const paintedBeforeThreshold = vi.mocked(renderRealtimeStudio3DFrame).mock.calls.length;
     frame(32);
+    if (fps === 30) {
+      // The 30 fps budget rejects this sample (< 33.33 - 1 ms). It must neither
+      // advance early nor discard elapsed time from the deferred frame.
+      expect(viewport()).toHaveAttribute('data-exercise-id', first.id);
+      expect(vi.mocked(renderRealtimeStudio3DFrame).mock.calls).toHaveLength(paintedBeforeThreshold);
+      frame(2);
+    }
+    expect(vi.mocked(renderRealtimeStudio3DFrame).mock.calls[paintedBeforeThreshold]?.[0]).toMatchObject({
+      exercise: first,
+      phaseT: 0,
+      returning: false,
+    });
     expect(viewport()).toHaveAttribute('data-exercise-id', second.id);
     expect(viewport()).toHaveAttribute('data-yaw-deg', '-22');
     expect(screen.getByText('0.5배속')).toBeInTheDocument();
