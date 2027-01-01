@@ -95,6 +95,16 @@ export interface PracticeStages {
   readonly onChange: (stage: number | null) => void;
 }
 
+/** Preferences that belong to a class preview, not its individual movement. */
+export interface StudioPreviewViewPreferences {
+  readonly yawDeg: number;
+  readonly pitchDeg: number;
+  readonly zoom: number;
+  readonly panOffset: readonly [number, number];
+  readonly presetId: string;
+  readonly speed: 0.5 | 1;
+}
+
 export interface StudioInteractive3DViewportProps {
   readonly exercise: PilatesExercise;
   readonly compact?: boolean;
@@ -104,6 +114,8 @@ export interface StudioInteractive3DViewportProps {
   /** Start only on an explicit user request to play a class preview. */
   readonly playOnOpen?: boolean;
   readonly onCycleComplete?: () => void;
+  readonly initialViewPreferences?: StudioPreviewViewPreferences;
+  readonly onViewPreferencesChange?: (preferences: StudioPreviewViewPreferences) => void;
   readonly active?: boolean;
   readonly initialSpringOverride?: string;
   readonly initialFootbarOverride?: FootbarState;
@@ -254,6 +266,8 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   onComparePoses,
   playOnOpen = false,
   onCycleComplete,
+  initialViewPreferences,
+  onViewPreferencesChange,
   initialSpringOverride,
   initialFootbarOverride,
   initialHeadrestOverride,
@@ -320,17 +334,17 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   });
   const lastEmptyTapRef = useRef<{ ts: number; x: number; y: number }>({ ts: 0, x: 0, y: 0 });
 
-  const [yawDeg, setYawDeg] = useState<number>(-34);
-  const [pitchDeg, setPitchDeg] = useState<number>(21);
-  const [zoom, setZoom] = useState<number>(1.04);
-  const [panOffset, setPanOffset] = useState<readonly [number, number]>([0, 0]);
-  const [activePresetId, setActivePresetId] = useState<string>('quarter');
+  const [yawDeg, setYawDeg] = useState<number>(initialViewPreferences?.yawDeg ?? -34);
+  const [pitchDeg, setPitchDeg] = useState<number>(initialViewPreferences?.pitchDeg ?? 21);
+  const [zoom, setZoom] = useState<number>(initialViewPreferences?.zoom ?? 1.04);
+  const [panOffset, setPanOffset] = useState<readonly [number, number]>(initialViewPreferences?.panOffset ?? [0, 0]);
+  const [activePresetId, setActivePresetId] = useState<string>(initialViewPreferences?.presetId ?? 'quarter');
   const [turntable, setTurntable] = useState<boolean>(false);
   const [shader, setShader] = useState<Studio3DShaderPreset>('studio-pbr');
   const [playing, setPlaying] = useState(() => playOnOpen &&
     (typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
   const [progress, setProgress] = useState<number>(0);
-  const [speed, setSpeed] = useState<0.5 | 1>(1);
+  const [speed, setSpeed] = useState<0.5 | 1>(initialViewPreferences?.speed ?? 1);
 
   // Interactive 3D Modeler Workbench Controls (calm sculptural default; overlays & lab on 1-tap demand)
   const [dualView, setDualView] = useState<boolean>(false);
@@ -405,6 +419,10 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
   );
   const [showMuscleHeatmap, setShowMuscleHeatmap] = useState<boolean>(false);
   const [showMotionTrail, setShowMotionTrail] = useState<boolean>(false);
+  const [playbackRenderFailed, setPlaybackRenderFailed] = useState(false);
+  useEffect(() => {
+    onViewPreferencesChange?.({ yawDeg, pitchDeg, zoom, panOffset, presetId: activePresetId, speed });
+  }, [yawDeg, pitchDeg, zoom, panOffset, activePresetId, speed, onViewPreferencesChange]);
   const yawRef = useRef<number>(yawDeg);
   const pitchRef = useRef<number>(pitchDeg);
   const lastDrawSigRef = useRef<string>('');
@@ -548,21 +566,21 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       overrideReturning?: boolean,
     ) => {
       const canvas = canvasRef.current;
-      if (!canvas || typeof canvas.getContext !== 'function') return;
+      if (!canvas || typeof canvas.getContext !== 'function') return false;
       if (
         typeof navigator !== 'undefined' &&
         /jsdom/i.test(navigator.userAgent) &&
         !('mock' in canvas.getContext)
       ) {
-        return;
+        return false;
       }
       let ctx: CanvasRenderingContext2D | null;
       try {
         ctx = canvas.getContext('2d');
       } catch {
-        return;
+        return false;
       }
-      if (!ctx) return;
+      if (!ctx) return false;
 
       const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
       const dpr =
@@ -608,8 +626,9 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         viewportVersion,
       ].join('|');
 
-      if (!force && lastDrawSigRef.current === drawSig) return;
-      lastDrawSigRef.current = drawSig;
+      // A cached draw is valid only if the preceding draw completed.
+      if (!force && lastDrawSigRef.current === drawSig) return true;
+      lastDrawSigRef.current = '';
 
       const pxW = Math.round(cssW * dpr);
       const pxH = Math.round(cssH * dpr);
@@ -617,46 +636,55 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         canvas.width = pxW;
         canvas.height = pxH;
       }
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      const frameResult = renderRealtimeStudio3DFrame({
-        ctx,
-        width: cssW,
-        height: cssH,
-        dpr,
-        gpuRenderer: activeGpu,
-        exercise,
-        phaseT: targetPoseT,
-        returning,
-        yawDeg: targetYawDeg,
-        pitchDeg: targetPitchDeg,
-        zoom,
-        panX: panOffset[0],
-        panY: panOffset[1],
-        shader,
-        mirrored,
-        showBiomechOverlay,
-        showMuscleHeatmap,
-        showMotionTrail,
-        dualView,
-        springOverride,
-        footbarOverride,
-        headrestOverride,
-        propOverride,
-        selectedHotspotId,
-      });
-      hotspotsRef.current = frameResult.hotspots;
-      if (selectedHotspotId) {
-        const current = frameResult.hotspots.find((hotspot) => hotspot.id === selectedHotspotId);
-        if (current) {
-          setSelectedHotspot((previous) =>
-            previous?.id === current.id && previous.metricKo !== current.metricKo
-              ? current
-              : previous,
-          );
+      try {
+        ctx.save();
+        try {
+          ctx.scale(dpr, dpr);
+          const frameResult = renderRealtimeStudio3DFrame({
+            ctx,
+            width: cssW,
+            height: cssH,
+            dpr,
+            gpuRenderer: activeGpu,
+            exercise,
+            phaseT: targetPoseT,
+            returning,
+            yawDeg: targetYawDeg,
+            pitchDeg: targetPitchDeg,
+            zoom,
+            panX: panOffset[0],
+            panY: panOffset[1],
+            shader,
+            mirrored,
+            showBiomechOverlay,
+            showMuscleHeatmap,
+            showMotionTrail,
+            dualView,
+            springOverride,
+            footbarOverride,
+            headrestOverride,
+            propOverride,
+            selectedHotspotId,
+          });
+          hotspotsRef.current = frameResult.hotspots;
+          if (selectedHotspotId) {
+            const current = frameResult.hotspots.find((hotspot) => hotspot.id === selectedHotspotId);
+            if (current) {
+              setSelectedHotspot((previous) =>
+                previous?.id === current.id && previous.metricKo !== current.metricKo
+                  ? current
+                  : previous,
+              );
+            }
+          }
+        } finally {
+          ctx.restore();
         }
+      } catch {
+        return false;
       }
-      ctx.restore();
+      lastDrawSigRef.current = drawSig;
+      return true;
     },
     [
       apparatusGlbReady,
@@ -708,27 +736,37 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       const elapsedMs = lastTs === null ? 0 : Math.max(0, now - lastTs);
       lastTs = now;
       lastCommitTs = now;
+      const nextProgress = playing ? progressRef.current + (elapsedMs * speed) / cycleDuration : progressRef.current;
+      const completed = playing && nextProgress >= 1 && Boolean(onCycleComplete);
+      const candidateProgress = completed ? 1 : playing ? nextProgress % 1 : progressRef.current;
+      const candidateYaw = turntable && !dragRef.current.active
+        ? ((yawRef.current + (elapsedMs / 1000) * 28 + 180) % 360) - 180
+        : yawRef.current;
+      const liveCycle = sampleStudioMotionCycle(candidateProgress, timing);
+      const painted = paintFrameRef.current(liveCycle.pose, candidateYaw, completed, undefined, liveCycle.id === 'return');
+      if (!painted) {
+        lastDrawSigRef.current = '';
+        setPlaybackRenderFailed(true);
+        setPlaying(false);
+        setTurntable(false);
+        return;
+      }
+      setPlaybackRenderFailed(false);
+      // Only a successfully rendered cycle may advance the class preview.
+      if (completed) {
+        progressRef.current = 0;
+        visualProgressRef.current = 0;
+        setProgress(0);
+        setVisualProgress(0);
+        setPlaying(false);
+        onCycleComplete?.();
+        return;
+      }
       if (playing) {
-        const nextProgress = progressRef.current + (elapsedMs * speed) / cycleDuration;
-        if (nextProgress >= 1 && onCycleComplete) {
-          progressRef.current = 0;
-          visualProgressRef.current = 0;
-          setProgress(0);
-          setVisualProgress(0);
-          setPlaying(false);
-          onCycleComplete();
-          return;
-        }
-        progressRef.current = nextProgress % 1;
-        visualProgressRef.current = progressRef.current;
+        progressRef.current = candidateProgress;
+        visualProgressRef.current = candidateProgress;
       }
-      if (turntable && !dragRef.current.active) {
-        yawRef.current = ((yawRef.current + (elapsedMs / 1000) * 28 + 180) % 360) - 180;
-      }
-
-      // Draw directly onto GPU/canvas at locked 60fps without waiting for React tree reconciliation
-      const liveCycle = sampleStudioMotionCycle(progressRef.current, timing);
-      paintFrameRef.current(liveCycle.pose, yawRef.current, false, undefined, liveCycle.id === 'return');
+      yawRef.current = candidateYaw;
 
       // Sync React HUD & slider state whenever displayed percentage/phase/degree changes
       if (playing) {
@@ -1042,6 +1080,7 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
       data-yaw-deg={String(Math.round(yawDeg))}
       data-pitch-deg={String(Math.round(pitchDeg))}
       data-motion-playing={playing && canAnimate}
+      data-motion-render-status={playbackRenderFailed ? 'paused-render-failed' : 'available'}
       data-motion-phase={phase.id}
       data-frame-budget-tier={frameBudget.tier}
       data-target-fps={String(frameBudget.targetFps)}
@@ -1313,6 +1352,12 @@ const StudioInteractive3DViewportContent: React.FC<StudioInteractive3DViewportPr
         {practiceView && playbackButton}
       </div>
 
+      {playbackRenderFailed && (
+        <div className="pf-orbit3d-static-fallback">
+          <ExerciseMotionArtwork exercise={exercise} phase="middle" decorative={false} />
+          <p role="status">3D 화면을 그리지 못해 재생을 멈췄어요. 다음 동작으로 넘어가지 않았어요. 화면이 돌아오면 재생을 다시 눌러 주세요.</p>
+        </div>
+      )}
       {/* 1-tap 3-stage pose snap strip directly beneath the 3D canvas */}
       <div
         className="pf-orbit3d-pose-snap-strip"

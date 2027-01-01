@@ -3,13 +3,13 @@
  * spring adjustments, and supportive prop setups from longitudinal non-medical group alignment observation history.
  */
 
-import { APPARATUS_LABELS } from '../data/pilatesCatalog';
+import { EQUIPMENT_OPTION_BY_ID } from '../data/equipmentCatalog';
+import { studioSetup } from '../features/exerciseTheory/equipment';
 import type { ApparatusType, LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
 import {
   loadGroupObservationLocalHistory,
   type GroupSessionObservationReport,
 } from './groupSessionSummaryNote';
-import { computeSpringTransitionDelta } from './liveStageSensoryCueEngine';
 import { classifyExerciseMuscleChains } from './pilatesKinesiologyIntelligence';
 import { isRestStep } from './sequenceEngine';
 
@@ -554,14 +554,62 @@ export interface LiveStageTvGroupStationHudModel {
   readonly nextApparatusKo: string | null;
   readonly nextSpringKo: string | null;
   readonly nextSwitchHeadlineKo: string;
+  readonly previewAfterRest: boolean;
+  readonly comparable: boolean;
   readonly stations: readonly LiveStageTvStationHudTile[];
 }
 
-/**
- * Builds the real-time TV Widescreen Group Class 4-Station HUD model displaying
- * active anterior/posterior/unilateral chain engagement and upcoming spring/apparatus
- * transition preview across stations 1~4.
- */
+type RecordedSetup = {
+  apparatus: string;
+  label: string;
+  source: '직접 설정' | '등록 표기' | null;
+  key: string | null;
+};
+
+const unknownSetup: RecordedSetup = {
+  apparatus: '기구 확인 필요',
+  label: '스프링 확인 필요',
+  source: null,
+  key: null,
+};
+
+/** Compare only literal settings. A spring name is not a load, a
+ * change of brand or a direction to attach/remove a spring. */
+function recordedSetup(
+  step: SequenceStep | undefined,
+  exercise: PilatesExercise | undefined,
+): RecordedSetup {
+  if (!step || !exercise || isRestStep(step) || step.exerciseId !== exercise.id)
+    return unknownSetup;
+  const setup = studioSetup(exercise.id);
+  if (setup) return { ...unknownSetup, apparatus: setup.name };
+  const required = exercise.requiredEquipment ?? [exercise.apparatus];
+  const equipment = required.length === 1 ? EQUIPMENT_OPTION_BY_ID.get(required[0]!) : undefined;
+  if (!equipment || equipment.apparatusFamily !== exercise.apparatus) return unknownSetup;
+  const apparatus = equipment.labelKo;
+  if (exercise.apparatus === 'mat' || exercise.apparatus === 'barrel') {
+    return { apparatus, label: '스프링 없음', source: null, key: 'none' };
+  }
+
+  const raw = (step.customSpringOverride ?? exercise.springs ?? '').trim();
+  const source = step.customSpringOverride === undefined ? '등록 표기' : '직접 설정';
+  if (/^(bodyweight|맨몸)$/i.test(raw)) {
+    return { apparatus, label: '맨몸 표기 · 스프링 확인 필요', source, key: null };
+  }
+  if (/^(무스프링|스프링\s*(사용\s*)?없음)$/i.test(raw)) {
+    return { apparatus, label: '스프링 없음', source, key: 'none' };
+  }
+  // Do not speak arbitrary instructor notes or pick one option out of a list.
+  if (raw.length > 50 || !/^[1-9][RBYGW](?:(?:\s*\+\s*|\s*)[1-9][RBYGW])*$/i.test(raw)) {
+    return { ...unknownSetup, apparatus };
+  }
+  return { apparatus, label: raw, source, key: raw.replace(/[+\s]/g, '').toUpperCase() };
+}
+
+const classLayers = { easy: '완화', standard: '기본', hard: '심화' } as const;
+
+/** The four TV slots repeat the shared lesson plan. Historical observations
+ * cannot identify the people or the equipment currently in those slots. */
 export function buildLiveStageTvGroupStationHudModel(params: {
   readonly activeStep: SequenceStep;
   readonly activeExercise: PilatesExercise;
@@ -569,124 +617,124 @@ export function buildLiveStageTvGroupStationHudModel(params: {
   readonly upcomingExercise?: PilatesExercise;
   readonly remainingSec: number;
   readonly stationBundle?: GroupWorkbenchSetupBundle;
+  /** The caller already advanced activeStep to the first motion after the rest. */
+  readonly previewAfterRest?: boolean;
 }): LiveStageTvGroupStationHudModel {
-  const { activeStep, activeExercise, upcomingStep, upcomingExercise, remainingSec } = params;
-  const bundle = params.stationBundle ?? buildGroupStationWorkbenchRecommendations();
-
-  const chains = classifyExerciseMuscleChains(activeExercise);
-  const isUnilateral = chains.unilateral || Boolean(activeStep.sideMode);
-  const chainKind: LiveStageChainActivationKind =
-    chains.anterior && !chains.posterior
+  const {
+    activeStep,
+    activeExercise,
+    upcomingStep,
+    upcomingExercise,
+    remainingSec,
+    previewAfterRest = false,
+  } = params;
+  const activeMatches = !isRestStep(activeStep) && activeStep.exerciseId === activeExercise.id;
+  const chains = activeMatches ? classifyExerciseMuscleChains(activeExercise) : null;
+  const isUnilateral =
+    activeMatches &&
+    (activeStep.sideMode ? activeStep.sideMode !== 'together' : Boolean(chains?.unilateral));
+  const chainKind =
+    chains?.anterior && !chains.posterior
       ? 'anterior'
-      : chains.posterior && !chains.anterior
+      : chains?.posterior && !chains.anterior
         ? 'posterior'
         : 'co-activation';
-  const baseChainKo =
+  const focus =
     chainKind === 'anterior'
-      ? '전면 체인 활성'
+      ? '앞쪽 중심'
       : chainKind === 'posterior'
-        ? '후면 체인 활성'
-        : '전·후면 동시 협응';
-  const chainBadgeKo = isUnilateral ? `${baseChainKo} · 좌우 단측성` : baseChainKo;
+        ? '뒤쪽 중심'
+        : chains?.anterior && chains.posterior
+          ? '앞뒤 함께'
+          : '동작 분류 확인';
+  const chainBadgeKo = focus + (isUnilateral ? ' · 한쪽씩' : '');
   const targetMusclesSummaryKo =
-    activeExercise.targetMuscles.slice(0, 2).join(' · ') || '코어·골반 안정근';
-
-  const currentApparatusKo = APPARATUS_LABELS[activeExercise.apparatus].ko;
-  const currentSpringRaw = (
-    activeStep.customSpringOverride ||
-    activeExercise.springs ||
-    ''
-  ).trim();
-  const currentSpringKo =
-    !currentSpringRaw || currentSpringRaw === 'Bodyweight' ? '맨몸' : currentSpringRaw;
-
-  let nextSwitchChanged = false;
-  let nextSwitchUrgent = false;
-  let nextExerciseNameKo: string | null = null;
-  let nextApparatusKo: string | null = null;
-  let nextSpringKo: string | null = null;
-  let nextSwitchHeadlineKo = '다음 전환 없음 · 마지막 동작 구간';
-
-  if (upcomingExercise) {
-    nextExerciseNameKo = upcomingExercise.nameKo;
-    nextApparatusKo = APPARATUS_LABELS[upcomingExercise.apparatus].ko;
-    const rawNextSpring = (
-      upcomingStep?.customSpringOverride ||
-      upcomingExercise.springs ||
-      ''
-    ).trim();
-    nextSpringKo = !rawNextSpring || rawNextSpring === 'Bodyweight' ? '맨몸' : rawNextSpring;
-    const delta = computeSpringTransitionDelta(
-      currentSpringRaw,
-      rawNextSpring,
-      activeExercise.apparatus,
-      upcomingExercise.apparatus,
-    );
-    nextSwitchChanged = delta.changed;
-    nextSwitchUrgent = delta.changed && Math.max(0, remainingSec) <= 20;
-    nextSwitchHeadlineKo = delta.changed
-      ? `다음 전환 예고 · ${delta.summaryKo} (${upcomingExercise.nameKo})`
-      : `다음 동작 · ${delta.summaryKo} (${upcomingExercise.nameKo})`;
+    activeMatches && activeExercise.targetMuscles.length
+      ? activeExercise.targetMuscles.slice(0, 2).join(' · ')
+      : '등록 부위 없음';
+  const current = recordedSetup(activeStep, activeExercise);
+  const hasNext = previewAfterRest || Boolean(upcomingStep || upcomingExercise);
+  const next = previewAfterRest ? current : recordedSetup(upcomingStep, upcomingExercise);
+  const nextMatches = previewAfterRest
+    ? activeMatches
+    : upcomingStep &&
+      upcomingExercise &&
+      !isRestStep(upcomingStep) &&
+      upcomingStep.exerciseId === upcomingExercise.id;
+  const nextExerciseNameKo = !hasNext
+    ? null
+    : !nextMatches
+      ? '동작 확인 필요'
+      : previewAfterRest
+        ? activeExercise.nameKo
+        : upcomingExercise!.nameKo;
+  const sameMachine = current.apparatus === next.apparatus;
+  const comparable = sameMachine && current.key !== null && next.key !== null;
+  const differentMachine =
+    !sameMachine &&
+    current.apparatus !== unknownSetup.apparatus &&
+    next.apparatus !== unknownSetup.apparatus;
+  const nextSwitchChanged =
+    hasNext && !previewAfterRest && (differentMachine || (comparable && current.key !== next.key));
+  const nextSwitchUrgent =
+    nextSwitchChanged && Number.isFinite(remainingSec) && remainingSec >= 0 && remainingSec <= 20;
+  const nextInfo = next.apparatus + ' · ' + next.label;
+  let nextSwitchHeadlineKo = '마지막 동작';
+  if (previewAfterRest) {
+    nextSwitchHeadlineKo = '휴식 뒤 ' + nextExerciseNameKo + ' · ' + nextInfo;
+  } else if (hasNext) {
+    const change = comparable && nextSwitchChanged ? current.label + ' → ' + next.label : nextInfo;
+    nextSwitchHeadlineKo = '다음 ' + nextExerciseNameKo + ' · ' + change;
   }
 
-  const stations: LiveStageTvStationHudTile[] = bundle.stations.map((st) => {
-    const activeSpringForStation =
-      st.recommendedLayer === 'standard'
-        ? currentSpringKo
-        : `${currentSpringKo} (${st.springHintKo.split(' ')[0]})`;
-    const nextSpringReadinessKo = !upcomingExercise
-      ? '마무리 정렬 유지'
-      : nextSwitchChanged
-        ? `다음: ${nextApparatusKo} · ${nextSpringKo}`
-        : `다음 스프링 유지 (${nextSpringKo})`;
-    return {
-      stationId: st.stationId,
-      stationLabelKo: st.stationLabelKo,
-      recommendedLayer: st.recommendedLayer,
-      layerBadgeKo: st.layerBadgeKo,
-      activeChainBadgeKo: chainBadgeKo,
-      activeSpringKo: activeSpringForStation,
-      nextSpringReadinessKo,
-    };
-  });
-
+  const stations = CANONICAL_STATIONS.map((station) => ({
+    stationId: station.stationId,
+    stationLabelKo: station.stationLabelKo,
+    recommendedLayer: activeStep.selectedLayer,
+    layerBadgeKo: activeMatches ? '수업안 ' + classLayers[activeStep.selectedLayer] : '수업안 확인',
+    activeChainBadgeKo: previewAfterRest ? '휴식 뒤' : '공통 수업안',
+    activeSpringKo: previewAfterRest
+      ? '휴식'
+      : current.source
+        ? current.source + ' ' + current.label
+        : current.label,
+    nextSpringReadinessKo: hasNext
+      ? (previewAfterRest ? '휴식 뒤 ' : '다음 ') + nextInfo
+      : '마지막 동작',
+  }));
   return {
     chainKind,
     isUnilateral,
     chainBadgeKo,
     targetMusclesSummaryKo,
-    currentApparatusKo,
-    currentSpringKo,
+    currentApparatusKo: current.apparatus,
+    currentSpringKo: current.label,
     nextSwitchChanged,
     nextSwitchUrgent,
     nextExerciseNameKo,
-    nextApparatusKo,
-    nextSpringKo,
+    nextApparatusKo: hasNext ? next.apparatus : null,
+    nextSpringKo: hasNext ? next.label : null,
     nextSwitchHeadlineKo,
     stations,
+    previewAfterRest,
+    comparable,
   };
 }
 
-/**
- * Formats a crisp, natural Korean Web Speech TTS voice briefing for the instructor's
- * Bluetooth presenter or 1-tap TV HUD trigger announcing current muscle chain activation,
- * upcoming movement, apparatus/spring transition, and 1~4 station readiness.
- */
+/** Read what was recorded, without directing the class to change equipment. */
 export function buildLiveStageNextSpringVoiceBriefingKo(
   hud: LiveStageTvGroupStationHudModel,
 ): string {
-  const chainSentence = `현재 ${hud.chainBadgeKo} 구간입니다.`;
-  if (!hud.nextExerciseNameKo) {
-    return `${chainSentence} 마지막 동작 구간으로 추가 스프링 전환 없이 마무리 호흡과 정렬을 유지합니다.`;
+  if (!hud.nextExerciseNameKo) return '마지막 동작입니다.';
+  const intro = (hud.previewAfterRest ? '휴식 뒤 ' : '다음 동작 ') + hud.nextExerciseNameKo + '. ';
+  const nextLabel = hud.nextSpringKo ?? '스프링 확인 필요';
+  if (hud.previewAfterRest || !hud.comparable || nextLabel === '스프링 없음') {
+    return intro + hud.nextApparatusKo + '. ' + nextLabel + '.';
   }
-  const sameApparatus = hud.nextApparatusKo === hud.currentApparatusKo;
-  if (hud.nextSwitchChanged) {
-    const transitionPhrase = sameApparatus
-      ? `${hud.currentApparatusKo} 스프링 ${hud.currentSpringKo}에서 ${hud.nextSpringKo}로 변경해 주세요.`
-      : `${hud.currentApparatusKo}에서 ${hud.nextApparatusKo} 스프링 ${hud.nextSpringKo} 세팅으로 전환해 주세요.`;
-    return `${chainSentence} 다음 동작은 ${hud.nextExerciseNameKo}, ${transitionPhrase} 1번부터 4번 기구 세팅을 미리 확인합니다.`;
-  }
-  return `${chainSentence} 다음 동작은 ${hud.nextExerciseNameKo}, ${hud.currentApparatusKo} 스프링 ${hud.nextSpringKo ?? hud.currentSpringKo} 그대로 유지합니다.`;
+  const recorded = hud.nextSwitchChanged
+    ? hud.currentSpringKo + '에서 ' + nextLabel + '로 적혀 있어요.'
+    : '같은 표기입니다. ' + nextLabel + '.';
+  return intro + hud.nextApparatusKo + '. 수업안에는 ' + recorded;
 }
 
 /**
