@@ -1,0 +1,188 @@
+/* Instructor work surface: warm editorial imagery, crisp clinical-reading
+   hierarchy, and a compact, thumb-friendly class-editor rhythm.
+   Kept before the mandatory small-mobile readability layer; scope to the normal instructor shell. */
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) {
+  --workspace-paper: #f6f7f3;
+  --workspace-ink: #203e35;
+  --workspace-muted: #50675d;
+  --workspace-rule: #d9e2d9;
+  --workspace-accent: #204b3c;
+  --workspace-tint: #e3ede4;
+  background: var(--workspace-paper) !important;
+  color: var(--workspace-ink);
+}
+
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) > .workspace {
+  background: var(--workspace-paper) !important;
+}
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) > .workspace > .topbar {
+  background: #fdfdfa !important;
+  border-color: var(--workspace-rule) !important;
+}
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) > .sidebar {
+  background: #fdfdfa !important;
+  border-color: var(--workspace-rule) !important;
+}
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .sidebar .desktop-nav .active,
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .sidebar .desktop-nav .active .pf-nav-active-pill,
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .bottom-nav button.active .pf-bottom-nav-pill {
+  background: var(--workspace-tint) !important;
+}
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .sidebar .desktop-nav .active,
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .sidebar .desktop-nav .active .pf-nav-item-label,
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .bottom-nav .active {
+  color: var(--workspace-accent) !important;
+}
+html body #root .atelier-shell[data-active-page]:not([data-active-page='member']):not(.is-teaching) .flow-authoring-toolbar h1 {
+  font-size: clamp(1.45rem, 2.4vw, 2rem) !important;
+  font-weight: 680 !important;
+  letter-spacing: -.045em !important;
+  color: var(--workspace-ink);
+}
+html body #root .atelier-shell .atelier-desk .class-cover {
+  border-radius: 22px;
+  box-shadow: 0 8px 30px rgb(39 61 45 / 6%);
+}
+html body #root .atelier-shell .atelier-desk .class-cover__settings {
+  border: 1px solid #c9c9b5;
+  padding-inline: 10px;
+  background: #fffaf4;
+  border-radius: 10px;
+  color: #3c5145;
+}
+html body #root .atelier-shell .atelier-desk .class-cover__go {
+  border-radius: 12px;
+  box-shadow: 0 3px 9px rgb(32 75 60 / 14%);
+}
+html body #root .atelier-shell .atelier-desk .class-cover__pick { border-radius: 12px; }
+html body #root .atelier-shell .atelier-desk .class-cover__progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+html body #root .atelier-shell .atelier-desk .class-cover__progress strong { color: #203e35; font-weight: 700; }
+
+html body #root .atelier-shell .atelier-desk .class-story {
+  border-radius: 20px;
+  border: 1px solid var(--workspace-rule, #d9e2d9);
+  box-shadow: 0 4px 18px rgb(39 61 45 / 4%);
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__rail {
+  gap: 12px;
+  padding-block: 12px 3px;
+  align-items: stretch;
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__cut {
+  min-width: min(210px, 82%);
+  flex: 1 0 0;
+  border-radius: 14px;
+  background: #f6f8f4;
+  border: 1px solid #dce5da;
+  overflow: hidden;
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__cut button {
+  height: 100%;
+  padding: 8px;
+  gap: 7px;
+  justify-content: flex-start;
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__cut button > :first-child:not(.class-story__duration) {
+  height: auto;
+  aspect-ratio: 2 / 1;
+  max-height: 180px;
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__duration {
+  color: #50675d;
+  flex-direction: row;
+  align-items: center;
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__name {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #50675d;
+}
+html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__link { display: none; }
+html body #root .atelier-shell .atelier-desk .class-story__totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+  color: #50675d;
+}
+html body #root .atelier-shell .atelier-desk .class-story__play { background: #e3ede4; color: #204b3c; border-color: #c2d3c3; }
+html body #root .atelier-shell .atelier-desk :is(.flow-picker,.flow-plan) {
+  border-radius: 18px !important;
+  border-color: var(--workspace-rule, #d9e2d9) !important;
+}
+html body #root .atelier-shell .atelier-desk :is(.flow-picker,.flow-plan) .flow-panel-heading {
+  border-color: var(--workspace-rule, #d9e2d9);
+  color: var(--workspace-ink, #203e35);
+}
+html body #root .atelier-shell .atelier-desk .flow-sequence-row {
+  border-color: var(--workspace-rule, #d9e2d9);
+  border-radius: 12px;
+}
+html body #root .atelier-shell .atelier-desk .flow-sequence-row .flow-row-number {
+  color: #50675d;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+html body #root .atelier-shell .atelier-desk .flow-sequence-row .flow-name-button { color: #203e35; font-weight: 650; }
+html body #root .atelier-shell .atelier-desk :is(button,select,input):focus-visible {
+  outline: 2px solid #8a5036;
+  outline-offset: 3px;
+}
+
+@media (max-width: 767px) {
+  html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__rail {
+    gap: 10px;
+    padding-bottom: 7px;
+    scroll-padding-inline: 1px;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__cut {
+    flex: 0 0 min(72%, 220px);
+    min-width: 0;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__name {
+    font-size: .875rem;
+    line-height: 1.4;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story__selector {
+    min-width: 0;
+    flex: 1;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story__selector label {
+    min-width: 0;
+    flex: 1;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story__selector select { width: 100%; min-width: 0; }
+  html body #root .atelier-shell .atelier-desk .class-story__play {
+    min-height: 44px;
+    flex-shrink: 0;
+  }
+  html body #root .atelier-shell .atelier-desk .class-cover__intro .class-cover__actions { gap: 8px; }
+  html body #root .atelier-shell .atelier-desk .class-cover__intro .class-cover__actions button {
+    min-height: 48px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+}
+
+/* The three named phases remain readable on a 320px phone; give the
+   explicit (never autoplay) 3D action its own row rather than clipping the rail. */
+@media (max-width: 360px) {
+  html body #root .atelier-shell .atelier-desk .class-story[data-preview=false] {
+    flex-wrap: wrap;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story[data-preview=false] .class-story__rail {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  html body #root .atelier-shell .atelier-desk .class-story[data-preview=false] header {
+    margin-inline-start: auto;
+  }
+}

@@ -21,6 +21,7 @@ import './styles/movement-workspace.css';
 import './styles/atelier-unified-redesign.css';
 import './styles/atelier-mobile-craft.css';
 import './styles/atelier-class.css';
+import './styles/atelier-modern-workspace.css';
 import './styles/mobile-readability-unslop-v17.css';
 import { bootstrapCloudSession } from './lib/cloudSync';
 import { initAllStudioTrackAdapters } from './utils/registerAllStudioAdapters';

@@ -68,9 +68,11 @@ export function TodayStudioHomeCard({
             <ChevronDown size={16} aria-hidden />
           </button>
           <h2>{activeTitle.trim() || `${apparatusLabel} 수업`}</h2>
-          {hasSteps && (plannedMinutes !== targetMinutes) && (
+          {hasSteps && (
             <p className="class-cover__progress">
-              동작 {exerciseCount}개 <span aria-hidden>·</span> {plannedMinutes}분 구성
+              <span>동작 <strong>{exerciseCount}개</strong></span>
+              <span aria-hidden="true">·</span>
+              <span>구성 <strong>{plannedMinutes}분</strong> / 목표 {targetMinutes}분</span>
             </p>
           )}
           <div className="class-cover__actions">
