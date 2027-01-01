@@ -757,6 +757,21 @@ export function evaluateAtelierMotionPresetAtMs(
   };
 }
 
+/** A literal supported setting, with no fallback or partial-code guesses. */
+export function recordedSpringToken(rawSprings?: string): SpringToken | undefined {
+  const text = (rawSprings ?? '').trim().toUpperCase();
+  switch (text) {
+    case '1Y':
+    case '1B':
+    case '1R':
+    case '2R':
+    case '3R':
+      return text;
+    default:
+      return /^2R(?:\s+|\s*\+\s*)?1B$/.test(text) ? '2R1B' : undefined;
+  }
+}
+
 export function normalizeSpringTextToToken(rawSprings?: string): SpringToken {
   const clean = (rawSprings ?? '').toUpperCase().replace(/\s+/g, '');
   if (clean.includes('3R')) return '3R';

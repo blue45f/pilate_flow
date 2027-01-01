@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import {
   buildAtelierSchematicOverlay,
-  normalizeSpringTextToToken,
+  recordedSpringToken,
 } from '../utils/atelierSchematic3dOverlay';
 import type { LayerMode } from '../types/pilates';
 
@@ -26,23 +26,26 @@ const LAYER_STYLES: Record<LayerMode, { readonly bg: string; readonly fg: string
 
 export const ApparatusLoadDiagramCard: React.FC<ApparatusLoadDiagramCardProps> = ({
   exerciseTitleKo,
-  rawSprings = '1R 1B',
+  rawSprings,
   carriageTravelMeters = 0.38,
   stationLayers = [],
 }) => {
-  const springToken = useMemo(() => normalizeSpringTextToToken(rawSprings), [rawSprings]);
+  const springToken = useMemo(() => recordedSpringToken(rawSprings), [rawSprings]);
   const schematic = useMemo(
-    () =>
-      buildAtelierSchematicOverlay({
+    () => springToken
+      ? buildAtelierSchematicOverlay({
         viewWidth: 520,
         viewHeight: 176,
         projection: 'editorial-55mm',
         carriageTravelMeters,
         springToken,
         cadence: { extendSeconds: 3, holdSeconds: 1, returnSeconds: 3 },
-      }),
+      })
+      : undefined,
     [carriageTravelMeters, springToken],
   );
+
+  if (!springToken || !schematic) return null;
 
   return (
     <section
@@ -68,10 +71,10 @@ export const ApparatusLoadDiagramCard: React.FC<ApparatusLoadDiagramCardProps> =
       >
         <div>
           <span style={{ fontSize: '0.8125rem', fontWeight: 500, color: '#585248' }}>
-            55mm 기구 장력 · 호흡 벡터 도해
+            리포머 스프링 방향 · 호흡 개념도 (고정 예시)
           </span>
           <h3 style={{ margin: '2px 0 0', fontSize: '0.9375rem', fontWeight: 600, color: '#1C1B18' }}>
-            {exerciseTitleKo} · {springToken} (예상 {schematic.estimatedForceNewtons} N)
+            {exerciseTitleKo} · 기록 표기 {springToken}
           </h3>
         </div>
         <span
@@ -137,17 +140,8 @@ export const ApparatusLoadDiagramCard: React.FC<ApparatusLoadDiagramCardProps> =
           strokeWidth="1.6"
           strokeDasharray="4 3"
         />
-        <rect x="24" y="20" width="132" height="8" rx="4" fill="#E3DFD3" />
-        <rect
-          x="24"
-          y="20"
-          width={Math.round((schematic.springLoadPercent / 100) * 132)}
-          height="8"
-          rx="4"
-          fill="#9C4A32"
-        />
         <text x="24" y="44" fill="#1C1B18" fontSize="13" fontWeight="500">
-          장력 부하 {schematic.springLoadPercent}% · {schematic.estimatedForceNewtons} N
+          예시 도해 · 실제 장력 미측정
         </text>
         <path
           d={schematic.tempoRingArcs.extendPathD}

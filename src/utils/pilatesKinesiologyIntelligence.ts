@@ -212,6 +212,12 @@ export function countSequenceSpringChanges(
     if (isRestStep(step)) continue;
     const ex = exercisesById.get(step.exerciseId);
     if (!ex) continue;
+    // Mat and barrel do not use the machine's spring setting. Ignore even
+    // a stale override, and do not compare spring labels across this gap.
+    if (ex.apparatus === 'mat' || ex.apparatus === 'barrel') {
+      prevSpring = null;
+      continue;
+    }
     const spring = (step.customSpringOverride ?? ex.springs ?? '').trim();
     if (spring) {
       if (prevSpring !== null && prevSpring !== spring) {
@@ -254,6 +260,12 @@ export function summarizeSequenceSpinalAndFlowBalance(
     }
     for (const plane of ex.spinalPlanes) {
       planeCounts[plane] = (planeCounts[plane] ?? 0) + 1;
+    }
+    // Mat and barrel do not use the machine's spring setting. Ignore even
+    // a stale override, and do not compare spring labels across this gap.
+    if (ex.apparatus === 'mat' || ex.apparatus === 'barrel') {
+      prevSpring = null;
+      continue;
     }
     const spring = (step.customSpringOverride ?? ex.springs ?? '').trim();
     if (spring) {
