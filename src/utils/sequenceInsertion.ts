@@ -1,4 +1,33 @@
-import type { SequenceStep } from '../types/pilates';
+import { getExerciseEquipment } from '../data/equipmentCatalog';
+import type { LayerMode, PilatesExercise, SequenceStep } from '../types/pilates';
+
+/** Manual additions and suggested additions must reserve the same setup time. */
+export function planAddedStep(
+  exercise: PilatesExercise,
+  previous: PilatesExercise | undefined,
+  index: number,
+  layer: LayerMode,
+  stepId: string,
+): SequenceStep {
+  const equipmentKey = (move: PilatesExercise) =>
+    [...getExerciseEquipment(move).requiredEquipment].sort().join('|');
+  const transitionSec =
+    index === 0 ? 0 : previous && equipmentKey(previous) === equipmentKey(exercise) ? 15 : 45;
+  return {
+    stepId,
+    order: index + 1,
+    blockCategory: exercise.blockCategory,
+    exerciseId: exercise.id,
+    durationMin: Math.max(
+      1,
+      (20 + transitionSec + 30) / 60,
+      Math.min(20, exercise.defaultDurationMin),
+    ),
+    selectedLayer: layer,
+    explanationSec: 20,
+    transitionSec,
+  };
+}
 
 export type SequenceInsertionPlacement =
   | { readonly kind: 'end' }

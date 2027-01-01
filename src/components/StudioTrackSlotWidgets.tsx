@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Briefcase, Camera, Headphones, SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Briefcase, Camera, ChevronDown, Headphones, SlidersHorizontal, ListRestart } from 'lucide-react';
 import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { WORLD_PILATES_BY_ID } from '../data/worldPilatesRepertoire1000';
 import { usePilatesStore } from '../store/usePilatesStore';
@@ -120,7 +120,7 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
 
   const currentFocusExercise = useMemo(() => {
     const firstValid = steps.find((step) => step.kind !== 'rest' && Boolean(step.exerciseId));
-    if (!firstValid) return exercises[0] ?? null;
+    if (!firstValid) return null;
     return (
       exercises.find((e) => e.id === firstValid.exerciseId) ??
       WORLD_PILATES_BY_ID.get(firstValid.exerciseId) ??
@@ -148,11 +148,11 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
   };
 
   return (
-    <div
-      className="pf-integrated-workbench-tools"
-      data-testid="integrated-workbench-tools"
-      style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '8px' }}
-    >
+    <details className="lesson-suggestions" data-testid="integrated-workbench-tools">
+      <summary>
+        <Camera size={18} aria-hidden />카메라와 수업 도구<ChevronDown size={16} aria-hidden />
+      </summary>
+      <div className="pf-integrated-workbench-tools lesson-extra-tools">
       <div
         className="pf-quick-studio-toolbar"
         style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}
@@ -163,8 +163,8 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
           data-testid="open-autopilot-drawer-btn"
           onClick={() => setAutoPilotOpen(true)}
         >
-          <Sparkles size={15} strokeWidth={1.6} aria-hidden="true" />
-          <span>겹침 없애기 · 자동 편성</span>
+          <ListRestart size={16} aria-hidden />
+          <span>중복 동작 바꾸기</span>
         </button>
         <button
           type="button"
@@ -173,7 +173,7 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
           onClick={() => setCameraOpen(true)}
         >
           <Camera size={15} strokeWidth={1.6} aria-hidden="true" />
-          <span>정렬 거울</span>
+          <span>카메라로 자세 보기</span>
         </button>
       </div>
 
@@ -195,7 +195,7 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
           }}
         >
           <SlidersHorizontal size={15} strokeWidth={1.6} aria-hidden="true" />
-          <span>1:1 개인 · 6:1 그룹 레슨 맞춤 &amp; 회원 소통 카드</span>
+          <span>개인·그룹 수업과 회원 안내</span>
         </summary>
         <div style={{ marginTop: '8px' }}>
           <LessonModeSwitchPanel
@@ -245,7 +245,7 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
           }}
         >
           <Briefcase size={15} strokeWidth={1.6} aria-hidden="true" />
-          <span>프리랜서 · 1인 · 센터 운영 모드 &amp; 교보재 자동 배분</span>
+          <span>수업별 소도구 배분</span>
         </summary>
         <div style={{ marginTop: '8px' }}>
           <StudioPropAllocatorPanel
@@ -298,12 +298,13 @@ export const WorkbenchLessonAndAutoSlotWidget: React.FC<LessonModeSlotWidgetProp
         <LightDismissDialog
           open={cameraOpen}
           onClose={() => setCameraOpen(false)}
-          title="온디바이스 실시간 정렬 거울"
+          title="카메라로 자세 보기"
           className="pf-pose-camera-dialog"
         >
           <MobilePoseCameraGuide exercise={currentFocusExercise} />
         </LightDismissDialog>
       )}
-    </div>
+      </div>
+    </details>
   );
 };

@@ -9,7 +9,7 @@ import {
 } from '../utils/teachingHistoryDate';
 import { reconstructStepsSnapshotFromHistoryLog } from '../utils/teachingHistorySnapshot';
 import { isExerciseAuthoringEligible } from '../utils/exerciseAuthoring';
-import { resolveSequenceInsertion } from '../utils/sequenceInsertion';
+import { planAddedStep, resolveSequenceInsertion } from '../utils/sequenceInsertion';
 import type { SequenceInsertionPlacement } from '../utils/sequenceInsertion';
 import { workspaceStorageGuard as recoveryStorageGuard, RECOVERY_STORAGE_KEY } from '../lib/recoveryStorageGuard';
 import { canonicalRecoveryContent, inspectBackupRecovery } from '../utils/backupRecoveryInspection';
@@ -106,6 +106,7 @@ import {
   swapDuplicateStepsWithFresh,
 } from '../utils/sequenceEngine';
 import { prepareClassTool, type ClassToolSelection } from './applyClassTool';
+import { lessonInsertion, type LessonCatalog } from '../features/classTools/lessonSuggestions';
 import { classThemes, composeClass, type ClassIdea } from '../features/classComposer/compose';
 import type { SequenceSection } from '../utils/sequenceEngine';
 import {
@@ -962,6 +963,42 @@ export function applyClassTool(
     saveFeedback: message,
   }));
   return { success: true, sequenceId, message };
+}
+
+/** Recheck the displayed moves as a unit before registering any new catalog entries. */
+export function applyLessonSuggestion(
+  moves: readonly PilatesExercise[],
+  catalog: LessonCatalog,
+  expected: PilatesStudioState,
+) {
+  const state = usePilatesStore.getState();
+  if (state !== expected)
+    return { success: false as const, message: '수업이 바뀌었어요. 추천 동작을 다시 확인해 주세요.' };
+  const insertion = lessonInsertion(state, activeCriteria(state), catalog);
+  if (!insertion.placement.success) return insertion.placement;
+  const selection = insertion.preview(moves);
+  if (!selection)
+    return { success: false as const, message: '수업 조건에 맞지 않거나 이미 담은 동작이 있어요.' };
+
+  const added = selection.steps.map((step) => ({ ...step, stepId: newId('step-add') }));
+  const activeSteps = [...state.activeSteps];
+  activeSteps.splice(insertion.index, 0, ...added);
+  const known = new Set(state.exercises.map((move) => move.id));
+  const missing = moves.filter((move) => !known.has(move.id));
+  const name = moves.length === 1 ? moves[0].nameKo : `동작 ${moves.length}개`;
+  const message = `${insertion.index + 1}번부터 ${name} 추가`;
+  usePilatesStore.setState(edit(state, {
+    ...(missing.length ? { exercises: [...state.exercises, ...structuredClone(missing)] } : {}),
+    activeSteps: activeSteps.map((step, i) => step.order === i + 1 ? step : { ...step, order: i + 1 }),
+    ...(!state.activeSteps.length ? {
+      activeApparatus: insertion.criteria.apparatus,
+      activeLevel: insertion.criteria.level,
+      activeTargetMinutes: insertion.criteria.targetMinutes,
+      activeTargetGroupId: insertion.criteria.targetGroupId ?? state.activeTargetGroupId,
+    } : {}),
+    saveFeedback: message,
+  }));
+  return { success: true as const, message, stepId: added[0].stepId };
 }
 
 function duplicatesAnotherStep(
@@ -2373,29 +2410,10 @@ export const usePilatesStore = create<PilatesStudioState>()(
         const previous = state.exercises.find(
           (item) => item.id === state.activeSteps[resolved.index - 1]?.exerciseId,
         );
-        const previousEquipment = previous
-          ? [...getExerciseEquipment(previous).requiredEquipment].sort().join('|')
-          : '';
-        const transitionSec =
-          resolved.index === 0
-            ? 0
-            : previousEquipment === [...equipment.requiredEquipment].sort().join('|')
-              ? 15
-              : 45;
-        const insertedStep: SequenceStep = {
-          stepId: newId('step-add'),
-          order: resolved.index + 1,
-          blockCategory: blockCategory ?? exercise.blockCategory,
-          exerciseId,
-          durationMin: Math.max(
-            1,
-            (20 + transitionSec + 30) / 60,
-            Math.min(20, exercise.defaultDurationMin),
-          ),
-          selectedLayer: criteria.defaultLayer,
-          explanationSec: 20,
-          transitionSec,
-        };
+        const insertedStep = planAddedStep(
+          exercise, previous, resolved.index, criteria.defaultLayer, newId('step-add'),
+        );
+        if (blockCategory) insertedStep.blockCategory = blockCategory;
         const activeSteps = [...state.activeSteps];
         activeSteps.splice(resolved.index, 0, insertedStep);
         set(
