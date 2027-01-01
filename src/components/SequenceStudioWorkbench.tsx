@@ -39,6 +39,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  applyLessonSuggestion,
   createSequenceSnapshot,
   downloadEmergencyBackupJson,
   getActiveSequencePlanningCriteria,
@@ -1068,34 +1069,14 @@ export function SequenceStudioWorkbench(props: Props) {
     setGapFillOpen(false);
   };
 
-  /** Appends a curated golden 10-min combo in one undoable edit without overwriting existing steps. */
-  const insertGoldenCombo = (comboTitle: string, comboExercises: readonly PilatesExercise[]) => {
-    ensureWorldExercisesInStore(comboExercises);
-    const current = usePilatesStore.getState();
-    const existingIds = new Set(current.activeSteps.map((step) => step.exerciseId));
-    const freshExercises = comboExercises.filter((ex) => !existingIds.has(ex.id));
-    const toInsert = freshExercises.length > 0 ? freshExercises : comboExercises;
-    if (toInsert.length === 0) return;
-
-    const appendedSteps: SequenceStep[] = toInsert.map((candidate, index) => ({
-      stepId: `golden-combo-${Date.now()}-${index}`,
-      order: current.activeSteps.length + index + 1,
-      exerciseId: candidate.id,
-      blockCategory: candidate.blockCategory,
-      durationMin: candidate.defaultDurationMin || 3,
-      selectedLayer: 'standard',
-      instructorNote: '',
-    }));
-    const message = `‘${comboTitle}’ ${toInsert.length}개 동작을 수업표 뒤에 추가했어요. 되돌리기로 복구할 수 있습니다.`;
-    usePilatesStore.setState({
-      undoStack: [...current.undoStack.slice(-19), createSequenceSnapshot(current)],
-      redoStack: [],
-      activeSteps: [...current.activeSteps, ...appendedSteps],
-      generationError: null,
-      saveFeedback: message,
-    });
-    setMobilePane('plan');
-    setNotice(message);
+  const insertSuggestion = (moves: readonly PilatesExercise[]) => {
+    const result = applyLessonSuggestion(moves, byId, s);
+    setNotice(result.message);
+    if (result.success) {
+      setRecentAddition({ sequenceId: s.activeSequenceId, stepId: result.stepId });
+      setMobilePane('plan');
+    }
+    return result.success;
   };
 
   const handleCreateAndAddRemix = (remixedExercise: PilatesExercise) => {
@@ -2940,14 +2921,9 @@ export function SequenceStudioWorkbench(props: Props) {
               </div>
             )}
             <ZeroTransitionNextStrip
-              lastExercise={lastExerciseInPlan}
-              exercises={s.exercises}
-              includedExerciseIds={included}
-              targetApparatus={criteria.apparatus}
-              onAddExercise={(exercise) => {
-                addExercise(exercise, { kind: 'end' });
-              }}
-              onInsertCombo={insertGoldenCombo}
+              state={s}
+              catalog={byId}
+              onInsert={insertSuggestion}
               onOpenRemix={(baseEx) => setRemixTarget(baseEx)}
             />
             {studioTrackAdapters.renderLessonModeSlot?.({

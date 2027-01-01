@@ -1,149 +1,149 @@
-import React, { useMemo } from 'react';
-import { ArrowRight, Layers, Plus, Shuffle, Sparkles } from 'lucide-react';
-import { APPARATUS_LABELS } from '../data/pilatesCatalog';
-import type { ApparatusType, PilatesExercise } from '../types/pilates';
+import { useMemo, useRef, useState } from 'react';
+import { ChevronDown, ListPlus, Plus, Shuffle } from 'lucide-react';
 import {
-  formatDifficultyMeta,
-  recommendZeroTransitionNext,
-  resolveGoldenTenMinCombos,
-} from '../utils/instructorUxHelpers';
+  EQUIPMENT_OPTION_BY_ID,
+  getExerciseEquipment,
+  PROP_OPTION_BY_ID,
+} from '../data/equipmentCatalog';
+import { POSITION_LABELS } from '../data/pilatesCatalog';
+import {
+  lessonSuggestions,
+  type LessonCatalog,
+  type LessonSuggestion,
+} from '../features/classTools/lessonSuggestions';
+import {
+  getActiveSequencePlanningCriteria,
+  type PilatesStudioState,
+} from '../store/usePilatesStore';
+import type { PilatesExercise } from '../types/pilates';
+import { formatPlannedMinutes } from '../utils/durationFormat';
+import { formatDifficultyMeta } from '../utils/instructorUxHelpers';
+import '../features/classTools/lesson-suggestions.css';
 
-export interface ZeroTransitionNextStripProps {
-  readonly lastExercise?: PilatesExercise;
-  readonly exercises: readonly PilatesExercise[];
-  readonly includedExerciseIds: ReadonlySet<string>;
-  readonly targetApparatus: ApparatusType | 'mixed';
-  readonly onAddExercise: (exercise: PilatesExercise) => void;
-  readonly onInsertCombo: (comboTitle: string, comboExercises: readonly PilatesExercise[]) => void;
-  readonly onOpenRemix?: (baseExercise: PilatesExercise) => void;
+interface Props {
+  state: PilatesStudioState;
+  catalog: LessonCatalog;
+  onInsert: (moves: readonly PilatesExercise[]) => boolean;
+  onOpenRemix: (move: PilatesExercise) => void;
 }
 
-export const ZeroTransitionNextStrip: React.FC<ZeroTransitionNextStripProps> = ({
-  lastExercise,
-  exercises,
-  includedExerciseIds,
-  targetApparatus,
-  onAddExercise,
-  onInsertCombo,
+function describe(moves: readonly PilatesExercise[]) {
+  const needs = moves.flatMap((move) => {
+    const { requiredEquipment, requiredProps } = getExerciseEquipment(move);
+    return [
+      ...requiredEquipment.map((id) => EQUIPMENT_OPTION_BY_ID.get(id)?.labelKo),
+      ...requiredProps.map((id) => PROP_OPTION_BY_ID.get(id)?.labelKo),
+    ];
+  });
+  const level = moves.reduce(
+    (max, move) => (Number(move.level) > Number(max) ? move.level : max),
+    moves[0].level,
+  );
+  const positions = [...new Set(moves.map((move) => POSITION_LABELS[move.bodyPosition].ko))];
+  return [formatDifficultyMeta(level).labelKo, ...new Set(needs), positions.join(' → ')]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+export function ZeroTransitionNextStrip({
+  state,
+  catalog,
+  onInsert,
   onOpenRemix,
-}) => {
-  const recommendations = useMemo(
-    () => recommendZeroTransitionNext(lastExercise, exercises, includedExerciseIds, targetApparatus),
-    [lastExercise, exercises, includedExerciseIds, targetApparatus],
+}: Readonly<Props>) {
+  const [open, setOpen] = useState(false);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const choices = useMemo(
+    () =>
+      open ? lessonSuggestions(state, getActiveSequencePlanningCriteria(state), catalog) : null,
+    [open, state, catalog],
   );
 
-  const goldenCombos = useMemo(
-    () => resolveGoldenTenMinCombos(lastExercise?.apparatus ?? targetApparatus, exercises),
-    [lastExercise?.apparatus, targetApparatus, exercises],
-  );
-
-  if (recommendations.length === 0 && goldenCombos.length === 0) {
-    return null;
-  }
-
+  const renderChoice = ({ moves, addedSec, totalSec }: LessonSuggestion) => {
+    const id = moves.map((move) => move.id).join('-');
+    const label = moves.map((move) => move.nameKo).join(' → ');
+    const increase = formatPlannedMinutes(addedSec / 60);
+    const total = formatPlannedMinutes(totalSec / 60);
+    return (
+      <li key={id}>
+        <button
+          type="button"
+          data-testid={`${moves.length === 1 ? 'zero-next-chip' : 'golden-combo'}-${id}`}
+          onClick={() => {
+            if (onInsert(moves) && disclosure.current) {
+              disclosure.current.open = false;
+              disclosure.current.querySelector('summary')?.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <span className="lesson-choice-name">
+            <strong>{label}</strong>
+            <small>{describe(moves)}</small>
+          </span>
+          <span className="lesson-choice-time">
+            <strong>
+              <Plus aria-hidden size={14} />
+              {increase} 추가
+            </strong>
+            <small data-over={totalSec > (choices?.criteria.targetMinutes ?? 0) * 60}>
+              총 {total}
+            </small>
+          </span>
+        </button>
+      </li>
+    );
+  };
+  const previous = choices?.previous;
+  const hasSuggestions = Boolean(choices && (choices.singles.length || choices.groups.length));
   return (
-    <section
-      className="pf-zero-transition-strip"
+    <details
+      ref={disclosure}
+      className="lesson-suggestions"
       data-testid="zero-transition-next-strip"
-      aria-label="동선 제로 다음 동작 추천 및 황금 10분 콤보"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      {recommendations.length > 0 && (
-        <div className="pf-zero-transition-block">
-          <div className="pf-zero-transition-block__head">
-            <div className="pf-zero-transition-block__title">
-              <ArrowRight size={15} strokeWidth={1.5} aria-hidden="true" />
-              <strong>
-                {lastExercise
-                  ? `‘${lastExercise.nameKo}’ 뒤 동선 제로 추천`
-                  : '부드럽게 시작하는 추천 동작 3개'}
-              </strong>
-            </div>
-            {lastExercise && onOpenRemix && (
-              <button
-                type="button"
-                className="pf-zero-remix-trigger"
-                data-testid="zero-transition-remix-last-btn"
-                onClick={() => onOpenRemix(lastExercise)}
-              >
-                <Shuffle size={14} strokeWidth={1.5} aria-hidden="true" />
-                <span>10초 변형 만들기</span>
-              </button>
-            )}
-          </div>
-
-          <div
-            className="pf-zero-next-chips"
-            role="list"
-            aria-label="동선 제로 다음 동작 3개"
-          >
-            {recommendations.map((rec) => {
-              const diff = formatDifficultyMeta(rec.exercise.level);
-              return (
-                <button
-                  key={rec.exercise.id}
-                  type="button"
-                  role="listitem"
-                  className="pf-zero-next-chip"
-                  data-testid={`zero-next-chip-${rec.exercise.id}`}
-                  onClick={() => onAddExercise(rec.exercise)}
-                >
-                  <span className="pf-zero-next-chip__top">
-                    <strong>{rec.exercise.nameKo}</strong>
-                    <span className="pf-zero-next-chip__plus" aria-hidden="true">
-                      <Plus size={14} strokeWidth={1.75} /> 담기
-                    </span>
-                  </span>
-                  <span className="pf-zero-next-chip__meta">
-                    <span className={`pf-difficulty-badge is-${diff.tone}`}>{diff.fullLabel}</span>
-                    <span>{rec.reasonKo}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+      <summary>
+        <ListPlus size={18} aria-hidden />
+        동작 추천과 변형
+        <ChevronDown size={16} aria-hidden />
+      </summary>
+      {choices && (
+        <div className="lesson-choices">
+          {!choices.placement.success && (
+            <p>마무리 순서가 잠겨 있어요. 잠금을 풀면 그 앞에 동작을 넣을 수 있어요.</p>
+          )}
+          {choices.placement.success && !hasSuggestions && (
+            <p>지금 수업 조건에 맞는 새 동작이 없어요.</p>
+          )}
+          {choices.placement.success && hasSuggestions && (
+            <>
+              <p>
+                {previous ? `‘${previous.nameKo}’ 다음에` : '첫 동작으로'}
+                {choices.index < state.activeSteps.length ? ' · 마무리 앞에 추가' : ''}
+              </p>
+              {!!choices.singles.length && (
+                <ul aria-label="추천 동작">{choices.singles.map(renderChoice)}</ul>
+              )}
+              {!!choices.groups.length && (
+                <>
+                  <p>함께 담기</p>
+                  <ul aria-label="동작 묶음">{choices.groups.map(renderChoice)}</ul>
+                </>
+              )}
+            </>
+          )}
+          {previous && (
+            <button
+              type="button"
+              data-testid="zero-transition-remix-last-btn"
+              onClick={() => onOpenRemix(previous)}
+            >
+              <Shuffle size={15} aria-hidden />
+              {previous.nameKo} 변형 만들기
+            </button>
+          )}
         </div>
       )}
-
-      {goldenCombos.length > 0 && (
-        <div className="pf-zero-transition-block pf-golden-combo-block">
-          <div className="pf-zero-transition-block__head">
-            <div className="pf-zero-transition-block__title">
-              <Layers size={15} strokeWidth={1.5} aria-hidden="true" />
-              <strong>황금 10분 콤보 끼워넣기</strong>
-            </div>
-            <span className="pf-zero-transition-block__hint">같은 자세·스프링 3동작 한 번에</span>
-          </div>
-
-          <div className="pf-golden-combo-row" role="list" aria-label="황금 10분 콤보 목록">
-            {goldenCombos.map((combo) => {
-              const diff = formatDifficultyMeta(combo.level);
-              return (
-                <button
-                  key={combo.id}
-                  type="button"
-                  role="listitem"
-                  className="pf-golden-combo-card"
-                  data-testid={`golden-combo-${combo.id}`}
-                  onClick={() => onInsertCombo(combo.titleKo, combo.exercises)}
-                >
-                  <span className="pf-golden-combo-card__top">
-                    <span className="pf-golden-combo-card__apparatus">
-                      {APPARATUS_LABELS[combo.apparatus].short} · {combo.durationMin}분
-                    </span>
-                    <span className={`pf-difficulty-badge is-${diff.tone}`}>{diff.fullLabel}</span>
-                  </span>
-                  <strong>{combo.titleKo}</strong>
-                  <span className="pf-golden-combo-card__sub">{combo.subtitleKo}</span>
-                  <span className="pf-golden-combo-card__flow">
-                    <Sparkles size={13} strokeWidth={1.5} aria-hidden="true" />
-                    {combo.flowNoteKo}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-    </section>
+    </details>
   );
-};
+}

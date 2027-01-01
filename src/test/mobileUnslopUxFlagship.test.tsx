@@ -100,45 +100,61 @@ describe('Mobile-First Unslop Flagship Instructor UX', () => {
     expect(drawer).toHaveTextContent('등을 움직이는 네 방향');
   });
 
-  it('recommends 3 zero-transition next exercises and inserts golden 10-min combos', () => {
+  it('shows the moves, setup and projected duration before adding a suggestion', async () => {
     const reformerPool = INITIAL_EXERCISES.filter((ex) => ex.apparatus === 'reformer');
     const lastEx = reformerPool.find((ex) => ex.bodyPosition === 'supine') ?? reformerPool[0]!;
     const recs = recommendZeroTransitionNext(lastEx, reformerPool, new Set([lastEx.id]), 'reformer');
     expect(recs).toHaveLength(3);
     expect(recs.every((rec) => rec.exercise.id !== lastEx.id)).toBe(true);
 
-    const onAdd = vi.fn();
-    const onInsertCombo = vi.fn();
+    const onInsert = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const onOpenRemix = vi.fn();
-
+    const catalog = new Map(reformerPool.map(move => [move.id, move]));
     render(
       <ZeroTransitionNextStrip
-        lastExercise={lastEx}
-        exercises={reformerPool}
-        includedExerciseIds={new Set([lastEx.id])}
-        targetApparatus="reformer"
-        onAddExercise={onAdd}
-        onInsertCombo={onInsertCombo}
+        state={{
+          ...originalStore,
+          exercises: reformerPool,
+          activeApparatus: 'reformer',
+          ownedEquipment: ['reformer'],
+          activeLevel: '2.0',
+          lastCriteria: null,
+          draftCriteria: null,
+          activeSteps: [{
+            stepId: 'start', order: 1, exerciseId: lastEx.id, blockCategory: lastEx.blockCategory,
+            selectedLayer: 'standard', durationMin: 2,
+          }],
+        }}
+        catalog={catalog}
+        onInsert={onInsert}
         onOpenRemix={onOpenRemix}
       />,
     );
 
     const strip = screen.getByTestId('zero-transition-next-strip');
-    expect(strip).toHaveTextContent('동선 제로 추천');
-    expect(strip).toHaveTextContent('황금 10분 콤보 끼워넣기');
-
-    fireEvent.click(screen.getByTestId(`zero-next-chip-${recs[0]!.exercise.id}`));
-    expect(onAdd).toHaveBeenCalledWith(recs[0]!.exercise);
+    expect(strip).not.toHaveAttribute('open');
+    expect(within(strip).queryByRole('button')).toBeNull();
+    fireEvent.click(within(strip).getByText('동작 추천과 변형'));
+    const list = await screen.findByRole('list', { name: '추천 동작' });
+    const singles = within(list).getAllByRole('button');
+    expect(singles).toHaveLength(3);
+    const first = singles[0]!;
+    const id = first.dataset.testid!.replace('zero-next-chip-', '');
+    expect(catalog.has(id)).toBe(true);
+    expect(first).toHaveTextContent(catalog.get(id)!.nameKo);
+    expect(first).toHaveTextContent(/리포머.*추가.*총/);
+    fireEvent.click(first);
+    expect(onInsert).toHaveBeenCalledWith([catalog.get(id)]);
+    expect(strip).toHaveAttribute('open');
 
     fireEvent.click(screen.getByTestId('zero-transition-remix-last-btn'));
     expect(onOpenRemix).toHaveBeenCalledWith(lastEx);
-
-    const comboButtons = within(screen.getByRole('list', { name: '황금 10분 콤보 목록' })).getAllByRole(
-      'listitem',
-    );
-    expect(comboButtons.length).toBeGreaterThan(0);
-    fireEvent.click(comboButtons[0]!);
-    expect(onInsertCombo).toHaveBeenCalledTimes(1);
+    const combo = within(screen.getByRole('list', { name: '동작 묶음' })).getAllByRole('button')[0]!;
+    fireEvent.click(combo);
+    const group = onInsert.mock.calls[1]![0] as typeof reformerPool;
+    expect(group.length).toBeGreaterThanOrEqual(2);
+    expect(combo).toHaveTextContent(group.map(move => move.nameKo).join(' → '));
+    expect(strip).not.toHaveAttribute('open');
   });
 
   it('creates and adds a 10-second remixed variation via QuickRemixSheet', () => {
@@ -200,7 +216,7 @@ describe('Mobile-First Unslop Flagship Instructor UX', () => {
       'src', expect.stringContaining('class-intro-1280.webp'),
     );
     expect(screen.getByTestId('workbench-difficulty-filter-row')).toBeVisible();
-    expect(screen.getByTestId('zero-transition-next-strip')).toBeVisible();
+    expect(within(screen.getByTestId('zero-transition-next-strip')).getByText('동작 추천과 변형')).toBeVisible();
     expect(screen.queryByTestId('mobile-simple-sequence-bar')).toBeNull();
     const picker = screen.getByRole('complementary', { name: '수업에 추가할 동작' });
     fireEvent.click(within(picker).getAllByRole('button', { name: / 추가$/ })[0]!);

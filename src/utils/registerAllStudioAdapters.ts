@@ -1,13 +1,7 @@
 import React from 'react';
 import type { PilatesExercise } from '../types/pilates';
-import {
-  WORLD_PILATES_BY_ID,
-  getExerciseAnatomyInsight,
-} from '../data/worldPilatesRepertoire1000';
-import {
-  ALL_INTERNALIZED_BY_ID,
-  ALL_INTERNALIZED_PILATES_EXERCISES,
-} from '../data/completePilatesSpecialtyRepertoire';
+import { getExerciseAnatomyInsight } from '../data/worldPilatesRepertoire1000';
+import { ALL_INTERNALIZED_PILATES_EXERCISES } from '../data/completePilatesSpecialtyRepertoire';
 import {
   GOLDEN_MICRO_FLOW_COMBOS,
   findPlanBAlternative,
@@ -100,10 +94,9 @@ export function initAllStudioTrackAdapters(): void {
 
     recommendZeroTransitionNext: (currentExercise, pool, existingIds) => {
       if (!currentExercise) return null;
-      const combined = buildCombinedPool(pool);
       const recs = recommendZeroTransitionNext(
         currentExercise,
-        combined,
+        pool,
         Array.from(existingIds),
         3,
       );
@@ -121,24 +114,21 @@ export function initAllStudioTrackAdapters(): void {
       const ordered =
         apparatus === 'mixed'
           ? GOLDEN_MICRO_FLOW_COMBOS
-          : [
-              ...GOLDEN_MICRO_FLOW_COMBOS.filter((c) => c.apparatus === apparatus),
-              ...GOLDEN_MICRO_FLOW_COMBOS.filter((c) => c.apparatus !== apparatus),
-            ];
+          : GOLDEN_MICRO_FLOW_COMBOS.filter((c) => c.apparatus === apparatus);
 
       const items: GoldenComboItem[] = [];
       for (const combo of ordered) {
         const resolvedExercises: PilatesExercise[] = [];
         for (const id of combo.exerciseIds) {
-          const found = localMap.get(id) ?? ALL_INTERNALIZED_BY_ID.get(id) ?? WORLD_PILATES_BY_ID.get(id);
+          const found = localMap.get(id);
           if (found) resolvedExercises.push(found);
         }
-        if (resolvedExercises.length >= 2) {
+        if (resolvedExercises.length >= 2 && resolvedExercises.length === combo.exerciseIds.length) {
           items.push({
             id: combo.id,
             titleKo: combo.titleKo,
             subtitleKo: combo.subtitleKo,
-            durationMin: combo.targetMinutes,
+            durationMin: resolvedExercises.reduce((sum, move) => sum + move.defaultDurationMin, 0),
             apparatus: combo.apparatus,
             level: combo.level,
             exercises: resolvedExercises,

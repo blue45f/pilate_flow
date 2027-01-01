@@ -262,7 +262,6 @@
 .recent-classes { display: grid; gap: 6px }
 #root .recent-classes .flow-button { min-height: 54px; justify-content: space-between; gap: 14px; text-align: left }
 .recent-classes small { flex-shrink: 0; color: #655248 }
-}
 .atelier-shell .sidebar .brand {
   min-height: 70px;
   padding: 12px 14px;
