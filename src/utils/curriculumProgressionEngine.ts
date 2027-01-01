@@ -53,7 +53,7 @@ export function buildFourWeekCurriculumProgression(input: {
     for (const exId of new Set(ids)) {
       exerciseCounts.set(exId, (exerciseCounts.get(exId) ?? 0) + 1);
       const ex = exerciseMap.get(exId);
-      for (const plane of ex?.spinalPlanes ?? []) {
+      for (const plane of new Set(ex?.spinalPlanes ?? [])) {
         // Keep neutral alignment out of movement-plane recommendations.
         if (plane === 'neutral') continue;
         planeCounts.set(plane, (planeCounts.get(plane) ?? 0) + 1);
@@ -69,15 +69,17 @@ export function buildFourWeekCurriculumProgression(input: {
   const sortedPlanes = [...planeCounts.entries()].sort((a, b) => a[1] - b[1]);
   const underusedSpinalPlanes = sortedPlanes.slice(0, 2).map(([plane]) => plane);
 
-  const elevatedLevel: DifficultyLevel =
-    input.baseLevel === '1.0' ? '1.5' : input.baseLevel === '1.5' ? '2.0' : '2.0';
+  const elevatedLevel: DifficultyLevel = input.baseLevel === '1.0' ? '1.5' : '2.0';
 
   const milestones: WeeklyProgressionMilestone[] = [
     {
       weekNumber: 1,
       themeKo: '1주차 · 호흡·중립 골반 정렬 및 기초 코어 인지',
       recommendedLevel: input.baseLevel,
-      focusSpinalPlanes: ['flexion', underusedSpinalPlanes[0] ?? 'extension'],
+      focusSpinalPlanes: [
+        'flexion',
+        underusedSpinalPlanes.find((plane) => plane !== 'flexion') ?? 'extension',
+      ],
       noveltyRatioTarget: 0.25,
       rationaleKo: '익숙한 기초 동작 75%로 호흡과 기구 세팅 안정감을 확보합니다.',
     },

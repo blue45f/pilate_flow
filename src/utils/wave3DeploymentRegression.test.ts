@@ -39,4 +39,37 @@ describe('movement-plane deployment regression', () => {
       groupId: 'other-group', baseLevel: '1.0', historyLogs, exercises: [exercise],
     }).recentSessionCount).toBe(0);
   });
+
+  it('keeps first-week movement planes distinct even when flexion is least used', () => {
+    const result = buildFourWeekCurriculumProgression({
+      groupId: 'all',
+      baseLevel: '1.0',
+      historyLogs: [],
+      exercises: [],
+    });
+    expect(result.underusedSpinalPlanes).toEqual(['flexion', 'extension']);
+    expect(result.milestones[0]?.focusSpinalPlanes).toEqual(['flexion', 'extension']);
+    expect(result.milestones[2]?.recommendedLevel).toBe('1.5');
+  });
+
+  it('counts each declared movement plane only once per exercise per session', () => {
+    const historyLogs = [
+      {
+        ...INITIAL_HISTORY_LOGS[0],
+        id: 'synthetic-balanced-history',
+        exerciseIds: [exercise.id],
+        stepsSnapshot: [step],
+      },
+    ];
+    const planes = ['flexion', 'extension', 'lateral', 'rotation'] as const;
+    const evaluate = (spinalPlanes: typeof exercise.spinalPlanes) =>
+      buildFourWeekCurriculumProgression({
+        groupId: 'all',
+        baseLevel: '2.0',
+        historyLogs,
+        exercises: [{ ...exercise, spinalPlanes }],
+      });
+    expect(evaluate([...planes, 'flexion'])).toEqual(evaluate([...planes]));
+    expect(evaluate([...planes]).milestones[2]?.recommendedLevel).toBe('2.0');
+  });
 });
