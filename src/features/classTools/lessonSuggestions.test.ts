@@ -9,6 +9,7 @@ import {
 import type { PilatesExercise } from '../../types/pilates';
 import { isAutomaticMovement } from '../../utils/exerciseAuthoring';
 import { getMovementKey, getSequenceDurations, isRestStep } from '../../utils/sequenceEngine';
+import { planAddedStep } from '../../utils/sequenceInsertion';
 import { initAllStudioTrackAdapters } from '../../utils/registerAllStudioAdapters';
 import {
   registerStudioTrackAdapters,
@@ -56,6 +57,20 @@ afterEach(() => {
 });
 
 describe('동작 추천에서 수업표에 담기', () => {
+  it('동일 기구의 기록 순서와 무관하게 준비 시간을 보존하고 다른 기구는 구별한다', () => {
+    const move = mat.moves[0];
+    const forward = { ...move, requiredEquipment: ['mat', 'reformer'] };
+    const reverse = { ...move, requiredEquipment: ['reformer', 'mat'] };
+    expect(
+      planAddedStep(forward, reverse, 1, mat.steps[0].selectedLayer, 'test').transitionSec,
+    ).toBe(15);
+    expect(planAddedStep(forward, move, 1, mat.steps[0].selectedLayer, 'test').transitionSec).toBe(
+      45,
+    );
+    expect(
+      planAddedStep(forward, undefined, 0, mat.steps[0].selectedLayer, 'test').transitionSec,
+    ).toBe(0);
+  });
   it('실제 추천 모듈을 켜도 수업에 맞는 새 동작만 제안한다', () => {
     initAllStudioTrackAdapters();
     const { singles, groups } = suggest();

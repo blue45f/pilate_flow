@@ -45,7 +45,12 @@ function describe(moves: readonly PilatesExercise[]) {
     .join(' · ');
 }
 
-export function ZeroTransitionNextStrip({ state, catalog, onInsert, onOpenRemix }: Props) {
+export function ZeroTransitionNextStrip({
+  state,
+  catalog,
+  onInsert,
+  onOpenRemix,
+}: Readonly<Props>) {
   const [open, setOpen] = useState(false);
   const disclosure = useRef<HTMLDetailsElement>(null);
   const choices = useMemo(
@@ -89,6 +94,7 @@ export function ZeroTransitionNextStrip({ state, catalog, onInsert, onOpenRemix 
     );
   };
   const previous = choices?.previous;
+  const hasSuggestions = Boolean(choices && (choices.singles.length || choices.groups.length));
   return (
     <details
       ref={disclosure}
@@ -103,11 +109,13 @@ export function ZeroTransitionNextStrip({ state, catalog, onInsert, onOpenRemix 
       </summary>
       {choices && (
         <div className="lesson-choices">
-          {!choices.placement.success ? (
+          {!choices.placement.success && (
             <p>마무리 순서가 잠겨 있어요. 잠금을 풀면 그 앞에 동작을 넣을 수 있어요.</p>
-          ) : !choices.singles.length && !choices.groups.length ? (
+          )}
+          {choices.placement.success && !hasSuggestions && (
             <p>지금 수업 조건에 맞는 새 동작이 없어요.</p>
-          ) : (
+          )}
+          {choices.placement.success && hasSuggestions && (
             <>
               <p>
                 {previous ? `‘${previous.nameKo}’ 다음에` : '첫 동작으로'}

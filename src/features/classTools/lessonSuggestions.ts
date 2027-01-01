@@ -116,6 +116,87 @@ export function lessonInsertion(
   return { index, previous, placement, ids, criteria, preview, missing, hasMain };
 }
 
+type LessonInsertion = ReturnType<typeof lessonInsertion>;
+type RankedMoves = ReturnType<typeof recommendZeroTransitionNext>;
+
+function eligiblePool(catalog: LessonCatalog, preview: LessonInsertion['preview']) {
+  const pool: PilatesExercise[] = [];
+  const families = new Set<string>();
+  for (const move of catalog.values()) {
+    const key = getMovementKey(move);
+    if (families.has(key) || !preview([move])) continue;
+    families.add(key);
+    pool.push(move);
+  }
+  return pool;
+}
+
+function rankLessonMoves(
+  insertion: LessonInsertion,
+  pool: PilatesExercise[],
+  criteria: AutoGenerateCriteria,
+) {
+  const { previous, ids, missing, hasMain } = insertion;
+  const ranked = [...recommendZeroTransitionNext(previous, pool, ids, criteria.apparatus)];
+  if (!hasMain || !missing.size) return ranked;
+  const addsDirection = pool.filter((move) =>
+    [...missing].some((key) => move.spinalPlanes.includes(key)),
+  );
+  const [alternative] = recommendZeroTransitionNext(
+    previous,
+    addsDirection,
+    ids,
+    criteria.apparatus,
+  );
+  if (alternative && !ranked.some((item) => item.exercise.id === alternative.exercise.id)) {
+    ranked.splice(2, 1, alternative);
+  }
+  return ranked;
+}
+
+function groupSuggestions(
+  insertion: LessonInsertion,
+  pool: PilatesExercise[],
+  apparatus: AutoGenerateCriteria['apparatus'],
+  ranked: RankedMoves,
+) {
+  const { preview } = insertion;
+  const groups: LessonSuggestion[] = [];
+  const curated = getStudioTrackAdapters().getGoldenCombos?.(apparatus, pool) ?? [];
+  for (const group of curated) {
+    if (
+      group.exercises.length < 2 ||
+      group.exercises.some((move) => apparatus !== 'mixed' && move.apparatus !== apparatus)
+    )
+      continue;
+    const suggestion = preview(group.exercises);
+    if (suggestion) groups.push(suggestion);
+    if (groups.length === 2) break;
+  }
+  return groups.length ? groups : fallbackPositionPair(preview, pool, ranked);
+}
+
+// When no complete lesson excerpt fits, offer a clearly identified pair in the same position.
+function fallbackPositionPair(
+  preview: LessonInsertion['preview'],
+  pool: PilatesExercise[],
+  ranked: RankedMoves,
+): LessonSuggestion[] {
+  for (const { exercise: first } of ranked) {
+    const next = pool.find(
+      (move) =>
+        move.apparatus === first.apparatus &&
+        move.bodyPosition === first.bodyPosition &&
+        move.blockCategory !== 'warmup' &&
+        move.id !== first.id,
+    );
+    if (!next) continue;
+    const pair = preview([first, next]);
+    return pair ? [pair] : [];
+  }
+  return [];
+}
+
 /** Candidate order is advisory. Every displayed row is timed with the same rules as insertion. */
 export function lessonSuggestions(
   state: PilatesStudioState,
@@ -123,67 +204,15 @@ export function lessonSuggestions(
   catalog: LessonCatalog,
 ) {
   const insertion = lessonInsertion(state, criteria, catalog);
-  const { placement, previous, preview } = insertion;
   const singles: LessonSuggestion[] = [];
-  const groups: LessonSuggestion[] = [];
-  if (placement.success) {
-    const pool: PilatesExercise[] = [];
-    const families = new Set<string>();
-    for (const move of catalog.values()) {
-      const key = getMovementKey(move);
-      if (families.has(key) || !preview([move])) continue;
-      families.add(key);
-      pool.push(move);
-    }
-    const ranked = [
-      ...recommendZeroTransitionNext(previous, pool, insertion.ids, criteria.apparatus),
-    ];
-    if (insertion.hasMain && insertion.missing.size) {
-      const addsDirection = pool.filter((move) =>
-        [...insertion.missing].some((key) => move.spinalPlanes.includes(key)),
-      );
-      const [alternative] = recommendZeroTransitionNext(
-        previous,
-        addsDirection,
-        insertion.ids,
-        criteria.apparatus,
-      );
-      if (alternative && !ranked.some((item) => item.exercise.id === alternative.exercise.id)) {
-        ranked.splice(2, 1, alternative);
-      }
-    }
-    for (const { exercise } of ranked) {
-      const suggestion = preview([exercise]);
-      if (suggestion) singles.push(suggestion);
-    }
-    const apparatus = previous?.apparatus ?? criteria.apparatus;
-    const curated = getStudioTrackAdapters().getGoldenCombos?.(apparatus, pool) ?? [];
-    for (const group of curated) {
-      if (
-        group.exercises.length < 2 ||
-        group.exercises.some((m) => apparatus !== 'mixed' && m.apparatus !== apparatus)
-      )
-        continue;
-      const suggestion = preview(group.exercises);
-      if (suggestion) groups.push(suggestion);
-      if (groups.length === 2) break;
-    }
-    // When no complete lesson excerpt fits, offer a clearly identified pair in the same position.
-    if (!groups.length) {
-      for (const { exercise: first } of ranked) {
-        const next = pool.find(
-          (move) =>
-            move.apparatus === first.apparatus &&
-            move.bodyPosition === first.bodyPosition &&
-            move.blockCategory !== 'warmup' &&
-            move.id !== first.id,
-        );
-        if (!next) continue;
-        const pair = preview([first, next]);
-        if (pair) groups.push(pair);
-        break;
-      }
-    }
+  if (!insertion.placement.success)
+    return { ...insertion, singles, groups: [] as LessonSuggestion[] };
+  const pool = eligiblePool(catalog, insertion.preview);
+  const ranked = rankLessonMoves(insertion, pool, criteria);
+  for (const { exercise } of ranked) {
+    const suggestion = insertion.preview([exercise]);
+    if (suggestion) singles.push(suggestion);
   }
-  return { ...insertion, singles, groups };
+  const apparatus = insertion.previous?.apparatus ?? criteria.apparatus;
+  return { ...insertion, singles, groups: groupSuggestions(insertion, pool, apparatus, ranked) };
 }

@@ -10,9 +10,12 @@ export function planAddedStep(
   stepId: string,
 ): SequenceStep {
   const equipmentKey = (move: PilatesExercise) =>
-    [...getExerciseEquipment(move).requiredEquipment].sort().join('|');
-  const transitionSec =
-    index === 0 ? 0 : previous && equipmentKey(previous) === equipmentKey(exercise) ? 15 : 45;
+    [...getExerciseEquipment(move).requiredEquipment]
+      .sort((left, right) => left.localeCompare(right))
+      .join('|');
+  const sameEquipment = previous && equipmentKey(previous) === equipmentKey(exercise);
+  let transitionSec = sameEquipment ? 15 : 45;
+  if (index === 0) transitionSec = 0;
   return {
     stepId,
     order: index + 1,
