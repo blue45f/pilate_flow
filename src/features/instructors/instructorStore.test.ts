@@ -82,6 +82,19 @@ describe('시범 강사 선택', () => {
     expect(readInstructorPreference()).toBe('mint');
   });
 
+  it('초기 모델 실패는 기본 모형 안내를 표시하고 선호 강사는 건드리지 않는다', async () => {
+    localStorage.setItem('pilates-flow.studio.instructor.v1', 'mint');
+    const fetch = vi.fn().mockImplementation(async () => failed());
+    vi.stubGlobal('fetch', fetch);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const store = createInstructorStore(decode);
+    expect(await store.load()).toBeNull();
+    expect(store.state()).toMatchObject({ active: null, loading: null });
+    expect(store.state().notice).toContain('기본 모형');
+    expect(setItem).not.toHaveBeenCalled();
+    expect(readInstructorPreference()).toBe('mint');
+  });
+
   it('저장 공간을 쓸 수 없어도 강사 선택과 해제가 동작한다', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(asset(2)));
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });

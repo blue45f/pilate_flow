@@ -10,7 +10,7 @@ import {
   isPreparationMovement,
 } from '../../utils/sequenceFlowAnalytics';
 import { studioSetup } from '../exerciseTheory/equipment';
-import { directionKeys, directions } from './composition';
+import { directionKeys, directions } from './directions';
 
 const boxes = { 'long-box': '롱박스', 'short-box': '숏박스', none: '박스 없음' };
 const footbars = {
@@ -24,7 +24,7 @@ const headrests = { flat: '머리받침 평평', up: '머리받침 올림', down
 
 // Count only explicit, unambiguous Reformer codes on adjacent exercise
 // steps. The same letter on a chair or Cadillac says nothing about load.
-function reformerCode(raw: string) {
+export function reformerCode(raw: string) {
   const token = /^[1-9]\d*\s*(?:red|blue|yellow|green|white|[rbygw])$/i;
   const parts = raw.trim().split(/\s*\+\s*|\s+(?=\d)/);
   if (!parts.every((part) => token.test(part))) return;

@@ -10,7 +10,7 @@ import type {
   SavedSequence,
   SequenceStep,
 } from '../types/pilates';
-import { getSequenceDurations, getStepTiming } from '../utils/sequenceEngine';
+import { formatSecondsToMMSS, getSequenceDurations, getStepTiming } from '../utils/sequenceEngine';
 import { syntheticPlanningExercise } from './planningFixtures';
 import {
   closeWorkbenchConditions,
@@ -840,5 +840,31 @@ describe('스프링 타임라인의 장력 추정 방지', () => {
     expect(within(ribbon).getByText('1B')).toBeVisible();
     expect(within(ribbon).getByTitle('스프링 표기: 1B')).toBeVisible();
     expect(usePilatesStore.getState().activeSteps).toEqual(steps);
+  });
+});
+
+describe('수업 흐름', () => {
+  it('방향 필터가 동작 검색과 연결되고 휴식 포함 원래 시작 시간과 순서를 보존한다', () => {
+    const flexion = { ...first, spinalPlanes: ['flexion'] as PilatesExercise['spinalPlanes'] };
+    const rotation = { ...second, spinalPlanes: ['rotation'] as PilatesExercise['spinalPlanes'] };
+    usePilatesStore.setState({ exercises: [flexion, rotation] });
+    seedReformer([flexion]);
+    expect(usePilatesStore.getState().addRestStep(1).success).toBe(true);
+    expect(usePilatesStore.getState().insertExerciseIntoSequence(rotation.id, { kind: 'end' }).success).toBe(true);
+    const originalSteps = usePilatesStore.getState().activeSteps;
+    const start = originalSteps.slice(0, 2).reduce((sum, step) => sum + getStepTiming(step).totalSec, 0);
+    showStudio();
+    const flow = screen.getByTestId('workbench-spinal-balance-strip');
+    expect(within(flow).getByText('중간 휴식')).toBeVisible();
+    fireEvent.click(within(flow).getByRole('button', { name: /돌리기 .*개/ }));
+    const ribbon = within(flow).getByTestId('spring-timeline-ribbon');
+    const row = within(ribbon).getByRole('button', { name: /3번 두 번째 레그 리치 위치로 이동/ });
+    expect(row.querySelector('time')).toHaveTextContent(formatSecondsToMMSS(start));
+    expect(within(ribbon).queryByText('중간 휴식')).toBeNull();
+    fireEvent.click(within(flow).getByRole('button', { name: '돌리기 찾기' }));
+    const picker = screen.getByRole('complementary', { name: '수업에 추가할 동작' });
+    expect(within(picker).getByRole('button', { name: /돌리기 · 방향 필터 해제/ })).toBeVisible();
+    expect(within(picker).queryByRole('button', { name: flexion.nameKo + ' 추가' })).toBeNull();
+    expect(usePilatesStore.getState().activeSteps).toEqual(originalSteps);
   });
 });

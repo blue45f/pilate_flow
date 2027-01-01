@@ -1,3 +1,4 @@
+import { directionKeys, directions } from './directions';
 import {
   DEFAULT_OWNED_EQUIPMENT,
   getEquipmentFamily,
@@ -10,7 +11,6 @@ import type {
   PilatesExercise,
   PropType,
   SequenceStep,
-  SpinalPlane,
 } from '../../types/pilates';
 import { isAutomaticMovement } from '../../utils/exerciseAuthoring';
 import {
@@ -69,13 +69,7 @@ export interface ClassRequest {
   breathTempo?: 'calm' | 'standard' | 'athletic';
 }
 
-export const directions = {
-  flexion: '앞으로 굽히기',
-  extension: '뒤로 펴기',
-  lateral: '옆으로 굽히기',
-  rotation: '돌리기',
-} as const satisfies Partial<Record<SpinalPlane, string>>;
-export const directionKeys = Object.keys(directions) as (keyof typeof directions)[];
+export { directions, directionKeys } from './directions';
 
 export interface ClassDraft {
   moves: PilatesExercise[];

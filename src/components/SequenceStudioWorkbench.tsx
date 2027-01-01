@@ -1,6 +1,7 @@
 import { formatPlannedMinutes } from '../utils/durationFormat';
 import { usesFlatHeadrest } from '../utils/reformerHeadrest';
-import { parseSpringVisualChips } from '../utils/springVisualParser';
+import { LessonFlow } from '../features/classTools/LessonFlow';
+import { directions, type MovementDirection } from '../features/classTools/directions';
 import { useManagedRaf } from '../hooks/useManagedRaf';
 import {
   Fragment,
@@ -12,7 +13,6 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type CSSProperties,
   type DragEvent,
 } from 'react';
 import {
@@ -230,16 +230,6 @@ const minutesTweened = (seconds: number) => {
   return `${Math.floor(s / 60)}분${s % 60 ? ` ${s % 60}초` : ''}`;
 };
 
-/** Color identifies a written setup only, never resistance or a brand/model. */
-type SpringTone = 'is-red' | 'is-blue' | 'is-green' | 'is-yellow' | 'is-white' | 'is-sage';
-const SPRING_TONE_STYLES: Record<SpringTone, { background: string; borderColor: string }> = {
-  'is-red': { background: '#faeae5', borderColor: '#e4b6a9' },
-  'is-blue': { background: '#e6eff7', borderColor: '#b5cde2' },
-  'is-green': { background: '#e6f2e9', borderColor: '#a9cbb4' },
-  'is-yellow': { background: '#fbf3e2', borderColor: '#e2cb9c' },
-  'is-white': { background: '#f8fafc', borderColor: '#cbd5e1' },
-  'is-sage': { background: '#edf4f0', borderColor: '#bfd3c6' },
-};
 /** The existing Reformer spring model supports these literal settings only.
  * Do not replace absent or unsupported records with a guessed color/quantity. */
 function recordedReformerSpring(
@@ -252,34 +242,6 @@ function recordedReformerSpring(
   )) return undefined;
   return recordedSpringToken(step.customSpringOverride ?? exercise.springs);
 }
-
-function springToneClass(rawSprings: string | undefined): SpringTone {
-  const chips = parseSpringVisualChips(rawSprings);
-  const color = chips.length === 1 ? chips[0].key : '';
-  switch (color) {
-    case 'red':
-      return 'is-red';
-    case 'blue':
-      return 'is-blue';
-    case 'green':
-      return 'is-green';
-    case 'yellow':
-      return 'is-yellow';
-    case 'white':
-      return 'is-white';
-    default:
-      return 'is-sage';
-  }
-}
-
-const SPRING_COLOR_LEGEND = [
-  { swatch: '#D9A426', label: '노랑 (Y)' },
-  { swatch: '#2E6F9E', label: '파랑 (B)' },
-  { swatch: '#C84B31', label: '빨강 (R)' },
-  { swatch: '#2F855A', label: '초록 (G)' },
-  { swatch: '#CBD5E1', label: '하양 (W)' },
-  { swatch: '#94A39B', label: '혼합·기타 표기' },
-] as const;
 
 /** Valid keystrokes persist immediately. Incomplete number/title input stays local. */
 function PlanningInput({
@@ -824,6 +786,7 @@ export function SequenceStudioWorkbench(props: Props) {
   const s = usePilatesStore();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('all');
+  const [directionFilter, setDirectionFilter] = useState<MovementDirection | null>(null);
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | '1.0' | '1.5' | '2.0'>('all');
   const [eligibleOnly, setEligibleOnly] = useState(true);
   const [remixTarget, setRemixTarget] = useState<PilatesExercise | null>(null);
@@ -1009,6 +972,7 @@ export function SequenceStudioWorkbench(props: Props) {
     (exercise) =>
       (criteria.apparatus === 'mixed' || exercise.apparatus === criteria.apparatus) &&
       (difficultyFilter === 'all' || exercise.level === difficultyFilter) &&
+      (!directionFilter || exercise.spinalPlanes.includes(directionFilter)) &&
       (category === 'all' ||
         (category === 'favorites' && exercise.favoriteTag !== 'none') ||
         exercise.blockCategory === category ||
@@ -2053,6 +2017,11 @@ export function SequenceStudioWorkbench(props: Props) {
               </button>
             )}
           </label>
+          {directionFilter && (
+            <button type="button" className="flow-button" onClick={() => setDirectionFilter(null)}>
+              {directions[directionFilter]} · 방향 필터 해제 <X size={15} aria-hidden />
+            </button>
+          )}
           <div className="class-quick-filters">
           <div
             className="pf-difficulty-filter-row"
@@ -2961,215 +2930,20 @@ export function SequenceStudioWorkbench(props: Props) {
               steps: s.activeSteps,
               exercises: s.exercises,
             })}
-            {s.activeSteps.length > 0 && spinalBalanceSummary.totalExerciseCount > 0 && (
-              <section
-                className="pf-class-balance-mini-strip"
-                data-testid="workbench-spinal-balance-strip"
-                aria-label="수업 척추 움직임 및 양측 대칭 요약"
-              >
-                <div className="pf-class-balance-mini-strip__pills">
-                  <strong style={{ fontSize: '0.78rem', color: '#1f4435' }}>
-                    척추 4면 {spinalBalanceSummary.coveredPlanesCount}/4
-                  </strong>
-                  {(
-                    [
-                      ['flexion', '굴곡'],
-                      ['extension', '신전'],
-                      ['lateral', '측굴'],
-                      ['rotation', '회전'],
-                    ] as const
-                  ).map(([plane, labelKo]) => {
-                    const count = spinalBalanceSummary.planeCounts[plane];
-                    return (
-                      <span
-                        key={plane}
-                        className={`pf-plane-chip ${count > 0 ? 'is-covered' : ''}`}
-                      >
-                        {labelKo} {count}
-                      </span>
-                    );
-                  })}
-                  <span className="pf-plane-chip">
-                    양측 수행 {spinalBalanceSummary.unilateralStepCount}개
-                  </span>
-                  <span className="pf-plane-chip">
-                    스프링 변경 {spinalBalanceSummary.springChangeCount}회
-                  </span>
-                </div>
-                {spinalBalanceSummary.missingPlaneHintKo && (
-                  <small style={{ color: '#55685e', fontWeight: 600 }}>
-                    {spinalBalanceSummary.missingPlaneHintKo}
-                  </small>
-                )}
-              </section>
-            )}
             {s.activeSteps.length > 0 && (
-              <section
-                className="pf-spring-ribbon-board"
-                data-testid="spring-timeline-ribbon"
-                role="region"
-                aria-label="타임라인 및 스프링 흐름 보드"
-                style={{
-                  margin: '10px 0 12px',
-                  padding: '14px 16px',
-                  borderRadius: '16px',
-                  background: '#fcfbf8',
-                  border: '1px solid rgba(31, 27, 22, 0.08)',
+              <LessonFlow
+                steps={s.activeSteps}
+                byId={byId}
+                summary={spinalBalanceSummary}
+                onReveal={revealStep}
+                onFind={(direction) => {
+                  setDirectionFilter(direction);
+                  setQuery('');
+                  setCategory('all');
+                  setDifficultyFilter('all');
+                  showLibrary();
                 }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '6px',
-                    marginBottom: '4px',
-                  }}
-                >
-                  <span className="pf-step-kicker-badge">스프링 흐름 · 시간 비율</span>
-                  <small style={{ fontSize: '0.78rem', color: '#56685f' }}>
-                    카드를 누르면 해당 순서로 이동합니다
-                  </small>
-                </div>
-                <p style={{ margin: '0 0 8px', fontSize: '0.82rem', color: '#56685f' }}>
-                  가로 블록 너비는 소요 시간에 비례합니다. 색상은 입력된 스프링 표기를 구분하며,
-                  장력의 강약을 뜻하지 않습니다.
-                </p>
-                <div
-                  className="pf-spring-ribbon-track"
-                  style={{
-                    display: 'flex',
-                    gap: '8px',
-                    overflowX: 'auto',
-                    overscrollBehavior: 'contain',
-                    padding: '6px 0 4px',
-                  }}
-                >
-                  {s.activeSteps.map((step, index) => {
-                    const exercise = !isRestStep(step) ? byId.get(step.exerciseId) : undefined;
-                    const rawSpring = step.customSpringOverride || exercise?.springs || '';
-                    const tone = isRestStep(step) ? 'is-sage' : springToneClass(rawSpring);
-                    const toneStyle = SPRING_TONE_STYLES[tone];
-                    const durationSec = getStepTiming(step).totalSec;
-                    const blockStyle: CSSProperties = {
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      gap: '6px',
-                      minHeight: '76px',
-                      padding: '8px 12px',
-                      borderRadius: '12px',
-                      border: '1px solid',
-                      borderColor: toneStyle.borderColor,
-                      background: toneStyle.background,
-                      textAlign: 'left',
-                      flexShrink: 0,
-                      color: '#1d201c',
-                      width: `${Math.max(128, Math.round((durationSec / 60) * 24))}px`,
-                    };
-                    const inner = (
-                      <>
-                        <small style={{ fontSize: '0.8125rem', opacity: 0.8 }}>
-                          {String(index + 1).padStart(2, '0')} · {minutes(durationSec)}
-                        </small>
-                        <strong style={{ fontSize: '0.86rem', lineHeight: 1.3 }}>
-                          {isRestStep(step) ? '중간 휴식' : (exercise?.nameKo ?? '동작')}
-                        </strong>
-                        {!isRestStep(step) && rawSpring && (
-                          <>
-                            <SpringVisualPills springs={rawSpring} />
-                            <span style={{ fontSize: '0.78rem', whiteSpace: 'pre-wrap' }}>
-                              {rawSpring}
-                            </span>
-                          </>
-                        )}
-                      </>
-                    );
-                    return isRestStep(step) ? (
-                      <span
-                        key={step.stepId}
-                        className={`pf-spring-ribbon-block ${tone}`}
-                        style={{ ...blockStyle, cursor: 'default' }}
-                      >
-                        {inner}
-                      </span>
-                    ) : (
-                      <button
-                        key={step.stepId}
-                        type="button"
-                        className={`pf-spring-ribbon-block ${tone}`}
-                        style={{ ...blockStyle, cursor: 'pointer' }}
-                        onClick={() => revealStep(step.stepId)}
-                        aria-label={`${index + 1}번 ${exercise?.nameKo ?? '동작'} 위치로 이동`}
-                      >
-                        {inner}
-                      </button>
-                    );
-                  })}
-                </div>
-                <details
-                  style={{
-                    marginTop: '10px',
-                    borderTop: '1px solid rgba(31, 27, 22, 0.08)',
-                    paddingTop: '8px',
-                  }}
-                >
-                  <summary
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      minHeight: '44px',
-                      cursor: 'pointer',
-                      fontSize: '0.8rem',
-                      fontWeight: 500,
-                      color: '#4c6155',
-                    }}
-                  >
-                    스프링 표기 범례 보기 (실제 장력은 수업 전 기구에서 확인)
-                  </summary>
-                  <ul
-                    style={{
-                      display: 'flex',
-                      flexWrap: 'wrap',
-                      gap: '6px 14px',
-                      listStyle: 'none',
-                      margin: '8px 0 0',
-                      padding: 0,
-                    }}
-                  >
-                    {SPRING_COLOR_LEGEND.map((item) => (
-                      <li
-                        key={item.label}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          fontSize: '0.8rem',
-                        }}
-                      >
-                        <i
-                          aria-hidden="true"
-                          style={{
-                            width: '10px',
-                            height: '10px',
-                            borderRadius: '50%',
-                            background: item.swatch,
-                            border: '1px solid rgba(0,0,0,0.15)',
-                            display: 'inline-block',
-                          }}
-                        />
-                        {item.label}
-                      </li>
-                    ))}
-                  </ul>
-                  <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: '#56685f' }}>
-                    제조사·모델이 확인되지 않은 표기에서 장력을 추정하지 않습니다. 실제 장력과
-                    세팅은 수업 전 현장 기구에서 확인해 주세요.
-                  </p>
-                </details>
-              </section>
+              />
             )}
             <div className="flow-plan-footer">
               <span>

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { TodayStudioHomeCard } from '../components/TodayStudioHomeCard';
 import { ClassStoryboard } from '../features/classComposer/ClassStoryboard';
 import { syntheticPlanningExercise } from './planningFixtures';
@@ -7,6 +8,16 @@ import type { SequenceStep } from '../types/pilates';
 import { getStepTiming, formatSecondsToMMSS } from '../utils/sequenceEngine';
 
 describe('현대화된 강사 수업 작업실', () => {
+  it('미리보기 구간은 중첩 테두리를 없애고 클리핑 안쪽에 키보드 초점을 표시한다', () => {
+    const css = readFileSync('src/styles/atelier-modern-workspace.css', 'utf8');
+    const preview = 'html body #root .atelier-shell .atelier-desk .class-story[data-preview=true] .class-story__cut';
+    const tile = css.split(`${preview} {`)[1]?.split('}')[0];
+    const focus = css.split(`${preview} button:focus-visible {`)[1]?.split('}')[0];
+    expect(tile).toMatch(/border:\s*0;/);
+    expect(tile).toMatch(/overflow:\s*hidden;/);
+    expect(focus).toMatch(/outline-offset:\s*-3px;/);
+  });
+
   it('목표 시간이 정확히 채워진 수업에서도 실제 구성 시간과 동작 수를 표시한다', () => {
     const onStart = vi.fn();
     const onToggle = vi.fn();
