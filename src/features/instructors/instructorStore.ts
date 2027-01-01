@@ -28,6 +28,23 @@ export function instructorUrl(id: Source) {
   return base + meta.url;
 }
 
+function selectionNotice(source: Source, id: StudioInstructorId, initial: boolean): string {
+  const notice = source === id ? '' : '선택한 강사를 불러오지 못해 다른 강사로 보여 드려요.';
+  if (initial) return notice;
+  try {
+    window.localStorage.setItem(preferenceKey, id);
+    return notice;
+  } catch {
+    return '이 탭을 닫을 때까지만 선택을 기억해요.';
+  }
+}
+
+function selectionFailureNotice(hasCurrent: boolean): string {
+  return hasCurrent
+    ? '강사를 바꾸지 못했어요. 연결을 확인하고 다시 골라 주세요.'
+    : '강사 모델을 불러오지 못해 기본 모형으로 보여 드려요.';
+}
+
 /** One rig is shared by all open views. Commit a new selection only after decoding it. */
 export function createInstructorStore<T>(decode: (bytes: ArrayBuffer) => T) {
   let current: T | null = null;
@@ -70,23 +87,14 @@ export function createInstructorStore<T>(decode: (bytes: ArrayBuffer) => T) {
         }
         if (turn !== request) return current;
         current = next;
-        let notice = source === id ? '' : '선택한 강사를 불러오지 못해 다른 강사로 보여 드려요.';
-        if (!initial) {
-          try {
-            window.localStorage.setItem(preferenceKey, id);
-          } catch {
-            notice = '이 탭을 닫을 때까지만 선택을 기억해요.';
-          }
-        }
+        const notice = selectionNotice(source, id, initial);
         publish({ active: source, loading: null, notice });
         return current;
       }
       publish({
         ...state,
         loading: null,
-        notice: current
-          ? '강사를 바꾸지 못했어요. 연결을 확인하고 다시 골라 주세요.'
-          : '강사 모델을 불러오지 못해 기본 모형으로 보여 드려요.',
+        notice: selectionFailureNotice(Boolean(current)),
       });
       return current;
     };
