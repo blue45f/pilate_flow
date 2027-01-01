@@ -1,5 +1,5 @@
 import { lazy, Suspense, useMemo, useState } from 'react';
-import { ArrowRight, ChevronDown, Play, Shuffle } from 'lucide-react';
+import { ArrowRight, ChevronDown, Clock3, Play, Shuffle } from 'lucide-react';
 import { ExerciseMotionArtwork } from '../../components/ExerciseMotionArtwork';
 import type { PilatesExercise, SequenceStep } from '../../types/pilates';
 import { formatSecondsToMMSS, getStepTiming, isRestStep } from '../../utils/sequenceEngine';
@@ -93,7 +93,11 @@ export function ClassStoryboard({ steps, byId, idea, onTry, error, onAdjust, onR
           })}
         </div>
         {idea && <div className="class-story__foot" aria-live="polite">
-          <span>동작 {movements.length}개{steps.length > movements.length && ` · 휴식 ${steps.length - movements.length}회`}</span>
+          <span className="class-story__totals">
+            <Clock3 size={15} aria-hidden /> {formatSecondsToMMSS(sections.reduce((sum, section) => sum + section.seconds, 0))}
+            <span aria-hidden="true">·</span>
+            동작 {movements.length}개{steps.length > movements.length && ` · 휴식 ${steps.length - movements.length}회`}
+          </span>
           {idea.keepId && onTry && (
             <button type="button" onClick={() => onTry({ ...idea, keepId: undefined })}>
               {byId.get(idea.keepId)?.nameKo} 고정 풀기
