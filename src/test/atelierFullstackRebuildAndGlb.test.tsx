@@ -1982,6 +1982,45 @@ describe('Atelier Full-Stack Rebuild, 4-Tab Consolidation & Blender GLB 3D Viewp
     expect(getTessellationPrefetchCacheStats().lastMainThreadLookupMs).toBeLessThan(0.5);
   });
 
+  it('only shows modeled spring scores and diagrams for recorded Reformer settings, not mat or missing values', async () => {
+    const before = usePilatesStore.getState();
+    const mat = before.exercises.find((exercise) => exercise.apparatus === 'mat')!;
+    const reformer = before.exercises.find((exercise) => exercise.apparatus === 'reformer' &&
+      (!exercise.requiredEquipment || exercise.requiredEquipment.join(',') === 'reformer'))!;
+    const step = (exercise: PilatesExercise, override: string): SequenceStep => ({
+      stepId: 'recorded-spring-boundary', order: 1, exerciseId: exercise.id,
+      blockCategory: exercise.blockCategory, durationMin: 5,
+      selectedLayer: 'standard', customSpringOverride: override,
+    });
+    const select = (exercise: PilatesExercise, override: string) => {
+      act(() => usePilatesStore.setState({
+        activeApparatus: exercise.apparatus, activeSteps: [step(exercise, override)],
+      }));
+    };
+    try {
+      select(mat, '3R');
+      render(<SequenceStudioWorkbench onOpenYouTubePreview={() => {}} onOpenClipper={() => {}}
+        onOpenLogModal={() => {}} onOpenInventory={() => {}} onStartClass={() => {}} />);
+      expect(await screen.findByTestId('workbench-recorded-setup-unavailable')).toBeInTheDocument();
+      expect(screen.queryByTestId('workbench-rust-grid-harmonic-score')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('apparatus-load-diagram-card')).not.toBeInTheDocument();
+      const staleMatSteps = [step(mat, '3R'), { ...step(mat, '1B'), stepId: 'second-stale-mat' }];
+      const matLookup = new Map([[mat.id, mat]]);
+      expect(countSequenceSpringChanges(staleMatSteps, matLookup)).toBe(0);
+      expect(summarizeSequenceSpinalAndFlowBalance(staleMatSteps, matLookup).springChangeCount).toBe(0);
+      select(reformer, '');
+      expect(screen.getByTestId('workbench-recorded-setup-unavailable')).toBeInTheDocument();
+      expect(screen.queryByTestId('apparatus-load-diagram-card')).not.toBeInTheDocument();
+      select(reformer, '2R + 1B');
+      expect(screen.getByTestId('workbench-rust-grid-harmonic-score')).toBeInTheDocument();
+      expect(screen.getByTestId('apparatus-load-diagram-card')).toHaveTextContent('기록 표기 2R1B');
+      expect(screen.getByTestId('apparatus-load-diagram-card')).toHaveTextContent('실제 장력 미측정');
+      expect(screen.getByTestId('apparatus-load-diagram-card')).not.toHaveTextContent(/\d+ N/);
+    } finally {
+      usePilatesStore.setState({ activeApparatus: before.activeApparatus, activeSteps: before.activeSteps });
+    }
+  });
+
   it('displays live Rust 16-shard grid quality scores in SequenceStudioWorkbench and applies 1-tap safe spring transition minimization with Undo', async () => {
     const pool = usePilatesStore.getState().exercises;
     const warmupEx =

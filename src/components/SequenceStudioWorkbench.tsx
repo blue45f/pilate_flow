@@ -144,6 +144,7 @@ import { getStudioTrackAdapters } from '../utils/studioTrackSlots';
 import { ensureWorldExercisesInStore } from '../utils/registerAllStudioAdapters';
 import { StudioQuickFlowBar } from './StudioQuickFlowBar';
 import { ApparatusLoadDiagramCard } from './ApparatusLoadDiagramCard';
+import { recordedSpringToken } from '../utils/atelierSchematic3dOverlay';
 import { GroupStationWorkbenchSetupCard } from './GroupStationWorkbenchSetupCard';
 import {
   analyzeSequenceQualityViaRustGrid,
@@ -238,6 +239,19 @@ const SPRING_TONE_STYLES: Record<SpringTone, { background: string; borderColor: 
   'is-white': { background: '#f8fafc', borderColor: '#cbd5e1' },
   'is-sage': { background: '#edf4f0', borderColor: '#bfd3c6' },
 };
+/** The existing Reformer spring model supports these literal settings only.
+ * Do not replace absent or unsupported records with a guessed color/quantity. */
+function recordedReformerSpring(
+  step: SequenceStep,
+  exercise: PilatesExercise | undefined,
+): string | undefined {
+  if (!exercise || exercise.apparatus !== 'reformer') return undefined;
+  if (exercise.requiredEquipment && (
+    exercise.requiredEquipment.length !== 1 || exercise.requiredEquipment[0] !== 'reformer'
+  )) return undefined;
+  return recordedSpringToken(step.customSpringOverride ?? exercise.springs);
+}
+
 function springToneClass(rawSprings: string | undefined): SpringTone {
   const chips = parseSpringVisualChips(rawSprings);
   const color = chips.length === 1 ? chips[0].key : '';
@@ -1017,15 +1031,19 @@ export function SequenceStudioWorkbench(props: Props) {
     repertoireScope === 'studio' || query.trim()
       ? filteredPickerResults.slice(0, 240)
       : filteredPickerResults.slice(0, 180);
-  const lastExerciseInPlan = useMemo(() => {
+  const lastMovementInPlan = useMemo(() => {
     for (let idx = s.activeSteps.length - 1; idx >= 0; idx -= 1) {
-      const candidateStep = s.activeSteps[idx];
-      if (!candidateStep || isRestStep(candidateStep)) continue;
-      const found = byId.get(candidateStep.exerciseId);
-      if (found) return found;
+      const step = s.activeSteps[idx];
+      if (!step || isRestStep(step)) continue;
+      const exercise = byId.get(step.exerciseId);
+      return exercise ? { step, exercise } : undefined;
     }
     return undefined;
   }, [s.activeSteps, byId]);
+  const lastExerciseInPlan = lastMovementInPlan?.exercise;
+  const lastRecordedSpring = lastMovementInPlan
+    ? recordedReformerSpring(lastMovementInPlan.step, lastMovementInPlan.exercise)
+    : undefined;
   const studioTrackAdapters = getStudioTrackAdapters();
   const editingStep = s.activeSteps.find((step) => step.stepId === editingId);
   const total = simulation.totals.totalSec;
@@ -1193,8 +1211,11 @@ export function SequenceStudioWorkbench(props: Props) {
           excludeExerciseIds: excludedForChain,
         }));
   const nonRestGridSteps = s.activeSteps.filter((st) => !isRestStep(st));
+  const recordedGridSprings = nonRestGridSteps.map((step) =>
+    recordedReformerSpring(step, byId.get(step.exerciseId)),
+  );
   const rustGridPayload =
-    nonRestGridSteps.length === 0
+    nonRestGridSteps.length === 0 || !recordedGridSprings.every((spring): spring is string => Boolean(spring))
       ? null
       : {
           id: s.activeSequenceId || 'active-draft',
@@ -1202,12 +1223,7 @@ export function SequenceStudioWorkbench(props: Props) {
           apparatus: criteria.apparatus,
           targetMinutes: s.activeTargetMinutes,
           stepIds: nonRestGridSteps.map((st) => st.exerciseId),
-          springs: nonRestGridSteps.map((st) => {
-            const custom = st.customSpringOverride?.trim();
-            if (custom) return custom;
-            const ex = byId.get(st.exerciseId);
-            return ex?.springs?.trim() || '2R';
-          }),
+          springs: recordedGridSprings,
         };
   const localRustGridReport = rustGridPayload
     ? evaluateSequenceQualityLocalGridSync(rustGridPayload)
@@ -1229,13 +1245,12 @@ export function SequenceStudioWorkbench(props: Props) {
       apparatus: criteria.apparatus,
       targetMinutes: s.activeTargetMinutes,
       stepIds: nonRest.map((st) => st.exerciseId),
-      springs: nonRest.map((st) => {
-        const custom = st.customSpringOverride?.trim();
-        if (custom) return custom;
-        const ex = byId.get(st.exerciseId);
-        return ex?.springs?.trim() || '2R';
+      springs: nonRest.flatMap((st) => {
+        const spring = recordedReformerSpring(st, byId.get(st.exerciseId));
+        return spring ? [spring] : [];
       }),
     };
+    if (payload.springs.length !== nonRest.length) return;
     let cancelled = false;
     void analyzeSequenceQualityViaRustGrid(payload).then((report) => {
       if (!cancelled) {
@@ -3398,12 +3413,12 @@ export function SequenceStudioWorkbench(props: Props) {
         )}
       </details>
 
-      {activeRustGridReport && (
+      {nonRestGridSteps.length > 0 && (
         <section
           className="pf-atelier-card"
           data-testid="workbench-rust-grid-quality-bar"
-          data-grid-mode={activeRustGridReport.mode}
-          data-grid-cache-hit={activeRustGridReport.cacheHit ? 'true' : 'false'}
+          data-grid-mode={activeRustGridReport?.mode ?? 'recorded-setup-unavailable'}
+          data-grid-cache-hit={activeRustGridReport?.cacheHit ? 'true' : 'false'}
           aria-label="수업 구성과 스프링 교체 횟수"
           style={{
             display: 'flex',
@@ -3421,6 +3436,7 @@ export function SequenceStudioWorkbench(props: Props) {
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {activeRustGridReport ? <>
             <span
               data-testid="workbench-rust-grid-total-score"
               style={{
@@ -3464,6 +3480,11 @@ export function SequenceStudioWorkbench(props: Props) {
             >
               스프링 전환 점수 {activeRustGridReport.springHarmonicSmoothnessScore.toFixed(1)}점
             </span>
+            </> : (
+              <span data-testid="workbench-recorded-setup-unavailable">
+                척추 움직임 {spinalBalanceSummary.coveredPlanesCount}/4방향 · 스프링 점수는 기록된 리포머 설정에서만 표시해요.
+              </span>
+            )}
             <span
               data-testid="workbench-rust-grid-chain-pill"
               data-chain-imbalance={spinalBalanceSummary.chainImbalanceKind}
@@ -3493,7 +3514,7 @@ export function SequenceStudioWorkbench(props: Props) {
                 fontWeight: 500,
               }}
             >
-              {activeRustGridReport.cacheHit ? '같은 구성의 분석 결과' : '현재 수업 분석 결과'}
+              {activeRustGridReport ? (activeRustGridReport.cacheHit ? '같은 구성의 분석 결과' : '현재 수업 분석 결과') : '동작 구성 확인'}
             </span>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
@@ -3671,10 +3692,10 @@ export function SequenceStudioWorkbench(props: Props) {
         </Suspense>
       )}
 
-      {lastExerciseInPlan && (
+      {lastExerciseInPlan && lastRecordedSpring && (
         <ApparatusLoadDiagramCard
           exerciseTitleKo={lastExerciseInPlan.nameKo}
-          rawSprings={lastExerciseInPlan.springs}
+          rawSprings={lastRecordedSpring}
           carriageTravelMeters={0.38}
         />
       )}
