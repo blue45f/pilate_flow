@@ -10,6 +10,7 @@ import {
 import {
   isHighRpeExtensionOrInversionStep, isPreparationMovement,
 } from '../../utils/sequenceFlowAnalytics';
+import { buildSafeTransitionOptimization } from '../../utils/transitionSummary';
 
 export const classThemes = {
   'full-body': '전신 균형',
@@ -127,6 +128,32 @@ export function composeClass(
     const best = scores.sort((a, b) => b.score - a.score || a.candidate.id.localeCompare(b.candidate.id))[0];
     if (best) selected[index] = best.candidate;
   }
+  // A missing direction can have no compatible main slot when both of the relevant
+  // movements are catalogued as cooldown. Extend only the contiguous cooldown tail,
+  // preserving the warmup, at least one main movement, equipment, and any pin.
+  const firstClose = selected.findIndex(closing);
+  if (firstClose > 0 && selected.slice(firstClose).every(closing)) {
+    const index = firstClose - 1;
+    const previous = selected[index];
+    if (phase(previous) === 'body' && previous.id !== idea.keepId &&
+        selected.filter((move) => phase(move) === 'body').length > 1) {
+      const used = new Set(selected.filter((_, i) => i !== index).map(getMovementKey));
+      const score = movementCoverage(selected);
+      const options = pool.flatMap((candidate) => {
+        if (!closing(candidate) || equipment.get(candidate.id) !== equipment.get(previous.id) ||
+            used.has(getMovementKey(candidate))) return [];
+        const proposal = [...selected];
+        proposal[index] = candidate;
+        const gain = movementCoverage(proposal) - score;
+        if (gain <= 0 || !hasOpeningBeforeChallenge(proposal, criteria.defaultLayer)) return [];
+        return [{ candidate, gain }];
+      });
+      const best = options.sort((a, b) => b.gain - a.gain ||
+        Number(recent.has(a.candidate.id)) - Number(recent.has(b.candidate.id)) ||
+        a.candidate.id.localeCompare(b.candidate.id))[0];
+      if (best) selected[index] = best.candidate;
+    }
+  }
   if (!hasOpeningBeforeChallenge(selected, criteria.defaultLayer)) {
     throw new Error('준비 운동이 부족해요. 수업 기구나 난이도를 바꿔 주세요.');
   }
@@ -139,10 +166,20 @@ export function composeClass(
     if (move.id === idea.keepId) result.locked = true;
     return result;
   });
+  const optimized = buildSafeTransitionOptimization(rearranged, byId);
+  const candidateOrder = optimized.afterSteps;
+  const candidateMoves = candidateOrder.flatMap((step) => {
+    const move = byId.get(step.exerciseId);
+    return !isRestStep(step) && move ? [move] : [];
+  });
+  // Setup changes are a convenience metric, not a safety certification.
+  // Do not accept an order that creates a challenge before the preparation move.
+  const orderedSteps = hasOpeningBeforeChallenge(candidateMoves, criteria.defaultLayer)
+    ? candidateOrder : rearranged;
   // Apply locks only after distributing the available time and setup allowances.
   const timed = fitSequenceDuration(
-    applyTransitionAllowances(rearranged.map((step) => ({ ...step, locked: false })), byId),
+    applyTransitionAllowances(orderedSteps.map((step) => ({ ...step, locked: false })), byId),
     criteria.targetMinutes,
   );
-  return timed.map((step, index) => ({ ...step, locked: rearranged[index].locked }));
+  return timed.map((step, index) => ({ ...step, locked: orderedSteps[index].locked }));
 }
