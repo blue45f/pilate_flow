@@ -201,6 +201,12 @@ describe('강사 시범과 실제 지지점', () => {
       expect(side.lHand).toEqual(pedalAt(side.pedalDeg!, 0.029, 0.035));
       expect(side.rHand[2]).toBeGreaterThan(0.99);
       expect(one.lHand).toEqual(pedalAt(one.pedalDeg!, 0.092, 0.035));
+      // Keep the original 305 mm pelvis-to-chest floor throughout all 21
+      // samples without moving either planted foot or the pressing hand.
+      expect(distance(one.pelvis, one.chest)).toBeGreaterThanOrEqual(0.305);
+      expect(distance(one.pelvis, one.chest)).toBeLessThanOrEqual(0.57);
+      expect(one.lFoot).toEqual([0.769, 0.109, 0.082]);
+      expect(one.rFoot).toEqual([0.769, -0.109, 0.082]);
       expect(one.rHand[1]).toBeLessThan(-0.6);
       expect(one.chest[0]).toBeGreaterThan(0.5);
     }

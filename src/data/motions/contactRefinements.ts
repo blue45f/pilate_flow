@@ -272,7 +272,10 @@ function oneHandPress(r: Rig): Rig {
   const low = end(pedalAt(deg, 0.092, 0.035), [0.54, 1, 0.29], xz(rad(180 + deg)));
   // Keep the bun and forehead outside the front edge of the seat.
   // Both feet stay planted while the supporting elbow follows the pedal.
-  const base = spine([0.763, 0, 0.858], [r.chest[0] + 0.14, 0, r.chest[2]], r.antHint, [
+  // Move the pelvis 37 mm back over the planted feet, rather than moving
+  // the head/hand toward the seat. The original contact fit compressed the
+  // pelvis-to-chest distance below 305 mm during the first half of the press.
+  const base = spine([0.800, 0, 0.858], [r.chest[0] + 0.14, 0, r.chest[2]], r.antHint, [
     0.632,
     0,
     r.spineMid[2] - 0.022,
