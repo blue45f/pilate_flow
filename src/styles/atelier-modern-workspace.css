@@ -62,7 +62,7 @@ html body #root .atelier-shell .atelier-desk .class-cover__progress {
   gap: 6px;
   font-variant-numeric: tabular-nums;
 }
-html body #root .atelier-shell .atelier-desk .class-cover__progress strong { color: #203e35; font-weight: 700; }
+html body #root .atelier-shell .atelier-desk .class-cover__progress strong { color: #203e35; font-weight: 650; }
 
 html body #root .atelier-shell .atelier-desk .class-story {
   border-radius: 20px;
