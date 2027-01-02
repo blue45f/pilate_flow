@@ -60,16 +60,32 @@ function hasOpeningBeforeChallenge(moves: PilatesExercise[], layer: SequenceStep
   return true;
 }
 
-function keepsOpeningFirst(moves: PilatesExercise[]) {
+/**
+ * 늦게 등장하는 기구별 준비 동작은 앞뒤 동작이 서로 건너가지 못하는 경계다.
+ * 경계 자체를 두 구간에 포함하면 진입·이탈 세팅도 기존 최적화 비용에 반영된다.
+ */
+function optimizeWithinOpeningBoundaries(steps: SequenceStep[], exercises: ReadonlyMap<string, PilatesExercise>) {
+  const boundaries: number[] = [];
   let sawNonOpening = false;
-  for (const move of moves) {
+  for (const [index, step] of steps.entries()) {
+    if (isRestStep(step)) continue;
+    const move = exercises.get(step.exerciseId);
+    if (!move) continue;
     if (opening(move)) {
-      if (sawNonOpening) return false;
+      if (sawNonOpening) boundaries.push(index);
     } else {
       sawNonOpening = true;
     }
   }
-  return true;
+  const result: SequenceStep[] = [];
+  let start = 0;
+  for (const boundary of boundaries) {
+    const segment = buildSafeTransitionOptimization(steps.slice(start, boundary + 1), exercises);
+    result.push(...segment.afterSteps.slice(0, -1));
+    start = boundary;
+  }
+  result.push(...buildSafeTransitionOptimization(steps.slice(start), exercises).afterSteps);
+  return result.map((step, index) => ({ ...step, order: index + 1 }));
 }
 
 function movementCoverage(moves: PilatesExercise[]) {
@@ -186,8 +202,8 @@ export function composeClass(
     }
     return step;
   });
-  const optimized = buildSafeTransitionOptimization(taggedForOptimization, byId);
-  const candidateOrder = optimized.afterSteps.map((step) => {
+  const optimized = optimizeWithinOpeningBoundaries(taggedForOptimization, byId);
+  const candidateOrder = optimized.map((step) => {
     const original = rearranged.find((item) => item.stepId === step.stepId);
     return original ? { ...original, order: step.order } : step;
   });
@@ -196,10 +212,13 @@ export function composeClass(
     return !isRestStep(step) && move ? [move] : [];
   });
   // Setup changes are a convenience metric, not a safety certification.
-  // Do not accept an order that creates a challenge before preparation or displaces opening moves.
+  // 준비 운동 전 도전을 만들지 않으며, 기구별 준비 경계를 건너는 재배치는 하지 않는다.
+  const keepsOpeningPositions = rearranged.every((step, index) => {
+    const move = byId.get(step.exerciseId);
+    return !move || !opening(move) || candidateOrder[index]?.stepId === step.stepId;
+  });
   const orderedSteps = hasOpeningBeforeChallenge(candidateMoves, criteria.defaultLayer) &&
-    keepsOpeningFirst(candidateMoves)
-    ? candidateOrder : rearranged;
+    keepsOpeningPositions ? candidateOrder : rearranged;
   // Apply locks only after distributing the available time and setup allowances.
   const timed = fitSequenceDuration(
     applyTransitionAllowances(orderedSteps.map((step) => ({ ...step, locked: false })), byId),
