@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { TodayStudioHomeCard } from '../components/TodayStudioHomeCard';
 import { ClassStoryboard } from '../features/classComposer/ClassStoryboard';
 import { syntheticPlanningExercise } from './planningFixtures';
-import type { SequenceStep } from '../types/pilates';
+import type { PilatesExercise, SequenceStep } from '../types/pilates';
 import { getStepTiming, formatSecondsToMMSS } from '../utils/sequenceEngine';
 
 describe('현대화된 강사 수업 작업실', () => {
@@ -35,6 +35,22 @@ describe('현대화된 강사 수업 작업실', () => {
     fireEvent.click(within(card).getByRole('button', { name: '수업 설정 · 매트 · 입문 · 50분' }));
     expect(onStart).toHaveBeenCalledOnce();
     expect(onToggle).toHaveBeenCalledOnce();
+  });
+
+  it('수업을 확정하기 전 실제 척추 방향의 누락과 재구성 시 변경을 알린다', () => {
+    const sample = syntheticPlanningExercise('mat', 'core');
+    const move = { ...sample, spinalPlanes: ['flexion', 'extension'] as PilatesExercise['spinalPlanes'] };
+    const completed = { ...move, spinalPlanes: ['flexion', 'extension', 'lateral', 'rotation'] as PilatesExercise['spinalPlanes'] };
+    const step: SequenceStep = { stepId: 'preview-move', exerciseId: move.id, order: 1,
+      blockCategory: move.blockCategory, selectedLayer: 'standard', durationMin: 4 };
+    const idea = { theme: 'full-body', take: 0 } as const;
+    const { rerender } = render(<ClassStoryboard steps={[step]} byId={new Map([[move.id, move]])} idea={idea} />);
+    const preview = screen.getByRole('region', { name: '자동 구성 미리보기' });
+    expect(preview).toHaveTextContent('척추 움직임 2/4 방향');
+    expect(preview).toHaveTextContent('포함되지 않은 방향: 옆으로 굽히기, 돌리기');
+    rerender(<ClassStoryboard steps={[step]} byId={new Map([[completed.id, completed]])} idea={idea} />);
+    expect(preview).toHaveTextContent('척추 움직임 4/4 방향');
+    expect(preview).not.toHaveTextContent('포함되지 않은 방향:');
   });
 
   it('편집 전 미리보기 카드의 실제 구간 시간 합계와 이동·주제 선택을 보존한다', () => {
