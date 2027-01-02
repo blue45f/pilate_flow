@@ -70,7 +70,7 @@ export interface MovementIdeaMeta {
   workingTitle: string;
   subjectiveFeeling: string;
   adjustmentNote: string;
-  photoDataUrl: string;
+  photoDataUrl?: string;
   triedByInstructor: boolean;
   createdAt: string;
   updatedAt: string;
@@ -96,7 +96,7 @@ export interface MovementIdeaWorkingBuffer {
   workingTitle: string;
   subjectiveFeeling: string;
   adjustmentNote: string;
-  photoDataUrl: string;
+  photoDataUrl?: string;
   triedByInstructor: boolean;
   apparatus: ApparatusType | '';
   durationMin: string;
@@ -172,7 +172,7 @@ const EMPTY_BUFFER: MovementIdeaWorkingBuffer = {
   workingTitle: '',
   subjectiveFeeling: '',
   adjustmentNote: '',
-  photoDataUrl: '',
+  photoDataUrl: undefined,
   triedByInstructor: false,
   apparatus: '',
   durationMin: '3',
@@ -532,10 +532,23 @@ export function getMovementIdeaMeta(exercise: PilatesExercise): MovementIdeaMeta
   const map = getMovementIdeaMetaMap(scope);
   const existing = getSafeOwnEntry(map, exercise.id);
   const draft = getSafeOwnEntry(getScopedHumanDraftMap(scope), exercise.id);
+  const snapshotEx = exercise as IdeaPilatesExercise;
+  const rawPhotoSnap = snapshotEx.photoReferencesSnapshot;
+  const lastPhotoEntry =
+    Array.isArray(rawPhotoSnap) && rawPhotoSnap.length > 0 ? rawPhotoSnap.at(-1) : undefined;
+  const snapshotPhoto =
+    lastPhotoEntry && typeof lastPhotoEntry === 'object'
+      ? ('localRefUri' in lastPhotoEntry && lastPhotoEntry.localRefUri) ||
+        ('dataUrl' in lastPhotoEntry && lastPhotoEntry.dataUrl) ||
+        ''
+      : Array.isArray(rawPhotoSnap) ? '' : undefined;
+
+  const photoDataUrl = existing?.photoDataUrl ?? draft?.photoReferences.at(-1)?.localRefUri ?? snapshotPhoto;
   if (existing) {
     if (draft) {
       return {
         ...existing,
+        photoDataUrl,
         revision: draft.revision,
         revisionHistory: draft.revisionHistory,
         parentDraftId: draft.parentDraftId ?? existing.parentDraftId,
@@ -546,7 +559,7 @@ export function getMovementIdeaMeta(exercise: PilatesExercise): MovementIdeaMeta
         hardVariation: draft.layers?.hard ?? existing.hardVariation,
       };
     }
-    return existing;
+    return { ...existing, photoDataUrl };
   }
 
   const precautionPrefix = '강사 주관적 느낌 메모 (전문가 검증·효과 보장 아님): ';
@@ -558,7 +571,6 @@ export function getMovementIdeaMeta(exercise: PilatesExercise): MovementIdeaMeta
       ? ''
       : rawPrecautions;
 
-  const snapshotEx = exercise as IdeaPilatesExercise;
   const rawFeelSnap = snapshotEx.feelLogsSnapshot;
   const lastFeelEntry =
     Array.isArray(rawFeelSnap) && rawFeelSnap.length > 0 ? rawFeelSnap.at(-1) : undefined;
@@ -579,15 +591,6 @@ export function getMovementIdeaMeta(exercise: PilatesExercise): MovementIdeaMeta
         ? (lastModEntry.modificationPointKo ?? '')
         : '';
 
-  const rawPhotoSnap = snapshotEx.photoReferencesSnapshot;
-  const lastPhotoEntry =
-    Array.isArray(rawPhotoSnap) && rawPhotoSnap.length > 0 ? rawPhotoSnap.at(-1) : undefined;
-  const snapshotPhoto =
-    lastPhotoEntry && typeof lastPhotoEntry === 'object'
-      ? ('localRefUri' in lastPhotoEntry && lastPhotoEntry.localRefUri) ||
-        ('dataUrl' in lastPhotoEntry && lastPhotoEntry.dataUrl) ||
-        ''
-      : '';
 
   const ideaLine =
     draft?.ideaLine || snapshotEx.ideaLineSnapshot || exercise.cues?.[0] || exercise.nameKo;
@@ -598,7 +601,6 @@ export function getMovementIdeaMeta(exercise: PilatesExercise): MovementIdeaMeta
     '';
   const subjectiveFeeling =
     draft?.feelLogs.at(-1)?.feelNoteKo || snapshotFeeling || fallbackFeeling;
-  const photoDataUrl = draft ? (draft.photoReferences.at(-1)?.localRefUri ?? '') : snapshotPhoto;
   return {
     exerciseId: exercise.id,
     ideaLine,
@@ -773,7 +775,7 @@ function syncHumanDraftOnSave(
     workingTitle?: string;
     subjectiveFeeling: string;
     adjustmentNote: string;
-    photoDataUrl: string;
+    photoDataUrl?: string;
     apparatus?: ApparatusType;
     level?: DifficultyLevel;
     durationMin?: number;
@@ -845,8 +847,6 @@ function syncHumanDraftOnSave(
       });
     }
 
-    draftMap[exerciseId] = draft;
-    persistHumanDraftMap(scope);
     return draft;
   }
 
@@ -935,8 +935,6 @@ function syncHumanDraftOnSave(
     });
   }
 
-  draftMap[exerciseId] = draft;
-  persistHumanDraftMap(scope);
   return draft;
 }
 
@@ -1049,9 +1047,9 @@ export function saveMovementIdeaDraft(input: SaveMovementIdeaInput): {
     const nameKo = buildDisplayTitle(trimmedIdea, input.workingTitle, variantLabelKo);
     const subjectiveFeeling = (input.subjectiveFeeling ?? '').trim();
     const adjustmentNote = (input.adjustmentNote ?? '').trim();
-    const photoDataUrl = (input.photoDataUrl ??
-      (existing ? draftMap[existing.id]?.photoReferences.at(-1)?.localRefUri : undefined) ??
-      existingMeta?.photoDataUrl ?? '').trim();
+    // undefined는 아직 레거시 캐시 참조의 유무를 모르는 상태이고, 빈 문자열은 명시적 삭제다.
+    const photoDataUrl = (input.photoDataUrl ?? existingMeta?.photoDataUrl ??
+      (existing ? draftMap[existing.id]?.photoReferences.at(-1)?.localRefUri : ''))?.trim();
     const easyVariation =
       input.easyVariation !== undefined
         ? input.easyVariation.trim()
@@ -1173,7 +1171,7 @@ export function saveMovementIdeaDraft(input: SaveMovementIdeaInput): {
       ideaLineSnapshot: trimmedIdea,
       feelLogsSnapshot: humanDraft.feelLogs.map((log) => structuredClone(log)),
       modificationLogsSnapshot: humanDraft.modificationLogs.map((log) => structuredClone(log)),
-      photoReferencesSnapshot: humanDraft.photoReferences.map((ref) => ({
+      photoReferencesSnapshot: photoDataUrl === undefined ? undefined : humanDraft.photoReferences.map((ref) => ({
         ...structuredClone(ref),
         dataUrl: ref.localRefUri,
         label: ref.captionKo || (input.workingTitle ?? '').trim() || undefined,
@@ -1267,6 +1265,9 @@ export function saveMovementIdeaDraft(input: SaveMovementIdeaInput): {
       };
     }
 
+    // 원고 저장이 실패하면 기존 사진과 리비전도 그대로 남긴다.
+    getScopedHumanDraftMap(scope)[exerciseId] = humanDraft;
+    persistHumanDraftMap(scope);
     const nextMap = {
       ...getMovementIdeaMetaMap(scope),
       [baseExercise.id]: meta,
@@ -1431,6 +1432,7 @@ export function forkMovementIdeaVariant(
     variantLabelKo: string;
     ideaLine?: string;
     workingTitle?: string;
+    photoDataUrl?: string;
     easyVariation?: string;
     standardVariation?: string;
     hardVariation?: string;
@@ -1483,7 +1485,7 @@ export function forkMovementIdeaVariant(
   const newExerciseId = `ex-custom-idea-${crypto.randomUUID()}`;
 
   try {
-    const branchedDraft = forkHumanDraftVariant(sourceDraft, {
+    let branchedDraft = forkHumanDraftVariant(sourceDraft, {
       id: newExerciseId,
       variantLabelKo: trimmedLabel,
       ideaLine: input.ideaLine?.trim() || sourceDraft.ideaLine,
@@ -1499,8 +1501,15 @@ export function forkMovementIdeaVariant(
       now,
     });
 
-    draftMap[newExerciseId] = branchedDraft;
-    persistHumanDraftMap(scope);
+    const photoDataUrl = input.photoDataUrl ?? sourceMeta.photoDataUrl;
+    if (photoDataUrl === '' && branchedDraft.photoReferences.length > 0) {
+      branchedDraft = clearCurrentDraftPhotoReferences(branchedDraft, now);
+    } else if (photoDataUrl && isSupportedLocalPhotoUri(photoDataUrl) &&
+        photoDataUrl !== branchedDraft.photoReferences.at(-1)?.localRefUri) {
+      branchedDraft = addPhotoReferenceToDraft(branchedDraft, {
+        localRefUri: photoDataUrl, captionKo: '내 동작 참고 스케치', now,
+      });
+    }
 
     const nameKo = buildDisplayTitle(
       branchedDraft.ideaLine,
@@ -1508,7 +1517,7 @@ export function forkMovementIdeaVariant(
       trimmedLabel,
     );
 
-    const newExercise: HierarchyPilatesExercise = {
+    const newExercise: IdeaPilatesExercise = {
       ...structuredClone(sourceEx),
       id: newExerciseId,
       nameKo,
@@ -1528,18 +1537,22 @@ export function forkMovementIdeaVariant(
       createdAt: now,
       humanDraftId: branchedDraft.id,
       humanDraftRevision: branchedDraft.revision,
+      photoReferencesSnapshot: photoDataUrl === undefined ? undefined : branchedDraft.photoReferences.map((ref) => ({ ...structuredClone(ref), dataUrl: ref.localRefUri })),
     };
 
     // A newly forked movement has not been independently reviewed.
     newExercise.review = undefined;
 
     usePilatesStore.getState().addCustomExercise(newExercise);
+    getScopedHumanDraftMap(scope)[newExerciseId] = branchedDraft;
+    persistHumanDraftMap(scope);
 
     const newMeta: MovementIdeaMeta = {
       ...sourceMeta,
       exerciseId: newExerciseId,
       ideaLine: branchedDraft.ideaLine,
       workingTitle: branchedDraft.workingNameKo ?? sourceMeta.workingTitle,
+      photoDataUrl,
       easyVariation: branchedDraft.layers?.easy ?? '',
       standardVariation: branchedDraft.layers?.standard ?? '',
       hardVariation: branchedDraft.layers?.hard ?? '',

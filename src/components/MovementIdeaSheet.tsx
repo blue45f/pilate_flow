@@ -399,7 +399,7 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
         workingTitle,
         subjectiveFeeling,
         adjustmentNote,
-        photoDataUrl,
+        photoDataUrl: photoDataUrl ?? (hydratedPhotoUrl || undefined),
         triedByInstructor,
         apparatus,
         durationMin: Number.isFinite(parsedDurationNum) ? parsedDurationNum : 3,
@@ -418,6 +418,7 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
     const label = variantLabelKo.trim() || '응용 변형';
     const forked = forkMovementIdeaVariant(sourceId, {
       variantLabelKo: label,
+      photoDataUrl: photoDataUrl ?? (hydratedPhotoUrl || undefined),
       ideaLine,
       workingTitle,
       easyVariation,
@@ -461,7 +462,7 @@ export const MovementIdeaSheet: React.FC<MovementIdeaSheetProps> = ({
       workingTitle,
       subjectiveFeeling,
       adjustmentNote,
-      photoDataUrl,
+      photoDataUrl: photoDataUrl ?? (hydratedPhotoUrl || undefined),
       triedByInstructor,
       apparatus,
       durationMin: Number.isFinite(parsedDurationNum) ? parsedDurationNum : 3,

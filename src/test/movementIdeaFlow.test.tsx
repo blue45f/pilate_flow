@@ -2,6 +2,7 @@ import { openAdvancedWorkbench } from './workbenchControls';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
+import { saveLocalPhotoAsset } from '../utils/localMediaStorage';
 import { INITIAL_EXERCISES } from '../data/pilatesCatalog';
 import { RECOVERY_STORAGE_KEY } from '../lib/recoveryStorageGuard';
 import { exerciseSchema } from '../schemas/cloudBackupSchema';
@@ -177,6 +178,60 @@ describe('1-line movement idea creation, progressive try-out notes, and class in
     const changed = saveMovementIdeaToStore({ existingExerciseId: original.exercise?.id, ideaLine });
     expect(changed.draft?.photoReferences).toEqual(original.draft?.photoReferences);
     expect(changed.meta?.photoDataUrl).toBe(original.meta?.photoDataUrl);
+  });
+
+  it('restores a legacy cache-only photo through the actual idea editor and preserves absent working-buffer fields', async () => {
+    const ideaLine = '합성 QA 레거시 사진';
+    const original = saveMovementIdeaToStore({ ideaLine });
+    const exercise = original.exercise!;
+    const legacy = { ...exercise, photoReferencesSnapshot: undefined };
+    usePilatesStore.setState((state) => ({ exercises: state.exercises.map((item) => item.id === legacy.id ? legacy : item) }));
+    resetMovementIdeaStateForTests();
+    const photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await saveLocalPhotoAsset(legacy.id, photo);
+    expect(getMovementIdeaMeta(legacy).photoDataUrl).toBeUndefined();
+    localStorage.setItem('pilates-flow-movement-idea-buffer-v1', JSON.stringify({ editingExerciseId: legacy.id, ideaLine, updatedAt: new Date().toISOString() }));
+    expect(readIdeaWorkingBuffer().photoDataUrl).toBeUndefined();
+    render(<App />);
+    fireEvent.click(screen.getByLabelText('화면 전환과 설정'));
+    fireEvent.click(screen.getByRole('button', { name: '새 동작 메모' }));
+    const dialog = screen.getByRole('dialog', { name: /내 동작 메모 수정/ });
+    const reflection = within(dialog).getByText('직접 해본 느낌 · 수정할 점 · 사진').closest('details');
+    if (!reflection?.open) fireEvent.click(within(dialog).getByText('직접 해본 느낌 · 수정할 점 · 사진'));
+    await waitFor(() => expect(within(dialog).getByAltText('내 동작 참고 스케치 미리보기')).toHaveAttribute('src', photo));
+    fireEvent.change(within(dialog).getByLabelText('변형 구분 이름'), { target: { value: '합성 변형' } });
+    fireEvent.click(within(dialog).getByTestId('idea-fork-variant'));
+    const fork = usePilatesStore.getState().exercises.find((item) => isMovementIdeaExercise(item) && item.id !== legacy.id)!;
+    expect(getMovementIdeaMeta(fork).photoDataUrl).toBe(photo);
+    expect(getHumanDraftForIdeaExercise(fork.id)?.photoReferences.at(-1)?.localRefUri).toBe(photo);
+    expect(getMovementIdeaMeta(legacy).photoDataUrl).toBeUndefined();
+    fireEvent.click(within(dialog).getByRole('button', { name: '사진 지우기' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '수정 내용 저장' }));
+    expect(getMovementIdeaMeta(fork).photoDataUrl).toBe('');
+    const sourceCard = [...within(dialog).getByLabelText('내가 저장한 새 동작 메모').querySelectorAll<HTMLElement>('.pf-idea-saved-card')]
+      .find((card) => card.querySelector('strong')?.textContent?.startsWith(legacy.nameKo + ' (v'));
+    expect(sourceCard).toBeDefined();
+    fireEvent.click(within(sourceCard!).getByRole('button', { name: '다시 열기 · 느낌/수정 추가' }));
+    await waitFor(() => expect(within(dialog).getByAltText('내 동작 참고 스케치 미리보기')).toHaveAttribute('src', photo));
+    fireEvent.click(within(dialog).getByRole('button', { name: '수정 내용 저장' }));
+    expect(getMovementIdeaMeta(legacy).photoDataUrl).toBe(photo);
+    fireEvent.click(within(dialog).getByRole('button', { name: '사진 지우기' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: '수정 내용 저장' }));
+    expect(getMovementIdeaMeta(legacy).photoDataUrl).toBe('');
+    await waitFor(() => expect(within(dialog).queryByAltText('내 동작 참고 스케치 미리보기')).toBeNull());
+  });
+
+  it('keeps the source photo and draft revision if exercise update fails while clearing', () => {
+    const ideaLine = '합성 QA 사진 실패 복구';
+    const original = saveMovementIdeaToStore({ ideaLine, photoDataUrl: 'data:image/png;base64,c3ludGhldGlj' });
+    const id = original.exercise!.id;
+    const before = getHumanDraftForIdeaExercise(id)!;
+    const spy = vi.spyOn(usePilatesStore, 'setState').mockImplementationOnce(() => { throw new Error('simulated write'); });
+    const failed = saveMovementIdeaToStore({ existingExerciseId: id, ideaLine, photoDataUrl: '' });
+    spy.mockRestore();
+    expect(failed.ok).toBe(false);
+    expect(getHumanDraftForIdeaExercise(id)).toEqual(before);
+    expect(saveMovementIdeaToStore({ existingExerciseId: id, ideaLine }).draft?.photoReferences).toEqual(before.photoReferences);
   });
 
   it('removes only the current photo references, retaining previous revisions and linked class notes', async () => {
