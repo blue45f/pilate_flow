@@ -20,11 +20,16 @@ describe('수업 자동 구성의 방향 균형', () => {
     expect(new Set(moves.map(getMovementKey)).size).toBe(moves.length);
     expect(moves[0].blockCategory).toBe('warmup');
     expect(moves.at(-1)?.blockCategory).toBe('cooldown');
+    const lastOpening = moves.reduce((last, move, index) =>
+      (move.blockCategory === 'warmup' || move.blockCategory === 'footwork') ? index : last, -1);
+    expect(moves.slice(0, lastOpening + 1).every((move) =>
+      move.blockCategory === 'warmup' || move.blockCategory === 'footwork')).toBe(true);
     const firstCooldown = moves.findIndex((move) => move.blockCategory === 'cooldown');
     expect(moves.slice(firstCooldown).every((move) => move.blockCategory === 'cooldown')).toBe(true);
     expect(getSequenceDurations(steps).totalSec).toBe(3000);
     if (level === '1.0') {
-      expect(moves.filter((move, index) => index && move.bodyPosition !== moves[index - 1].bodyPosition).length).toBeLessThanOrEqual(5);
+      // warmup(supine) + footwork(standing) 고정 시 가능한 최소 전환 수(6회) 유지
+      expect(moves.filter((move, index) => index && move.bodyPosition !== moves[index - 1].bodyPosition).length).toBeLessThanOrEqual(6);
     }
   });
 

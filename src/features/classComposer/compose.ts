@@ -60,6 +60,18 @@ function hasOpeningBeforeChallenge(moves: PilatesExercise[], layer: SequenceStep
   return true;
 }
 
+function keepsOpeningFirst(moves: PilatesExercise[]) {
+  let sawNonOpening = false;
+  for (const move of moves) {
+    if (opening(move)) {
+      if (sawNonOpening) return false;
+    } else {
+      sawNonOpening = true;
+    }
+  }
+  return true;
+}
+
 function movementCoverage(moves: PilatesExercise[]) {
   const hits = new Set(moves.flatMap((m) => m.spinalPlanes));
   return planes.filter((plane) => hits.has(plane)).length;
@@ -166,15 +178,27 @@ export function composeClass(
     if (move.id === idea.keepId) result.locked = true;
     return result;
   });
-  const optimized = buildSafeTransitionOptimization(rearranged, byId);
-  const candidateOrder = optimized.afterSteps;
+  // Keep both warmup and footwork pinned in the opening section during transition optimization.
+  const taggedForOptimization = rearranged.map((step) => {
+    const move = byId.get(step.exerciseId);
+    if (!isRestStep(step) && move && opening(move) && !step.classSection) {
+      return { ...step, classSection: 'preparation' as const };
+    }
+    return step;
+  });
+  const optimized = buildSafeTransitionOptimization(taggedForOptimization, byId);
+  const candidateOrder = optimized.afterSteps.map((step) => {
+    const original = rearranged.find((item) => item.stepId === step.stepId);
+    return original ? { ...original, order: step.order } : step;
+  });
   const candidateMoves = candidateOrder.flatMap((step) => {
     const move = byId.get(step.exerciseId);
     return !isRestStep(step) && move ? [move] : [];
   });
   // Setup changes are a convenience metric, not a safety certification.
-  // Do not accept an order that creates a challenge before the preparation move.
-  const orderedSteps = hasOpeningBeforeChallenge(candidateMoves, criteria.defaultLayer)
+  // Do not accept an order that creates a challenge before preparation or displaces opening moves.
+  const orderedSteps = hasOpeningBeforeChallenge(candidateMoves, criteria.defaultLayer) &&
+    keepsOpeningFirst(candidateMoves)
     ? candidateOrder : rearranged;
   // Apply locks only after distributing the available time and setup allowances.
   const timed = fitSequenceDuration(
