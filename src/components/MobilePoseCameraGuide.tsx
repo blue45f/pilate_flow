@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   CameraOff,
@@ -13,9 +13,14 @@ import {
 } from 'lucide-react';
 import type { VisualPhaseId } from '../data/movementVisualRigCatalog';
 import type { BodyPosition, PilatesExercise } from '../types/pilates';
-import { getExerciseArtworkFrame } from '../utils/exerciseArtworkCache';
+import { getExerciseArtworkFrame, hasDirectExerciseArtwork } from '../utils/exerciseArtworkCache';
 import { BodyPositionFigure } from './BodyPositionFigure';
-import { PoseAsymmetryAnalyzerWidget } from './PoseAsymmetryAnalyzerWidget';
+import { matchesRegisteredInstructions } from '../features/exerciseTheory/demonstration';
+import { exerciseRevision } from '../utils/exerciseReview';
+import { AngleGuide } from '../features/poseLens/AngleGuide';
+import { joints, suggestedJoint } from '../features/poseLens/motion';
+import { usePoseTracking } from '../features/poseLens/usePoseTracking';
+import '../features/poseLens/pose-lens.css';
 import '../styles/lesson-mode-studio.css';
 
 export type CameraGuideStatus =
@@ -30,14 +35,10 @@ interface PracticeSnapshotItem {
   readonly id: string;
   readonly labelKo: string;
   readonly dataUrl: string;
-  readonly source: 'camera' | 'simulation';
 }
 
 export interface MobilePoseCameraGuideProps {
-  readonly exercise?: Pick<
-    PilatesExercise,
-    'id' | 'nameKo' | 'nameEn' | 'apparatus' | 'bodyPosition' | 'cues' | 'breathPattern'
-  > | null;
+  readonly exercise?: PilatesExercise | null;
   readonly initialMirrored?: boolean;
   readonly onClose?: () => void;
   readonly className?: string;
@@ -59,34 +60,18 @@ const POSITION_SIM_LABEL_KO: Readonly<Record<BodyPosition, string>> = {
   quadruped: '네발기기 정렬 참고',
 };
 
-function buildSimulationSnapshotDataUrl(labelKo: string, exerciseNameKo: string): string {
-  const safeLabel = labelKo.replace(/[<>&"]/g, '');
-  const safeName = exerciseNameKo.slice(0, 20).replace(/[<>&"]/g, '');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240" viewBox="0 0 320 240">
-    <rect width="320" height="240" fill="#F2EEE5"/>
-    <line x1="160" y1="16" x2="160" y2="224" stroke="#355441" stroke-opacity="0.45" stroke-dasharray="5 5"/>
-    <line x1="36" y1="84" x2="284" y2="84" stroke="#355441" stroke-opacity="0.45" stroke-dasharray="5 5"/>
-    <line x1="36" y1="156" x2="284" y2="156" stroke="#355441" stroke-opacity="0.45" stroke-dasharray="5 5"/>
-    <circle cx="160" cy="54" r="14" fill="none" stroke="#355441" stroke-width="3"/>
-    <path d="M160 68 L160 156 M124 92 L196 92 M140 156 L132 210 M180 156 L188 210" stroke="#355441" stroke-width="3" stroke-linecap="round" fill="none"/>
-    <rect x="10" y="10" width="96" height="24" rx="6" fill="#FFFFFF" fill-opacity="0.92"/>
-    <text x="58" y="26" text-anchor="middle" font-size="11" font-family="sans-serif" fill="#1E3129">${safeLabel}</text>
-    <text x="160" y="232" text-anchor="middle" font-size="10" font-family="sans-serif" fill="#5E554A">${safeName}</text>
-  </svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-}
-
 function captureVideoFrameDataUrl(
   video: HTMLVideoElement | null,
   mirrored: boolean,
 ): string | null {
-  if (!video || video.videoWidth === 0 || video.videoHeight === 0 || typeof document === 'undefined') {
+  if (!video || video.readyState < 2 || video.videoWidth === 0 || video.videoHeight === 0 || typeof document === 'undefined') {
     return null;
   }
   try {
     const canvas = document.createElement('canvas');
-    canvas.width = 480;
-    canvas.height = 360;
+    const scale = Math.min(1, 480 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
     ctx.save();
@@ -102,7 +87,34 @@ function captureVideoFrameDataUrl(
   }
 }
 
-export function MobilePoseCameraGuide({
+/** A new exercise owns a new camera session. Captures must never be
+ * relabelled with the next step when the instructor advances the class. */
+export function MobilePoseCameraGuide(props: MobilePoseCameraGuideProps) {
+  const { exercise } = props;
+  const key = exercise ? exercise.id + ':' + exerciseRevision(exercise) : 'no-exercise';
+  return <CameraSession key={key} {...props} />;
+}
+
+function LiveJoint({
+  stream,
+  video,
+  exercise,
+  mirrored,
+}: {
+  stream: MediaStream;
+  video: RefObject<HTMLVideoElement | null>;
+  exercise: PilatesExercise;
+  mirrored: boolean;
+}) {
+  const joint = suggestedJoint(exercise);
+  const { status, interrupted, motion } = usePoseTracking(video, stream, joint);
+  if (interrupted) return <p role="status">영상이 멈춰 각도를 숨겼어요.</p>;
+  if (status === 'loading') return <p role="status">기기에서 각도를 확인하고 있어요.</p>;
+  if (status === 'unavailable') return <p role="status">각도를 읽을 수 없어 카메라 화면만 보여 드려요.</p>;
+  return <AngleGuide joint={joint} motion={motion} mirrored={mirrored} />;
+}
+
+function CameraSession({
   exercise = null,
   initialMirrored = true,
   onClose,
@@ -125,19 +137,21 @@ export function MobilePoseCameraGuide({
   const [recordedClipUrl, setRecordedClipUrl] = useState<string | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const cvOverlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [tracking, setTracking] = useState(false);
+  const [connected, setConnected] = useState<MediaStream | null>(null);
+  const generation = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const recordedChunksRef = useRef<Blob[]>([]);
   const timersRef = useRef<number[]>([]);
   const clipUrlRef = useRef<string | null>(null);
+  const isCapturingRef = useRef(false);
   const isMountedRef = useRef(true);
 
-  const exerciseNameKo = exercise?.nameKo ?? '기본 정렬 자세';
+  const exerciseNameKo = exercise?.nameKo ?? '동작 미선택';
   const bodyPosition: BodyPosition = exercise?.bodyPosition ?? 'standing';
 
   const cachedFrame = useMemo(() => {
-    if (!exercise) return undefined;
+    if (!exercise || !hasDirectExerciseArtwork(exercise) || !matchesRegisteredInstructions(exercise)) return undefined;
     return getExerciseArtworkFrame(exercise, selectedPhase);
   }, [exercise, selectedPhase]);
 
@@ -150,8 +164,12 @@ export function MobilePoseCameraGuide({
     timersRef.current = [];
   }, []);
 
-  const stopRecorderIfActive = useCallback(() => {
+  const stopRecorderIfActive = useCallback((finish = false) => {
     const rec = recorderRef.current;
+    if (rec && !finish) {
+      rec.onstop = rec.ondataavailable = null;
+      recorderRef.current = null;
+    }
     if (rec && rec.state !== 'inactive') {
       try {
         rec.stop();
@@ -159,10 +177,11 @@ export function MobilePoseCameraGuide({
         // Ignore recorder stop errors
       }
     }
-    recorderRef.current = null;
   }, []);
 
   const stopCameraStream = useCallback(() => {
+    generation.current++;
+    clearPracticeTimers();
     stopRecorderIfActive();
     if (streamRef.current) {
       for (const track of streamRef.current.getTracks()) {
@@ -177,7 +196,7 @@ export function MobilePoseCameraGuide({
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
-  }, [stopRecorderIfActive]);
+  }, [clearPracticeTimers, stopRecorderIfActive]);
 
   const revokeRecordedClip = useCallback(() => {
     if (clipUrlRef.current && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
@@ -217,6 +236,10 @@ export function MobilePoseCameraGuide({
   const startLocalCamera = async (targetFacing: 'user' | 'environment' = facingMode) => {
     setStatusNotice(null);
     stopCameraStream();
+    const owner = generation.current;
+    setConnected(null);
+    setTracking(false);
+    handleClearPractice();
 
     if (
       typeof navigator === 'undefined' ||
@@ -225,7 +248,7 @@ export function MobilePoseCameraGuide({
     ) {
       setCameraStatus('unsupported');
       setStatusNotice(
-        '이 환경에서는 실시간 카메라를 지원하지 않아요. 정적 시뮬레이션 화면으로 정렬 그리드와 3D 실루엣을 확인할 수 있어요.',
+        '이 환경에서는 실시간 카메라를 지원하지 않아요. 카메라 없이 참고 그림을 볼 수 있어요.',
       );
       return;
     }
@@ -241,7 +264,7 @@ export function MobilePoseCameraGuide({
         audio: false,
       });
 
-      if (!isMountedRef.current) {
+      if (!isMountedRef.current || owner !== generation.current) {
         for (const track of stream.getTracks()) {
           try {
             track.stop();
@@ -253,9 +276,22 @@ export function MobilePoseCameraGuide({
       }
 
       streamRef.current = stream;
+      const disconnected = () => {
+        if (generation.current !== owner || streamRef.current !== stream) return;
+        handleStopCamera();
+        setStatusNotice('카메라 연결이 끊겼어요. 다시 켜서 확인해 주세요.');
+      };
+      for (const track of stream.getTracks()) {
+        track.addEventListener?.('ended', disconnected, { once: true });
+      }
+      if (stream.active === false || stream.getTracks().some((track) => track.readyState === 'ended')) {
+        disconnected();
+        return;
+      }
+      setConnected(stream);
       setCameraStatus('active');
     } catch {
-      if (!isMountedRef.current) return;
+      if (!isMountedRef.current || owner !== generation.current) return;
       setCameraStatus('denied');
       setStatusNotice(
         '카메라 권한이 허용되지 않았거나 연결된 카메라를 찾지 못했어요. 시뮬레이션 보기로 정렬 가이드를 계속 사용할 수 있어요.',
@@ -264,10 +300,16 @@ export function MobilePoseCameraGuide({
   };
 
   const handleStopCamera = () => {
-    clearPracticeTimers();
-    setIsCapturing(false);
-    setRemainingSec(0);
+    if (isCapturingRef.current) {
+      handleClearPractice();
+    } else {
+      clearPracticeTimers();
+      setIsCapturing(false);
+      setRemainingSec(0);
+    }
     stopCameraStream();
+    setConnected(null);
+    setTracking(false);
     setCameraStatus('idle');
     setStatusNotice('카메라를 껐어요. 필요할 때 언제든 다시 켤 수 있어요.');
   };
@@ -284,41 +326,22 @@ export function MobilePoseCameraGuide({
   const handleEnterSimulation = () => {
     stopCameraStream();
     setCameraStatus('simulation');
-    setStatusNotice('정적 시뮬레이션 보기 중이에요. 그리드·실루엣 투명도와 5초 연습 비교를 체험해 보세요.');
+    setStatusNotice('참고 그림만 표시해요. 카메라를 켜야 내 영상을 비교할 수 있어요.');
   };
-
-  const captureMoment = useCallback(
-    (id: string, labelKo: string) => {
-      const frame =
-        cameraStatus === 'active'
-          ? captureVideoFrameDataUrl(videoRef.current, mirrored)
-          : null;
-      const item: PracticeSnapshotItem = frame
-        ? { id, labelKo, dataUrl: frame, source: 'camera' }
-        : {
-            id,
-            labelKo,
-            dataUrl: buildSimulationSnapshotDataUrl(labelKo, exerciseNameKo),
-            source: 'simulation',
-          };
-      setSnapshots((prev) => [...prev.filter((p) => p.id !== id), item]);
-    },
-    [cameraStatus, mirrored, exerciseNameKo],
-  );
 
   const handleStartFiveSecondPractice = () => {
     if (isCapturing) {
-      clearPracticeTimers();
-      stopRecorderIfActive();
-      setIsCapturing(false);
-      setRemainingSec(0);
+      handleClearPractice();
       setStatusNotice('5초 연습 캡처를 멈췄어요.');
       return;
     }
 
+    if (!connected || streamRef.current !== connected) return;
     clearPracticeTimers();
+    stopRecorderIfActive();
     revokeRecordedClip();
     setSnapshots([]);
+    isCapturingRef.current = true;
     setIsCapturing(true);
     setRemainingSec(5);
     setStatusNotice('5초 동안 천천히 호흡하며 움직여 보세요. 기기 안에서만 비교 화면을 만들어요.');
@@ -330,20 +353,22 @@ export function MobilePoseCameraGuide({
       typeof MediaRecorder !== 'undefined'
     ) {
       try {
-        recordedChunksRef.current = [];
+        const chunks: Blob[] = [];
         const recorder = new MediaRecorder(streamRef.current);
         recorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) {
-            recordedChunksRef.current.push(ev.data);
+            chunks.push(ev.data);
           }
         };
         recorder.onstop = () => {
+          if (recorderRef.current !== recorder || !isMountedRef.current) return;
+          recorderRef.current = null;
           if (
-            recordedChunksRef.current.length > 0 &&
+            chunks.length > 0 &&
             typeof URL !== 'undefined' &&
             typeof URL.createObjectURL === 'function'
           ) {
-            const blob = new Blob(recordedChunksRef.current, {
+            const blob = new Blob(chunks, {
               type: recorder.mimeType || 'video/webm',
             });
             const url = URL.createObjectURL(blob);
@@ -358,8 +383,17 @@ export function MobilePoseCameraGuide({
       }
     }
 
-    // Immediate start snapshot (0s)
-    captureMoment('snap-start', '시작 0초');
+    const captureMoment = (id: string, labelKo: string) => {
+      const dataUrl = captureVideoFrameDataUrl(videoRef.current, mirrored);
+      if (!dataUrl || streamRef.current !== connected) {
+        handleClearPractice();
+        setStatusNotice('영상이 선명하게 들어오지 않아 비교를 멈췄어요. 화면을 확인하고 다시 시작하세요.');
+        return false;
+      }
+      setSnapshots((previous) => [...previous, { id, labelKo, dataUrl }]);
+      return true;
+    };
+    if (!captureMoment('snap-start', '시작 0초')) return;
 
     const schedule = (delayMs: number, fn: () => void) => {
       const id = window.setTimeout(fn, delayMs);
@@ -368,15 +402,16 @@ export function MobilePoseCameraGuide({
 
     schedule(1000, () => setRemainingSec(4));
     schedule(2000, () => setRemainingSec(3));
-    schedule(2500, () => captureMoment('snap-mid', '정점 2.5초'));
+    schedule(2500, () => captureMoment('snap-mid', '중간 2.5초'));
     schedule(3000, () => setRemainingSec(2));
     schedule(4000, () => setRemainingSec(1));
     schedule(5000, () => {
-      captureMoment('snap-end', '마무리 5초');
-      stopRecorderIfActive();
+      if (!captureMoment('snap-end', '마무리 5초')) return;
+      stopRecorderIfActive(true);
+      isCapturingRef.current = false;
       setRemainingSec(0);
       setIsCapturing(false);
-      setStatusNotice('5초 연습 비교 3컷이 준비되었어요. 참조 자세와 나란히 확인해 보세요.');
+      setStatusNotice('5초 동안 촬영한 세 장을 시간 순서로 확인하세요.');
     });
   };
 
@@ -385,6 +420,7 @@ export function MobilePoseCameraGuide({
     stopRecorderIfActive();
     revokeRecordedClip();
     setSnapshots([]);
+    isCapturingRef.current = false;
     setIsCapturing(false);
     setRemainingSec(0);
   };
@@ -398,7 +434,11 @@ export function MobilePoseCameraGuide({
         <div>
           <h2 className="mpg-title">카메라 정렬 거울 · {exerciseNameKo}</h2>
           <p className="mpg-subtitle">
-            {POSITION_SIM_LABEL_KO[bodyPosition]} · 어깨·골반 수평과 3D 실루엣을 겹쳐 참고해요.
+            {!exercise
+              ? '동작을 선택하면 해당 동작의 참고 그림을 확인할 수 있어요.'
+              : use3dGhostImage
+                ? POSITION_SIM_LABEL_KO[bodyPosition] + ' · 반투명 그림은 동작 예시예요.'
+                : '이 동작의 전용 그림이 없어 정렬 그리드만 보여 드려요.'}
           </p>
         </div>
         {onClose && (
@@ -442,6 +482,10 @@ export function MobilePoseCameraGuide({
         {cameraStatus === 'active' ? (
           <video
             ref={videoRef}
+            onError={() => {
+              handleStopCamera();
+              setStatusNotice('카메라 화면이 끊겼어요. 다시 연결해 주세요.');
+            }}
             className={`mpg-video ${mirrored ? 'mpg-mirrored' : ''}`.trim()}
             autoPlay
             playsInline
@@ -450,34 +494,18 @@ export function MobilePoseCameraGuide({
           />
         ) : (
           <div className="mpg-simulation-backdrop" aria-label="정적 정렬 시뮬레이션 화면">
-            <BodyPositionFigure
+            {exercise && use3dGhostImage && !showGhost && <BodyPositionFigure
               position={bodyPosition}
               decorative
               className={`mpg-simulation-figure ${mirrored ? 'mpg-mirrored' : ''}`.trim()}
-            />
+            />}
             <p className="mpg-simulation-caption">
               {cameraStatus === 'denied' || cameraStatus === 'unsupported'
-                ? '카메라 없이도 아래 정렬 그리드·3D 실루엣 투명도·5초 연습 비교를 그대로 확인할 수 있어요.'
+                ? '카메라가 꺼져 있어 촬영이나 각도 확인은 할 수 없어요.'
                 : '카메라 켜기를 누르면 기기 안에서만 거울 화면이 열려요.'}
             </p>
           </div>
         )}
-
-        {/* Real-Time On-Device CV Landmark Canvas Overlay */}
-        <canvas
-          ref={cvOverlayCanvasRef}
-          width={400}
-          height={300}
-          aria-hidden="true"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            pointerEvents: 'none',
-            zIndex: 4,
-          }}
-        />
 
         {/* ① Shoulder & Pelvis Horizontal / Vertical Alignment Grid */}
         {showGrid && (
@@ -573,26 +601,19 @@ export function MobilePoseCameraGuide({
         )}
 
         {/* ② 3D Reference Silhouette Ghost Overlay */}
-        {showGhost && (
+        {showGhost && use3dGhostImage && cachedFrame && (
           <div
             className="mpg-ghost-layer"
             style={{ opacity: ghostOpacity / 100 }}
             data-testid="mpg-ghost-overlay"
           >
-            {use3dGhostImage && cachedFrame ? (
               <img
                 src={cachedFrame.src}
                 alt={`${exerciseNameKo} 3D 참조 실루엣`}
                 className={`mpg-ghost-img ${mirrored ? 'mpg-mirrored' : ''}`.trim()}
                 onError={() => setFailedArtworkSrc(cachedFrame.src)}
               />
-            ) : (
-              <BodyPositionFigure
-                position={bodyPosition}
-                decorative
-                className={`mpg-ghost-svg ${mirrored ? 'mpg-mirrored' : ''}`.trim()}
-              />
-            )}
+
           </div>
         )}
       </div>
@@ -616,6 +637,7 @@ export function MobilePoseCameraGuide({
             <button
               type="button"
               className="mpg-btn mpg-btn-primary"
+              disabled={cameraStatus === 'requesting'}
               onClick={() => void startLocalCamera(facingMode)}
             >
               <Camera size={16} aria-hidden="true" />
@@ -626,6 +648,7 @@ export function MobilePoseCameraGuide({
           <button
             type="button"
             className={`mpg-btn ${isCapturing ? 'mpg-btn-primary' : ''}`.trim()}
+            disabled={!connected}
             onClick={handleStartFiveSecondPractice}
           >
             <Timer size={16} aria-hidden="true" />
@@ -643,6 +666,7 @@ export function MobilePoseCameraGuide({
           <button
             type="button"
             className="mpg-btn"
+            disabled={isCapturing}
             onClick={() => void handleFlipCameraFacing()}
           >
             <RefreshCw size={15} aria-hidden="true" />
@@ -661,7 +685,7 @@ export function MobilePoseCameraGuide({
             <Grid3x3 size={15} aria-hidden="true" />
             <span>정렬 그리드</span>
           </button>
-          <button
+          {use3dGhostImage && <button
             type="button"
             className="mpg-chip"
             aria-pressed={showGhost}
@@ -669,10 +693,11 @@ export function MobilePoseCameraGuide({
           >
             <Layers size={15} aria-hidden="true" />
             <span>3D 실루엣</span>
-          </button>
+          </button>}
           <button
             type="button"
             className="mpg-chip"
+            disabled={isCapturing}
             aria-pressed={mirrored}
             onClick={() => setMirrored((prev) => !prev)}
           >
@@ -682,7 +707,7 @@ export function MobilePoseCameraGuide({
         </div>
 
         {/* Silhouette Opacity Slider & Phase Selector */}
-        {showGhost && (
+        {showGhost && use3dGhostImage && (
           <div className="mpg-slider-bar">
             <div className="mpg-slider-head">
               <label htmlFor="mpg-ghost-opacity">3D 참조 실루엣 투명도</label>
@@ -759,18 +784,26 @@ export function MobilePoseCameraGuide({
           )}
 
           <p className="lms-summary-line">
-            어깨선과 골반선이 편안한 수평을 이루는지, 호흡하면서 목과 어깨에 힘이 빠졌는지 참고해 보세요.
+            중간 사진은 촬영 시작 2.5초 뒤의 모습이에요. 동작의 정점과는 다를 수 있어요.
           </p>
         </div>
       )}
 
-      {/* Real-Time On-Device CV Pose Symmetry Analyzer */}
-      <PoseAsymmetryAnalyzerWidget
-        videoRef={videoRef}
-        cameraActive={cameraStatus === 'active'}
-        exerciseNameKo={exerciseNameKo}
-        overlayCanvasRef={cvOverlayCanvasRef}
-      />
+      {connected && exercise && (
+        <div>
+          <button
+            type="button"
+            className="mpg-btn"
+            aria-expanded={tracking}
+            onClick={() => setTracking((active) => !active)}
+          >
+            {joints[suggestedJoint(exercise)].label} 화면 각도 {tracking ? '닫기' : '보기'}
+          </button>
+          {tracking && (
+            <LiveJoint stream={connected} video={videoRef} exercise={exercise} mirrored={mirrored} />
+          )}
+        </div>
+      )}
 
       {/* Honest On-Device Privacy Notice */}
       <p className="mpg-privacy-footer">
