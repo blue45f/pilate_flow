@@ -25,6 +25,7 @@ import {
   parseLiveVoiceCommand,
 } from '../utils/liveHandsfreeController';
 import { isRestStep } from '../utils/sequenceEngine';
+import { syntheticPlanningExercise } from './planningFixtures';
 
 const originalState = usePilatesStore.getState();
 
@@ -90,12 +91,23 @@ describe('Flow Atelier v7.0 Studio Suite & Regression Contracts', () => {
 
   it('builds schema-valid adaptive follow-up sequences from instructor history reflections and preserves existing logs', () => {
     const state = usePilatesStore.getState();
-    const wristEx =
-      state.exercises.find((e) => e.blockCategory === 'plank' || e.bodyPosition === 'quadruped') ??
-      state.exercises[0];
-    const coreEx = state.exercises.find((e) => e.blockCategory === 'core') ?? state.exercises[1];
-    const warmEx = state.exercises.find((e) => e.blockCategory === 'warmup') ?? state.exercises[2];
-    const coolEx = state.exercises.find((e) => e.blockCategory === 'cooldown') ?? state.exercises[3];
+    // Synthetic reviewed fixtures isolate history behavior from the unreviewed
+    // production catalog. The free-text wrist/spring note must not change setup.
+    const warmEx = syntheticPlanningExercise('reformer', 'warmup');
+    const wristEx = syntheticPlanningExercise('reformer', 'plank');
+    const coreEx = syntheticPlanningExercise('reformer', 'core');
+    const coolEx = syntheticPlanningExercise('reformer', 'cooldown');
+    const reviewed = [warmEx, wristEx, coreEx, coolEx];
+    const snapshot = reviewed.map((exercise, index) => ({
+      kind: 'exercise' as const,
+      stepId: 'safe-history-' + index,
+      order: index + 1,
+      exerciseId: exercise.id,
+      durationMin: 4,
+      blockCategory: exercise.blockCategory,
+      selectedLayer: 'standard' as const,
+      customSpringOverride: '2R + 1B · QA fixture',
+    }));
 
     const feedbackLog: ClassHistoryLog = {
       id: 'log-v70-feedback-1',
@@ -106,7 +118,8 @@ describe('Flow Atelier v7.0 Studio Suite & Regression Contracts', () => {
       taughtAt: '2026-11-10T10:00:00.000Z',
       apparatus: 'reformer',
       level: '2.0',
-      exerciseIds: [warmEx.id, wristEx.id, coreEx.id, coolEx.id],
+      exerciseIds: reviewed.map(ex => ex.id),
+      stepsSnapshot: snapshot,
       rating: 2,
       intensity: 'intense',
       instructorReflection: '플랭크에서 손목 부담 관찰, 스프링 무거움 피드백 확인.',
@@ -115,22 +128,26 @@ describe('Flow Atelier v7.0 Studio Suite & Regression Contracts', () => {
     const signal = analyzeHistoryLogsForNextClass([feedbackLog]);
     expect(signal).not.toBeNull();
     expect(signal!.cautionTags).toContain('wrist');
-    expect(signal!.springLoadSignal).toBe('step-down');
+    expect(signal!.springLoadSignal).toBe('review');
     expect(signal!.recommendedLayer).toBe('easy');
 
     const prescription = buildAdaptiveNextClassDraft({
       logs: [feedbackLog],
-      exercises: state.exercises,
-      ownedEquipment: state.ownedEquipment,
+      exercises: reviewed,
+      ownedEquipment: ['reformer'],
     });
     expect(prescription).not.toBeNull();
+    expect(prescription!.steps).toEqual(snapshot);
+    expect(prescription!.substitutions).toEqual([]);
     for (const step of prescription!.steps) {
       expect(stepSchema.safeParse(step).success).toBe(true);
     }
 
-    usePilatesStore.setState({ historyLogs: [feedbackLog] });
+    usePilatesStore.setState({ historyLogs: [feedbackLog], exercises: reviewed, ownedEquipment: ['reformer'] });
     render(<ClassBinderView view="history" onOpenLogModal={vi.fn()} />);
-    expect(screen.getByTestId('binder-adaptive-bridge-card')).toBeInTheDocument();
+    const proposal = screen.getByTestId('binder-adaptive-bridge-card');
+    expect(proposal).toBeInTheDocument();
+    fireEvent.click(within(proposal).getByText('다음 수업 제안'));
 
     fireEvent.click(screen.getByTestId('binder-apply-adaptive-next-btn'));
     expect(usePilatesStore.getState().activeTitle).toContain('피드백 보정');
@@ -315,9 +332,10 @@ describe('Flow Atelier v7.0 Studio Suite & Regression Contracts', () => {
       expect(
         (screen.getByTestId('workbench-circuit-planner-drawer') as HTMLDetailsElement).open,
       ).toBe(false);
-      expect(
-        (screen.getByTestId('workbench-adaptive-history-drawer') as HTMLDetailsElement).open,
-      ).toBe(false);
+      // History suggestions belong to the history view. The incomplete legacy
+      // log must not apply a speculative next-class prescription on this workbench.
+      expect(screen.queryByTestId('workbench-adaptive-history-drawer')).toBeNull();
+      expect(usePilatesStore.getState().historyLogs).toEqual([existingUserLog]);
 
       act(() => {
         usePilatesStore.getState().appendExerciseToSequence(exCool.id, exCool.blockCategory);

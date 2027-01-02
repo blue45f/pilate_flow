@@ -98,7 +98,7 @@ describe('ExerciseAtlasView unified catalog integration', () => {
     expect(screen.getByTestId('atlas-scope-all')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('atlas-scope-all')).toHaveTextContent('전체 3,008');
     expect(screen.getByTestId('atlas-scope-demo')).toHaveTextContent('전용 3D 시범 412');
-    expect(screen.getByTestId('atlas-scope-3d')).toHaveTextContent('단계별 그림 519');
+    expect(screen.getByTestId('atlas-scope-3d')).toHaveTextContent('단계별 그림 520');
     expect(screen.getByTestId('atlas-scope-atomic')).toHaveTextContent('대표 동작 849');
     expect(screen.getByTestId('atlas-scope-fusion')).toHaveTextContent('바레·기능성 운동 152');
     expect(screen.getByTestId('atlas-scope-programs')).toHaveTextContent('4·8주 프로그램 13');
@@ -122,8 +122,8 @@ describe('ExerciseAtlasView unified catalog integration', () => {
     expect(screen.getByTestId('atlas-results-summary')).toHaveTextContent('412개 동작');
     fireEvent.click(screen.getByTestId('atlas-scope-3d'));
     expect(screen.getByTestId('atlas-scope-3d')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('atlas-results-summary')).toHaveTextContent('493개 동작');
-    expect(screen.getByTestId('atlas-results-summary')).toHaveTextContent('변형 포함 519개');
+    expect(screen.getByTestId('atlas-results-summary')).toHaveTextContent('494개 동작');
+    expect(screen.getByTestId('atlas-results-summary')).toHaveTextContent('변형 포함 520개');
 
     fireEvent.click(screen.getByTestId('atlas-scope-atomic'));
     expect(screen.getByTestId('atlas-results-summary')).toHaveTextContent('849개 동작');

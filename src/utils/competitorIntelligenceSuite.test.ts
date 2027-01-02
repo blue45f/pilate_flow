@@ -134,6 +134,10 @@ describe('시간과 기구 조건이 남는 수업 도구', () => {
     expect(cues).toContain('수업 2분 48초');
     expect(cues).toContain('휴식 15초 포함');
     expect(cues).toContain('동작 확인 필요');
-    expect(cues).not.toContain('양쪽');
+    // A normal instruction may describe both hips without assigning paired repetitions.
+    const movementRow = cues.split('\n').find((row) => row.startsWith('| 4 |'))!;
+    const movementTitle = movementRow.split('|')[2].trim();
+    expect(movementTitle).toBe(knee.nameKo);
+    expect(movementRow).toContain(knee.cues[0]);
   });
 });
