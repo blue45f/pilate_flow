@@ -144,6 +144,7 @@ function CameraSession({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const timersRef = useRef<number[]>([]);
   const clipUrlRef = useRef<string | null>(null);
+  const isCapturingRef = useRef(false);
   const isMountedRef = useRef(true);
 
   const exerciseNameKo = exercise?.nameKo ?? '동작 미선택';
@@ -299,9 +300,13 @@ function CameraSession({
   };
 
   const handleStopCamera = () => {
-    clearPracticeTimers();
-    setIsCapturing(false);
-    setRemainingSec(0);
+    if (isCapturingRef.current) {
+      handleClearPractice();
+    } else {
+      clearPracticeTimers();
+      setIsCapturing(false);
+      setRemainingSec(0);
+    }
     stopCameraStream();
     setConnected(null);
     setTracking(false);
@@ -326,10 +331,7 @@ function CameraSession({
 
   const handleStartFiveSecondPractice = () => {
     if (isCapturing) {
-      clearPracticeTimers();
-      stopRecorderIfActive();
-      setIsCapturing(false);
-      setRemainingSec(0);
+      handleClearPractice();
       setStatusNotice('5초 연습 캡처를 멈췄어요.');
       return;
     }
@@ -339,6 +341,7 @@ function CameraSession({
     stopRecorderIfActive();
     revokeRecordedClip();
     setSnapshots([]);
+    isCapturingRef.current = true;
     setIsCapturing(true);
     setRemainingSec(5);
     setStatusNotice('5초 동안 천천히 호흡하며 움직여 보세요. 기기 안에서만 비교 화면을 만들어요.');
@@ -405,6 +408,7 @@ function CameraSession({
     schedule(5000, () => {
       if (!captureMoment('snap-end', '마무리 5초')) return;
       stopRecorderIfActive(true);
+      isCapturingRef.current = false;
       setRemainingSec(0);
       setIsCapturing(false);
       setStatusNotice('5초 동안 촬영한 세 장을 시간 순서로 확인하세요.');
@@ -416,6 +420,7 @@ function CameraSession({
     stopRecorderIfActive();
     revokeRecordedClip();
     setSnapshots([]);
+    isCapturingRef.current = false;
     setIsCapturing(false);
     setRemainingSec(0);
   };
@@ -784,7 +789,7 @@ function CameraSession({
         </div>
       )}
 
-      {connected && exercise && use3dGhostImage && (
+      {connected && exercise && (
         <div>
           <button
             type="button"
