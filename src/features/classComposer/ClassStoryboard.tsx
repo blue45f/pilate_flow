@@ -4,6 +4,7 @@ import { ExerciseMotionArtwork } from '../../components/ExerciseMotionArtwork';
 import type { PilatesExercise, SequenceStep } from '../../types/pilates';
 import { formatSecondsToMMSS, getStepTiming, isRestStep } from '../../utils/sequenceEngine';
 import { getSequenceStepClassSection } from '../../utils/sequenceMotionBinding';
+import { directions, directionKeys } from '../classTools/directions';
 import { classThemes, type ClassIdea, type ClassTheme } from './compose';
 
 const FlowPlayer = lazy(() => import('./FlowPlayer'));
@@ -42,6 +43,8 @@ export function ClassStoryboard({ steps, byId, idea, onTry, error, onAdjust, onR
     const exercise = !isRestStep(step) && byId.get(step.exerciseId);
     return exercise ? [{ exercise, step }] : [];
   }), [steps, byId]);
+  const missingDirections = directionKeys.filter((direction) =>
+    !movements.some(({ exercise }) => exercise.spinalPlanes.includes(direction)));
   if (!movements.length && !idea) return null;
   return (
     <section className="class-story" aria-label={idea ? '자동 구성 미리보기' : '수업 흐름'} data-preview={Boolean(idea)}>
@@ -104,6 +107,12 @@ export function ClassStoryboard({ steps, byId, idea, onTry, error, onAdjust, onR
             </button>
           )}
         </div>}
+        {idea && <p className="class-story__coverage" aria-live="polite">
+          <strong>척추 움직임 <span>{directionKeys.length - missingDirections.length}/{directionKeys.length}</span> 방향</strong>
+          {missingDirections.length > 0 && <span>
+            포함되지 않은 방향: {missingDirections.map((direction) => directions[direction]).join(', ')}
+          </span>}
+        </p>}
       </>}
       {playingFrom && movements.length > 0 && (
         <Suspense fallback={<p aria-live="polite">시범을 준비하고 있어요.</p>}>
