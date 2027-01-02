@@ -6,6 +6,7 @@ import { ConceptFigure } from './ConceptFigure';
 import { poseTrace, traceIntervals, type MotionTrace, type TracePose, type XY } from './poseTrace';
 
 const xy = ([x, y]: XY) => x.toFixed(2) + ' ' + y.toFixed(2);
+const stageLabels = ['준비', '움직임', '돌아오기'] as const;
 
 function Body({ pose: p, unit }: { pose: TracePose; unit: number }) {
   const segment = (a: XY, b: XY, width: number, color: string) => (
@@ -50,11 +51,18 @@ function between(a: TracePose, b: TracePose, t: number) {
 
 function TraceFigure({ trace }: { trace: MotionTrace }) {
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0.5);
-  const cursor = useRef(0);
+  const [progress, setProgress] = useState<number>(trace.stops[1]);
+  const cursor = useRef(progress);
   const labelId = useId();
+  const captionId = useId();
   const { duration, frames, path, label, joint, scale } = trace;
   const route = useMemo(() => 'M' + path.map(xy).join(' L'), [path]);
+
+  function seek(position: number) {
+    setPlaying(false);
+    cursor.current = position;
+    setProgress(position);
+  }
 
   useEffect(() => {
     if (!playing) return;
@@ -83,11 +91,27 @@ function TraceFigure({ trace }: { trace: MotionTrace }) {
   const pose = between(frames[index], frames[Math.min(index + 1, traceIntervals)], frame - index);
   const [x, y] = pose[joint];
   const heading = label + ' · ' + trace.angle + ' 본 경로';
-  const caption = trace.captions[Math.round(frame)];
+  const stage = trace.stageAt(progress);
+  const caption = trace.instructions[stage];
+  const travelled = path.slice(stage === 2 ? trace.returnFrame : 0, index + 1);
+  travelled.push(pose[joint]);
   const unit = Math.min(162, scale);
   return (
     <figure className="theory-figure theory-trace">
       <strong id={labelId}>{heading}</strong>
+      <div className="theory-compare" role="group" aria-label={label + ' 경로의 세 단계'}>
+        {stageLabels.map((name, i) => (
+          <button
+            type="button"
+            key={name}
+            aria-pressed={stage === i}
+            aria-controls={captionId}
+            onClick={() => seek(trace.stops[i])}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
       <svg
         viewBox="0 0 360 192"
         role="img"
@@ -96,13 +120,16 @@ function TraceFigure({ trace }: { trace: MotionTrace }) {
         strokeLinejoin="round"
         fill="none"
       >
-        <desc>3D 시범에서 {label}이 움직이는 자리를 따라 그렸어요. 옅은 선은 시작 자세예요.</desc>
+        <desc>옅은 그림은 준비 자세예요. 점선은 {label}의 전체 경로, 실선은 지금까지 움직인 구간이에요.</desc>
         <g opacity=".16">
           <Body pose={frames[0]} unit={unit} />
         </g>
         <Body pose={pose} unit={unit} />
         <path d={route} stroke="#fffbef" strokeWidth="5.5" />
-        <path d={route} stroke="#ad4636" strokeWidth="2.4" strokeDasharray="4 5" />
+        <path d={route} stroke="#975046" strokeWidth="2.4" strokeDasharray="4 5" />
+        {stage !== 0 && (
+          <path d={'M' + travelled.map(xy).join(' L')} stroke="#ab3b27" strokeWidth="3" />
+        )}
         <circle
           cx={path[0][0]}
           cy={path[0][1]}
@@ -131,14 +158,10 @@ function TraceFigure({ trace }: { trace: MotionTrace }) {
           max={100}
           aria-label={label + ' 경로 살펴보기'}
           aria-valuetext={caption}
-          onChange={(event) => {
-            setPlaying(false);
-            cursor.current = Number(event.target.value) / 100;
-            setProgress(cursor.current);
-          }}
+          onChange={(event) => seek(Number(event.target.value) / 100)}
         />
       </div>
-      <figcaption aria-live={playing ? 'off' : 'polite'}>{caption}</figcaption>
+      <figcaption id={captionId} aria-live={playing ? 'off' : 'polite'}>{caption}</figcaption>
     </figure>
   );
 }
@@ -150,7 +173,7 @@ export function MotionFigure({ exercise, topic }: { exercise: PilatesExercise; t
   return (
     <div className="theory-illustrations">
       {showTrace ? (
-        <TraceFigure trace={trace} />
+        <TraceFigure key={exercise.id} trace={trace} />
       ) : (
         <ConceptFigure topic={topic} exercise={exercise} />
       )}

@@ -79,10 +79,26 @@ function layout(poses: Guide[], joint: Landmark, projection: (typeof projections
 
 export const traceIntervals = 64;
 
+function stageIndex(id: ReturnType<typeof sampleStudioMotionCycle>['id']) {
+  if (id === 'setup') return 0;
+  if (id === 'move' || id === 'turn') return 1;
+  return 2;
+}
+
 export function poseTrace(exercise: PilatesExercise) {
   const lesson = lessonFor(exercise);
   if (!lesson || !hasDedicated3DExerciseRig(exercise) || (lesson.concept === 'breath' || lesson.concept === 'suspension')) return;
   const timing = getStudioMotionTiming(exercise.id);
+  const duration = getStudioMotionDuration(timing);
+  const peakStart = timing.settleMs + timing.travelMs;
+  const returnStart = peakStart + timing.peakMs;
+  // A pulse is at full reach after one beat. Show the return in motion, before
+  // the final hold overlaps the starting pose.
+  const stops = [
+    0,
+    (peakStart + timing.peakMs / (timing.pulses || 2)) / duration,
+    (returnStart + (timing.returnMs ?? timing.travelMs) / 2) / duration,
+  ] as const;
   const phases = Array.from({ length: traceIntervals + 1 }, (_, i) =>
     sampleStudioMotionCycle(i / traceIntervals, timing),
   );
@@ -109,10 +125,14 @@ export function poseTrace(exercise: PilatesExercise) {
     label: tracked[joint],
     angle: best.angle,
     scale: best.scale,
-    duration: getStudioMotionDuration(timing),
+    duration,
+    stops,
+    stageAt: (progress: number) => stageIndex(sampleStudioMotionCycle(progress, timing).id),
+    returnFrame: Math.floor((returnStart / duration) * traceIntervals),
     path: frames.map(frame => frame[joint]),
     frames,
-    captions: phases.map(({ id }) => lesson.phases[id === 'setup' ? 0 : id === 'move' || id === 'turn' ? 1 : 2]),
+    captions: phases.map(({ id }) => lesson.phases[stageIndex(id)]),
+    instructions: lesson.phases,
   };
 }
 
