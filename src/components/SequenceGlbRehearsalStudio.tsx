@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   ChevronLeft,
@@ -19,6 +19,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { observationIds } from '../features/exerciseTheory/observation';
 import type { PilatesExercise, ReformerBrand, SequenceStep } from '../types/pilates';
 import type { ApparatusDynamicAsset } from '../utils/apparatusDynamicGlbLoader';
 import {
@@ -36,6 +37,7 @@ import {
   type RehearsalFilterMode,
   type RehearsalSpeechBridge,
   type RehearsalVoiceRate,
+  type SequenceGlbRehearsalFrame,
 } from '../utils/sequenceGlbRehearsalEngine';
 import {
   computeSessionChainAndTransitionAnalytics,
@@ -47,6 +49,15 @@ import {
   AtelierGlbApparatusViewport,
   type MinimalThreeRuntime,
 } from './AtelierGlbApparatusViewport';
+
+const observationNotice = '따라 하지 않고 강사 시범만 봐요.';
+const captionsOnly = '이 브라우저에서는 자막으로 안내해요.';
+
+// Preparation variants may be practised even when their parent is for observation only.
+// Saved steps can restore an exercise from a snapshot under a different identifier.
+function isObservation(frame: SequenceGlbRehearsalFrame) {
+  return observationIds.has(frame.step.exerciseId) || observationIds.has(frame.exercise.id);
+}
 
 export interface SequenceGlbRehearsalStudioProps {
   readonly sequenceTitle: string;
@@ -117,17 +128,24 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   const [voiceRate, setVoiceRate] = useState<RehearsalVoiceRate>(1.02);
   const [voiceFeedbackNoticeKo, setVoiceFeedbackNoticeKo] = useState<string>(() =>
     defaultVoiceEnabled && !resolvedSpeechBridge.isAvailable()
-      ? '현재 브라우저에서 Web Speech 음성 합성을 사용할 수 없어 화면 브리핑 자막만 표시합니다.'
+      ? captionsOnly
       : '',
   );
   const [cheatSheetOpen, setCheatSheetOpen] = useState<boolean>(false);
   const [cheatSheetFeedbackKo, setCheatSheetFeedbackKo] = useState<string>('');
-  const lastAnnouncedStepIdRef = useRef<string | null>(null);
-
-  const cheatSheetModel = useMemo(
-    () => buildTransitionCheatSheetModel(sequenceTitle, plan, targetMinutes),
-    [plan, sequenceTitle, targetMinutes],
-  );
+  const cheatSheetModel = useMemo(() => {
+    const sheet = buildTransitionCheatSheetModel(sequenceTitle, plan, targetMinutes);
+    const observationSteps = new Set(plan.frames.filter(isObservation).map((frame) => frame.stepNumber));
+    if (observationSteps.size === 0) return sheet;
+    return {
+      ...sheet,
+      rows: sheet.rows.map((row) =>
+        observationSteps.has(row.stepNumber)
+          ? { ...row, primaryCueKo: observationNotice }
+          : row,
+      ),
+    };
+  }, [plan, sequenceTitle, targetMinutes]);
   const rehearsalChainAnalytics = useMemo(
     () => computeSessionChainAndTransitionAnalytics({ steps, exercisesById }),
     [exercisesById, steps],
@@ -195,10 +213,13 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     [activeFrame],
   );
 
-  const activeVoiceScriptKo = useMemo(
-    () => (activeFrame ? buildRehearsalStepVoiceBriefingKo(activeFrame) : ''),
-    [activeFrame],
-  );
+  const observing = !!activeFrame && isObservation(activeFrame);
+  const activeVoiceScriptKo = useMemo(() => {
+    if (!activeFrame) return '';
+    return observing
+      ? `${activeFrame.stepNumber}번 ${activeFrame.exercise.nameKo}. ${observationNotice}`
+      : buildRehearsalStepVoiceBriefingKo(activeFrame);
+  }, [activeFrame, observing]);
 
   const jumpToFrameIndex = useCallback(
     (planFrameIndex: number) => {
@@ -248,55 +269,32 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
   );
 
   const handleToggleVoiceRehearsal = useCallback(() => {
-    if (voiceRehearsalEnabled) {
-      resolvedSpeechBridge.cancel();
-      lastAnnouncedStepIdRef.current = null;
-      setVoiceRehearsalEnabled(false);
-      setVoiceFeedbackNoticeKo('');
-      return;
-    }
-    if (!resolvedSpeechBridge.isAvailable()) {
-      setVoiceFeedbackNoticeKo(
-        '현재 브라우저에서 Web Speech 음성 합성을 사용할 수 없어 화면 브리핑 자막만 표시합니다.',
-      );
-      setVoiceRehearsalEnabled(true);
-      if (activeFrame) {
-        lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
-      }
-      return;
-    }
-    setVoiceFeedbackNoticeKo('');
-    setVoiceRehearsalEnabled(true);
-    if (activeFrame) {
-      const script = buildRehearsalStepVoiceBriefingKo(activeFrame);
-      lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
-      resolvedSpeechBridge.speak(script, voiceRate);
-    }
-  }, [activeFrame, resolvedSpeechBridge, voiceRate, voiceRehearsalEnabled]);
+    setVoiceRehearsalEnabled((enabled) => !enabled);
+  }, []);
 
+  // Captions, speed changes, replay and automatic advances share the same reviewed text.
   const handleReplayVoiceBriefing = useCallback(() => {
-    if (!activeFrame) return;
-    const script = buildRehearsalStepVoiceBriefingKo(activeFrame);
-    lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
-    if (resolvedSpeechBridge.isAvailable()) {
-      resolvedSpeechBridge.speak(script, voiceRate);
-      setVoiceFeedbackNoticeKo('');
-    } else {
-      setVoiceFeedbackNoticeKo(
-        '현재 브라우저에서 Web Speech 음성 합성을 사용할 수 없어 자막으로 안내합니다.',
-      );
-    }
-  }, [activeFrame, resolvedSpeechBridge, voiceRate]);
-
-  // Automatically announce apparatus/spring transition & breath cue whenever step advances
-  useEffect(() => {
-    if (!voiceRehearsalEnabled || !activeFrame) return;
-    if (lastAnnouncedStepIdRef.current === activeFrame.step.stepId) return;
-    lastAnnouncedStepIdRef.current = activeFrame.step.stepId;
-    if (resolvedSpeechBridge.isAvailable()) {
+    if (!activeVoiceScriptKo) return;
+    const spoken =
+      resolvedSpeechBridge.isAvailable() &&
       resolvedSpeechBridge.speak(activeVoiceScriptKo, voiceRate);
-    }
-  }, [activeFrame, activeVoiceScriptKo, resolvedSpeechBridge, voiceRate, voiceRehearsalEnabled]);
+    setVoiceFeedbackNoticeKo(spoken ? '' : captionsOnly);
+  }, [activeVoiceScriptKo, resolvedSpeechBridge, voiceRate]);
+
+  useEffect(() => {
+    if (!voiceRehearsalEnabled || !activeVoiceScriptKo) return;
+    const spoken =
+      resolvedSpeechBridge.isAvailable() &&
+      resolvedSpeechBridge.speak(activeVoiceScriptKo, voiceRate);
+    let owned = true;
+    queueMicrotask(() => {
+      if (owned) setVoiceFeedbackNoticeKo(spoken ? '' : captionsOnly);
+    });
+    return () => {
+      owned = false;
+      resolvedSpeechBridge.cancel();
+    };
+  }, [activeVoiceScriptKo, resolvedSpeechBridge, voiceRate, voiceRehearsalEnabled]);
 
   // Silence TTS immediately when tab hides, page unloads, or rehearsal studio unmounts
   useEffect(() => {
@@ -368,7 +366,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
     for (let offset = 1; offset <= lookahead; offset += 1) {
       const idx = (activeVisibleIndex + offset) % visibleFrames.length;
       const candidate = visibleFrames[idx];
-      if (candidate && !seen.has(candidate.step.stepId)) {
+      if (candidate && !isObservation(candidate) && !seen.has(candidate.step.stepId)) {
         seen.add(candidate.step.stepId);
         targets.push(candidate);
       }
@@ -671,7 +669,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             <>
               <div
                 role="group"
-                aria-label="TTS 브리핑 발화 속도"
+                aria-label="안내 속도"
                 style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '3px' }}
               >
                 {REHEARSAL_VOICE_RATE_OPTIONS.map((opt) => (
@@ -686,15 +684,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                         : 'pf-atelier-btn-secondary'
                     }
                     style={{ minHeight: '36px', padding: '4px 8px', fontSize: '0.75rem' }}
-                    onClick={() => {
-                      setVoiceRate(opt.rate);
-                      if (activeFrame && resolvedSpeechBridge.isAvailable()) {
-                        resolvedSpeechBridge.speak(
-                          buildRehearsalStepVoiceBriefingKo(activeFrame),
-                          opt.rate,
-                        );
-                      }
-                    }}
+                    onClick={() => setVoiceRate(opt.rate)}
                   >
                     {opt.labelKo}
                   </button>
@@ -753,7 +743,6 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
         >
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
             <Volume2 size={14} strokeWidth={1.7} aria-hidden="true" />
-            <strong>TTS 전환·호흡 브리핑:</strong>
             <span style={{ color: '#1C1B18' }}>{activeVoiceScriptKo}</span>
           </span>
           {voiceFeedbackNoticeKo && (
@@ -908,7 +897,8 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
                   {frame.exercise.nameKo}
                 </strong>
                 <span style={{ fontSize: '0.75rem', color: '#585248' }}>
-                  {frame.setup.springLabelKo} · {Math.round(frame.plannedDurationSec / 60)}분
+                  {isObservation(frame) ? '시범 관찰' : frame.setup.springLabelKo} ·{' '}
+                  {Math.round(frame.plannedDurationSec / 60)}분
                 </span>
               </button>
             );
@@ -962,7 +952,8 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             </span>
 
             <strong style={{ color: '#1C1B18', fontWeight: 600 }}>
-              {activeFrame.stepNumber}번 · {activeFrame.exercise.nameKo} ({activeFrame.layerLabelKo})
+              {activeFrame.stepNumber}번 · {activeFrame.exercise.nameKo}{' '}
+              ({observing ? '시범 관찰' : activeFrame.layerLabelKo})
             </strong>
             {activeStepChainTag && (
               <span
@@ -996,7 +987,7 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
             {activeFrame.unknownSetupNoticeKo ? ` · ${activeFrame.unknownSetupNoticeKo}` : ''}
           </div>
 
-          {(activeFrame.step.instructorNote || activeFrame.layerCueKo) && (
+          {!observing && (activeFrame.step.instructorNote || activeFrame.layerCueKo) && (
             <div style={{ color: '#1E4636', fontWeight: 500 }}>
               티칭 메모: {activeFrame.step.instructorNote || activeFrame.layerCueKo}
             </div>
@@ -1249,17 +1240,25 @@ export const SequenceGlbRehearsalStudio: React.FC<SequenceGlbRehearsalStudioProp
         </div>
       )}
 
-      {/* Synchronized 12-Node 3D GLB Apparatus & Articulated Keyframe Viewport */}
-      <AtelierGlbApparatusViewport
-        exercise={activeFrame.effectiveExercise}
-        springOverride={activeFrame.step.customSpringOverride}
-        defaultAutoPlay
-        defaultUltraQualityBoost={defaultUltraQualityBoost}
-        compact
-        customGlbAsset={customGlbAsset}
-        threeRuntime={threeRuntime}
-        dataTestId={`${dataTestId}-viewport`}
-      />
+      {/* A generic apparatus animation is not an instructor demonstration. */}
+      {observing ? (
+        !voiceRehearsalEnabled && (
+          <p role="status" style={{ margin: 0, color: '#1E4636' }}>
+            {observationNotice}
+          </p>
+        )
+      ) : (
+        <AtelierGlbApparatusViewport
+          exercise={activeFrame.effectiveExercise}
+          springOverride={activeFrame.step.customSpringOverride}
+          defaultAutoPlay
+          defaultUltraQualityBoost={defaultUltraQualityBoost}
+          compact
+          customGlbAsset={customGlbAsset}
+          threeRuntime={threeRuntime}
+          dataTestId={`${dataTestId}-viewport`}
+        />
+      )}
     </section>
   );
 };
