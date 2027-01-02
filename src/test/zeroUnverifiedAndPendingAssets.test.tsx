@@ -143,7 +143,7 @@ describe('historical diagram availability and honest source-only presentation fo
       target: { value: '누워서 호흡 관찰' },
     });
     const previewButtons = screen.getAllByRole('button', {
-      name: /누워서 호흡 관찰 기구학 도해 보기/,
+      name: '매트에 누워 갈비뼈 호흡하기 기구학 도해 보기',
     });
     fireEvent.click(previewButtons[0]);
     expect(screen.getByRole('region', { name: '선택한 패턴 도해 미리보기' })).toBeInTheDocument();

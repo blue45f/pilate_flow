@@ -7,7 +7,6 @@ import {
   getMotionPatternReferences,
 } from '../data/motionPatternReferences';
 import { EXERCISE_MOTION_REFERENCES } from '../data/motionReferences';
-import { ORIGINAL_MOVEMENTS } from '../data/originalMovements';
 import { SUPINE_REACH_DEFINITION } from '../data/supineReach';
 import { SUPINE_REACH_MODEL_VERSION } from '../models/supineReach';
 import { MotionPatternPreview, MotionPatternThumbnail } from './MotionPatternPreview';
@@ -191,7 +190,7 @@ describe('authored pattern discovery boundaries', () => {
   it('offers exactly three workbench studies, opens a selected real variant paused, and shows linked exercise cues/precautions and sequence insert', () => {
     const onViewAll = vi.fn();
     const onInsertExercise = vi.fn();
-    const pelvicBridge = ORIGINAL_MOVEMENTS.find((item) => item.id === 'original-mat-bridge')!;
+    const pelvicBridge = INITIAL_EXERCISES.find((item) => item.id === 'original-mat-bridge')!;
     render(<MotionPatternGallery onViewAll={onViewAll} onInsertExercise={onInsertExercise} />);
     expect(screen.getAllByRole('button', { name: /관련 패턴 초안 보기/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: '모두 보기' }));

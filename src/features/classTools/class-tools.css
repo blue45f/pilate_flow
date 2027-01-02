@@ -401,7 +401,7 @@
 }
 .class-tools .ct-clock small {
   color: var(--ct-muted);
-  font-size: 0.78rem;
+  font-size: 0.8125rem;
 }
 .class-tools .ct-clock-progress {
   stroke: var(--ct-leaf);

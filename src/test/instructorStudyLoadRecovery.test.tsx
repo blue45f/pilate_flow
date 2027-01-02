@@ -40,7 +40,7 @@ it('keeps the real App and local class data intact when the optional study impor
       unexpected.push(args);
   });
   const state = usePilatesStore.getState();
-  const exercise = state.exercises.find((item) => item.nameKo === '골반 시계')!;
+  const exercise = state.exercises.find((item) => item.id === 'original-mat-pelvic-clock')!;
   state.appendExerciseToSequence(exercise.id);
   state.updateStepNote(0, '합성 오류 경계 보존 메모');
   state.saveCurrentSequenceToBinder();

@@ -4481,28 +4481,28 @@
       "archetypeId": "expanded-chair-push-down-one-arm",
       "phases": {
         "start": {
-          "src": "/motion-artwork-v2/expanded-chair-push-down-one-arm.start.5fce8b24c302.webp",
-          "sha256": "5fce8b24c302867201f2195d3e4ce2a16800ccd63058f883239a0ffeb996c4ba",
-          "bytes": 18464,
+          "src": "/motion-artwork-v2/expanded-chair-push-down-one-arm.start.095119e3060c.webp",
+          "sha256": "095119e3060c7a6f1200cfdab26df5baec470eb783958b7bcab5e11cc3a01888",
+          "bytes": 18198,
           "labelKo": "시작 자세",
-          "svgSha256": "41452ecbecf3e81fdd3aac7bbd58e0a7477bf042c393ff889dd24a27514af1f3",
-          "inputSha256": "e5c286d63d64c26bcc7bef7ed7ab3c779f83d76746fc999a1b6b7ff295977cd0"
+          "svgSha256": "4a2334af4f250399edb968dd8689badef53aaec342208eff99c98cc3161440ad",
+          "inputSha256": "4a82edbdae3e90ce745961d4dfb313258b7f31f7349ebd086838502043d25047"
         },
         "middle": {
-          "src": "/motion-artwork-v2/expanded-chair-push-down-one-arm.middle.f3b54686f588.webp",
-          "sha256": "f3b54686f5884b7d9d4547f7687d73acc50986442716a0a619fbafbabff716d9",
-          "bytes": 18088,
+          "src": "/motion-artwork-v2/expanded-chair-push-down-one-arm.middle.4c657c9fb7c0.webp",
+          "sha256": "4c657c9fb7c0ff65ce1459595bfdf5ff8b3428af31251a6043b474b06474b4bf",
+          "bytes": 17994,
           "labelKo": "정점 자세",
-          "svgSha256": "59fa3a4ff7b4861f4599c9d12f50ded52d7e16fd12b6716ace2a569a4d04d99f",
-          "inputSha256": "3bfa4282ca9b0c5308c33771e89775ca036b07920b129edfe27f87012d0e8fac"
+          "svgSha256": "03894ff5bf2fdce54e8775a25b12432f49edb88191efaac8816d5fb68d442cb5",
+          "inputSha256": "17e76a772dd3f2b5359711f49092493663ec1bede9ad59607821c19b4aec22cc"
         },
         "end": {
-          "src": "/motion-artwork-v2/expanded-chair-push-down-one-arm.end.addb2d011b7e.webp",
-          "sha256": "addb2d011b7ef897241e671e36b4576d4fa03205c0a20484fa57ed1eb265ae25",
-          "bytes": 18530,
+          "src": "/motion-artwork-v2/expanded-chair-push-down-one-arm.end.219bd0759487.webp",
+          "sha256": "219bd0759487000bcb2e1c90d6602b4051865e5dc7262ad88c8de85d40b7b144",
+          "bytes": 18472,
           "labelKo": "종료 자세",
-          "svgSha256": "bfbebe02eb633ce30b3503d1e1b245ee3b7733a4567e08b146ce3464fef52762",
-          "inputSha256": "1ad64542049d40734fb025949745f4d9b49a00e4d30710e85569fc8f55dddf6c"
+          "svgSha256": "6b81014a4061b17bca94a2c0f2a3c567ef8c3793a1d8b1a77a8c0dfb28850104",
+          "inputSha256": "fbcb51be0a63c5553df04ecfc88e9246a351bcdb19dfe9fc8548f58f5f68c26d"
         }
       }
     },
